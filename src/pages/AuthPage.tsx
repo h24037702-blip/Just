@@ -1,194 +1,237 @@
-import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import type { User } from '@supabase/supabase-js'
-import { friendlyAuthError } from '../lib/authErrors'
+import { useState, type FormEvent } from 'react'
 import { supabase } from '../supabase/client'
-import './AuthPage.css'
 
-type AuthPageProps = {
-  user: User | null
-}
-
-const AuthPage = ({ user }: AuthPageProps) => {
+export default function AuthPage() {
   const [email, setEmail] = useState('')
-  const [otp, setOtp] = useState('')
-  const [status, setStatus] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [sending, setSending] = useState(false)
-  const [verifying, setVerifying] = useState(false)
-  const navigate = useNavigate()
+  const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [errorMessage, setErrorMessage] = useState('')
 
-  useEffect(() => {
+  const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setErrorMessage('')
+
     if (!supabase) {
+      setErrorMessage('Supabase 还没有配置好。')
       return
     }
-    let active = true
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active) {
+
+    const normalizedEmail = email.trim()
+
+    if (!normalizedEmail || !password) {
+      setErrorMessage('请填写邮箱和密码。')
+      return
+    }
+
+    setLoading(true)
+
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
+        password,
+      })
+
+      if (error) {
+        if (
+          error.message.toLowerCase().includes('invalid login credentials') ||
+          error.message.toLowerCase().includes('invalid credentials')
+        ) {
+          setErrorMessage('邮箱或密码不对。')
+        } else if (
+          error.message.toLowerCase().includes('email not confirmed')
+        ) {
+          setErrorMessage('这个账号的邮箱还没有确认。')
+        } else {
+          setErrorMessage(error.message)
+        }
         return
       }
-      if (data.session?.user) {
-        navigate('/')
-      }
-    })
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        navigate('/')
-      }
-    })
-    return () => {
-      active = false
-      data.subscription.unsubscribe()
-    }
-  }, [navigate])
 
-  const handleSendOtp = useCallback(async () => {
-    const trimmed = email.trim().toLowerCase()
-    if (!trimmed) {
-      setError('请输入邮箱地址。')
-      return
+      window.location.replace('/')
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : '登录时发生了未知错误。',
+      )
+    } finally {
+      setLoading(false)
     }
-    if (!supabase) {
-      setError('尚未配置 Supabase 环境变量。')
-      return
-    }
-    setSending(true)
-    setError(null)
-    setStatus(null)
-    const { error: signInError } = await supabase.auth.signInWithOtp({
-      email: trimmed,
-      options: { shouldCreateUser: false },
-    })
-    setSending(false)
-    if (signInError) {
-      setError(friendlyAuthError(signInError, '验证码发送失败，请稍后再试。'))
-      return
-    }
-    setStatus('验证码已发送，请查收邮箱。')
-  }, [email])
-
-  const handleVerifyOtp = useCallback(async () => {
-    const trimmedEmail = email.trim().toLowerCase()
-    const trimmedOtp = otp.trim()
-    if (!trimmedEmail) {
-      setError('请输入邮箱地址。')
-      return
-    }
-    if (!trimmedOtp) {
-      setError('请输入验证码。')
-      return
-    }
-    if (!supabase) {
-      setError('尚未配置 Supabase 环境变量。')
-      return
-    }
-    setVerifying(true)
-    setError(null)
-    setStatus(null)
-    const { error: verifyError } = await supabase.auth.verifyOtp({
-      email: trimmedEmail,
-      token: trimmedOtp,
-      type: 'email',
-    })
-    setVerifying(false)
-    if (verifyError) {
-      setError(friendlyAuthError(verifyError, '验证码无效或已过期。'))
-      return
-    }
-    setStatus('登录成功，欢迎回来。')
-  }, [email, otp])
-
-  const handleLogout = useCallback(async () => {
-    if (!supabase) {
-      setError('尚未配置 Supabase 环境变量。')
-      return
-    }
-    setError(null)
-    setStatus(null)
-    const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' })
-    if (signOutError) {
-      setError(friendlyAuthError(signOutError, '退出登录失败，请稍后再试。'))
-    }
-  }, [])
+  }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <div className="hamster-logo" aria-hidden="true">
-          <span className="auth-logo-icon" />
+    <main
+      style={{
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        padding: '24px',
+        background:
+          'linear-gradient(180deg, #fff7fa 0%, #fffaf4 48%, #f8f5ff 100%)',
+        color: '#3f3540',
+      }}
+    >
+      <section
+        style={{
+          width: '100%',
+          maxWidth: '420px',
+          padding: '32px 28px',
+          borderRadius: '24px',
+          background: 'rgba(255,255,255,0.94)',
+          boxShadow: '0 18px 50px rgba(83, 57, 72, 0.12)',
+          border: '1px solid rgba(90, 67, 80, 0.09)',
+        }}
+      >
+        <div
+          style={{
+            fontSize: '42px',
+            textAlign: 'center',
+            marginBottom: '8px',
+          }}
+          aria-hidden="true"
+        >
+          🐹
         </div>
-        <h1 className="ui-title">Welcome to Hamster Nest</h1>
-        <p className="subtitle">Enter your password to unlock your secret lair</p>
-        <label className="field">
-          <span className="field-label">邮箱地址</span>
-          <div className="input-shell">
-            <span className="input-icon" aria-hidden="true">
-              @
-            </span>
+
+        <h1
+          style={{
+            margin: 0,
+            textAlign: 'center',
+            fontSize: '28px',
+            lineHeight: 1.3,
+          }}
+        >
+          欢迎来到 Veyr Nest
+        </h1>
+
+        <p
+          style={{
+            margin: '10px 0 26px',
+            textAlign: 'center',
+            color: '#766b72',
+            lineHeight: 1.6,
+          }}
+        >
+          用自己的邮箱和密码解锁小窝。
+          <br />
+          登录一次后，浏览器会保存登录状态。
+        </p>
+
+        <form
+          onSubmit={handleLogin}
+          style={{
+            display: 'grid',
+            gap: '16px',
+          }}
+        >
+          <label
+            style={{
+              display: 'grid',
+              gap: '7px',
+              fontSize: '14px',
+              fontWeight: 600,
+            }}
+          >
+            邮箱
             <input
               type="email"
-              placeholder="输入你的邮箱"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
+              autoComplete="username"
+              inputMode="email"
+              placeholder="你的邮箱"
+              disabled={loading}
+              style={{
+                boxSizing: 'border-box',
+                width: '100%',
+                minHeight: '48px',
+                padding: '0 14px',
+                borderRadius: '14px',
+                border: '1px solid #d8cfd4',
+                background: '#fff',
+                color: '#332b30',
+                fontSize: '16px',
+                outline: 'none',
+              }}
             />
-          </div>
-        </label>
-        <button
-          type="button"
-          className="primary"
-          onClick={handleSendOtp}
-          disabled={sending}
-        >
-          {sending ? '发送中...' : '发送验证码 ✨'}
-        </button>
-        <label className="field">
-          <span className="field-label">验证码</span>
-          <div className="input-shell">
-            <span className="input-icon" aria-hidden="true">
-              #
-            </span>
+          </label>
+
+          <label
+            style={{
+              display: 'grid',
+              gap: '7px',
+              fontSize: '14px',
+              fontWeight: 600,
+            }}
+          >
+            密码
             <input
-              type="text"
-              placeholder="输入邮箱中的验证码"
-              value={otp}
-              onChange={(event) => setOtp(event.target.value)}
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              placeholder="你的密码"
+              disabled={loading}
+              style={{
+                boxSizing: 'border-box',
+                width: '100%',
+                minHeight: '48px',
+                padding: '0 14px',
+                borderRadius: '14px',
+                border: '1px solid #d8cfd4',
+                background: '#fff',
+                color: '#332b30',
+                fontSize: '16px',
+                outline: 'none',
+              }}
             />
-          </div>
-        </label>
-        <button
-          type="button"
-          className="primary"
-          onClick={handleVerifyOtp}
-          disabled={verifying}
-        >
-          {verifying ? '验证中...' : '验证并登录 ✨'}
-        </button>
-        <button type="button" className="forgot-link" onClick={handleSendOtp}>
-          Forgot Password?
-        </button>
-        {status ? <p className="status">{status}</p> : null}
-        {error ? <p className="error">{error}</p> : null}
-        <div className="divider" />
-        {user ? (
-          <div className="auth-user">
-            <p>
-              当前用户：<strong>{user.email ?? '未知邮箱'}</strong>
-            </p>
-            <div className="user-actions">
-              <button type="button" className="ghost" onClick={() => navigate('/')}>
-                进入聊天
-              </button>
-              <button type="button" className="danger" onClick={handleLogout}>
-                退出登录
-              </button>
+          </label>
+
+          {errorMessage && (
+            <div
+              role="alert"
+              style={{
+                padding: '11px 13px',
+                borderRadius: '12px',
+                background: '#fff0f2',
+                color: '#a33a4a',
+                fontSize: '14px',
+                lineHeight: 1.5,
+              }}
+            >
+              {errorMessage}
             </div>
-          </div>
-        ) : (
-          <p className="hint">登录后将自动同步你的会话与消息。</p>
-        )}
-      </div>
-    </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            style={{
+              minHeight: '50px',
+              marginTop: '4px',
+              border: 0,
+              borderRadius: '15px',
+              background: loading ? '#c7bfc4' : '#503f49',
+              color: '#fff',
+              fontSize: '16px',
+              fontWeight: 700,
+              cursor: loading ? 'default' : 'pointer',
+            }}
+          >
+            {loading ? '正在开门……' : '进入小窝'}
+          </button>
+        </form>
+
+        <p
+          style={{
+            margin: '20px 0 0',
+            textAlign: 'center',
+            color: '#94888f',
+            fontSize: '12px',
+            lineHeight: 1.6,
+          }}
+        >
+          不发送验证码 · 不发送 Magic Link · 不跳转邮件浏览器
+        </p>
+      </section>
+    </main>
   )
 }
-
-export default AuthPage
