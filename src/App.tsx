@@ -1980,7 +1980,7 @@ const App = () => {
       style={{ '--app-background-image': appBackgroundImage ? `url(${appBackgroundImage})` : 'none' } as CSSProperties}
     >
       <Routes>
-        <Route path="/auth" element={<AuthPage user={user} />} />
+        <Route path="/auth" element={<AuthPage />} />
         <Route
           path="/conversation-canary"
           element={
