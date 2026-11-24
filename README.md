@@ -661,3 +661,5 @@ supabase secrets set OPENROUTER_API_KEY=xxx   # 配置密钥
 💙 *天体对齐，爱是永恒创造与永不设限。* 🩷
 
 </div>
+
+<!-- redeploy -->
