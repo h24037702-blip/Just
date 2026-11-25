@@ -611,10 +611,11 @@ Supabase CLI 固定为 `2.109.1`。`src/supabase/database.types.ts` 是 generate
 
 加表守则（Supabase 2026-10-30 起 `public` 新表不再自动授予 Data API 权限）：`create table public.x` 与它的 `grant ... on table public.x to authenticated, service_role`（并 `revoke all ... from anon`）必须写在同一份 migration 里，`authenticated` 给到的动作与该表的 RLS 策略面一致；`tests/migration-grants.test.mjs` 会在 `npm test` 时检查迁移目录。
 
-**② 前端部署（GitHub Pages）**
+**② 前端部署（Cloudflare Workers + Static Assets）**
 
-推送到 `main` 分支时，`deploy-pages.yml` 自动构建并发布到 GitHub Pages。
-生产环境 `base` 在 GitHub Actions 中按 `GITHUB_REPOSITORY` 自动推导为 `/<repo>/`；如需自定义路径可设置 `VITE_BASE_PATH`。构建所需的 `VITE_*` 变量从 GitHub Secrets 注入。
+前端使用 Cloudflare Workers + Static Assets，并由 Cloudflare 的 Git 集成监听私密 GitHub 仓库 `main` 分支。仓库内的 GitHub Actions 只负责 `check / test / build` 验证，不再部署 GitHub Pages。
+
+当前 Worker 名为 `just`，构建命令为 `npm run build -- --base=/`，静态输出目录为 `dist`。`wrangler.jsonc` 记录了同一套 Static Assets 配置；Cloudflare 项目中的 `VITE_SUPABASE_URL` 与 `VITE_SUPABASE_ANON_KEY` 继续由 Cloudflare 环境变量提供。
 
 **③ 后端部署（Supabase Edge Functions）**
 

@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+# Local CI/debug logs kept in Codespaces for troubleshooting
+failed-log.txt
+check-log.txt
+verify-log.txt
+latest-failures.txt
+

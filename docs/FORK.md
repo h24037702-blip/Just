@@ -56,12 +56,12 @@ Dashboard → Authentication → Sign In / Up → 确认 Email 登录已启用�
 
 复制根目录 `.env.example` 为 `.env.local`，填入 `VITE_SUPABASE_URL`（https://你的ref.supabase.co）和 `VITE_SUPABASE_ANON_KEY`（Settings → API Keys），`npm install && npm run dev` 即可在本地跑起前端。
 
-想发布到自己的 GitHub Pages，还要：
+想发布到 Cloudflare Workers + Static Assets：
 
-1. 仓库 Settings → Pages → Source 选 **GitHub Actions**；
+1. 在 Cloudflare Workers 中连接自己的 GitHub 仓库，并选择 `main` 分支；
 2. 仓库 Settings → Secrets and variables → Actions 里添加 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`；
-3. Pages 发布不再自动连接远端数据库生成类型；数据库结构部署完成后，手动运行 `Database Types Check` workflow 校验自己的 `SUPABASE_PROJECT_REF`；
-4. GitHub Pages 的 base 会从 `GITHUB_REPOSITORY` 自动推导；只有非标准路径才需要设置 `VITE_BASE_PATH`。
+3. 构建使用 `npm run build -- --base=/`，Static Assets 输出目录为 `dist`；仓库根目录 `wrangler.jsonc` 可用于 Wrangler 直接部署；
+4. 数据库结构部署完成后，可手动运行 `Database Types Check` workflow 校验自己的 `SUPABASE_PROJECT_REF`；只有非根路径部署才需要设置 `VITE_BASE_PATH`。
 5. **把你的前端域名加进 Edge Functions 的 CORS 白名单**：`supabase secrets set VEYR_ALLOWED_ORIGINS=https://你的用户名.github.io`（多个用英文逗号分隔，只写协议+域名，不带路径），否则页面能打开，但聊天等请求全部会被浏览器拦截。本地 `npm run dev` 走 localhost，不受影响。
 
 Edge Functions 的密钥不写文件，下一步部署后用 `supabase secrets set` 逐个配置（清单见 `.env.example` 的 Edge Functions 段，标了「可选」的用不到可不设）。
@@ -118,12 +118,12 @@ Syzygy（AI 名）和串串（用户名）可以在这几处换成你们的名�
 
 | 位置 | 用途 | 需要做什么 |
 |:---|:---|:---|
-| GitHub Secrets | Pages / Edge 部署 | 设置 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`；需要自动部署 Edge 时再设 `SUPABASE_PROJECT_REF`、`SUPABASE_ACCESS_TOKEN` |
+| Cloudflare Variables / GitHub Secrets | 前端 / Edge 部署 | 前端的 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY` 放在 Cloudflare；需要 GitHub 自动部署 Edge 时再在 GitHub Secrets 设置 `SUPABASE_PROJECT_REF`、`SUPABASE_ACCESS_TOKEN` |
 | Supabase Edge Secrets | Owner / Provider / MCP | 设置 `VEYR_OWNER_USER_ID`、`SUPABASE_SECRET_KEYS`、所用 Provider 的 secret；MCP 用到时再设 `HAMSTER_MCP_KEY` |
 | Supabase Vault | 数据库回调 | 设置 `veyr_functions_base_url=https://<project-ref>.supabase.co`；推送用到时再设 `push_dispatch_secret` |
 | `VEYR_ALLOWED_ORIGINS` | 浏览器 CORS | 自定义域名或不同 GitHub Pages owner 时设置；多个 origin 用英文逗号分隔 |
 | `scripts/supabase-types.mjs` | DB types | 不含固定 project ref；通过 `SUPABASE_PROJECT_REF` 连接你自己的项目 |
-| `vite.config.ts` | Pages 子路径 | GitHub Actions 自动从 `GITHUB_REPOSITORY` 推导；特殊部署才设置 `VITE_BASE_PATH` |
+| `vite.config.ts` / `wrangler.jsonc` | Cloudflare Static Assets | 默认根路径 `/`；特殊子路径部署才设置 `VITE_BASE_PATH` |
 
 若想确认运行时代码没有重新混入旧项目 ref，可执行：
 

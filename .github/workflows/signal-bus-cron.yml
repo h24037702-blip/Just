@@ -5,17 +5,23 @@ on:
     - cron: '*/10 * * * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   trigger-signal-bus-consumer:
     runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      SIGNAL_BUS_SECRET: ${{ secrets.SIGNAL_BUS_SECRET }}
     steps:
-      - name: Trigger signal-bus-consumer Edge Function
-        env:
-          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          SIGNAL_BUS_SECRET: ${{ secrets.SIGNAL_BUS_SECRET }}
+      - name: Trigger signal-bus-consumer Edge Function when configured
+        shell: bash
         run: |
-          test -n "$SUPABASE_URL" || { echo 'VITE_SUPABASE_URL secret is required'; exit 1; }
-          test -n "$SIGNAL_BUS_SECRET" || { echo 'SIGNAL_BUS_SECRET secret is required'; exit 1; }
+          if [[ -z "$SUPABASE_URL" || -z "$SIGNAL_BUS_SECRET" ]]; then
+            echo 'Signal Bus cron skipped: VITE_SUPABASE_URL and/or SIGNAL_BUS_SECRET is not configured.'
+            exit 0
+          fi
           curl --fail --show-error --silent \
             --request POST \
             --url "${SUPABASE_URL%/}/functions/v1/signal-bus-consumer" \

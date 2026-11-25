@@ -13,9 +13,9 @@ This file records the release gate for the V7.8-derived Veyr build. It is a depl
 - Owner-only Edge functions and all shared MCP endpoints accept the configured owner JWT (or their explicit machine credential), rather than any authenticated account.
 - Library TXT/Markdown parsing uses byte-range resumable reads with a claim/CAS cursor so duplicate workers cannot regress progress.
 - R2 bridge, mail bridge, third-party MCP and TTS credential paths reject unsafe redirects; operator URLs require HTTPS.
-- GitHub Pages base path, service-worker navigation, Supabase project ref usage, cron callbacks and database callback URLs are deployment-owned rather than bound to the original repository/project.
+- Cloudflare Static Assets base path, service-worker navigation, Supabase project ref usage, cron callbacks and database callback URLs are deployment-owned rather than bound to the original repository/project.
 - `supabase/schema.sql` includes the Veyr release tail, including Library/assets/image/Provider/branch structures and both final hardening migrations.
-- Pages CI now runs `npm run check` and `npm test` before `npm run build`; Edge deployment already runs the full test suite before deployment.
+- GitHub validation runs `npm run check`, `npm test`, and `npm run build -- --base=/`; Cloudflare Git integration owns frontend deployment. Edge validation always runs, while Edge deployment is skipped cleanly until its Supabase deployment secrets are configured.
 
 ## Fresh Supabase deployment
 
@@ -26,7 +26,7 @@ This file records the release gate for the V7.8-derived Veyr build. It is a depl
    - `VEYR_OWNER_USER_ID` (preferred; `HAMSTER_OWNER_USER_ID` remains a compatibility alias)
    - `HAMSTER_MCP_KEY` if MCP is used
    - the Provider secret named by `llm_providers.secret_name`
-   - `VEYR_ALLOWED_ORIGINS` when the deployed browser origin differs from the built-in Veyr Pages origin
+   - `VEYR_ALLOWED_ORIGINS` when the deployed browser origin differs from the deployed Veyr Cloudflare origin
 4. In Supabase Vault set `veyr_functions_base_url` to `https://<project-ref>.supabase.co`. Set `push_dispatch_secret` if push dispatch is used.
 5. Deploy Edge Functions, then run the manual `Database Types Check` workflow against this project. Do not point type generation at another project.
 

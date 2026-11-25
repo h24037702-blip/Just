@@ -76,11 +76,12 @@ test('database callbacks use deployment-owned Vault URL instead of original proj
   assert.doesNotMatch(sql, /crfhiumxzmaszkapanrb/)
 })
 
-test('GitHub Pages and service worker paths are repository/scope aware', () => {
+test('Cloudflare root deployment and service worker paths are scope aware', () => {
   const vite = read('vite.config.ts')
   const sw = read('public/sw.js')
-  assert.match(vite, /GITHUB_REPOSITORY/)
+  assert.match(vite, /return '\/'/)
   assert.match(vite, /VITE_BASE_PATH/)
+  assert.doesNotMatch(vite, /GITHUB_REPOSITORY/)
   assert.doesNotMatch(vite, /\/Hamster-Nest\//)
   assert.match(sw, /self\.registration\.scope/)
   assert.match(sw, /veyr-app-shell-v4/)
