@@ -89,6 +89,8 @@ const ChatAssetGallery = ({ assetIds, onReference }: Props) => {
       .then((rows) => { if (!cancelled) setAssets(rows) })
       .catch((error) => console.warn('读取聊天附件失败', error))
     return () => { cancelled = true }
+  // Reload is intentionally keyed by the serialized attachment-id list.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assetKey])
   if (!assetIds.length) return null
   return <div className="chat-asset-gallery">{assets.map((asset) => <LazyAsset key={asset.id} asset={asset} onReference={onReference} />)}</div>

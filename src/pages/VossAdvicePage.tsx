@@ -27,6 +27,7 @@ type VossQuestionRow = {
 
 type Props = { user: User | null }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = () => supabase as any
 
 const VossAdvicePage = ({ user }: Props) => {

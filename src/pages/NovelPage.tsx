@@ -133,6 +133,8 @@ const NovelPage = ({ user }: { user: User | null }) => {
     setContentDraft(chapter?.content ?? '')
     setSummaryEditing(false)
     setSummaryDraft(chapter?.summary ?? '')
+  // Only a chapter identity change should reset editor drafts.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chapter?.id])
 
   const reloadBooks = async () => {
@@ -143,6 +145,8 @@ const NovelPage = ({ user }: { user: User | null }) => {
     setBooks(rows.filter((item) => item.title !== GLOBAL_CONFIG_TITLE))
   }
 
+  // Reload the book list on account changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void reloadBooks() }, [user?.id])
 
   const stripCodeFences = (content: string) => {

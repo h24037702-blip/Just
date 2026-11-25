@@ -131,6 +131,8 @@ const LettersPage = ({
       return
     }
     void handleOpenLetter(target)
+  // Opening a routed letter intentionally uses the current render handler.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [letters, loading, routeOpenLetterId])
 
   useEffect(() => {

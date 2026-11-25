@@ -685,7 +685,7 @@ serveMcp('hamster-mcp', (server) => {
         .order('updated_at', { ascending: false })
         .limit(clampLimit(limit, 30, 100))
       const trimmed = title_query?.trim()
-      if (trimmed) q = q.ilike('title', `%${trimmed.replace(/[%_]/g, '\$&')}%`)
+      if (trimmed) q = q.ilike('title', `%${trimmed.replace(/[%_]/g, '\\$&')}%`)
       const { data, error } = await q
       if (error) throw error
       return jsonResult(data ?? [])

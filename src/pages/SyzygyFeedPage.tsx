@@ -274,10 +274,11 @@ const SyzygyFeedPage = ({ user, snackAiConfig, entryMode = 'phone' }: SyzygyFeed
   }, [replyTtsStates, resetActiveTts, setReplyTtsState])
 
   useEffect(() => {
+    const ttsCache = ttsCacheRef.current
     return () => {
       activeTtsRef.current?.pause()
-      ttsCacheRef.current.forEach((objectUrl) => URL.revokeObjectURL(objectUrl))
-      ttsCacheRef.current.clear()
+      ttsCache.forEach((objectUrl) => URL.revokeObjectURL(objectUrl))
+      ttsCache.clear()
       activeTtsRef.current = null
       pendingTtsRef.current = false
     }

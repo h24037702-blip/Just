@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS = (userId: string): ImageGenerationSettings => ({
 
 const cache = new Map<string, { value: ImageGenerationSettings; expiresAt: number }>()
 const CACHE_TTL_MS = 5 * 60 * 1000
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = () => supabase as any
 
 const mapRow = (userId: string, row: Record<string, unknown> | null | undefined): ImageGenerationSettings => ({

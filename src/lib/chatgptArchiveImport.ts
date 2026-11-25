@@ -6,6 +6,7 @@ export type { ChatGptImportCandidate, NormalizedChatGptMessage } from './chatgpt
 
 const rpc = async <T>(name: string, args: Record<string, unknown>): Promise<T> => {
   if (!supabase) throw new Error('Supabase 客户端未配置')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any).rpc(name, args)
   if (error) throw error
   return data as T
@@ -21,9 +22,9 @@ export const importSelectedVeyrConversations = async (
   const results: Array<{ conversationId: string; sessionId: string; messageCount: number }> = []
 
   for await (const conversation of streamChatGptConversations(file)) {
-    const conversationId = conversationIdOf(conversation)
-    if (!selectedConversationIds.has(conversationId)) continue
     const normalized = normalizeChatGptConversation(conversation)
+    const conversationId = normalized.conversationId
+    if (!selectedConversationIds.has(conversationId)) continue
     const sessionId = await rpc<string>('veyr_import_chat_session', {
       p_external_conversation_id: conversationId,
       p_title: normalized.title,

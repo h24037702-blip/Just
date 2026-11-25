@@ -27,6 +27,7 @@ const THUMB_MAX_EDGE = 512
 const signedUrlCache = new Map<string, { url: string; expiresAt: number }>()
 const assetCache = new Map<string, ChatAsset>()
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = () => supabase as any
 
 const mapAsset = (row: Record<string, unknown>): ChatAsset => ({
@@ -52,7 +53,11 @@ const mapAsset = (row: Record<string, unknown>): ChatAsset => ({
 
 const sanitizeFilename = (name: string) => {
   const trimmed = name.trim() || 'attachment'
-  return trimmed.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').slice(0, 180)
+  const forbidden = '\\/:*?"<>|'
+  return Array.from(trimmed, (char) => {
+    const code = char.charCodeAt(0)
+    return code < 32 || forbidden.includes(char) ? '_' : char
+  }).join('').slice(0, 180)
 }
 
 const readImageDimensions = (file: File): Promise<{ width: number; height: number }> =>

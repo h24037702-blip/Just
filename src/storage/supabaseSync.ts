@@ -1185,6 +1185,7 @@ export const fetchRemoteMessageCounts = async (): Promise<Record<string, number>
   if (!supabase) {
     return {}
   }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any).rpc('veyr_chat_message_counts')
   if (error) {
     // Keep older deployments usable before the additive migration is applied.
@@ -1815,6 +1816,7 @@ export const addRemoteMessage = async (
   if (!authData.user || authData.user.id !== userId) {
     throw new Error('登录用户与消息用户不一致')
   }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any).rpc('veyr_append_chat_message', {
     p_session_id: sessionId,
     p_role: role,
@@ -1851,6 +1853,7 @@ export const fetchRemoteBranchSegment = async (
     return { messages: [], hasMore: false, olderTipMessageId: null }
   }
   const boundedLimit = Math.min(Math.max(limit, 1), 200)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any).rpc('veyr_chat_branch_segment', {
     p_session_id: sessionId,
     p_tip_message_id: tipMessageId,
@@ -1876,6 +1879,7 @@ export type ChatBranchSibling = {
 
 export const fetchRemoteBranchSiblings = async (messageId: string): Promise<ChatBranchSibling[]> => {
   if (!supabase) return []
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any).rpc('veyr_chat_branch_siblings', { p_message_id: messageId })
   if (error) throw error
   return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
@@ -1892,6 +1896,7 @@ export const fetchRemoteBranchSiblings = async (messageId: string): Promise<Chat
 
 export const setRemoteCurrentBranch = async (sessionId: string, tipMessageId: string): Promise<void> => {
   if (!supabase) throw new Error('Supabase 客户端未配置')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any).rpc('veyr_set_current_chat_branch', {
     p_session_id: sessionId,
     p_tip_message_id: tipMessageId,
@@ -1913,6 +1918,7 @@ export const switchRemoteChatSibling = async (
   direction: -1 | 1,
 ): Promise<RemoteBranchSwitchResult> => {
   if (!supabase) throw new Error('Supabase 客户端未配置')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any).rpc('veyr_switch_chat_sibling', {
     p_message_id: messageId,
     p_direction: direction,
@@ -1937,6 +1943,7 @@ export const deleteRemoteMessage = async (messageId: string): Promise<{
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
   }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any).rpc('veyr_delete_chat_message', { p_message_id: messageId })
   if (error) throw error
   const row = Array.isArray(data) ? data[0] : data

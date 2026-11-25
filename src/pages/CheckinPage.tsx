@@ -119,6 +119,8 @@ const CheckinPage = ({ user, entryMode = 'phone' }: CheckinPageProps) => {
 
   useEffect(() => {
     void loadCheckinData()
+  // Reload when the authenticated user changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
   const handleCheckin = async () => {

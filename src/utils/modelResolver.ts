@@ -35,5 +35,5 @@ export const resolveModelId = (
 
 export const isGpt5Auto = (modelId: string) => {
   const normalized = modelId.trim().toLowerCase().split('/').at(-1) ?? ''
-  return /^gpt-5(?:[.\-]|$)/.test(normalized)
+  return /^gpt-5(?:[.-]|$)/.test(normalized)
 }
