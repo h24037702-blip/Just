@@ -1,4 +1,4 @@
-# Supabase project configuration for Hamster-Nest.
+# Supabase project configuration for Veyr.
 #
 # These functions currently use handler-level authentication because the same
 # deployment contains user-JWT calls, service-to-service API-key calls, and
@@ -15,7 +15,7 @@
 # need privileged database access read the named edge_functions_20260715 key
 # from SUPABASE_SECRET_KEYS; the legacy service-role Bearer token is not an
 # accepted request credential.
-project_id = "crfhiumxzmaszkapanrb"
+project_id = "veyr"
 
 [functions.hamster-mcp]
 verify_jwt = false
@@ -87,4 +87,13 @@ entrypoint = "./functions/runtime-control/index.ts"
 verify_jwt = false
 
 [functions.health-sync]
+verify_jwt = false
+
+[functions.veyr-library-files]
+verify_jwt = false
+
+[functions.veyr-library-ingest]
+verify_jwt = false
+
+[functions.veyr-library-parse]
 verify_jwt = false

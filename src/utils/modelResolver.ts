@@ -34,11 +34,6 @@ export const resolveModelId = (
 }
 
 export const isGpt5Auto = (modelId: string) => {
-  const normalized = modelId.trim().toLowerCase()
-  return (
-    normalized.includes('gpt-5.1') ||
-    normalized.includes('gpt-5.2') ||
-    normalized.includes('openai/gpt-5.1') ||
-    normalized.includes('openai/gpt-5.2')
-  )
+  const normalized = modelId.trim().toLowerCase().split('/').at(-1) ?? ''
+  return /^gpt-5(?:[.\-]|$)/.test(normalized)
 }

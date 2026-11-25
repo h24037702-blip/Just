@@ -9,6 +9,18 @@
 
 const MAX_RAW_BYTES = 10 * 1024 * 1024
 
+const readConfig = (env) => {
+  const rawUrl = String(env.MAIL_INGEST_URL || '').trim()
+  const secret = String(env.MAIL_INGEST_SECRET || '').trim()
+  if (!rawUrl || !secret) throw new Error('MAIL_INGEST_URL / MAIL_INGEST_SECRET is not configured')
+  let url
+  try { url = new URL(rawUrl) } catch { throw new Error('MAIL_INGEST_URL is invalid') }
+  if (url.protocol !== 'https:' || url.username || url.password) {
+    throw new Error('MAIL_INGEST_URL must be a credential-free HTTPS URL')
+  }
+  return { url: url.toString(), secret }
+}
+
 export default {
   async email(message, env) {
     if (message.rawSize > MAX_RAW_BYTES) {
@@ -17,15 +29,17 @@ export default {
     }
 
     const raw = await new Response(message.raw).arrayBuffer()
-    const response = await fetch(env.MAIL_INGEST_URL, {
+    const config = readConfig(env)
+    const response = await fetch(config.url, {
       method: 'POST',
       headers: {
         'content-type': 'message/rfc822',
-        'x-mail-ingest-secret': env.MAIL_INGEST_SECRET,
+        'x-mail-ingest-secret': config.secret,
         'x-mail-envelope-from': message.from,
         'x-mail-envelope-to': message.to,
       },
       body: raw,
+      redirect: 'error',
     })
 
     // 名单外、太大、解析不了：退信。其余失败抛错，让 Cloudflare 按临时失败处理。

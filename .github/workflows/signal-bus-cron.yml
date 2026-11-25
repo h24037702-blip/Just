@@ -7,15 +7,18 @@ on:
 
 jobs:
   trigger-signal-bus-consumer:
-    # 只在原仓库运行；Fork / 模板仓库请把下面的 URL 换成自己的项目后删掉这一行（见 docs/FORK.md）
-    if: github.repository == 'chuan-101/Hamster-Nest'
     runs-on: ubuntu-latest
     steps:
       - name: Trigger signal-bus-consumer Edge Function
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SIGNAL_BUS_SECRET: ${{ secrets.SIGNAL_BUS_SECRET }}
         run: |
+          test -n "$SUPABASE_URL" || { echo 'VITE_SUPABASE_URL secret is required'; exit 1; }
+          test -n "$SIGNAL_BUS_SECRET" || { echo 'SIGNAL_BUS_SECRET secret is required'; exit 1; }
           curl --fail --show-error --silent \
             --request POST \
-            --url 'https://crfhiumxzmaszkapanrb.supabase.co/functions/v1/signal-bus-consumer' \
-            --header 'x-signal-bus-secret: ${{ secrets.SIGNAL_BUS_SECRET }}' \
+            --url "${SUPABASE_URL%/}/functions/v1/signal-bus-consumer" \
+            --header "x-signal-bus-secret: $SIGNAL_BUS_SECRET" \
             --header 'Content-Type: application/json' \
             --data '{"limit":20}'

@@ -1,4 +1,5 @@
 import { supabase } from '../supabase/client'
+import type { Database, Json } from '../supabase/database.types'
 
 export type LlmProvider = {
   id: string
@@ -11,6 +12,78 @@ export type LlmProvider = {
   priority: number
 }
 
+export type ModelCapabilities = Record<string, boolean>
+
+
+const BUILTIN_PROVIDER_SECRET_NAMES = new Set([
+  'OPENROUTER_API_KEY',
+  'AIHUBMIX_API_KEY',
+  'OPENAI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'GEMINI_API_KEY',
+  'GOOGLE_API_KEY',
+  'DEEPSEEK_API_KEY',
+  'GROQ_API_KEY',
+  'MISTRAL_API_KEY',
+  'TOGETHER_API_KEY',
+  'XAI_API_KEY',
+  'COHERE_API_KEY',
+  'PERPLEXITY_API_KEY',
+  'MOONSHOT_API_KEY',
+  'QWEN_API_KEY',
+])
+
+export const isValidProviderSecretName = (value: string): boolean => {
+  const name = value.trim()
+  return BUILTIN_PROVIDER_SECRET_NAMES.has(name) || /^VEYR_PROVIDER_[A-Z0-9_]+_API_KEY$/.test(name)
+}
+
+export const isValidProviderBaseUrl = (value: string): boolean => {
+  try {
+    const url = new URL(value.trim())
+    if (url.protocol !== 'https:' || url.username || url.password) return false
+    const host = url.hostname.toLowerCase().replace(/\.$/, '')
+    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return false
+    if (/^(?:0|10|127)\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) return false
+    const private172 = host.match(/^172\.(\d{1,3})\./)
+    if (private172 && Number(private172[1]) >= 16 && Number(private172[1]) <= 31) return false
+    if (host === '::1' || host.startsWith('fc') || host.startsWith('fd') || /^fe[89ab]/.test(host)) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+const BUILTIN_PROVIDER_SECRET_HOSTS: Record<string, string[]> = {
+  OPENROUTER_API_KEY: ['openrouter.ai'],
+  AIHUBMIX_API_KEY: ['aihubmix.com'],
+  OPENAI_API_KEY: ['api.openai.com'],
+  ANTHROPIC_API_KEY: ['api.anthropic.com'],
+  GEMINI_API_KEY: ['googleapis.com'],
+  GOOGLE_API_KEY: ['googleapis.com'],
+  DEEPSEEK_API_KEY: ['api.deepseek.com'],
+  GROQ_API_KEY: ['api.groq.com'],
+  MISTRAL_API_KEY: ['api.mistral.ai'],
+  TOGETHER_API_KEY: ['api.together.xyz'],
+  XAI_API_KEY: ['api.x.ai'],
+  COHERE_API_KEY: ['api.cohere.ai'],
+  PERPLEXITY_API_KEY: ['api.perplexity.ai'],
+  MOONSHOT_API_KEY: ['api.moonshot.cn', 'api.moonshot.ai'],
+  QWEN_API_KEY: ['dashscope.aliyuncs.com'],
+}
+
+export const isValidProviderCredentialBinding = (baseUrl: string, secretName: string): boolean => {
+  if (!isValidProviderBaseUrl(baseUrl) || !isValidProviderSecretName(secretName)) return false
+  const allowedHosts = BUILTIN_PROVIDER_SECRET_HOSTS[secretName.trim()]
+  if (!allowedHosts) return true
+  try {
+    const host = new URL(baseUrl.trim()).hostname.toLowerCase().replace(/\.$/, '')
+    return allowedHosts.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))
+  } catch {
+    return false
+  }
+}
+
 export type EnabledModelRecord = {
   id: string
   userId: string
@@ -19,6 +92,19 @@ export type EnabledModelRecord = {
   displayName: string
   isDefault: boolean
   providerDisplayName: string
+  capabilities: ModelCapabilities
+  contextLength: number | null
+  metadata: Json
+}
+
+const normalizeCapabilities = (value: unknown): ModelCapabilities => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { text: true }
+  const result: ModelCapabilities = {}
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof raw === 'boolean') result[key] = raw
+  }
+  if (!('text' in result)) result.text = true
+  return result
 }
 
 const mapProvider = (row: Record<string, unknown>): LlmProvider => ({
@@ -49,54 +135,46 @@ export const createLlmProvider = async (
   payload: { name: string; displayName: string; baseUrl: string; secretName: string },
 ): Promise<LlmProvider> => {
   if (!supabase) throw new Error('Supabase client unavailable')
-  const { data, error } = await supabase
-    .from('llm_providers')
-    .insert({
-      user_id: userId,
-      name: payload.name,
-      display_name: payload.displayName,
-      base_url: payload.baseUrl,
-      secret_name: payload.secretName,
-      active: false,
-      priority: 1000,
-    })
-    .select('id,user_id,name,display_name,base_url,secret_name,active,priority')
-    .single()
+  if (!isValidProviderBaseUrl(payload.baseUrl)) {
+    throw new Error('Provider base_url 必须是公开可访问的 HTTPS 地址。')
+  }
+  if (!isValidProviderSecretName(payload.secretName)) {
+    throw new Error('Provider secret_name 不在允许范围内。')
+  }
+  if (!isValidProviderCredentialBinding(payload.baseUrl, payload.secretName)) {
+    throw new Error('内置 Provider Secret 只能发送到对应官方域名；自定义网关请使用 VEYR_PROVIDER_*_API_KEY。')
+  }
+  const { data: providerId, error } = await supabase.rpc('veyr_create_provider', {
+    p_name: payload.name.trim(),
+    p_display_name: payload.displayName.trim(),
+    p_base_url: payload.baseUrl.trim(),
+    p_secret_name: payload.secretName.trim(),
+  })
   if (error) throw error
-  return mapProvider(data as Record<string, unknown>)
+  const providers = await fetchLlmProviders(userId)
+  const created = providers.find((provider) => provider.id === providerId)
+  if (!created) throw new Error('Provider create state did not persist')
+  return created
 }
 
 export const setActiveProvider = async (userId: string, providerId: string) => {
   if (!supabase) throw new Error('Supabase client unavailable')
-  const { error: disableError } = await supabase
-    .from('llm_providers')
-    .update({ active: false })
-    .eq('user_id', userId)
-  if (disableError) throw disableError
-
-  const { error: enableError } = await supabase
-    .from('llm_providers')
-    .update({ active: true })
-    .eq('user_id', userId)
-    .eq('id', providerId)
-  if (enableError) throw enableError
+  const { error } = await supabase.rpc('veyr_set_active_provider', { p_provider_id: providerId })
+  if (error) throw error
+  const active = await fetchLlmProviders(userId)
+  if (!active.some((provider) => provider.id === providerId && provider.active)) {
+    throw new Error('Provider active state did not persist')
+  }
 }
 
 export const deleteProviderAndModels = async (userId: string, providerId: string) => {
   if (!supabase) throw new Error('Supabase client unavailable')
-  const { error: modelError } = await supabase
-    .from('enabled_models')
-    .delete()
-    .eq('user_id', userId)
-    .eq('provider_id', providerId)
-  if (modelError) throw modelError
-
-  const { error: providerError } = await supabase
-    .from('llm_providers')
-    .delete()
-    .eq('user_id', userId)
-    .eq('id', providerId)
-  if (providerError) throw providerError
+  const { error } = await supabase.rpc('veyr_delete_provider', { p_provider_id: providerId })
+  if (error) throw error
+  const remaining = await fetchLlmProviders(userId)
+  if (remaining.some((provider) => provider.id === providerId)) {
+    throw new Error('Provider delete state did not persist')
+  }
 }
 
 export const fetchEnabledModelsWithProviders = async (userId: string): Promise<EnabledModelRecord[]> => {
@@ -110,7 +188,7 @@ export const fetchEnabledModelsWithProviders = async (userId: string): Promise<E
 
   const { data, error } = await supabase
     .from('enabled_models')
-    .select('id,user_id,provider_id,model_id,display_name,is_default')
+    .select('id,user_id,provider_id,model_id,display_name,is_default,capabilities,context_length,metadata')
     .eq('user_id', userId)
     .order('enabled_at', { ascending: true })
   if (error) throw error
@@ -123,6 +201,9 @@ export const fetchEnabledModelsWithProviders = async (userId: string): Promise<E
     displayName: String(row.display_name ?? row.model_id ?? ''),
     isDefault: Boolean(row.is_default),
     providerDisplayName: providerMap.get(String(row.provider_id ?? '')) ?? 'Unknown Provider',
+    capabilities: normalizeCapabilities(row.capabilities),
+    contextLength: typeof row.context_length === 'number' ? row.context_length : null,
+    metadata: (row.metadata ?? {}) as Json,
   }))
 }
 
@@ -140,7 +221,7 @@ export const fetchActiveProviderModelConfig = async (userId: string): Promise<{
   defaultModelId: string | null
 }> => {
   const providers = await fetchLlmProviders(userId)
-  const activeProvider = providers.find((item) => item.active) ?? providers[0] ?? null
+  const activeProvider = providers.find((item) => item.active) ?? null
   if (!activeProvider) {
     return { providerId: null, enabledModelIds: [], defaultModelId: null }
   }
@@ -171,6 +252,28 @@ export const enableModelForProvider = async (
   if (error) throw error
 }
 
+export const updateModelMetadataForProvider = async (
+  userId: string,
+  providerId: string,
+  modelId: string,
+  payload: { capabilities?: ModelCapabilities; contextLength?: number | null; metadata?: Json },
+) => {
+  if (!supabase) throw new Error('Supabase client unavailable')
+  const update: Database['public']['Tables']['enabled_models']['Update'] = {}
+  if (payload.capabilities) update.capabilities = payload.capabilities
+  if ('contextLength' in payload) update.context_length = payload.contextLength ?? null
+  if ('metadata' in payload) update.metadata = payload.metadata ?? {}
+  if (Object.keys(update).length === 0) return
+
+  const { error } = await supabase
+    .from('enabled_models')
+    .update(update)
+    .eq('user_id', userId)
+    .eq('provider_id', providerId)
+    .eq('model_id', modelId)
+  if (error) throw error
+}
+
 export const disableModelForProvider = async (userId: string, providerId: string, modelId: string) => {
   if (!supabase) throw new Error('Supabase client unavailable')
   const { error } = await supabase
@@ -184,18 +287,13 @@ export const disableModelForProvider = async (userId: string, providerId: string
 
 export const setDefaultModelForProvider = async (userId: string, providerId: string, modelId: string) => {
   if (!supabase) throw new Error('Supabase client unavailable')
-  const { error: clearError } = await supabase
-    .from('enabled_models')
-    .update({ is_default: false })
-    .eq('user_id', userId)
-    .eq('provider_id', providerId)
-  if (clearError) throw clearError
-
-  const { error } = await supabase
-    .from('enabled_models')
-    .update({ is_default: true })
-    .eq('user_id', userId)
-    .eq('provider_id', providerId)
-    .eq('model_id', modelId)
+  const { error } = await supabase.rpc('veyr_set_default_model', {
+    p_provider_id: providerId,
+    p_model_id: modelId,
+  })
   if (error) throw error
+  const rows = await fetchEnabledModelsForProvider(userId, providerId)
+  if (!rows.some((row) => row.modelId === modelId && row.isDefault)) {
+    throw new Error('Default model state did not persist')
+  }
 }

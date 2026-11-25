@@ -1,0 +1,352 @@
+export type ProviderProtocol = 'chat-completions' | 'responses'
+
+export type ProviderEndpoint = {
+  protocol: ProviderProtocol
+  url: string
+}
+
+const normalizeBaseUrl = (value: string) => value.trim().replace(/\/+$/, '')
+
+
+export const getProviderApiRoot = (baseUrl: string) => {
+  const normalized = normalizeBaseUrl(baseUrl)
+  return normalized
+    .replace(/\/chat\/completions$/i, '')
+    .replace(/\/responses$/i, '')
+}
+
+const providerPrefersResponses = (providerName: string) => {
+  const name = providerName.trim().toLowerCase()
+  return name.includes('responses') || name.includes('codex')
+}
+
+export const buildProviderEndpoints = (baseUrl: string, providerName = ''): ProviderEndpoint[] => {
+  const normalized = normalizeBaseUrl(baseUrl)
+  if (/\/responses$/i.test(normalized)) {
+    return [{ protocol: 'responses', url: normalized }]
+  }
+  if (/\/chat\/completions$/i.test(normalized)) {
+    return [{ protocol: 'chat-completions', url: normalized }]
+  }
+
+  const chat = { protocol: 'chat-completions' as const, url: `${normalized}/chat/completions` }
+  const responses = { protocol: 'responses' as const, url: `${normalized}/responses` }
+  return providerPrefersResponses(providerName) ? [responses, chat] : [chat, responses]
+}
+
+export const shouldFallbackProtocol = (status: number, body: string) => {
+  if ([404, 405, 415, 501].includes(status)) return true
+  if (status !== 400 && status !== 422) return false
+  const text = body.toLowerCase()
+  return [
+    'unsupported endpoint',
+    'unsupported api',
+    'unknown endpoint',
+    'not found',
+    'chat/completions',
+    '/responses',
+    'responses api',
+  ].some((needle) => text.includes(needle))
+}
+
+type ChatLikeMessage = {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string
+  tool_calls?: unknown
+  tool_call_id?: string
+}
+
+type ChatTool = {
+  type?: string
+  function?: {
+    name?: string
+    description?: string
+    parameters?: unknown
+    strict?: boolean
+  }
+  [key: string]: unknown
+}
+
+export const buildResponsesInput = (messages: ChatLikeMessage[]): unknown[] => {
+  const input: unknown[] = []
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      if (message.tool_call_id) {
+        input.push({
+          type: 'function_call_output',
+          call_id: message.tool_call_id,
+          output: message.content,
+        })
+      }
+      continue
+    }
+
+    if (message.content) {
+      input.push({ role: message.role, content: message.content })
+    }
+
+    if (message.role === 'assistant' && Array.isArray(message.tool_calls)) {
+      for (const raw of message.tool_calls) {
+        if (!raw || typeof raw !== 'object') continue
+        const toolCall = raw as Record<string, unknown>
+        const fn = toolCall.function && typeof toolCall.function === 'object'
+          ? toolCall.function as Record<string, unknown>
+          : {}
+        const name = typeof fn.name === 'string' ? fn.name : ''
+        if (!name) continue
+        input.push({
+          type: 'function_call',
+          call_id: typeof toolCall.id === 'string' ? toolCall.id : undefined,
+          name,
+          arguments: typeof fn.arguments === 'string' ? fn.arguments : '',
+        })
+      }
+    }
+  }
+  return input
+}
+
+export const convertToolsForResponses = (tools: unknown[] | undefined): unknown[] | undefined => {
+  if (!tools) return undefined
+  return tools.map((raw) => {
+    if (!raw || typeof raw !== 'object') return raw
+    const tool = raw as ChatTool
+    if (tool.type !== 'function' || !tool.function) return tool
+    return {
+      type: 'function',
+      name: tool.function.name,
+      description: tool.function.description,
+      parameters: tool.function.parameters,
+      ...(tool.function.strict !== undefined ? { strict: tool.function.strict } : {}),
+    }
+  })
+}
+
+export const convertToolChoiceForResponses = (toolChoice: unknown): unknown => {
+  if (!toolChoice || typeof toolChoice !== 'object' || Array.isArray(toolChoice)) return toolChoice
+  const row = toolChoice as Record<string, unknown>
+  if (row.type !== 'function' || !row.function || typeof row.function !== 'object') return toolChoice
+  const fn = row.function as Record<string, unknown>
+  return typeof fn.name === 'string' ? { type: 'function', name: fn.name } : toolChoice
+}
+
+const flattenContentText = (value: unknown): string => {
+  if (typeof value === 'string') return value
+  if (!Array.isArray(value)) return ''
+  return value.map((part) => {
+    if (typeof part === 'string') return part
+    if (!part || typeof part !== 'object') return ''
+    const row = part as Record<string, unknown>
+    if (typeof row.text === 'string') return row.text
+    if (typeof row.content === 'string') return row.content
+    return ''
+  }).filter(Boolean).join('')
+}
+
+export const extractResponsesText = (payload: Record<string, unknown>): string => {
+  if (typeof payload.output_text === 'string' && payload.output_text.trim()) {
+    return payload.output_text.trim()
+  }
+  const output = Array.isArray(payload.output) ? payload.output : []
+  const parts: string[] = []
+  for (const raw of output) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as Record<string, unknown>
+    if (item.type === 'message' && Array.isArray(item.content)) {
+      for (const rawPart of item.content) {
+        if (!rawPart || typeof rawPart !== 'object') continue
+        const part = rawPart as Record<string, unknown>
+        if ((part.type === 'output_text' || part.type === 'text') && typeof part.text === 'string') {
+          parts.push(part.text)
+        }
+      }
+    } else if ((item.type === 'output_text' || item.type === 'text') && typeof item.text === 'string') {
+      parts.push(item.text)
+    }
+  }
+  if (parts.length > 0) return parts.join('').trim()
+  return flattenContentText(payload.output).trim()
+}
+
+export const responsesToChatCompletion = (
+  payload: Record<string, unknown>,
+  fallbackModel: string,
+): Record<string, unknown> => {
+  const output = Array.isArray(payload.output) ? payload.output : []
+  const toolCalls: Array<Record<string, unknown>> = []
+  for (const raw of output) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as Record<string, unknown>
+    if (item.type !== 'function_call') continue
+    const name = typeof item.name === 'string' ? item.name : ''
+    if (!name) continue
+    toolCalls.push({
+      id: typeof item.call_id === 'string'
+        ? item.call_id
+        : typeof item.id === 'string' ? item.id : `call_${toolCalls.length}`,
+      type: 'function',
+      function: {
+        name,
+        arguments: typeof item.arguments === 'string' ? item.arguments : '',
+      },
+    })
+  }
+  const content = extractResponsesText(payload)
+  const usage = payload.usage && typeof payload.usage === 'object'
+    ? payload.usage as Record<string, unknown>
+    : undefined
+  return {
+    id: typeof payload.id === 'string' ? payload.id : `resp_${Date.now()}`,
+    object: 'chat.completion',
+    created: Math.floor(Date.now() / 1000),
+    model: typeof payload.model === 'string' ? payload.model : fallbackModel,
+    choices: [{
+      index: 0,
+      message: {
+        role: 'assistant',
+        content,
+        ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+      },
+      finish_reason: toolCalls.length > 0 && !content ? 'tool_calls' : 'stop',
+    }],
+    ...(usage ? { usage } : {}),
+  }
+}
+
+const encodeSseData = (payload: Record<string, unknown>) =>
+  `data: ${JSON.stringify(payload)}\n\n`
+
+export const transformResponsesSseToChat = (
+  upstream: ReadableStream<Uint8Array>,
+  fallbackModel: string,
+): ReadableStream<Uint8Array> => {
+  const reader = upstream.getReader()
+  const decoder = new TextDecoder()
+  const encoder = new TextEncoder()
+  let buffer = ''
+  let toolCounter = 0
+  const toolIndexByOutput = new Map<number, number>()
+  let doneSent = false
+
+  const transformEvent = (block: string): string => {
+    const lines = block.split(/\r?\n/)
+    const eventLine = lines.find((line) => line.startsWith('event:'))
+    const dataLines = lines
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.replace(/^data:\s*/, ''))
+    if (dataLines.length === 0) return ''
+    const raw = dataLines.join('\n')
+    if (raw === '[DONE]') {
+      doneSent = true
+      return 'data: [DONE]\n\n'
+    }
+
+    let data: Record<string, unknown>
+    try {
+      data = JSON.parse(raw) as Record<string, unknown>
+    } catch {
+      return ''
+    }
+    const type = typeof data.type === 'string'
+      ? data.type
+      : eventLine?.replace(/^event:\s*/, '').trim() ?? ''
+    const model = typeof data.model === 'string' ? data.model : fallbackModel
+    const base = {
+      id: typeof data.response_id === 'string' ? data.response_id : 'responses-stream',
+      object: 'chat.completion.chunk',
+      created: Math.floor(Date.now() / 1000),
+      model,
+    }
+
+    if (type === 'response.output_text.delta' && typeof data.delta === 'string') {
+      return encodeSseData({ ...base, choices: [{ index: 0, delta: { content: data.delta }, finish_reason: null }] })
+    }
+    if ((type === 'response.reasoning_text.delta' || type === 'response.reasoning_summary_text.delta')
+      && typeof data.delta === 'string') {
+      return encodeSseData({ ...base, choices: [{ index: 0, delta: { reasoning: data.delta }, finish_reason: null }] })
+    }
+    if (type === 'response.output_item.added' && data.item && typeof data.item === 'object') {
+      const item = data.item as Record<string, unknown>
+      if (item.type === 'function_call') {
+        const outputIndex = typeof data.output_index === 'number' ? data.output_index : toolCounter
+        const index = toolCounter++
+        toolIndexByOutput.set(outputIndex, index)
+        return encodeSseData({
+          ...base,
+          choices: [{
+            index: 0,
+            delta: {
+              tool_calls: [{
+                index,
+                id: typeof item.call_id === 'string' ? item.call_id : typeof item.id === 'string' ? item.id : `call_${index}`,
+                type: 'function',
+                function: { name: typeof item.name === 'string' ? item.name : '', arguments: '' },
+              }],
+            },
+            finish_reason: null,
+          }],
+        })
+      }
+    }
+    if (type === 'response.function_call_arguments.delta' && typeof data.delta === 'string') {
+      const outputIndex = typeof data.output_index === 'number' ? data.output_index : 0
+      const index = toolIndexByOutput.get(outputIndex) ?? outputIndex
+      return encodeSseData({
+        ...base,
+        choices: [{ index: 0, delta: { tool_calls: [{ index, function: { arguments: data.delta } }] }, finish_reason: null }],
+      })
+    }
+    if (type === 'response.completed' || type === 'response.done') {
+      doneSent = true
+      return `${encodeSseData({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}data: [DONE]\n\n`
+    }
+    if (type === 'response.failed' || type === 'error') {
+      const error = data.error && typeof data.error === 'object'
+        ? data.error as Record<string, unknown>
+        : data
+      const message = typeof error.message === 'string' ? error.message : 'Responses API 请求失败'
+      return encodeSseData({ error: message })
+    }
+    return ''
+  }
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        while (true) {
+          const separator = buffer.search(/\r?\n\r?\n/)
+          if (separator >= 0) {
+            const match = buffer.slice(separator).match(/^\r?\n\r?\n/)
+            const separatorLength = match?.[0].length ?? 2
+            const block = buffer.slice(0, separator)
+            buffer = buffer.slice(separator + separatorLength)
+            const transformed = transformEvent(block)
+            if (transformed) {
+              controller.enqueue(encoder.encode(transformed))
+              return
+            }
+            continue
+          }
+
+          const { value, done } = await reader.read()
+          if (done) {
+            buffer += decoder.decode()
+            if (buffer.trim()) {
+              const transformed = transformEvent(buffer.trim())
+              if (transformed) controller.enqueue(encoder.encode(transformed))
+            }
+            if (!doneSent) controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+            controller.close()
+            return
+          }
+          buffer += decoder.decode(value, { stream: true })
+        }
+      } catch (error) {
+        controller.error(error)
+      }
+    },
+    cancel() {
+      void reader.cancel()
+    },
+  })
+}

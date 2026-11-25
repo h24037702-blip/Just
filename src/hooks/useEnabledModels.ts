@@ -23,7 +23,7 @@ export const useEnabledModels = (user: User | null) => {
     const load = async () => {
       try {
         const providers = await fetchLlmProviders(user.id)
-        const activeProvider = providers.find((item) => item.active) ?? providers[0] ?? null
+        const activeProvider = providers.find((item) => item.active) ?? null
         if (!activeProvider) {
           if (!active) return
           setEnabledModelIds([])

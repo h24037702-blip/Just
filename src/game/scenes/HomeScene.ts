@@ -64,22 +64,46 @@ export class HomeScene extends Phaser.Scene {
     })
   }
 
+  /**
+   * Keep Veyr and Voss readable on narrow phones and after viewport resize.
+   * Both source sprites are 64px and normally render at 2x, so a minimum
+   * 72px half-spacing leaves ~16px between their 128px display bounds.
+   */
+  private layoutCharacters() {
+    if (!this.playerSprite || !this.syzygySprite) {
+      return
+    }
+
+    const { width, height } = this.scale
+    const centerX = Math.round(width * 0.5)
+    const baseY = Math.round(height * 0.72)
+    const desiredSpacing = Math.min(220, width * 0.18)
+    const minimumSpacing = 72
+    const edgeSafeMaximum = Math.max(minimumSpacing, centerX - 64 - 8)
+    const spacing = Math.round(Math.min(edgeSafeMaximum, Math.max(minimumSpacing, desiredSpacing)))
+
+    this.playerSprite.setPosition(centerX - spacing, baseY)
+    this.syzygySprite.setPosition(centerX + spacing, baseY)
+
+    this.emitSyzygyPosition()
+    this.emitPlayerPosition()
+  }
+
   create() {
     const { width, height } = this.scale
 
     this.add.tileSprite(0, 0, width, height, FLOOR_KEY).setOrigin(0, 0)
 
-    const baseY = Math.round(height * 0.72)
-    const spacing = Math.round(Math.min(220, width * 0.18))
     const centerX = Math.round(width * 0.5)
+    const baseY = Math.round(height * 0.72)
 
     this.playerSprite = this.add
-      .image(centerX - spacing, baseY, CHUAN_KEY)
+      .image(centerX, baseY, CHUAN_KEY)
       .setOrigin(0.5, 1)
       .setScale(2)
 
     this.syzygySprite = this.add
-      .image(centerX + spacing, baseY, SYZYGY_KEY)
+      .image(centerX, baseY, SYZYGY_KEY)
       .setOrigin(0.5, 1)
       .setScale(2)
 
@@ -101,11 +125,9 @@ export class HomeScene extends Phaser.Scene {
       })
     })
 
-    this.emitSyzygyPosition()
-    this.emitPlayerPosition()
+    this.layoutCharacters()
     this.scale.on('resize', () => {
-      this.emitSyzygyPosition()
-      this.emitPlayerPosition()
+      this.layoutCharacters()
     })
   }
 }

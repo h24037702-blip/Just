@@ -4,10 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const projectRef = 'crfhiumxzmaszkapanrb'
+const projectRef = process.env.SUPABASE_PROJECT_REF?.trim() ?? ''
 const targetPath = fileURLToPath(new URL('../src/supabase/database.types.ts', import.meta.url))
 const checkOnly = process.argv.includes('--check')
 const accessToken = process.env.SUPABASE_ACCESS_TOKEN
+
+if (!projectRef) {
+  console.error('SUPABASE_PROJECT_REF is required. Use your own Supabase project ref.')
+  process.exit(1)
+}
 
 if (!accessToken) {
   console.error(

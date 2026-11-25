@@ -229,3 +229,9 @@
   color: #9f8f97;
   margin: 0;
 }
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}

@@ -45,6 +45,7 @@ async function proxyMcpCall(
   const initRes = await fetch(endpoint, {
     method: 'POST',
     headers,
+    redirect: 'error',
     body: JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
@@ -65,11 +66,13 @@ async function proxyMcpCall(
   await fetch(endpoint, {
     method: 'POST',
     headers: sessionHeaders,
+    redirect: 'error',
     body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
   })
   const callRes = await fetch(endpoint, {
     method: 'POST',
     headers: sessionHeaders,
+    redirect: 'error',
     body: JSON.stringify({ jsonrpc: '2.0', id: 2, method, params }),
   })
   if (!callRes.ok) throw new Error(`${serviceName} call failed (${callRes.status}): ${await callRes.text()}`)
@@ -146,9 +149,10 @@ serveMcp('hamster-life-mcp', (server) => {
       const voiceId = Deno.env.get('ELEVENLABS_VOICE_ID')
       if (!apiKey || !voiceId) return { content: [{ type: 'text' as const, text: 'Error: ElevenLabs credentials not configured' }] }
       if (text.length > 2000) return { content: [{ type: 'text' as const, text: 'Error: Text exceeds 2000 character limit' }] }
-      const ttsRes = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+      const ttsRes = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
         method: 'POST',
         headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+        redirect: 'error',
         body: JSON.stringify({
           text,
           model_id: TTS_DEFAULTS.model_id,

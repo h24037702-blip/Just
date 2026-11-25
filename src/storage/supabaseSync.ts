@@ -92,6 +92,10 @@ type SessionRow = {
   override_reasoning: boolean | null
   is_archived: boolean | null
   archived_at: string | null
+  import_source: string | null
+  external_conversation_id: string | null
+  current_message_id: string | null
+  root_message_id: string | null
 }
 
 type MessageRow = {
@@ -104,6 +108,10 @@ type MessageRow = {
   client_id: string | null
   client_created_at: string | null
   meta: Json | null
+  parent_message_id: string | null
+  branch_position: number | null
+  import_source: string | null
+  external_message_id: string | null
 }
 
 
@@ -900,6 +908,10 @@ const mapSessionRow = (row: SessionRow): ChatSession => ({
   overrideReasoning: row.override_reasoning ?? null,
   isArchived: row.is_archived ?? false,
   archivedAt: row.archived_at ?? null,
+  importSource: row.import_source ?? null,
+  externalConversationId: row.external_conversation_id ?? null,
+  currentMessageId: row.current_message_id ?? null,
+  rootMessageId: row.root_message_id ?? null,
 })
 
 const mapLetterRow = (row: LetterRow): LetterEntry => ({
@@ -928,6 +940,10 @@ const mapMessageRow = (row: MessageRow): ChatMessage => ({
     row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta)
       ? (row.meta as ChatMessage['meta'])
       : undefined,
+  parentMessageId: row.parent_message_id ?? null,
+  branchPosition: row.branch_position ?? null,
+  importSource: row.import_source ?? null,
+  externalMessageId: row.external_message_id ?? null,
   pending: false,
 })
 
@@ -1114,13 +1130,74 @@ export const fetchRemoteSessions = async (userId: string): Promise<ChatSession[]
   }
   const { data, error } = await supabase
     .from('sessions')
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
     .eq('user_id', userId)
     .order('created_at', { ascending: true })
   if (error) {
     throw error
   }
   return (data ?? []).map(mapSessionRow)
+}
+
+export type RemoteMessagePage = {
+  messages: ChatMessage[]
+  hasMore: boolean
+  oldestCreatedAt: string | null
+}
+
+export const fetchRemoteMessagesPage = async (
+  userId: string,
+  sessionId: string,
+  options?: { limit?: number; beforeCreatedAt?: string | null },
+): Promise<RemoteMessagePage> => {
+  if (!supabase) {
+    return { messages: [], hasMore: false, oldestCreatedAt: null }
+  }
+  const limit = Math.min(Math.max(options?.limit ?? 100, 1), 200)
+  let query = supabase
+    .from('messages')
+    .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta,parent_message_id,branch_position,import_source,external_message_id')
+    .eq('user_id', userId)
+    .eq('session_id', sessionId)
+    .order('created_at', { ascending: false })
+    .limit(limit + 1)
+
+  if (options?.beforeCreatedAt) {
+    query = query.lt('created_at', options.beforeCreatedAt)
+  }
+
+  const { data, error } = await query
+  if (error) {
+    throw error
+  }
+  const rows = data ?? []
+  const hasMore = rows.length > limit
+  const pageRows = rows.slice(0, limit).reverse()
+  const messages = pageRows.map(mapMessageRow)
+  return {
+    messages,
+    hasMore,
+    oldestCreatedAt: messages[0]?.createdAt ?? null,
+  }
+}
+
+export const fetchRemoteMessageCounts = async (): Promise<Record<string, number>> => {
+  if (!supabase) {
+    return {}
+  }
+  const { data, error } = await (supabase as any).rpc('veyr_chat_message_counts')
+  if (error) {
+    // Keep older deployments usable before the additive migration is applied.
+    console.warn('无法读取远端会话消息计数', error)
+    return {}
+  }
+  const counts: Record<string, number> = {}
+  for (const row of (data ?? []) as Array<{ session_id?: string; message_count?: number | string }>) {
+    if (!row.session_id) continue
+    const value = Number(row.message_count ?? 0)
+    counts[row.session_id] = Number.isFinite(value) ? value : 0
+  }
+  return counts
 }
 
 export const fetchRemoteMessages = async (
@@ -1132,7 +1209,7 @@ export const fetchRemoteMessages = async (
   }
   let query = supabase
     .from('messages')
-    .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta')
+    .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta,parent_message_id,branch_position,import_source,external_message_id')
     .eq('user_id', userId)
 
   if (sessionId) {
@@ -1159,7 +1236,7 @@ export const createRemoteSession = async (
       user_id: userId,
       title,
     })
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
     .single()
   if (error || !data) {
     throw error ?? new Error('创建会话失败')
@@ -1627,7 +1704,7 @@ export const renameRemoteSession = async (
     .from('sessions')
     .update({ title })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话失败')
@@ -1646,7 +1723,7 @@ export const updateRemoteSessionOverride = async (
     .from('sessions')
     .update({ override_model: overrideModel })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话模型失败')
@@ -1665,7 +1742,7 @@ export const updateRemoteSessionReasoningOverride = async (
     .from('sessions')
     .update({ override_reasoning: overrideReasoning })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话思考链失败')
@@ -1690,7 +1767,7 @@ export const updateRemoteSessionArchiveState = async (
     .update(updates)
     .eq('id', sessionId)
     .eq('user_id', userId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话抽屉状态失败')
@@ -1726,46 +1803,148 @@ export const addRemoteMessage = async (
   clientId: string,
   clientCreatedAt: string,
   meta?: ChatMessage['meta'],
+  options?: {
+    parentMessageId?: string | null
+    useCurrentParent?: boolean
+  },
 ): Promise<{ message: ChatMessage; updatedAt: string }> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
   }
-  const safeMeta = meta ?? {}
-  const { data, error } = await supabase
-    .from('messages')
-    .insert({
-      session_id: sessionId,
-      user_id: userId,
-      role,
-      content,
-      client_id: clientId,
-      client_created_at: clientCreatedAt,
-      meta: safeMeta,
-    })
-    .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta')
-    .single()
-  if (error || !data) {
-    throw error ?? new Error('发送消息失败')
+  const { data: authData } = await supabase.auth.getUser()
+  if (!authData.user || authData.user.id !== userId) {
+    throw new Error('登录用户与消息用户不一致')
   }
-  const { data: sessionData, error: sessionError } = await supabase
-    .from('sessions')
-    .select('updated_at')
-    .eq('id', sessionId)
-    .single()
-  if (sessionError || !sessionData) {
-    throw sessionError ?? new Error('刷新会话时间失败')
+  const { data, error } = await (supabase as any).rpc('veyr_append_chat_message', {
+    p_session_id: sessionId,
+    p_role: role,
+    p_content: content,
+    p_client_id: clientId,
+    p_client_created_at: clientCreatedAt,
+    p_meta: meta ?? {},
+    p_parent_message_id: options?.parentMessageId ?? null,
+    p_use_current_parent: options?.useCurrentParent ?? options?.parentMessageId === undefined,
+  })
+  if (error) {
+    throw error
   }
-  const message = mapMessageRow(data as MessageRow)
-  return { message, updatedAt: (sessionData as Pick<SessionRow, 'updated_at'>).updated_at }
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) {
+    throw new Error('发送消息失败')
+  }
+  const message = mapMessageRow(row as MessageRow)
+  return { message, updatedAt: String(row.updated_at ?? message.createdAt) }
 }
 
-export const deleteRemoteMessage = async (messageId: string) => {
+export type RemoteBranchPage = {
+  messages: ChatMessage[]
+  hasMore: boolean
+  olderTipMessageId: string | null
+}
+
+export const fetchRemoteBranchSegment = async (
+  sessionId: string,
+  tipMessageId: string,
+  limit = 100,
+): Promise<RemoteBranchPage> => {
+  if (!supabase) {
+    return { messages: [], hasMore: false, olderTipMessageId: null }
+  }
+  const boundedLimit = Math.min(Math.max(limit, 1), 200)
+  const { data, error } = await (supabase as any).rpc('veyr_chat_branch_segment', {
+    p_session_id: sessionId,
+    p_tip_message_id: tipMessageId,
+    p_limit: boundedLimit,
+  })
+  if (error) throw error
+  const rows = (data ?? []) as MessageRow[]
+  const messages = rows.map(mapMessageRow)
+  const olderTipMessageId = messages[0]?.parentMessageId ?? null
+  return { messages, hasMore: Boolean(olderTipMessageId), olderTipMessageId }
+}
+
+export type ChatBranchSibling = {
+  id: string
+  sessionId: string
+  role: ChatMessage['role']
+  content: string
+  createdAt: string
+  parentMessageId: string | null
+  branchPosition: number | null
+  isCurrent: boolean
+}
+
+export const fetchRemoteBranchSiblings = async (messageId: string): Promise<ChatBranchSibling[]> => {
+  if (!supabase) return []
+  const { data, error } = await (supabase as any).rpc('veyr_chat_branch_siblings', { p_message_id: messageId })
+  if (error) throw error
+  return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
+    id: String(row.id),
+    sessionId: String(row.session_id),
+    role: row.role === 'assistant' ? 'assistant' : 'user',
+    content: String(row.content ?? ''),
+    createdAt: String(row.created_at),
+    parentMessageId: row.parent_message_id ? String(row.parent_message_id) : null,
+    branchPosition: typeof row.branch_position === 'number' ? row.branch_position : null,
+    isCurrent: Boolean(row.is_current),
+  }))
+}
+
+export const setRemoteCurrentBranch = async (sessionId: string, tipMessageId: string): Promise<void> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const { data, error } = await (supabase as any).rpc('veyr_set_current_chat_branch', {
+    p_session_id: sessionId,
+    p_tip_message_id: tipMessageId,
+  })
+  if (error) throw error
+  if (!data) throw new Error('切换分支失败')
+}
+
+export type RemoteBranchSwitchResult = {
+  sessionId: string
+  selectedMessageId: string
+  tipMessageId: string
+  siblingIndex: number
+  siblingCount: number
+}
+
+export const switchRemoteChatSibling = async (
+  messageId: string,
+  direction: -1 | 1,
+): Promise<RemoteBranchSwitchResult> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const { data, error } = await (supabase as any).rpc('veyr_switch_chat_sibling', {
+    p_message_id: messageId,
+    p_direction: direction,
+  })
+  if (error) throw error
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) throw new Error('切换分支失败')
+  return {
+    sessionId: String(row.session_id),
+    selectedMessageId: String(row.selected_message_id),
+    tipMessageId: String(row.tip_message_id),
+    siblingIndex: Number(row.sibling_index ?? 1),
+    siblingCount: Number(row.sibling_count ?? 1),
+  }
+}
+
+export const deleteRemoteMessage = async (messageId: string): Promise<{
+  sessionId: string
+  currentMessageId: string | null
+  rootMessageId: string | null
+}> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
   }
-  const { error } = await supabase.from('messages').delete().eq('id', messageId)
-  if (error) {
-    throw error
+  const { data, error } = await (supabase as any).rpc('veyr_delete_chat_message', { p_message_id: messageId })
+  if (error) throw error
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) throw new Error('删除消息失败')
+  return {
+    sessionId: String(row.session_id),
+    currentMessageId: row.current_message_id ? String(row.current_message_id) : null,
+    rootMessageId: row.root_message_id ? String(row.root_message_id) : null,
   }
 }
 

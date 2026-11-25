@@ -175,6 +175,52 @@ const loadActiveConversationGeneration = async (
   }
 }
 
+
+const loadConversationRuntimePrompt = async (
+  client: UserClient,
+  userId: string,
+  sessionId: string,
+) => {
+  const [sessionResult, settingsResult] = await Promise.all([
+    client
+      .from('sessions')
+      .select('id,session_key,conversation_profile_key,override_model,override_reasoning')
+      .eq('id', sessionId)
+      .eq('user_id', userId)
+      .maybeSingle<SessionRow>(),
+    client
+      .from('user_settings')
+      .select('system_prompt')
+      .eq('user_id', userId)
+      .maybeSingle<Pick<UserSettingsRow, 'system_prompt'>>(),
+  ])
+
+  if (sessionResult.error || !sessionResult.data) {
+    throw new Error(`session load failed: ${sessionResult.error?.code ?? 'not_found'}`)
+  }
+  if (settingsResult.error || !settingsResult.data) {
+    throw new Error(`settings load failed: ${settingsResult.error?.code ?? 'not_found'}`)
+  }
+
+  const { profileKey, profile } = await loadActiveConversationProfile(
+    client,
+    userId,
+    sessionResult.data,
+  )
+  const generation = await loadActiveConversationGeneration(
+    client,
+    userId,
+    profileKey,
+    profile,
+    settingsResult.data.system_prompt,
+  )
+
+  return {
+    systemPrompt: generation.systemPrompt,
+    profileKey,
+  }
+}
+
 const loadConversationHistory = async ({
   client,
   userId,
@@ -560,16 +606,6 @@ Deno.serve(async (request) => {
   if (loungeBody?.mode === 'lounge') return handleLoungeRequest(userId, loungeBody, corsHeaders)
   if (loungeBody?.mode === 'api_tools') return handleApiToolSettings(loungeBody, userId, supabaseUrl, authorization, apiKey, corsHeaders)
 
-  let payload
-  try {
-    payload = normalizeConversationDispatchRequest(await request.json())
-  } catch (error) {
-    const message = error instanceof ConversationDispatchRequestError
-      ? error.message
-      : '请求体格式错误'
-    return jsonResponse({ error: message }, 400, corsHeaders)
-  }
-
   const client = createClient(supabaseUrl, apiKey, {
     global: {
       headers: {
@@ -581,6 +617,51 @@ Deno.serve(async (request) => {
       persistSession: false,
     },
   })
+
+  if (loungeBody?.mode === 'runtime_prompt') {
+    const sessionId = typeof loungeBody.session_id === 'string'
+      ? loungeBody.session_id.trim()
+      : ''
+    if (!sessionId) {
+      return jsonResponse(
+        { error: '缺少 session_id', code: 'MISSING_SESSION_ID' },
+        400,
+        corsHeaders,
+      )
+    }
+    try {
+      const runtimePrompt = await loadConversationRuntimePrompt(
+        client,
+        userId,
+        sessionId,
+      )
+      return jsonResponse(
+        {
+          system_prompt: runtimePrompt.systemPrompt,
+          profile_key: runtimePrompt.profileKey,
+        },
+        200,
+        corsHeaders,
+      )
+    } catch (error) {
+      console.error('[conversation-dispatch] runtime prompt load failed', error)
+      return jsonResponse(
+        { error: '会话 Prompt 读取失败', code: 'RUNTIME_PROMPT_LOAD_FAILED' },
+        500,
+        corsHeaders,
+      )
+    }
+  }
+
+  let payload
+  try {
+    payload = normalizeConversationDispatchRequest(await request.json())
+  } catch (error) {
+    const message = error instanceof ConversationDispatchRequestError
+      ? error.message
+      : '请求体格式错误'
+    return jsonResponse({ error: message }, 400, corsHeaders)
+  }
 
   let serviceClient: UserClient
   try {

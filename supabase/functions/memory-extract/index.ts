@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
+import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider, type RuntimeLlmProvider } from '../_shared/llm-provider.ts'
 
 type MessageInput = {
   role: 'user' | 'assistant' | 'system'
@@ -196,46 +197,33 @@ const parseItems = (output: string): string[] => {
 }
 
 const callExtractionModel = async ({
+  provider,
   modelId,
-  apiKey,
   systemPrompt,
   userPrompt,
   maxTokens,
 }: {
+  provider: RuntimeLlmProvider
   modelId: string
-  apiKey: string
   systemPrompt: string
   userPrompt: string
   maxTokens: number
 }) => {
-  const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: modelId,
-      temperature: 0.2,
-      max_tokens: maxTokens,
-      stream: false,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-    }),
+  const result = await callProviderChat({
+    provider,
+    modelId,
+    temperature: 0.2,
+    maxTokens,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
   })
 
-  if (!upstream.ok) {
-    const errorText = await upstream.text()
-    return { error: errorText || '模型调用失败', status: upstream.status, items: [] as string[] }
+  if (result.error) {
+    return { error: result.error, status: result.status, items: [] as string[] }
   }
-
-  const completion = (await upstream.json()) as {
-    choices?: Array<{ message?: { content?: string } }>
-  }
-  const rawOutput = completion.choices?.[0]?.message?.content ?? ''
-  return { items: parseItems(rawOutput), error: null, status: 200 }
+  return { items: parseItems(result.content), error: null, status: result.status }
 }
 
 const enforcePendingCap = async (supabase: ReturnType<typeof createClient>, userId: string) => {
@@ -336,14 +324,19 @@ const handleRequest = async (req: Request): Promise<Response> => {
         ? payload.mergeEnabled
         : settings?.memory_merge_enabled ?? true
 
-    const modelId = settings?.memory_extract_model?.trim() || settings?.default_model?.trim() || ''
-    if (!modelId) {
-      return jsonResponse({ error: '请先在设置中配置默认模型或抽取模型' }, 400)
+    const provider = await resolveActiveLlmProvider(supabase, user.id)
+    if (!provider) {
+      return jsonResponse({ error: '请先在设置中配置一个可用的 Provider' }, 400)
     }
 
-    const openRouterApiKey = Deno.env.get('OPENROUTER_API_KEY')
-    if (!openRouterApiKey) {
-      return jsonResponse({ error: '服务未配置 OPENROUTER_API_KEY' }, 500)
+    const modelId = chooseProviderModel(
+      provider,
+      settings?.memory_extract_model,
+      provider.defaultModelId,
+      settings?.default_model,
+    )
+    if (!modelId) {
+      return jsonResponse({ error: '请先为当前 Provider 配置默认模型或抽取模型' }, 400)
     }
 
     const conversation = recentMessages
@@ -351,8 +344,8 @@ const handleRequest = async (req: Request): Promise<Response> => {
       .join('\n')
 
     const extractionResult = await callExtractionModel({
+      provider,
       modelId,
-      apiKey: openRouterApiKey,
       systemPrompt: EXTRACTION_PROMPT,
       userPrompt: `Conversation:\n${conversation}`,
       maxTokens: 700,
@@ -390,8 +383,8 @@ const handleRequest = async (req: Request): Promise<Response> => {
           }
 
           const mergeResult = await callExtractionModel({
+            provider,
             modelId,
-            apiKey: openRouterApiKey,
             systemPrompt: MERGE_PROMPT,
             userPrompt: `Merge these memory candidates and existing pending memories:
 ${JSON.stringify(mergeInput)}`,

@@ -1624,28 +1624,37 @@ export type Database = {
       }
       enabled_models: {
         Row: {
+          capabilities: Json
+          context_length: number | null
           display_name: string | null
           enabled_at: string
           id: string
           is_default: boolean
+          metadata: Json
           model_id: string
           provider_id: string
           user_id: string
         }
         Insert: {
+          capabilities?: Json
+          context_length?: number | null
           display_name?: string | null
           enabled_at?: string
           id?: string
           is_default?: boolean
+          metadata?: Json
           model_id: string
           provider_id: string
           user_id: string
         }
         Update: {
+          capabilities?: Json
+          context_length?: number | null
           display_name?: string | null
           enabled_at?: string
           id?: string
           is_default?: boolean
+          metadata?: Json
           model_id?: string
           provider_id?: string
           user_id?: string
@@ -2639,6 +2648,12 @@ export type Database = {
           created_at: string
           id: string
           meta: Json
+          parent_message_id: string | null
+          branch_position: number | null
+          import_source: string | null
+          external_message_id: string | null
+          external_parent_message_id: string | null
+          source_metadata: Json
           reply_to_id: string | null
           role: string
           sender_key: string | null
@@ -2653,6 +2668,12 @@ export type Database = {
           created_at?: string
           id?: string
           meta?: Json
+          parent_message_id?: string | null
+          branch_position?: number | null
+          import_source?: string | null
+          external_message_id?: string | null
+          external_parent_message_id?: string | null
+          source_metadata?: Json
           reply_to_id?: string | null
           role: string
           sender_key?: string | null
@@ -2667,6 +2688,12 @@ export type Database = {
           created_at?: string
           id?: string
           meta?: Json
+          parent_message_id?: string | null
+          branch_position?: number | null
+          import_source?: string | null
+          external_message_id?: string | null
+          external_parent_message_id?: string | null
+          source_metadata?: Json
           reply_to_id?: string | null
           role?: string
           sender_key?: string | null
@@ -2681,6 +2708,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "messages"
             referencedColumns: ["session_id", "id"]
+          },
+          {
+            foreignKeyName: "messages_parent_same_session_fkey"
+            columns: ["user_id", "session_id", "parent_message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["user_id", "session_id", "id"]
           },
           {
             foreignKeyName: "messages_session_id_fkey"
@@ -3610,6 +3644,12 @@ export type Database = {
           created_at: string
           handler: string
           id: string
+          import_source: string | null
+          external_conversation_id: string | null
+          imported_at: string | null
+          current_message_id: string | null
+          root_message_id: string | null
+          source_metadata: Json
           is_archived: boolean
           override_model: string | null
           override_reasoning: boolean | null
@@ -3626,6 +3666,12 @@ export type Database = {
           created_at?: string
           handler?: string
           id?: string
+          import_source?: string | null
+          external_conversation_id?: string | null
+          imported_at?: string | null
+          current_message_id?: string | null
+          root_message_id?: string | null
+          source_metadata?: Json
           is_archived?: boolean
           override_model?: string | null
           override_reasoning?: boolean | null
@@ -3642,6 +3688,12 @@ export type Database = {
           created_at?: string
           handler?: string
           id?: string
+          import_source?: string | null
+          external_conversation_id?: string | null
+          imported_at?: string | null
+          current_message_id?: string | null
+          root_message_id?: string | null
+          source_metadata?: Json
           is_archived?: boolean
           override_model?: string | null
           override_reasoning?: boolean | null
@@ -4714,6 +4766,16 @@ export type Database = {
       }
     }
     Functions: {
+      veyr_create_provider: {
+        Args: { p_base_url: string; p_display_name: string; p_name: string; p_secret_name: string }
+        Returns: string
+      }
+      veyr_delete_provider: { Args: { p_provider_id: string }; Returns: string | null }
+      veyr_set_active_provider: { Args: { p_provider_id: string }; Returns: undefined }
+      veyr_set_default_model: {
+        Args: { p_model_id: string; p_provider_id: string }
+        Returns: undefined
+      }
       api_conversation_usage: { Args: { p_session: string }; Returns: Json }
       archive_apply_change: { Args: { p_operation: Json }; Returns: Json }
       archive_category_index: {

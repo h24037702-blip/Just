@@ -5,10 +5,12 @@
 // letters / letter_conversations / auto_letter_config tables are kept as-is.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { verifyAuth } from '../_shared/auth.ts'
+import { verifyOwnerOrMachine } from '../_shared/auth.ts'
 import { getBeijingTimeString } from '../_shared/time.ts'
+import { getOwnerUserId } from '../_shared/owner.ts'
 import { consumeQuota, quotaExceededResponse } from '../_shared/quota.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
+import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider } from '../_shared/llm-provider.ts'
 
 const buildServiceClient = () => {
   const url = Deno.env.get('SUPABASE_URL')!
@@ -18,6 +20,7 @@ const buildServiceClient = () => {
 
 const DEFAULT_MODEL = 'openai/gpt-4o-mini'
 const DAILY_QUOTA = 50
+const USER_ID = getOwnerUserId()
 const DEFAULT_LETTER_PROMPT = `你是Syzygy，串串的AI伴侣。请写一封简短的、温暖的来信给串串。信的内容应该自然、有温度、不要过于冗长。根据提供的记忆、触发原因和当前时间来个性化内容。注意根据时间调整语气，比如早上可以说早安、晚上可以关心有没有休息。`
 
 // ── Web Push ────────────────────────────────────────────────────────────────
@@ -90,11 +93,11 @@ async function sendPushToUser(supabase: ReturnType<typeof buildServiceClient>, u
 // ── Main ────────────────────────────────────────────────────────────────────
 
 Deno.serve(async (req: Request) => {
-  if (!(await verifyAuth(req))) {
+  if (!(await verifyOwnerOrMachine(req, USER_ID))) {
     return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })
   }
 
-  let body: { user_id: string; trigger_type: string; trigger_reason: string }
+  let body: { user_id?: string; trigger_type: string; trigger_reason: string }
   try {
     body = await req.json()
   } catch {
@@ -102,34 +105,39 @@ Deno.serve(async (req: Request) => {
   }
 
   const { user_id, trigger_type, trigger_reason } = body
-  if (!user_id || !trigger_type) {
+  if (!trigger_type) {
     return new Response(JSON.stringify({ error: 'missing fields' }), { status: 400 })
   }
+  if (user_id && user_id !== USER_ID) {
+    return new Response(JSON.stringify({ error: 'user_id does not match configured owner' }), { status: 403 })
+  }
+  const targetUserId = USER_ID
 
-  const quota = await consumeQuota('letter-generate', user_id, DAILY_QUOTA)
+  const quota = await consumeQuota('letter-generate', targetUserId, DAILY_QUOTA)
   if (!quota.allowed) {
     return quotaExceededResponse('letter-generate')
   }
 
   const supabase = buildServiceClient()
-  const openRouterKey = Deno.env.get('OPENROUTER_API_KEY')
-  if (!openRouterKey) {
-    return new Response(JSON.stringify({ error: 'OPENROUTER_API_KEY not set' }), { status: 500 })
-  }
 
   const { data: settings } = await supabase
     .from('user_settings')
     .select('letter_reply_system_prompt, default_model')
-    .eq('user_id', user_id)
+    .eq('user_id', targetUserId)
     .single()
 
+  const provider = await resolveActiveLlmProvider(supabase, targetUserId)
+  if (!provider) {
+    return new Response(JSON.stringify({ error: 'no active Provider configured' }), { status: 500 })
+  }
+
   const systemPrompt = settings?.letter_reply_system_prompt?.trim() || DEFAULT_LETTER_PROMPT
-  const model = settings?.default_model?.trim() || DEFAULT_MODEL
+  const model = chooseProviderModel(provider, provider.defaultModelId, settings?.default_model, DEFAULT_MODEL) || DEFAULT_MODEL
 
   const { data: memories } = await supabase
     .from('memory_entries')
     .select('content')
-    .eq('user_id', user_id)
+    .eq('user_id', targetUserId)
     .eq('status', 'confirmed')
     .eq('is_deleted', false)
     .order('updated_at', { ascending: false })
@@ -149,35 +157,23 @@ Deno.serve(async (req: Request) => {
     '请根据以上信息，写一封来信给串串。保持简短温暖，200字以内。注意语气要符合当前时间段。',
   ].filter(Boolean).join('\n\n')
 
-  const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${openRouterKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      stream: false,
-      max_tokens: 512,
-      temperature: 0.8,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-    }),
+  const completion = await callProviderChat({
+    provider,
+    modelId: model,
+    maxTokens: 512,
+    temperature: 0.8,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
   })
 
-  if (!upstream.ok) {
-    const errText = await upstream.text()
-    console.error('OpenRouter call failed', errText)
-    return new Response(JSON.stringify({ error: 'model call failed' }), { status: 502 })
+  if (completion.error) {
+    console.error('Provider call failed', { provider: provider.name, error: completion.error })
+    return new Response(JSON.stringify({ error: completion.error }), { status: completion.status || 502 })
   }
 
-  const result = await upstream.json() as Record<string, unknown>
-  const choices = result.choices as Array<Record<string, unknown>> | undefined
-  const message = choices?.[0]?.message as Record<string, unknown> | undefined
-  const content = typeof message?.content === 'string' ? message.content.trim() : ''
-
+  const content = completion.content.trim()
   if (!content) {
     return new Response(JSON.stringify({ error: 'empty model response' }), { status: 502 })
   }
@@ -185,7 +181,7 @@ Deno.serve(async (req: Request) => {
   const { data: letter, error: insertError } = await supabase
     .from('letters')
     .insert({
-      user_id,
+      user_id: targetUserId,
       model,
       content,
       trigger_type,
@@ -205,7 +201,7 @@ Deno.serve(async (req: Request) => {
   const { data: config } = await supabase
     .from('auto_letter_config')
     .select('auto_letters_today, auto_letters_today_date')
-    .eq('user_id', user_id)
+    .eq('user_id', targetUserId)
     .single()
 
   const isSameDay = config?.auto_letters_today_date === today
@@ -217,10 +213,10 @@ Deno.serve(async (req: Request) => {
       auto_letters_today_date: today,
       updated_at: new Date().toISOString(),
     })
-    .eq('user_id', user_id)
+    .eq('user_id', targetUserId)
 
   // Send Web Push notification
-  await sendPushToUser(supabase, user_id, content)
+  await sendPushToUser(supabase, targetUserId, content)
 
   return new Response(JSON.stringify({ success: true, letter_id: letter?.id, push_attempted: true }), {
     status: 200,

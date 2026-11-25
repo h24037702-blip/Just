@@ -60,7 +60,7 @@ test('user JWT auth remains available with a public project key', async () => {
   let forwardedHeaders
   globalThis.fetch = async (_url, init) => {
     forwardedHeaders = init?.headers
-    return new Response(null, { status: 200 })
+    return Response.json({ id: '00000000-0000-4000-8000-000000000001' }, { status: 200 })
   }
 
   try {
@@ -94,9 +94,15 @@ test('missing or malformed secret configuration fails closed', async () => {
 test('owner identifiers are required UUID environment values', () => {
   const ownerId = '00000000-0000-4000-8000-000000000001'
   const aabUserId = '00000000-0000-4000-8000-000000000002'
+  env.delete('VEYR_OWNER_USER_ID')
   env.set('HAMSTER_OWNER_USER_ID', ownerId)
   env.set('AAB_USER_ID', aabUserId)
   assert.equal(getOwnerUserId(), ownerId)
+
+  const preferredOwnerId = '00000000-0000-4000-8000-000000000003'
+  env.set('VEYR_OWNER_USER_ID', preferredOwnerId)
+  assert.equal(getOwnerUserId(), preferredOwnerId)
+  env.delete('VEYR_OWNER_USER_ID')
   assert.equal(requireUuidEnv('AAB_USER_ID'), aabUserId)
 
   env.set('HAMSTER_OWNER_USER_ID', 'not-a-uuid')

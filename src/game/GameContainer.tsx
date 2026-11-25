@@ -24,7 +24,7 @@ const GameContainer = () => {
     }
   }, [])
 
-  return <div ref={containerRef} className="game-canvas-container" aria-label="Hamster Nest game canvas" />
+  return <div ref={containerRef} className="game-canvas-container" aria-label="Veyr game canvas" />
 }
 
 export default GameContainer

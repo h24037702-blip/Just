@@ -39,7 +39,10 @@ import {
   deleteRemoteSession,
   fetchLetters,
   fetchLettersByConversation,
-  fetchRemoteMessages,
+  fetchRemoteMessageCounts,
+  fetchRemoteMessagesPage,
+  fetchRemoteBranchSegment,
+  switchRemoteChatSibling,
   fetchRemoteSessions,
   fetchPendingMemoryCount,
   renameRemoteSession,
@@ -81,6 +84,7 @@ import AgentCouncilPage from './pages/AgentCouncilPage'
 import ArchivePage from './pages/ArchivePage'
 import WalletPage from './pages/WalletPage'
 import WikiPage from './pages/WikiPage'
+import VossAdvicePage from './pages/VossAdvicePage'
 import NovelPage from './pages/NovelPage'
 import LoungePage from './pages/LoungePage'
 import LoungeRoomPage, { type LoungeAiConfig } from './pages/LoungeRoomPage'
@@ -99,6 +103,9 @@ import { extractLlmUsage, logLlmUsage } from './utils/llmUsage'
 import { buildMemoInjectionBlock, buildMemoInjectionFromToggle } from './utils/memoRetrieval'
 import { resolveTimelineFromToggle } from './utils/timelineManualRetrieval'
 import { callMcpTool, listMcpTools, type McpToolCallResult, type McpToolDefinition } from './lib/mcpTools'
+import { attachAssetsToMessage, fetchChatAssets } from './storage/chatAssets'
+import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
+import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 
 const sortSessions = (sessions: ChatSession[]) =>
   [...sessions].sort(
@@ -161,11 +168,31 @@ const MAX_TOOL_LOOP_ROUNDS = 5
 // 当模型/上游拒绝带 tools 的请求时记下来，本次会话内不再为它附带工具。
 const toolsUnsupportedModels = new Set<string>()
 
+const CHAT_ARCHIVE_TOOL_NAMES = new Set([
+  'search_chat_archive',
+  'read_chat_context',
+  'list_chat_sessions',
+])
+
+const ALWAYS_ON_VOSS_TOOL_NAMES = new Set(['consult_voss', 'leave_voss_question'])
+const IMAGE_GENERATION_TOOL_NAME = 'generate_image'
+const CHAT_ASSET_TEXT_TOOL_NAME = 'read_chat_asset_text'
+const RECENT_IMAGE_REFERENCE_PATTERN = /(上一张图|上一幅图|前一张图|刚才那张图|刚才那幅图|基于上一张|沿用上一张|继续上一张)/u
+
+const requestsChatArchiveRecall = (text: string) =>
+  /(查(?:一下)?以前|查旧(?:聊天|线程|对话)|看(?:一下)?其他线程|翻(?:一下)?其他线程|我们(?:以前|之前).*怎么说|以前.*说过什么|之前.*说过什么|别猜.*(?:翻|查).*原话|找回.*(?:旧|以前|之前).*对话)/u.test(text)
+
 const AUTO_EXTRACT_USER_TURN_INTERVAL = 12
 const AUTO_EXTRACT_COOLDOWN_MS = 10 * 60 * 1000
 const MEMORY_EXTRACT_RECENT_MESSAGES = 24
 const AUTO_EXTRACT_PENDING_LIMIT = 50
 const TIMELINE_MANUAL_DEBUG = import.meta.env.DEV
+
+type ChatBranchSendOptions = {
+  parentMessageId?: string | null
+  useCurrentParent?: boolean
+  branchBaseMessages?: ChatMessage[]
+}
 
 const GameModeShell = lazy(() => import('./game/GameModeShell'))
 // 知识图谱页携带 react-force-graph-2d（d3 系），按需加载避免进主包。
@@ -284,6 +311,9 @@ const App = () => {
   const [settingsReady, setSettingsReady] = useState(false)
   const [sessionsReady, setSessionsReady] = useState(false)
   const [activeChatSessionId, setActiveChatSessionId] = useState<string | null>(null)
+  const [remoteMessageCounts, setRemoteMessageCounts] = useState<Record<string, number>>({})
+  const [hasOlderMessagesBySession, setHasOlderMessagesBySession] = useState<Record<string, boolean>>({})
+  const [loadingOlderSessionId, setLoadingOlderSessionId] = useState<string | null>(null)
   const [displayMode, setDisplayMode] = useState<AppDisplayMode>(loadInitialDisplayMode)
   const [isChatOpenedFromGameMode, setIsChatOpenedFromGameMode] = useState(false)
   const [hasUnreadLetters, setHasUnreadLetters] = useState(false)
@@ -499,15 +529,15 @@ const App = () => {
     }
     setSyncing(true)
     try {
-      const [remoteSessions, remoteMessages] = await Promise.all([
+      const [remoteSessions, counts] = await Promise.all([
         fetchRemoteSessions(user.id),
-        fetchRemoteMessages(user.id),
+        fetchRemoteMessageCounts(),
       ])
       const nextSessions = sortSessions(remoteSessions)
-      const nextMessages = mergeMessages(messagesRef.current, remoteMessages)
-      applySnapshot(nextSessions, nextMessages)
+      setRemoteMessageCounts(counts)
+      applySnapshot(nextSessions, messagesRef.current)
     } catch (error) {
-      console.warn('无法加载 Supabase 会话/消息数据', error)
+      console.warn('无法加载 Supabase 会话数据', error)
     } finally {
       setSyncing(false)
     }
@@ -519,15 +549,56 @@ const App = () => {
     }
     setSyncing(true)
     try {
-      const remoteMessages = await fetchRemoteMessages(user.id, sessionId)
-      const nextMessages = mergeMessages(messagesRef.current, remoteMessages)
-      applySnapshot(sessionsRef.current, nextMessages)
+      const session = sessionsRef.current.find((item) => item.id === sessionId)
+      const page = session?.currentMessageId
+        ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 100)
+        : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100 })
+      const pendingForSession = messagesRef.current.filter(
+        (message) => message.sessionId === sessionId && message.pending,
+      )
+      const otherPending = messagesRef.current.filter(
+        (message) => message.sessionId !== sessionId && message.pending,
+      )
+      const nextSessionMessages = mergeMessages(pendingForSession, page.messages)
+      setHasOlderMessagesBySession((current) => ({ ...current, [sessionId]: page.hasMore }))
+      applySnapshot(sessionsRef.current, [...otherPending, ...nextSessionMessages])
     } catch (error) {
       console.warn('无法加载 Supabase 会话消息数据', error)
     } finally {
       setSyncing(false)
     }
   }, [applySnapshot, user])
+
+  const loadOlderRemoteSessionMessages = useCallback(async (sessionId: string) => {
+    if (!user || !supabase || loadingOlderSessionId === sessionId) {
+      return
+    }
+    const existing = messagesRef.current
+      .filter((message) => message.sessionId === sessionId && !message.pending)
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+    const oldest = existing[0]
+    if (!oldest) {
+      return
+    }
+    setLoadingOlderSessionId(sessionId)
+    try {
+      const session = sessionsRef.current.find((item) => item.id === sessionId)
+      const page = session?.currentMessageId && oldest.parentMessageId
+        ? await fetchRemoteBranchSegment(sessionId, oldest.parentMessageId, 100)
+        : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100, beforeCreatedAt: oldest.createdAt })
+      const currentSessionMessages = messagesRef.current.filter((message) => message.sessionId === sessionId)
+      const otherPending = messagesRef.current.filter(
+        (message) => message.sessionId !== sessionId && message.pending,
+      )
+      const nextSessionMessages = mergeMessages(page.messages, currentSessionMessages)
+      setHasOlderMessagesBySession((current) => ({ ...current, [sessionId]: page.hasMore }))
+      applySnapshot(sessionsRef.current, [...otherPending, ...nextSessionMessages])
+    } catch (error) {
+      console.warn('无法加载更早的会话消息', error)
+    } finally {
+      setLoadingOlderSessionId(null)
+    }
+  }, [applySnapshot, loadingOlderSessionId, user])
 
   const handleActiveSessionChange = useCallback((sessionId: string) => {
     setActiveChatSessionId(sessionId)
@@ -603,16 +674,17 @@ const App = () => {
       setSessionsReady(false)
       setSyncing(true)
       try {
-        const [remoteSessions, remoteMessages] = await Promise.all([
+        const [remoteSessions, counts] = await Promise.all([
           fetchRemoteSessions(user.id),
-          fetchRemoteMessages(user.id),
+          fetchRemoteMessageCounts(),
         ])
         if (!active) {
           return
         }
         const nextSessions = sortSessions(remoteSessions)
-        const nextMessages = mergeMessages(messagesRef.current, remoteMessages)
-        applySnapshot(nextSessions, nextMessages)
+        const pendingLocalMessages = messagesRef.current.filter((message) => message.pending)
+        setRemoteMessageCounts(counts)
+        applySnapshot(nextSessions, pendingLocalMessages)
       } catch (error) {
         console.warn('无法加载 Supabase 数据', error)
       } finally {
@@ -690,27 +762,24 @@ const App = () => {
   }, [refreshRemoteSessions, user])
 
   const messageCounts = useMemo(() => {
+    if (user) {
+      return remoteMessageCounts
+    }
     return messages.reduce<Record<string, number>>((accumulator, message) => {
       accumulator[message.sessionId] = (accumulator[message.sessionId] ?? 0) + 1
       return accumulator
     }, {})
-  }, [messages])
+  }, [messages, remoteMessageCounts, user])
 
   const resolveSessionModel = useCallback(
     (sessionId: string) => {
-      const fallback = createDefaultSettings(user?.id ?? 'local')
-      const settings = settingsRef.current ?? fallback
-      const baseDefaultModel =
-        settings.defaultModel?.trim().length > 0
-          ? settings.defaultModel
-          : defaultOpenRouterModel
       const selectedModel = sessionsRef.current.find((session) => session.id === sessionId)?.overrideModel ?? null
       return resolveModelId('chitchat', {
-        defaultModelId: baseDefaultModel,
+        defaultModelId,
         chitchatSelectedModelId: selectedModel,
       })
     },
-    [user?.id],
+    [defaultModelId],
   )
 
   const resolveSessionReasoning = useCallback((sessionId: string) => {
@@ -882,7 +951,12 @@ const App = () => {
 
 
   const sendMessage = useCallback(
-    async (sessionId: string, content: string, injectionOptions?: ChatInjectionOptions) => {
+    async (
+      sessionId: string,
+      content: string,
+      injectionOptions?: ChatInjectionOptions,
+      branchOptions?: ChatBranchSendOptions,
+    ) => {
       const fallbackSettings = createDefaultSettings(user?.id ?? 'local')
       const activeSettings = settingsRef.current ?? fallbackSettings
       const effectiveModel = resolveSessionModel(sessionId)
@@ -893,9 +967,18 @@ const App = () => {
         top_p: activeSettings.topP,
         max_tokens: activeSettings.maxTokens,
       }
-      const systemPrompt = activeSettings.systemPrompt
+      let systemPrompt = activeSettings.systemPrompt
       const clientId = createClientId()
       const clientCreatedAt = new Date().toISOString()
+      const currentSessionMessages = (branchOptions?.branchBaseMessages
+        ?? messagesRef.current.filter((message) => message.sessionId === sessionId))
+        .filter((message) => !message.pending)
+      const inferredParentId = currentSessionMessages[currentSessionMessages.length - 1]?.id
+        ?? sessionsRef.current.find((session) => session.id === sessionId)?.currentMessageId
+        ?? null
+      const optimisticParentId = branchOptions?.parentMessageId !== undefined
+        ? branchOptions.parentMessageId
+        : inferredParentId
       const optimisticMessage: ChatMessage = {
         id: clientId,
         sessionId,
@@ -904,7 +987,11 @@ const App = () => {
         createdAt: clientCreatedAt,
         clientId,
         clientCreatedAt,
-        meta: {},
+        meta: {
+          attachmentIds: injectionOptions?.attachmentIds ?? [],
+          referenceAssetIds: injectionOptions?.referenceAssetIds ?? [],
+        },
+        parentMessageId: optimisticParentId,
         pending: true,
       }
       const assistantClientId = createClientId()
@@ -919,6 +1006,7 @@ const App = () => {
         createdAt: assistantClientCreatedAt,
         clientId: assistantClientId,
         clientCreatedAt: assistantClientCreatedAt,
+        parentMessageId: clientId,
         meta: {
           model: effectiveModel,
           provider: 'openrouter',
@@ -927,8 +1015,13 @@ const App = () => {
         },
         pending: true,
       }
+      const otherSessionMessages = messagesRef.current.filter((message) => message.sessionId !== sessionId)
+      const baseSessionMessages = branchOptions?.branchBaseMessages
+        ? branchOptions.branchBaseMessages.filter((message) => !message.pending)
+        : messagesRef.current.filter((message) => message.sessionId === sessionId)
       const nextMessages = sortMessages([
-        ...messagesRef.current,
+        ...otherSessionMessages,
+        ...baseSessionMessages,
         optimisticMessage,
         optimisticAssistant,
       ])
@@ -936,6 +1029,7 @@ const App = () => {
         session.id === sessionId ? { ...session, updatedAt: clientCreatedAt } : session,
       )
       applySnapshot(nextSessions, nextMessages)
+      let savedUserMessageId: string | null = null
 
       const persist = async () => {
         if (!user || !supabase) {
@@ -972,14 +1066,31 @@ const App = () => {
             content,
             clientId,
             clientCreatedAt,
-            {},
+            {
+              attachmentIds: injectionOptions?.attachmentIds ?? [],
+              referenceAssetIds: injectionOptions?.referenceAssetIds ?? [],
+            },
+            {
+              parentMessageId: branchOptions?.parentMessageId,
+              useCurrentParent: branchOptions?.useCurrentParent,
+            },
           )
+          savedUserMessageId = savedUserMessage.id
+          if (injectionOptions?.attachmentIds?.length) {
+            try {
+              await attachAssetsToMessage(user.id, savedUserMessage.id, injectionOptions.attachmentIds)
+            } catch (error) {
+              console.warn('绑定聊天附件到用户消息失败', error)
+            }
+          }
           const updatedMessages = updateMessage(messagesRef.current, {
             ...savedUserMessage,
             pending: false,
           })
           const updatedSessions = sessionsRef.current.map((session) =>
-            session.id === sessionId ? { ...session, updatedAt } : session,
+            session.id === sessionId
+              ? { ...session, updatedAt, currentMessageId: savedUserMessage.id, rootMessageId: session.rootMessageId ?? (savedUserMessage.parentMessageId ? session.rootMessageId : savedUserMessage.id) }
+              : session,
           )
           applySnapshot(updatedSessions, updatedMessages)
         } catch (error) {
@@ -998,6 +1109,8 @@ const App = () => {
         let thinkCarry = ''
         let isInThink = false
         const toolStatuses: ChatToolCallStatus[] = []
+        const generatedAssetIds: string[] = []
+        let imageGenerationSucceeded = false
 
         const openTag = '<think>'
         const closeTag = '</think>'
@@ -1116,6 +1229,9 @@ const App = () => {
           if (toolStatuses.length > 0) {
             meta.toolCalls = toolStatuses.map((status) => ({ ...status }))
           }
+          if (generatedAssetIds.length > 0) {
+            meta.attachmentIds = [...generatedAssetIds]
+          }
           return meta
         }
 
@@ -1167,6 +1283,12 @@ const App = () => {
             window.alert('Supabase 环境变量未配置')
             return
           }
+          try {
+            const runtimePrompt = await resolveConversationRuntimePrompt(sessionId)
+            systemPrompt = runtimePrompt.systemPrompt
+          } catch (error) {
+            console.warn('版本化 Prompt 管线暂时不可用，回退 user_settings.system_prompt', error)
+          }
           let linkedLetters: LetterEntry[] = []
           try {
             linkedLetters = await fetchLettersByConversation(sessionId)
@@ -1205,6 +1327,7 @@ const App = () => {
               augmentationHasTimelineHeader: requestSystemPromptWithTimeline.includes('【时间轴】'),
             })
           }
+          const archiveRecallRequested = requestsChatArchiveRecall(content)
           const messagesPayload = buildOpenAiMessages(
             sessionId,
             messagesRef.current,
@@ -1212,6 +1335,42 @@ const App = () => {
             linkedLetters,
             'daily-chat/openrouter-chat',
           )
+          if (archiveRecallRequested) {
+            messagesPayload.unshift({
+              role: 'system',
+              content: 'The user explicitly asked you to inspect prior Veyr chat threads. Use the chat archive tools before answering. Prefer exact retrieved wording/context over guessing from memory.',
+            })
+          }
+
+          const explicitAssetIds = [...new Set([
+            ...(injectionOptions?.attachmentIds ?? []),
+            ...(injectionOptions?.referenceAssetIds ?? []),
+          ])]
+          let currentTurnHasTextFileAsset = false
+          if (explicitAssetIds.length > 0) {
+            try {
+              const rows = await fetchChatAssets(explicitAssetIds)
+              currentTurnHasTextFileAsset = rows.some((asset) => asset.kind === 'file')
+              const attached = new Set(injectionOptions?.attachmentIds ?? [])
+              const referenced = new Set(injectionOptions?.referenceAssetIds ?? [])
+              const manifest = rows.map((asset) => ({
+                id: asset.id,
+                kind: asset.kind,
+                filename: asset.filename,
+                mime_type: asset.mimeType,
+                relation: referenced.has(asset.id) ? 'explicit_reference' : attached.has(asset.id) ? 'attached_this_turn' : 'available',
+              }))
+              if (manifest.length > 0) {
+                const lastUserIndex = messagesPayload.map((message) => message.role).lastIndexOf('user')
+                messagesPayload.splice(Math.max(0, lastUserIndex), 0, {
+                  role: 'system',
+                  content: `CURRENT TURN ASSETS (opaque IDs; do not invent IDs): ${JSON.stringify(manifest)}. If you call generate_image to edit/continue an image, pass the relevant image IDs in reference_asset_ids.`,
+                })
+              }
+            } catch (error) {
+              console.warn('读取当前附件清单失败，本轮仍继续聊天', error)
+            }
+          }
           const isClaudeModel = (model: string) => /claude|anthropic/i.test(model)
           const requestBody: Record<string, unknown> = {
             model: effectiveModel,
@@ -1241,12 +1400,35 @@ const App = () => {
           streamingControllerRef.current = controller
           setIsStreaming(true)
 
-          // hamster-mcp 工具列表：仅在用户点亮「工具」按钮时注入（方案 A：单次生效）。
-          // 工具定义有 40+ 条且每轮全量发送、绕过历史压缩，默认不注入可显著降低费用。
+          // Voss Advice keeps only two tiny schemas available by default. Image generation is
+          // similarly exposed only when the user enabled it. The large hamster-mcp toolbox still
+          // remains opt-in via the existing one-turn “工具” toggle, so normal chat token cost stays bounded.
           let mcpTools: McpToolDefinition[] | null = null
-          if (injectionOptions?.toolsEnabled && !toolsUnsupportedModels.has(effectiveModel)) {
+          if (!toolsUnsupportedModels.has(effectiveModel)) {
             try {
-              mcpTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
+              const listedTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
+              const alwaysOnNames = new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
+              if (currentTurnHasTextFileAsset) alwaysOnNames.add(CHAT_ASSET_TEXT_TOOL_NAME)
+              try {
+                const imageSettings = await fetchImageGenerationSettings(user.id)
+                if (imageSettings.enabled && imageSettings.allowAutoTool && imageSettings.modelId.trim()) {
+                  alwaysOnNames.add(IMAGE_GENERATION_TOOL_NAME)
+                }
+              } catch (error) {
+                console.warn('读取生图设置失败，本轮不暴露 generate_image', error)
+              }
+              const imageToolEnabled = alwaysOnNames.has(IMAGE_GENERATION_TOOL_NAME)
+              const eligibleTools = listedTools.filter((tool) =>
+                tool.function.name !== IMAGE_GENERATION_TOOL_NAME || imageToolEnabled,
+              )
+              if (injectionOptions?.toolsEnabled) {
+                mcpTools = eligibleTools
+              } else {
+                mcpTools = eligibleTools.filter((tool) =>
+                  alwaysOnNames.has(tool.function.name) ||
+                  (archiveRecallRequested && CHAT_ARCHIVE_TOOL_NAMES.has(tool.function.name)),
+                )
+              }
             } catch (error) {
               console.warn('获取 MCP 工具列表失败，本次对话不附带工具', error)
             }
@@ -1534,12 +1716,46 @@ const App = () => {
               forceAssistantUpdate()
               let result: McpToolCallResult
               try {
-                result = await callMcpTool(
-                  { accessToken, anonKey },
-                  call.name,
-                  call.argumentsText,
-                  controller.signal,
-                )
+                let effectiveArgumentsText = call.argumentsText
+                if (call.name === 'leave_voss_question' || call.name === IMAGE_GENERATION_TOOL_NAME) {
+                  try {
+                    const parsed = effectiveArgumentsText.trim()
+                      ? JSON.parse(effectiveArgumentsText) as Record<string, unknown>
+                      : {}
+                    parsed.session_id = sessionId
+                    if (call.name === 'leave_voss_question' && savedUserMessageId) {
+                      parsed.message_id = savedUserMessageId
+                    }
+                    if (call.name === IMAGE_GENERATION_TOOL_NAME) {
+                      const explicitReferences = injectionOptions?.referenceAssetIds ?? []
+                      if (explicitReferences.length > 0) {
+                        parsed.reference_asset_ids = explicitReferences
+                        delete parsed.use_last_image
+                      } else if (
+                        !Array.isArray(parsed.reference_asset_ids)
+                        && RECENT_IMAGE_REFERENCE_PATTERN.test(content)
+                      ) {
+                        parsed.use_last_image = true
+                      }
+                    }
+                    effectiveArgumentsText = JSON.stringify(parsed)
+                  } catch (error) {
+                    console.warn('补充工具会话参数失败，将交由工具返回参数错误', error)
+                  }
+                }
+                if (call.name === IMAGE_GENERATION_TOOL_NAME && imageGenerationSucceeded) {
+                  result = {
+                    ok: false,
+                    text: '本轮已经成功生成过一张图片。为避免重复调用和额外费用，请先把这张图交给用户；下一轮再继续生成。',
+                  }
+                } else {
+                  result = await callMcpTool(
+                    { accessToken, anonKey },
+                    call.name,
+                    effectiveArgumentsText,
+                    controller.signal,
+                  )
+                }
               } catch (error) {
                 // 用户主动中止：先把状态标为失败再抛出，避免持久化的状态条停留在"执行中"。
                 statusEntry.status = 'error'
@@ -1547,6 +1763,17 @@ const App = () => {
                 throw error
               }
               statusEntry.status = result.ok ? 'done' : 'error'
+              if (result.ok && call.name === IMAGE_GENERATION_TOOL_NAME) {
+                try {
+                  const parsedResult = JSON.parse(result.text) as { asset_id?: unknown }
+                  if (typeof parsedResult.asset_id === 'string' && !generatedAssetIds.includes(parsedResult.asset_id)) {
+                    generatedAssetIds.push(parsedResult.asset_id)
+                    imageGenerationSucceeded = true
+                  }
+                } catch {
+                  // Keep tool output available to the model even if a custom backend returns non-JSON text.
+                }
+              }
               forceAssistantUpdate()
               if (result.ok) {
                 toolFailureStreaks.delete(call.name)
@@ -1573,13 +1800,21 @@ const App = () => {
             assistantClientId,
             assistantClientCreatedAt,
             buildAssistantMeta(false),
+            { parentMessageId: savedUserMessageId, useCurrentParent: false },
           )
+          if (generatedAssetIds.length > 0) {
+            try {
+              await attachAssetsToMessage(user.id, assistantMessage.id, generatedAssetIds)
+            } catch (error) {
+              console.warn('绑定生成图到助手消息失败', error)
+            }
+          }
           const updatedMessages = updateMessage(messagesRef.current, {
             ...assistantMessage,
             pending: false,
           })
           const updatedSessions = sessionsRef.current.map((session) =>
-            session.id === sessionId ? { ...session, updatedAt } : session,
+            session.id === sessionId ? { ...session, updatedAt, currentMessageId: assistantMessage.id } : session,
           )
           applySnapshot(updatedSessions, updatedMessages)
         } catch (error) {
@@ -1598,13 +1833,14 @@ const App = () => {
                 assistantClientId,
                 assistantClientCreatedAt,
                 buildAssistantMeta(false),
+                { parentMessageId: savedUserMessageId, useCurrentParent: false },
               )
               const updatedMessages = updateMessage(messagesRef.current, {
                 ...assistantMessage,
                 pending: false,
               })
               const updatedSessions = sessionsRef.current.map((session) =>
-                session.id === sessionId ? { ...session, updatedAt } : session,
+                session.id === sessionId ? { ...session, updatedAt, currentMessageId: assistantMessage.id } : session,
               )
               applySnapshot(updatedSessions, updatedMessages)
             } else {
@@ -1648,6 +1884,68 @@ const App = () => {
     [applySnapshot, resolveSessionReasoning, resolveSessionModel, user],
   )
 
+  const branchFromMessage = useCallback(
+    async (sessionId: string, messageId: string, nextContent: string) => {
+      const trimmed = nextContent.trim()
+      if (!trimmed || isStreaming) {
+        return
+      }
+      const path = messagesRef.current
+        .filter((message) => message.sessionId === sessionId && !message.pending)
+        .sort(
+          (a, b) =>
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
+            new Date(a.clientCreatedAt ?? a.createdAt).getTime() -
+              new Date(b.clientCreatedAt ?? b.createdAt).getTime(),
+        )
+      const index = path.findIndex((message) => message.id === messageId)
+      const target = index >= 0 ? path[index] : null
+      if (!target || target.role !== 'user') {
+        return
+      }
+      const branchBaseMessages = path.slice(0, index)
+      await sendMessage(sessionId, trimmed, undefined, {
+        parentMessageId: target.parentMessageId ?? null,
+        useCurrentParent: false,
+        branchBaseMessages,
+      })
+    },
+    [isStreaming, sendMessage],
+  )
+
+  const switchChatBranch = useCallback(
+    async (sessionId: string, messageId: string, direction: -1 | 1) => {
+      if (!user || !supabase || isStreaming) {
+        return
+      }
+      try {
+        const result = await switchRemoteChatSibling(messageId, direction)
+        if (result.sessionId !== sessionId) {
+          throw new Error('分支所属会话不一致')
+        }
+        if (result.selectedMessageId === messageId) {
+          window.alert(direction < 0 ? '这里没有更早的分支。' : '这里没有更新的分支。')
+          return
+        }
+        const page = await fetchRemoteBranchSegment(sessionId, result.tipMessageId, 100)
+        const nextSessions = sessionsRef.current.map((session) =>
+          session.id === sessionId
+            ? { ...session, currentMessageId: result.tipMessageId, updatedAt: new Date().toISOString() }
+            : session,
+        )
+        const otherPending = messagesRef.current.filter(
+          (message) => message.sessionId !== sessionId && message.pending,
+        )
+        setHasOlderMessagesBySession((current) => ({ ...current, [sessionId]: page.hasMore }))
+        applySnapshot(nextSessions, [...otherPending, ...page.messages])
+      } catch (error) {
+        console.warn('切换聊天分支失败', error)
+        window.alert('切换分支失败，请稍后重试。')
+      }
+    },
+    [applySnapshot, isStreaming, user],
+  )
+
   const handleStopStreaming = useCallback(() => {
     streamingControllerRef.current?.abort()
     setIsStreaming(false)
@@ -1667,11 +1965,20 @@ const App = () => {
       }
       if (user && supabase) {
         try {
-          await deleteRemoteMessage(messageId)
-          const nextMessages = messagesRef.current.filter(
-            (message) => message.id !== messageId && message.clientId !== messageId,
+          const result = await deleteRemoteMessage(messageId)
+          const nextMessages = messagesRef.current
+            .filter((message) => message.id !== messageId && message.clientId !== messageId)
+            .map((message) =>
+              message.parentMessageId === messageId
+                ? { ...message, parentMessageId: targetMessage?.parentMessageId ?? null }
+                : message,
+            )
+          const nextSessions = sessionsRef.current.map((session) =>
+            session.id === result.sessionId
+              ? { ...session, currentMessageId: result.currentMessageId, rootMessageId: result.rootMessageId }
+              : session,
           )
-          applySnapshot(sessionsRef.current, nextMessages)
+          applySnapshot(nextSessions, nextMessages)
           return
         } catch (error) {
           console.warn('删除云端消息失败，已切换本地存储', error)
@@ -1980,7 +2287,7 @@ const App = () => {
       style={{ '--app-background-image': appBackgroundImage ? `url(${appBackgroundImage})` : 'none' } as CSSProperties}
     >
       <Routes>
-        <Route path="/auth" element={<AuthPage />} />
+        <Route path="/auth" element={<AuthPage user={user} />} />
         <Route
           path="/conversation-canary"
           element={
@@ -2106,6 +2413,9 @@ const App = () => {
                 sessions={sessions}
                 messages={messages}
                 messageCounts={messageCounts}
+                hasOlderMessagesBySession={hasOlderMessagesBySession}
+                loadingOlderSessionId={loadingOlderSessionId}
+                onLoadOlderMessages={loadOlderRemoteSessionMessages}
                 drawerOpen={drawerOpen}
                 syncing={syncing}
                 sessionsReady={sessionsReady}
@@ -2116,6 +2426,8 @@ const App = () => {
                 onCreateSession={createSessionEntry}
                 onRenameSession={renameSessionEntry}
                 onSendMessage={sendMessage}
+                onBranchFromMessage={branchFromMessage}
+                onSwitchBranch={switchChatBranch}
                 onDeleteMessage={removeMessage}
                 onDeleteSession={removeSession}
                 enabledModels={enabledModels}
@@ -2399,6 +2711,14 @@ const App = () => {
           }
         />
         <Route
+          path="/voss-advice"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <VossAdvicePage user={user} />
+            </RequireAuth>
+          }
+        />
+        <Route
           path="/knowledge"
           element={
             <RequireAuth ready={authReady} user={user}>
@@ -2490,6 +2810,9 @@ const ChatRoute = ({
   sessions,
   messages,
   messageCounts,
+  hasOlderMessagesBySession,
+  loadingOlderSessionId,
+  onLoadOlderMessages,
   drawerOpen,
   syncing,
   sessionsReady,
@@ -2500,6 +2823,8 @@ const ChatRoute = ({
   onCreateSession,
   onRenameSession,
   onSendMessage,
+  onBranchFromMessage,
+  onSwitchBranch,
   onDeleteMessage,
   onDeleteSession,
   enabledModels,
@@ -2516,6 +2841,9 @@ const ChatRoute = ({
   sessions: ChatSession[]
   messages: ChatMessage[]
   messageCounts: Record<string, number>
+  hasOlderMessagesBySession: Record<string, boolean>
+  loadingOlderSessionId: string | null
+  onLoadOlderMessages: (sessionId: string) => Promise<void>
   drawerOpen: boolean
   syncing: boolean
   sessionsReady: boolean
@@ -2526,6 +2854,8 @@ const ChatRoute = ({
   onCreateSession: (title?: string) => Promise<ChatSession>
   onRenameSession: (sessionId: string, title: string) => Promise<void>
   onSendMessage: (sessionId: string, text: string, injectionOptions?: ChatInjectionOptions) => Promise<void>
+  onBranchFromMessage: (sessionId: string, messageId: string, nextContent: string) => Promise<void>
+  onSwitchBranch: (sessionId: string, messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => Promise<void>
   onDeleteSession: (sessionId: string) => Promise<void>
   enabledModels: string[]
@@ -2637,8 +2967,13 @@ const ChatRoute = ({
       <ChatPage
         session={activeSession}
         messages={activeMessages}
+        hasOlderMessages={hasOlderMessagesBySession[activeSession.id] ?? false}
+        loadingOlderMessages={loadingOlderSessionId === activeSession.id}
+        onLoadOlderMessages={() => onLoadOlderMessages(activeSession.id)}
         onOpenDrawer={onOpenDrawer}
         onSendMessage={(text, options) => onSendMessage(activeSession.id, text, options)}
+        onBranchFromMessage={(messageId, nextContent) => onBranchFromMessage(activeSession.id, messageId, nextContent)}
+        onSwitchBranch={(messageId, direction) => onSwitchBranch(activeSession.id, messageId, direction)}
         onDeleteMessage={onDeleteMessage}
         isStreaming={isStreaming}
         onStopStreaming={onStopStreaming}

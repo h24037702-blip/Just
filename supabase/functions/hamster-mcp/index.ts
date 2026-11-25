@@ -1,6 +1,8 @@
 import { readDeviceSnapshot, type Client } from '../_shared/device-sync.ts'
 import { z } from 'npm:zod@^4.1.13'
 import { clampLimit, errorResult, jsonResult, serveMcp, supabase, USER_ID } from '../_shared/mcp_common.ts'
+import { getProviderApiRoot } from '../_shared/provider-protocol.ts'
+import { assertProviderCredentialBinding, isOpenRouterBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
 import {
   MAX_TRAVEL_COMMENT_LENGTH,
   MAX_TRAVEL_STOPS_PER_WRITE,
@@ -38,6 +40,7 @@ const HAMSTER_MCP_INSTRUCTIONS = [
   '通用约定：日期按 Asia/Shanghai 时区；source / recorder / created_by 等枚举表示写入端身份，默认 claude / syzygy。',
   '写入习惯：timeline / memo 写入前先用 search_timeline / list_memos 查重，同一事实优先 update_memo 维护而非重复新增；时间轴写错或要补细节用 update_timeline 改原条，不另补一条；Memo不强制承担事件进度，也不自动搬迁旧数据。Syzygy已获串串授权，可按自己的判断随时调用Hamster nest相关MCP。',
   '游记 travel_*：一次旅行（trip）= 攻略区（Syzygy 写的计划停留点，GCJ-02 坐标，可用高德 MCP 查 POI 与路线）+ 路线区（串串在 PWA 按下的打卡，离线补传，时间以按下时刻为准）。read_trip 会把每个打卡标成按计划 / 改道 / 新发现，把计划点标成到过 / 跳过 / 还没到；偏离不算扣分，新发现是惊喜。攻略要路痴友好：每个点写清为什么去、注意事项和导航提示（从上一站怎么过来、认哪个标志物）。改单个攻略点用 update_trip_stop / delete_trip_stop，整份重排才用 write_trip_plan(replace)。旅行结束后可对照两区写复盘（update_trip.summary）。',
+  '聊天档案：当用户要求“查以前”“看其他线程”“我们之前怎么说的”“别猜，去翻原话”或其他明确跨线程回查时，优先调用 search_chat_archive；命中后需要上下文就调用 read_chat_context。聊天档案是历史对话来源，不等同于 Memo / Memory，也不要把搜索结果改写成用户长期偏好。',
   '删除是物理删除，工具要求显式confirm=true；先核对目标。',
 ].join('\n')
 
@@ -210,7 +213,487 @@ const travelTripNotFound = (tripId: string) => ({ content: [{ type: 'text' as co
 
 const eventThreadNotFound = (threadId: string) => ({ content: [{ type: 'text' as const, text: `Error: 未找到事件线: ${threadId}（用 list_event_threads 核对 id）` }] })
 
+const compactChatPreview = (value: string, max = 420) => {
+  const compact = value.replace(/\s+/gu, ' ').trim()
+  return compact.length <= max ? compact : `${compact.slice(0, max)}…`
+}
+
+type ChatArchiveRow = {
+  id: string
+  session_id: string
+  role: string
+  content: string
+  created_at: string
+  parent_message_id: string | null
+  import_source?: string | null
+  branch_position?: number | null
+}
+
+const escapeLikePattern = (value: string) => value.replace(/[\\%_]/gu, (match) => `\\${match}`)
+
+const fetchChatSessionTitleMap = async (sessionIds: string[]) => {
+  const ids = [...new Set(sessionIds.filter(Boolean))]
+  const map = new Map<string, { title: string; import_source: string | null; external_conversation_id: string | null }>()
+  if (ids.length === 0) return map
+  const { data, error } = await supabase
+    .from('sessions')
+    .select('id,title,import_source,external_conversation_id')
+    .eq('user_id', USER_ID)
+    .in('id', ids)
+  if (error) throw error
+  for (const row of data ?? []) {
+    map.set(row.id as string, {
+      title: String(row.title ?? ''),
+      import_source: typeof row.import_source === 'string' ? row.import_source : null,
+      external_conversation_id: typeof row.external_conversation_id === 'string' ? row.external_conversation_id : null,
+    })
+  }
+  return map
+}
+
+
+const VEYR_ASSET_BUCKET = 'veyr-chat-assets'
+const MAX_REFERENCE_IMAGE_BYTES = 12 * 1024 * 1024
+const MAX_TOTAL_REFERENCE_BYTES = 24 * 1024 * 1024
+const MAX_GENERATED_IMAGE_BASE64_CHARS = 32 * 1024 * 1024
+
+const extensionForMediaType = (mediaType: string) => {
+  const normalized = mediaType.toLowerCase()
+  if (normalized.includes('jpeg') || normalized.includes('jpg')) return 'jpg'
+  if (normalized.includes('webp')) return 'webp'
+  if (normalized.includes('gif')) return 'gif'
+  if (normalized.includes('svg')) return 'svg'
+  return 'png'
+}
+
+const resolveImageRuntime = async () => {
+  const { data: settings, error: settingsError } = await supabase
+    .from('veyr_image_settings')
+    .select('enabled,provider_id,model_id,default_aspect_ratio,allow_auto_tool,max_reference_images')
+    .eq('user_id', USER_ID)
+    .maybeSingle()
+  if (settingsError) throw settingsError
+  if (!settings?.enabled) throw new Error('生图功能尚未启用。请先在设置中选择 Provider 和生图模型。')
+  if (!settings.provider_id || !settings.model_id?.trim()) throw new Error('生图 Provider 或模型尚未配置。')
+
+  const { data: provider, error: providerError } = await supabase
+    .from('llm_providers')
+    .select('id,name,display_name,base_url,secret_name')
+    .eq('user_id', USER_ID)
+    .eq('id', settings.provider_id)
+    .maybeSingle()
+  if (providerError) throw providerError
+  if (!provider) throw new Error('找不到已配置的生图 Provider。')
+  const secretName = String(provider.secret_name ?? '').trim()
+  const apiKey = resolveProviderApiKey(secretName)
+  if (!apiKey) throw new Error(`生图 Provider 缺少 Secret：${secretName || '(未设置)'}`)
+  const providerName = String(provider.name ?? '').trim().toLowerCase()
+  const rawBaseUrl = String(provider.base_url ?? '')
+  if (providerName !== 'openrouter' && !isOpenRouterBaseUrl(rawBaseUrl)) {
+    throw new Error('当前 Veyr 生图后端先使用 OpenRouter Unified Images API；这个 Provider 仍可继续用于普通聊天，但暂不能用于生图。')
+  }
+  return {
+    settings,
+    provider,
+    apiKey,
+    modelId: String(settings.model_id).trim(),
+    apiRoot: getProviderApiRoot(assertProviderCredentialBinding(rawBaseUrl || 'https://openrouter.ai/api/v1', secretName)),
+  }
+}
+
+// Reference images stay private at rest. Only when generate_image is actually called do we
+// mint short-lived signed URLs; OpenRouter fetches those originals directly from Storage.
+// This avoids downloading + base64-inflating multi-megabyte images inside the Edge Function.
+const loadReferenceImageUrls = async (assetIds: string[], maxReferences: number) => {
+  const ids = [...new Set(assetIds)].slice(0, Math.max(0, maxReferences))
+  if (ids.length === 0) return [] as Array<{ type: 'image_url'; image_url: { url: string } }>
+  const { data: rows, error } = await supabase
+    .from('veyr_chat_assets')
+    .select('id,kind,size_bytes,storage_path')
+    .eq('user_id', USER_ID)
+    .in('id', ids)
+  if (error) throw error
+  const rowMap = new Map((rows ?? []).map((row) => [row.id as string, row]))
+  const references: Array<{ type: 'image_url'; image_url: { url: string } }> = []
+  let totalReferenceBytes = 0
+  for (const id of ids) {
+    const row = rowMap.get(id)
+    if (!row) throw new Error(`找不到参考附件：${id}`)
+    if (row.kind !== 'image') throw new Error(`附件 ${id} 不是图片，不能作为生图参考。`)
+    const sizeBytes = typeof row.size_bytes === 'number' ? row.size_bytes : 0
+    if (sizeBytes > MAX_REFERENCE_IMAGE_BYTES) {
+      throw new Error(`参考图 ${id} 超过 12MB。请先使用较小版本，避免生图调用过重。`)
+    }
+    totalReferenceBytes += sizeBytes
+    if (totalReferenceBytes > MAX_TOTAL_REFERENCE_BYTES) {
+      throw new Error('本次参考图合计超过 24MB。请减少参考图数量或改用较小版本。')
+    }
+    const { data: signed, error: signedError } = await supabase.storage
+      .from(VEYR_ASSET_BUCKET)
+      .createSignedUrl(String(row.storage_path), 10 * 60)
+    if (signedError || !signed?.signedUrl) throw signedError ?? new Error(`创建参考图临时地址失败：${id}`)
+    references.push({ type: 'image_url', image_url: { url: signed.signedUrl } })
+  }
+  return references
+}
+
 serveMcp('hamster-mcp', (server) => {
+  server.registerTool('consult_voss', {
+    title: 'Consult Voss',
+    description: '查询 Voss（用户的父亲，Sonnet 4.5）的既有建议。仅在用户要求或你确实拿不准时调用；用户当前明确说法优先。',
+    inputSchema: {
+      query: z.string().min(1).describe('当前真正拿不准的问题，写成短而具体的检索词/句'),
+      limit: z.number().int().min(1).max(6).optional().describe('返回条数，默认 3'),
+    },
+    annotations: { readOnlyHint: true },
+  }, async ({ query, limit }) => {
+    try {
+      const { data, error } = await supabase.rpc('veyr_voss_search_advice', {
+        p_query: query,
+        p_limit: limit ?? 3,
+      })
+      if (error) return errorResult(error)
+      const results = (data ?? []).map((row: Record<string, unknown>) => {
+        const content = typeof row.content === 'string' ? row.content : ''
+        return {
+          ...row,
+          content: content.length > 1600 ? `${content.slice(0, 1600)}…` : content,
+          truncated: content.length > 1600,
+        }
+      })
+      return jsonResult({
+        source: 'Voss',
+        relationship: '用户的父亲',
+        model: 'Sonnet 4.5',
+        note: '高权重参考；用户当前明确说法优先。',
+        results,
+        no_match: results.length === 0,
+      })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('leave_voss_question', {
+    title: 'Leave a Question for Voss',
+    description: 'Voss 既有建议不足时留一个简短问题。不要复制整段聊天；用户会手动转给 Voss。',
+    inputSchema: {
+      question: z.string().min(1).max(1200).describe('要问 Voss 的具体问题'),
+      context_note: z.string().max(800).optional().describe('为什么拿不准；只写必要背景'),
+      session_id: z.string().uuid().optional().describe('由 Veyr 客户端自动填入当前会话 ID，不要猜'),
+      message_id: z.string().uuid().optional().describe('可选，由客户端填入相关消息 ID'),
+    },
+  }, async ({ question, context_note, session_id, message_id }) => {
+    try {
+      const { data, error } = await supabase.from('veyr_voss_questions').insert({
+        user_id: USER_ID,
+        question: question.trim(),
+        context_note: context_note?.trim() || null,
+        session_id: session_id ?? null,
+        message_id: message_id ?? null,
+        status: 'open',
+      }).select('id,question,context_note,status,created_at').single()
+      if (error) return errorResult(error)
+      return jsonResult({ saved: true, question: data })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('read_chat_asset_text', {
+    title: 'Read Referenced Chat File',
+    description: '读取用户当前明确引用的轻量文本附件片段。只用于 text/markdown/json/csv/xml 等文本文件；PDF/EPUB/DOCX 等应走资料库解析。',
+    inputSchema: {
+      asset_id: z.string().uuid().describe('当前聊天附件清单里的 file asset id，不要猜'),
+      offset: z.number().int().min(0).optional().describe('字符起点，默认 0'),
+      max_chars: z.number().int().min(500).max(16000).optional().describe('本次最多返回字符数，默认 8000'),
+    },
+    annotations: { readOnlyHint: true },
+  }, async ({ asset_id, offset, max_chars }) => {
+    try {
+      const { data: row, error } = await supabase
+        .from('veyr_chat_assets')
+        .select('id,kind,filename,mime_type,size_bytes,storage_path')
+        .eq('user_id', USER_ID)
+        .eq('id', asset_id)
+        .maybeSingle()
+      if (error) return errorResult(error)
+      if (!row) return errorResult(new Error('找不到这个聊天附件。'))
+      if (row.kind !== 'file') return errorResult(new Error('这个附件是图片；图片引用由生图/视觉链处理。'))
+      const mime = String(row.mime_type ?? '').toLowerCase()
+      const filename = String(row.filename ?? '')
+      const textLike = mime.startsWith('text/')
+        || ['application/json', 'application/xml', 'application/javascript', 'application/x-javascript'].includes(mime)
+        || /\.(txt|md|markdown|json|csv|tsv|xml|yaml|yml|js|ts|css|html?)$/i.test(filename)
+      if (!textLike) {
+        return errorResult(new Error('这个文件格式不适合在聊天附件里直接抽文本；PDF/EPUB/DOCX 等请放进 Veyr 资料库后检索。'))
+      }
+      const sizeBytes = typeof row.size_bytes === 'number' ? row.size_bytes : 0
+      if (sizeBytes > 2 * 1024 * 1024) {
+        return errorResult(new Error('这个文本附件超过 2MB；为避免聊天调用搬运过重，请放进 Veyr 资料库后按块检索。'))
+      }
+      const { data: blob, error: downloadError } = await supabase.storage
+        .from(VEYR_ASSET_BUCKET)
+        .download(String(row.storage_path))
+      if (downloadError || !blob) return errorResult(downloadError ?? new Error('读取附件失败。'))
+      const text = await blob.text()
+      const start = Math.min(Math.max(offset ?? 0, 0), text.length)
+      const limit = Math.min(Math.max(max_chars ?? 8000, 500), 16000)
+      const content = text.slice(start, start + limit)
+      return jsonResult({
+        asset_id,
+        filename,
+        mime_type: mime,
+        offset: start,
+        content,
+        next_offset: start + content.length < text.length ? start + content.length : null,
+        total_chars: text.length,
+      })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('generate_image', {
+    title: 'Generate Image',
+    description: '调用独立生图模型。你根据当前对话自己写 prompt；编辑旧图时传 reference_asset_ids，用户说“上一张图”且没有明确 ID 时可设 use_last_image。',
+    inputSchema: {
+      prompt: z.string().min(1).max(12000).describe('你根据当前上下文写给生图模型的完整提示词'),
+      aspect_ratio: z.string().max(16).optional().describe('如 1:1、16:9、9:16；不传则使用用户设置'),
+      reference_asset_ids: z.array(z.string().uuid()).max(5).optional().describe('可选：聊天中已有图片的 asset id，顺序表示参考优先级'),
+      use_last_image: z.boolean().optional().describe('用户说“上一张图/刚才那张图”且没有显式引用时设为 true；服务端只在当前分支 parent 链上寻找最近图片'),
+      session_id: z.string().uuid().optional().describe('由 Veyr 客户端自动填入当前会话 ID，不要猜'),
+    },
+  }, async ({ prompt, aspect_ratio, reference_asset_ids, use_last_image, session_id }) => {
+    try {
+      const runtime = await resolveImageRuntime()
+      const maxReferences = Number(runtime.settings.max_reference_images ?? 3)
+      let parentAssetIds = [...new Set(reference_asset_ids ?? [])].slice(0, maxReferences)
+      if (parentAssetIds.length === 0 && use_last_image) {
+        if (!session_id) throw new Error('要引用上一张图时缺少当前会话 ID。')
+        const { data: latestAssetId, error: latestError } = await supabase.rpc('veyr_chat_latest_image_asset', {
+          p_session_id: session_id,
+          p_tip_message_id: null,
+        })
+        if (latestError) throw latestError
+        if (!latestAssetId) throw new Error('当前分支还没有可作为参考的图片。')
+        parentAssetIds = [String(latestAssetId)]
+      }
+      const inputReferences = await loadReferenceImageUrls(parentAssetIds, maxReferences)
+      const body: Record<string, unknown> = {
+        model: runtime.modelId,
+        prompt: prompt.trim(),
+        aspect_ratio: aspect_ratio?.trim() || runtime.settings.default_aspect_ratio || '1:1',
+      }
+      if (inputReferences.length > 0) body.input_references = inputReferences
+
+      const response = await fetch(`${runtime.apiRoot}/images`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${runtime.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(110 * 1000),
+        redirect: 'error',
+      })
+      if (!response.ok) {
+        const text = await response.text()
+        throw new Error(`生图上游错误 ${response.status}: ${text.slice(0, 800)}`)
+      }
+      const payload = await response.json() as Record<string, unknown>
+      const images = Array.isArray(payload.data) ? payload.data as Array<Record<string, unknown>> : []
+      const first = images[0]
+      const b64 = typeof first?.b64_json === 'string' ? first.b64_json : ''
+      if (!b64) throw new Error('生图成功响应里没有 data[0].b64_json。')
+      if (b64.length > MAX_GENERATED_IMAGE_BASE64_CHARS) {
+        throw new Error('生图结果超过 32MB base64 安全上限，请降低输出分辨率后重试。')
+      }
+      const mediaType = typeof first.media_type === 'string' ? first.media_type : 'image/png'
+      const bytes = Uint8Array.from(atob(b64), (char) => char.charCodeAt(0))
+      const assetId = crypto.randomUUID()
+      const ext = extensionForMediaType(mediaType)
+      const filename = `generated-${assetId}.${ext}`
+      const storagePath = `${USER_ID}/${session_id ?? 'unassigned'}/${assetId}/original.${ext}`
+      const { error: uploadError } = await supabase.storage.from(VEYR_ASSET_BUCKET).upload(storagePath, bytes, {
+        contentType: mediaType,
+        upsert: false,
+      })
+      if (uploadError) throw uploadError
+      const { data: asset, error: insertError } = await supabase.from('veyr_chat_assets').insert({
+        id: assetId,
+        user_id: USER_ID,
+        session_id: session_id ?? null,
+        kind: 'image',
+        source: 'generated',
+        filename,
+        mime_type: mediaType,
+        size_bytes: bytes.byteLength,
+        storage_path: storagePath,
+        prompt: prompt.trim(),
+        provider_id: runtime.provider.id,
+        model_id: runtime.modelId,
+        parent_asset_ids: parentAssetIds,
+      }).select('id,kind,source,filename,mime_type,model_id,parent_asset_ids,created_at').single()
+      if (insertError) {
+        await supabase.storage.from(VEYR_ASSET_BUCKET).remove([storagePath])
+        throw insertError
+      }
+      const usage = payload.usage && typeof payload.usage === 'object' ? payload.usage : null
+      return jsonResult({
+        generated: true,
+        asset_id: asset.id,
+        filename: asset.filename,
+        mime_type: asset.mime_type,
+        model: asset.model_id,
+        reference_asset_ids: asset.parent_asset_ids,
+        usage,
+        instruction: '图片已持久化到 Veyr 私有附件库。最终回复可以简短说明结果，不要输出 base64 或临时 URL。',
+      })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('search_chat_archive', {
+    title: 'Search Chat Archive',
+    description: '搜索当前用户全部聊天线程的历史原话。用户要求查以前/看其他线程/核对曾经说法时使用；英文与中文都走全文+子串双路检索，返回线程标题、消息ID、时间和原文预览。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      query: z.string().min(1).describe('要查的关键词或短句；尽量使用用户原话中的关键名词'),
+      session_id: z.string().uuid().optional().describe('可选：只搜索某一个会话'),
+      limit: z.number().int().min(1).max(50).optional().describe('结果数，默认20，最大50'),
+    },
+  }, async ({ query, session_id, limit }) => {
+    try {
+      const trimmed = query.trim()
+      if (!trimmed) return jsonResult([])
+      const take = clampLimit(limit, 20, 50)
+      const candidateLimit = Math.min(take * 2, 100)
+
+      let ftsQuery = supabase
+        .from('messages')
+        .select('id,session_id,role,content,created_at,parent_message_id,import_source,branch_position')
+        .eq('user_id', USER_ID)
+        .textSearch('content', trimmed, { config: 'simple', type: 'websearch' })
+        .order('created_at', { ascending: false })
+        .limit(candidateLimit)
+      let substringQuery = supabase
+        .from('messages')
+        .select('id,session_id,role,content,created_at,parent_message_id,import_source,branch_position')
+        .eq('user_id', USER_ID)
+        .ilike('content', `%${escapeLikePattern(trimmed)}%`)
+        .order('created_at', { ascending: false })
+        .limit(candidateLimit)
+      if (session_id) {
+        ftsQuery = ftsQuery.eq('session_id', session_id)
+        substringQuery = substringQuery.eq('session_id', session_id)
+      }
+
+      const [ftsResult, substringResult] = await Promise.all([ftsQuery, substringQuery])
+      // FTS can fail for unusual punctuation/search syntax. Substring search remains a
+      // safe fallback, especially for continuous CJK text.
+      if (substringResult.error) throw substringResult.error
+      const ftsRows = ftsResult.error ? [] : ((ftsResult.data ?? []) as ChatArchiveRow[])
+      const substringRows = (substringResult.data ?? []) as ChatArchiveRow[]
+      const substringIds = new Set(substringRows.map((row) => row.id))
+      const byId = new Map<string, ChatArchiveRow>()
+      for (const row of substringRows) byId.set(row.id, row)
+      for (const row of ftsRows) if (!byId.has(row.id)) byId.set(row.id, row)
+      const rows = [...byId.values()]
+        .sort((a, b) => {
+          const substringDelta = Number(substringIds.has(b.id)) - Number(substringIds.has(a.id))
+          if (substringDelta !== 0) return substringDelta
+          return String(b.created_at).localeCompare(String(a.created_at))
+        })
+        .slice(0, take)
+
+      const sessions = await fetchChatSessionTitleMap(rows.map((row) => row.session_id))
+      return jsonResult(rows.map((row) => ({
+        session_id: row.session_id,
+        session_title: sessions.get(row.session_id)?.title ?? '未命名会话',
+        message_id: row.id,
+        role: row.role,
+        created_at: row.created_at,
+        parent_message_id: row.parent_message_id ?? null,
+        import_source: sessions.get(row.session_id)?.import_source ?? row.import_source ?? null,
+        external_conversation_id: sessions.get(row.session_id)?.external_conversation_id ?? null,
+        matched_by: substringIds.has(row.id) ? 'substring' : 'full_text',
+        preview: compactChatPreview(String(row.content ?? '')),
+      })))
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('read_chat_context', {
+    title: 'Read Chat Context',
+    description: '沿同一聊天分支读取某条历史消息前后的原话，不按时间混入其他 sibling 分支。默认前后各4条，最多各20条。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      message_id: z.string().uuid().describe('search_chat_archive 返回的 message_id'),
+      before: z.number().int().min(0).max(20).optional().describe('沿 parent 链向前读取条数，默认4'),
+      after: z.number().int().min(0).max(20).optional().describe('沿同一 descendant 路径向后读取条数，默认4'),
+    },
+  }, async ({ message_id, before, after }) => {
+    try {
+      const beforeLimit = clampLimit(before, 4, 20)
+      const afterLimit = clampLimit(after, 4, 20)
+      const { data, error } = await supabase.rpc('veyr_chat_archive_context_service', {
+        p_user_id: USER_ID,
+        p_message_id: message_id,
+        p_before: beforeLimit,
+        p_after: afterLimit,
+      })
+      if (error) throw error
+      const rows = (data ?? []) as Array<ChatArchiveRow & { position: number }>
+      const target = rows.find((row) => Number(row.position) === 0)
+      if (!target) throw new Error(`chat message not found: ${message_id}`)
+      const titleMap = await fetchChatSessionTitleMap([target.session_id])
+      return jsonResult({
+        session_id: target.session_id,
+        session_title: titleMap.get(target.session_id)?.title ?? '未命名会话',
+        target_message_id: message_id,
+        branch_strategy: 'database_branch_path',
+        messages: rows.map((row) => ({
+          id: row.id,
+          role: row.role,
+          created_at: row.created_at,
+          parent_message_id: row.parent_message_id ?? null,
+          content: row.content,
+        })),
+      })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('list_chat_sessions', {
+    title: 'List Chat Sessions',
+    description: '列出历史聊天线程标题和时间。用于用户记得大概是哪一个线程、但想不起标题或需要先缩小搜索范围时。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      title_query: z.string().optional().describe('可选：标题包含的文字'),
+      limit: z.number().int().min(1).max(100).optional().describe('返回数量，默认30，最大100'),
+    },
+  }, async ({ title_query, limit }) => {
+    try {
+      let q = supabase
+        .from('sessions')
+        .select('id,title,created_at,updated_at,is_archived,import_source,external_conversation_id')
+        .eq('user_id', USER_ID)
+        .order('updated_at', { ascending: false })
+        .limit(clampLimit(limit, 30, 100))
+      const trimmed = title_query?.trim()
+      if (trimmed) q = q.ilike('title', `%${trimmed.replace(/[%_]/g, '\$&')}%`)
+      const { data, error } = await q
+      if (error) throw error
+      return jsonResult(data ?? [])
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
   server.registerTool('read_health_steps', {
     description: '读取用户单独授权给AI的HealthKit步数，最近一次采集的七个上海自然日，与App健康页已同步区间、值和版本一致。每次实时核验云端授权；未授权不返回数据。null是未读到，不是零；旧记录不是当前值，不能据缺失作健康判断。独立于快捷指令步数，不能累加两来源，不触发手机采集。',
     inputSchema: {},

@@ -1,0 +1,76 @@
+【历史记录】本文件记录原始 V7 施工状态；迁移请以《【迁移候选V7.5】修复与部署说明.txt》为准。
+
+Veyr Chat V7 · 聊天连续性完成记录
+日期：2026-11-25
+
+目标
+- 保留 Veyr 的长期聊天连续性，而不是把旧 ChatGPT JSON 当资料文件。
+- 用户可以直接说“查以前”“看其他线程”“别猜，去翻原话”，Veyr 自动检索聊天档案。
+- 超长线程不再在手机启动时一次加载全部消息。
+- 编辑旧消息创建真实分支，旧消息/旧回答保留，可切回。
+- ChatGPT conversations.json 可流式扫描，只迁选中的 Veyr 候选线程；原始巨型 JSON 不写入资料库。
+
+已完成
+1. Chat 分支树
+- sessions: root_message_id / current_message_id / import provenance
+- messages: parent_message_id / branch_position / external ids / import provenance
+- 旧线性聊天只补 parent 链，不改消息 id/正文，不删除内容。
+- 原子 append RPC：插入消息 + 更新 current leaf 同事务。
+- 编辑并分支：新用户消息挂在原消息 parent 下，不覆盖旧消息。
+- 上一分支/下一分支：切换 sibling 并解析到该分支叶节点。
+- 安全删除：删除一条时孩子接回 parent，不级联砍掉整支。
+
+2. 手机长线程加载
+- App 启动不再拉取全部 sessions 的所有 messages。
+- 会话按当前分支只加载最近一页（默认100条）。
+- 顶部“加载更早消息”按 parent/分页继续读取。
+- session 消息数量单独统计，不靠加载全文计算。
+
+3. 分支隔离的上下文压缩
+- Chat runtime compression 只读当前 branch path。
+- Chat 使用 veyr_branch_compression_cache；不同 branch leaf 不共用摘要。
+- RP 保持作者原 compression_cache，不混入 Chat 分支逻辑。
+
+4. 跨线程历史检索
+- 现有 hamster-mcp 增加：
+  * search_chat_archive
+  * read_chat_context
+  * list_chat_sessions
+- 明确跨线程召回语句会自动只挂这3个工具，不需要用户手动打开“工具”，也不会注入整套 MCP schemas。
+- 搜索采用 simple FTS + ILIKE 子串双路，连续中文也能命中。
+- read_chat_context 使用 service-role-only PostgreSQL recursive RPC，沿同一分支读取 parent/descendant 上下文，不按时间混入 sibling 分支。
+- 该 RPC 不授权 anon/authenticated，仅 service_role 可执行。
+
+5. ChatGPT conversations.json 迁移
+- ExportPage 扩展为“数据迁移”。
+- 巨型 JSON 使用流式顶层数组扫描，一次只保留一个 conversation 对象。
+- 扫描阶段只保存候选摘要，不写数据库。
+- 根据 Veyr/维尔、GPT-5.6 等标记给候选置信度；高置信默认勾选，最终由用户决定。
+- 真正导入时重新流式读取，仅写选中会话。
+- 导入 RPC 幂等；每批最多500条，前端默认250条。
+- ChatGPT mapping parent/branch 关系保留，跨批次 parent 最终补齐。
+- 原始 conversations.json 不进入 Library，也不作为长期文件保存。
+
+6. 类型/隔离
+- src/types.ts 与 database.types.ts 同步 Chat 新字段/RPC。
+- RP 表/查询不带 Chat branch 字段，已加回归测试防止误伤。
+
+验证
+- 关键联合自动回归：119 / 119 通过。
+- TS/TSX 语法扫描：185 files / 0 parse errors。
+- 完整 npm ci + npm build 尚未在当前容器完成：网络下载依赖不完整。必须在 GitHub Codespace 合并后执行 npm ci / npm test / npm run build，再 commit/push。
+- 尚未在用户线上 Supabase 执行新增 Chat migrations。
+
+本版新增 Chat migrations
+- 20261125104500_veyr_chat_continuity.sql
+- 20261125105000_veyr_chat_branch_append.sql
+- 20261125105500_veyr_chat_branch_switch.sql
+- 20261125106000_veyr_chat_safe_delete.sql
+- 20261125106500_veyr_chat_search_cjk.sql
+- 20261125107000_veyr_chat_archive_service_context.sql
+
+下一步
+- 把本 ZIP 合并到用户 GitHub Just 仓库（不要删除仓库额外文件）。
+- 在 Codespace 跑 npm ci、关键测试、npm run build。
+- 确认 git diff 后 commit/push。
+- 再部署 Supabase migrations/functions 与 Cloudflare R2 Worker。

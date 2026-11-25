@@ -75,6 +75,7 @@ Deno.serve(async (request) => {
         apikey: apiKey,
         Authorization: authorization,
       },
+      redirect: 'error',
     })
     if (!authResponse.ok) {
       return jsonResponse({ error: '身份令牌无效' }, 401, corsHeaders)

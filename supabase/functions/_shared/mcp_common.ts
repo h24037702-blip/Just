@@ -4,6 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from 'npm:@modelcontextproto
 import { Hono } from 'npm:hono@^4.9.7'
 import { createClient } from 'npm:@supabase/supabase-js@2.110.8'
 import { isMcpKeyAuthorized } from './mcp_key_auth.ts'
+import { getVerifiedUserJwtId, timingSafeEqual } from './auth.ts'
 import { getOwnerUserId } from './owner.ts'
 import { getSupabaseAdminKey } from './supabase_secret.ts'
 import { isAllowedBrowserOrigin } from './cors.ts'
@@ -30,18 +31,8 @@ const isAuthorizedRequest = async (req: Request): Promise<boolean> => {
   const expectedKey = Deno.env.get('HAMSTER_MCP_KEY') ?? ''
   if (isMcpKeyAuthorized(req, expectedKey)) return true
 
-  const authHeader = req.headers.get('authorization')
-  if (!authHeader) return false
-  const apikey = req.headers.get('apikey')?.trim() ?? ''
-  if (!apikey) return false
-  try {
-    const authResponse = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1/user`, {
-      headers: { apikey, Authorization: authHeader },
-    })
-    return authResponse.ok
-  } catch {
-    return false
-  }
+  const verifiedUserId = await getVerifiedUserJwtId(req)
+  return Boolean(verifiedUserId && timingSafeEqual(verifiedUserId, USER_ID))
 }
 
 // Compact on purpose: the reader is a model, and indentation only adds tokens

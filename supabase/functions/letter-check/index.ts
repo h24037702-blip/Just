@@ -4,7 +4,7 @@
 // "主动来信" rework; see letter-generate for the companion note.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { verifyAuth } from '../_shared/auth.ts'
+import { verifyOwnerOrMachine } from '../_shared/auth.ts'
 import { getBeijingDate } from '../_shared/time.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 
@@ -32,6 +32,7 @@ const callLetterGenerate = async (userId: string, triggerType: string, triggerRe
       apikey: serviceKey,
       'Content-Type': 'application/json',
     },
+    redirect: 'error',
     body: JSON.stringify({
       user_id: userId,
       trigger_type: triggerType,
@@ -50,7 +51,7 @@ const callLetterGenerate = async (userId: string, triggerType: string, triggerRe
 }
 
 Deno.serve(async (req: Request) => {
-  if (!(await verifyAuth(req))) {
+  if (!(await verifyOwnerOrMachine(req, USER_ID))) {
     return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })
   }
 

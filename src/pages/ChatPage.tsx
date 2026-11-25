@@ -6,6 +6,8 @@ import { useNavigate } from 'react-router-dom'
 import type { ChatMessage, ChatSession, ChatTimelineItem, LetterEntry } from '../types'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
+import ChatAssetGallery from '../components/ChatAssetGallery'
+import { uploadChatAsset, type ChatAsset } from '../storage/chatAssets'
 import ReasoningPanel from '../components/ReasoningPanel'
 import { fetchLettersByConversation } from '../storage/supabaseSync'
 import { useTtsPlayback } from '../hooks/useTtsPlayback'
@@ -15,14 +17,21 @@ export type ChatInjectionOptions = {
   memoEnabled?: boolean
   timelineEnabled?: boolean
   toolsEnabled?: boolean
+  attachmentIds?: string[]
+  referenceAssetIds?: string[]
 }
 
 export type ChatPageProps = {
   session: ChatSession
   messages: ChatMessage[]
+  hasOlderMessages?: boolean
+  loadingOlderMessages?: boolean
+  onLoadOlderMessages?: () => Promise<void>
   theme?: 'ios' | 'pixel'
   onOpenDrawer: () => void
   onSendMessage: (text: string, options?: ChatInjectionOptions) => Promise<void>
+  onBranchFromMessage: (messageId: string, nextContent: string) => Promise<void>
+  onSwitchBranch: (messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => void | Promise<void>
   isStreaming: boolean
   onStopStreaming: () => void
@@ -52,16 +61,21 @@ const buildLetterPreview = (content: string) => {
 }
 
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
-const MESSAGE_ACTIONS_MENU_HEIGHT = 84
+const MESSAGE_ACTIONS_MENU_HEIGHT = 220
 const VIEWPORT_MARGIN = 12
 const POPOVER_GAP = 6
 
 const ChatPage = ({
   session,
   messages,
+  hasOlderMessages = false,
+  loadingOlderMessages = false,
+  onLoadOlderMessages,
   theme = 'ios',
   onOpenDrawer,
   onSendMessage,
+  onBranchFromMessage,
+  onSwitchBranch,
   onDeleteMessage,
   isStreaming,
   onStopStreaming,
@@ -70,9 +84,14 @@ const ChatPage = ({
   onSelectModel,
   defaultReasoning,
   onSelectReasoning,
+  user,
   onReturnToGame,
 }: ChatPageProps) => {
   const [draft, setDraft] = useState('')
+  const [pendingAssets, setPendingAssets] = useState<ChatAsset[]>([])
+  const [referenceAssets, setReferenceAssets] = useState<ChatAsset[]>([])
+  const [assetUploading, setAssetUploading] = useState(false)
+  const assetInputRef = useRef<HTMLInputElement | null>(null)
   const [memoToggle, setMemoToggle] = useState(false)
   const [timelineToggle, setTimelineToggle] = useState(false)
   const [toolsToggle, setToolsToggle] = useState(false)
@@ -83,6 +102,9 @@ const ChatPage = ({
   const [openInjectionMenu, setOpenInjectionMenu] = useState(false)
   const [injectionMenuPosition, setInjectionMenuPosition] = useState({ bottom: 0, left: 0 })
   const [pendingDelete, setPendingDelete] = useState<ChatMessage | null>(null)
+  const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null)
+  const [branchDraft, setBranchDraft] = useState('')
+  const [branchSubmitting, setBranchSubmitting] = useState(false)
   const [letters, setLetters] = useState<LetterEntry[]>([])
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const actionsMenuRef = useRef<HTMLDivElement | null>(null)
@@ -96,19 +118,45 @@ const ChatPage = ({
 
   const submitDraft = async () => {
     const trimmed = draft.trim()
-    if (!trimmed) {
+    if (!trimmed && pendingAssets.length === 0 && referenceAssets.length === 0) {
       return
     }
     const options: ChatInjectionOptions = {
       memoEnabled: memoToggle,
       timelineEnabled: timelineToggle,
       toolsEnabled: toolsToggle,
+      attachmentIds: pendingAssets.map((asset) => asset.id),
+      referenceAssetIds: referenceAssets.map((asset) => asset.id),
     }
     setMemoToggle(false)
     setTimelineToggle(false)
     setToolsToggle(false)
-    await onSendMessage(trimmed, options)
+    await onSendMessage(trimmed || '（附件）', options)
     setDraft('')
+    setPendingAssets([])
+    setReferenceAssets([])
+  }
+
+  const handleAssetFiles = async (files: FileList | null) => {
+    if (!files?.length || !user) return
+    setAssetUploading(true)
+    try {
+      const selected = Array.from(files).slice(0, 5)
+      for (const file of selected) {
+        const asset = await uploadChatAsset(user.id, session.id, file)
+        setPendingAssets((current) => current.some((item) => item.id === asset.id) ? current : [...current, asset])
+      }
+    } catch (error) {
+      console.warn('上传聊天附件失败', error)
+      window.alert(error instanceof Error ? error.message : '附件上传失败')
+    } finally {
+      setAssetUploading(false)
+      if (assetInputRef.current) assetInputRef.current.value = ''
+    }
+  }
+
+  const handleReferenceAsset = (asset: ChatAsset) => {
+    setReferenceAssets((current) => current.some((item) => item.id === asset.id) ? current : [...current, asset])
   }
 
   const handleSubmit = async (event: FormEvent) => {
@@ -129,6 +177,41 @@ const ChatPage = ({
   const handleDelete = (message: ChatMessage) => {
     setPendingDelete(message)
     setOpenActionsId(null)
+  }
+
+  const handleEditBranch = (message: ChatMessage) => {
+    if (message.role !== 'user' || message.pending || isStreaming) {
+      return
+    }
+    setEditingMessage(message)
+    setBranchDraft(message.content)
+    setOpenActionsId(null)
+  }
+
+  const handleConfirmBranch = async () => {
+    if (!editingMessage || branchSubmitting) {
+      return
+    }
+    const nextContent = branchDraft.trim()
+    if (!nextContent) {
+      return
+    }
+    setBranchSubmitting(true)
+    try {
+      await onBranchFromMessage(editingMessage.id, nextContent)
+      setEditingMessage(null)
+      setBranchDraft('')
+    } finally {
+      setBranchSubmitting(false)
+    }
+  }
+
+  const handleSwitchBranch = async (message: ChatMessage, direction: -1 | 1) => {
+    if (message.pending || isStreaming) {
+      return
+    }
+    setOpenActionsId(null)
+    await onSwitchBranch(message.id, direction)
   }
 
   const handleConfirmDelete = () => {
@@ -223,9 +306,13 @@ const ChatPage = ({
     })
   }, [letters, messages])
 
+  const latestTimelineKey = timelineItems.length > 0
+    ? `${timelineItems[timelineItems.length - 1].type}:${timelineItems[timelineItems.length - 1].id}`
+    : ''
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [timelineItems.length])
+  }, [latestTimelineKey])
 
   useEffect(() => {
     document.body.classList.add('chat-page-active')
@@ -479,6 +566,20 @@ const ChatPage = ({
         </div>
       </header>
       <main className="chat-messages glass-panel">
+        {hasOlderMessages ? (
+          <div className="chat-load-older">
+            <button
+              type="button"
+              className="ghost chat-load-older__button"
+              disabled={loadingOlderMessages}
+              onClick={() => {
+                if (onLoadOlderMessages) void onLoadOlderMessages()
+              }}
+            >
+              {loadingOlderMessages ? '正在加载更早消息…' : '加载更早消息'}
+            </button>
+          </div>
+        ) : null}
         {timelineItems.length === 0 ? (
           <div className="empty-state">
             <p>暂无消息，开始聊点什么吧。</p>
@@ -567,6 +668,16 @@ const ChatPage = ({
                   ) : (
                     <p>{message.content}</p>
                   )}
+                  {message.meta?.attachmentIds?.length ? (
+                    <ChatAssetGallery assetIds={message.meta.attachmentIds} onReference={handleReferenceAsset} />
+                  ) : null}
+                  {message.meta?.referenceAssetIds?.length ? (
+                    <div className="message-reference-assets">
+                      {message.meta.referenceAssetIds.map((assetId) => (
+                        <span key={assetId} className="message-reference-chip">引用图/文件 · {assetId.slice(0, 8)}</span>
+                      ))}
+                    </div>
+                  ) : null}
                   {message.role === 'assistant' ? (() => {
                     const ttsState = ttsStates[message.id]
                     const isTooLongForTts = message.content.trim().length > ttsTextLimit
@@ -636,12 +747,45 @@ const ChatPage = ({
                 role="menuitem"
                 onClick={() => {
                   const targetMessage = messages.find((message) => message.id === openActionsId)
-                  if (targetMessage) {
-                    void handleCopy(targetMessage)
-                  }
+                  if (targetMessage) void handleCopy(targetMessage)
                 }}
               >
                 复制
+              </button>
+              {messages.find((message) => message.id === openActionsId)?.role === 'user' ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={isStreaming}
+                  onClick={() => {
+                    const targetMessage = messages.find((message) => message.id === openActionsId)
+                    if (targetMessage) handleEditBranch(targetMessage)
+                  }}
+                >
+                  编辑并分支
+                </button>
+              ) : null}
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isStreaming}
+                onClick={() => {
+                  const targetMessage = messages.find((message) => message.id === openActionsId)
+                  if (targetMessage) void handleSwitchBranch(targetMessage, -1)
+                }}
+              >
+                上一分支
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isStreaming}
+                onClick={() => {
+                  const targetMessage = messages.find((message) => message.id === openActionsId)
+                  if (targetMessage) void handleSwitchBranch(targetMessage, 1)
+                }}
+              >
+                下一分支
               </button>
               <button
                 type="button"
@@ -649,9 +793,7 @@ const ChatPage = ({
                 className="danger"
                 onClick={() => {
                   const targetMessage = messages.find((message) => message.id === openActionsId)
-                  if (targetMessage) {
-                    handleDelete(targetMessage)
-                  }
+                  if (targetMessage) handleDelete(targetMessage)
                 }}
               >
                 删除
@@ -707,7 +849,40 @@ const ChatPage = ({
           当前模型：{selectedModel}
           {hasOverride ? '（会话覆盖）' : '（默认）'}
         </span>
+        {(pendingAssets.length > 0 || referenceAssets.length > 0) ? (
+          <div className="composer-asset-chips">
+            {pendingAssets.map((asset) => (
+              <span key={asset.id} className="composer-asset-chip">
+                📎 {asset.filename}
+                <button type="button" aria-label={`移除 ${asset.filename}`} onClick={() => setPendingAssets((items) => items.filter((item) => item.id !== asset.id))}>×</button>
+              </span>
+            ))}
+            {referenceAssets.map((asset) => (
+              <span key={`ref-${asset.id}`} className="composer-asset-chip composer-asset-chip--reference">
+                ↪ {asset.filename || asset.id.slice(0, 8)}
+                <button type="button" aria-label="取消引用" onClick={() => setReferenceAssets((items) => items.filter((item) => item.id !== asset.id))}>×</button>
+              </span>
+            ))}
+          </div>
+        ) : null}
         <div className="composer-row">
+          <input
+            ref={assetInputRef}
+            type="file"
+            multiple
+            className="chat-asset-input"
+            onChange={(event) => void handleAssetFiles(event.target.files)}
+          />
+          <button
+            type="button"
+            className="attachment-trigger"
+            aria-label="添加图片或文件"
+            title="添加图片或文件"
+            disabled={assetUploading}
+            onClick={() => assetInputRef.current?.click()}
+          >
+            {assetUploading ? '…' : '📎'}
+          </button>
           <button
             ref={injectionButtonRef}
             type="button"
@@ -777,6 +952,45 @@ const ChatPage = ({
                   ) : null}
                 </button>
               ))}
+            </div>,
+            document.body,
+          )
+        : null}
+      {editingMessage
+        ? createPortal(
+            <div className="branch-edit-backdrop" role="presentation">
+              <section className="branch-edit-dialog glass-card" role="dialog" aria-modal="true" aria-label="编辑并建立分支">
+                <h3>编辑并建立新分支</h3>
+                <p>原消息和原回答会保留。确认后从这个位置建立另一条聊天路径。</p>
+                <textarea
+                  rows={7}
+                  value={branchDraft}
+                  onChange={(event) => setBranchDraft(event.target.value)}
+                  disabled={branchSubmitting}
+                  autoFocus
+                />
+                <div className="branch-edit-actions">
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={branchSubmitting}
+                    onClick={() => {
+                      setEditingMessage(null)
+                      setBranchDraft('')
+                    }}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={branchSubmitting || !branchDraft.trim()}
+                    onClick={() => void handleConfirmBranch()}
+                  >
+                    {branchSubmitting ? '建立中…' : '建立分支'}
+                  </button>
+                </div>
+              </section>
             </div>,
             document.body,
           )

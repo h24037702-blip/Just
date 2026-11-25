@@ -1,0 +1,65 @@
+Veyr V7.7 — Voss Advice / 统一附件引用 / 可配置生图
+
+一、这次加入的功能
+1. Game Mode：Veyr 与 Voss 在窄屏保留最小间距；窗口/横竖屏 resize 时重新布局角色与气泡锚点。
+2. Voss Advice：
+   - 首页第三页新增“橡父建议”入口，使用 Voss 专门制作的 128/64/32 功能图标。
+   - “Voss 的建议”可添加、编辑、删除、搜索。
+   - “想问 Voss”可由咪咪手动加入，也可由 Veyr 的 leave_voss_question 工具写入；可复制问题，把 Voss 回答贴回并原子转换成建议。
+   - consult_voss 与 leave_voss_question 两个小工具常驻；其余大工具箱继续沿用原来的单轮“工具”开关。
+   - Voss 旧建议是高权重参考，但用户当前明确说法优先。
+3. 统一附件引用：
+   - 原始图片/文件存私有 Supabase Storage；聊天消息 meta 只保存 asset ID，不保存 base64。
+   - 图片上传时生成最长边 512px WebP 缩略图；生成图第一次显示时可补建缩略图。
+   - 聊天图片在接近可视区时才签名/加载；点开才访问原图。
+   - 图片/文件都可从历史消息点“引用”，引用只保存稳定 asset ID，不受聊天文本压缩影响，也不会因为“引用”本身触发生图。
+   - 旧文件可点开原文件；本版普通聊天对图片引用主要用于明确“是哪一张”以及后续生图参考，不会把历史图片像素每轮重复发给聊天模型。
+4. 可配置生图：
+   - 设置页可独立选择 OpenRouter Provider、Image Model ID、默认画幅、最多参考图、是否允许 Veyr 按需调用。
+   - 普通聊天模型根据当前上下文自行写 generate_image prompt；不需要另设提示词模型。
+   - 支持 reference_asset_ids；“上一张图/刚才那张图”可由 use_last_image 沿当前 branch parent 链解析，兄弟分支不会串图。
+   - 参考图只有真正调用 generate_image 时才从私有 Storage 取原图并发送给生图后端。
+   - 单张参考图上限 12MB，总参考图上限 24MB；单轮助手回复最多成功生一张；生成结果 base64 有 32MB 安全上限。
+   - 生成结果立即持久化为 veyr_chat_assets，只把 asset ID 挂回 assistant 消息，不保存临时上游 URL/base64。
+
+二、数据库迁移顺序
+按文件名顺序执行：
+1. supabase/migrations/20261125107500_veyr_voss_advice.sql
+2. supabase/migrations/20261125107600_veyr_chat_assets.sql
+3. supabase/migrations/20261125107700_veyr_image_settings.sql
+
+迁移新增：
+- veyr_voss_advice
+- veyr_voss_questions
+- veyr_chat_assets
+- veyr_image_settings
+- 私有 Storage bucket：veyr-chat-assets
+- veyr_voss_search_advice
+- veyr_voss_answer_question
+- veyr_chat_latest_image_asset
+
+三、部署顺序
+1. 先执行以上 3 条 migrations。
+2. 再部署修改后的 supabase/functions/hamster-mcp。
+3. 最后构建/部署前端。
+4. 打开“设置 → 生成参数 → 生图模型”，选择 OpenRouter Provider，填写当前 OpenRouter Images API 支持的模型 slug，再开启生图。
+
+四、不会被改变的东西
+- 普通 Chat 在生图关闭时不暴露 generate_image。
+- Voss Advice 不把整库建议常驻塞进 prompt；只有 consult_voss 调用后才返回最多几条相关建议。
+- 现有文字 messages.content 不塞附件 base64。
+- Chat 分支、压缩、分页继续使用 V7.5/V7.6 已修好的逻辑。
+- syzygy1.png 仍是 Voss Game Mode 角色；Voss Advice 功能图标是另一套独立资产。
+
+五、验证记录（当前检查环境）
+- TypeScript/TSX 语法解析：本次关键文件全部通过。
+- V7.7 新增静态回归：6/6 通过。
+- Chat/V7.7 相关选择性回归：42/42 通过。
+- MCP inventory/README snapshot：6/6 通过；当前真实工具总数 107，hamster-mcp 35。
+- npm test 全量：174 项中 133 通过、41 未执行成功；41 项全部由本检查环境缺失 @electric-sql/pglite（12）或 Node 无 .ts loader（29）导致，未发现 V7.7 逻辑断言失败。
+- npm run build：当前检查环境缺少 vite/client 与 @types/node，故无法完成完整构建；不要把这一项误认为 V7.7 已完整 build 通过。正式部署环境安装完整 npm 依赖后应再次运行 npm ci && npm test && npm run build。
+
+六、当前刻意保留的边界
+- 第一版生图后端只接 OpenRouter Unified Images API；普通聊天 Provider 不受影响。
+- “引用旧图”本身不会自动生图，也不会让图片像素永久进入聊天上下文；只有 generate_image 真正需要参考图时才取原图。
+- 本版没有让 Veyr 自动直连 Sonnet 4.5 向 Voss 发问；待问区仍由咪咪人工转交，避免第二模型调用链、上下文外发和循环调用变复杂。

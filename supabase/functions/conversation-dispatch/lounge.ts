@@ -94,6 +94,7 @@ export async function handleLoungeWorker(request: Request) {
       const prompt = names.map(n => promptResult.data.find(p => p.name===n)!.content).join('\n\n')
       const response = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/openrouter-chat`, {
         method:'POST', headers:{'Content-Type':'application/json',apikey:getSupabaseAdminKey(),Authorization:`Bearer ${getSupabaseAdminKey()}`},
+        redirect:'error',
         body:JSON.stringify({module:'lounge',model:modelResult.data.active_model,temperature:settings.temperature,top_p:settings.top_p,
           max_tokens:settings.max_tokens,stream:false,messages:[{role:'system',content:prompt+'\n\n'+loungeIdentity('api_syzygy',sofa)},
             ...history.map(m => ({role:m.sender_key==='api_syzygy'?'assistant':'user',content:`[${m.created_at} | ${m.sender_key}] ${m.content}`})),

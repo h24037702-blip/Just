@@ -10,6 +10,17 @@ import {
   shouldInjectChitchatMemory,
 } from './context-contract.ts'
 import { applyAnthropicPromptCaching } from './prompt-cache.ts'
+import {
+  buildProviderEndpoints,
+  buildResponsesInput,
+  convertToolChoiceForResponses,
+  convertToolsForResponses,
+  responsesToChatCompletion,
+  shouldFallbackProtocol,
+  transformResponsesSseToChat,
+  type ProviderProtocol,
+} from '../_shared/provider-protocol.ts'
+import { assertProviderCredentialBinding, resolveProviderApiKey } from '../_shared/provider-security.ts'
 
 const DAILY_QUOTA = 1000
 
@@ -50,6 +61,7 @@ type CompressionCacheRow = {
   compressed_up_to_message_id: string | null
   summary_text: string
   updated_at?: string
+  branch_tip_message_id?: string | null
 }
 
 type UserCompressionSettings = {
@@ -143,14 +155,35 @@ const resolveReasoningPayload = (reasoning: OpenRouterPayload['reasoning']) => {
 
 type RuntimeProviderConfig = {
   provider: string
-  chatCompletionsUrl: string
+  baseUrl: string
   apiKey: string
+  defaultModelId: string | null
+  enabledModelIds: string[]
+  contextLengthByModel: Record<string, number>
+  source: 'database' | 'openrouter-fallback'
 }
 
 type ActiveProviderRow = {
+  id: string
   name: string | null
   base_url: string | null
   secret_name: string | null
+}
+
+type ActiveEnabledModelRow = {
+  model_id: string | null
+  is_default: boolean | null
+  enabled_at: string | null
+  context_length: number | null
+}
+
+class ProviderConfigurationError extends Error {
+  status: number
+  constructor(message: string, status = 409) {
+    super(message)
+    this.name = 'ProviderConfigurationError'
+    this.status = status
+  }
 }
 
 type BuildProviderRequestOptions = {
@@ -163,6 +196,7 @@ type BuildProviderRequestOptions = {
   tools?: unknown[]
   tool_choice?: unknown
   stream: boolean
+  endpointUrl?: string
 }
 
 // Vendor prefixes used by OpenRouter-style IDs (e.g. `anthropic/claude-sonnet-4.5`).
@@ -234,7 +268,7 @@ const buildProviderRequestPayload = (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
 ): Record<string, unknown> => {
-  const { resolvedModelId, messages, temperature, top_p, max_tokens, reasoning, tools, tool_choice, stream } = options
+  const { resolvedModelId, messages, temperature, top_p, max_tokens, reasoning, tools, tool_choice, stream, endpointUrl } = options
   const normalizedProviderName = normalizeProviderName(provider.provider)
   const isOpenRouter = normalizedProviderName === 'openrouter'
   const isAiHubMix = normalizedProviderName === 'aihubmix'
@@ -248,9 +282,9 @@ const buildProviderRequestPayload = (
   // its side, but current behavior can leak `system` through to Anthropic and
   // trigger `Unexpected role "system"`. Work around that here by proactively
   // hoisting `system` for Claude on AiHubMix as well.
-  const isAnthropicNativeEndpoint = /\/messages\/?$/.test(provider.chatCompletionsUrl)
+  const isAnthropicNativeEndpoint = /\/messages\/?$/.test(endpointUrl ?? provider.baseUrl)
   const shouldHoistSystemToTopLevel = isClaudeModel
-    && (isAnthropicNativeEndpoint || (isAiHubMix && /\/chat\/completions\/?$/.test(provider.chatCompletionsUrl)))
+    && (isAnthropicNativeEndpoint || (isAiHubMix && /\/chat\/completions\/?$/.test(endpointUrl ?? '')))
 
   let outgoingMessages: OpenAiMessage[] = messages
   let topLevelSystem: string | null = null
@@ -332,6 +366,76 @@ const buildProviderRequestPayload = (
 
   return basePayload
 }
+
+const buildResponsesRequestPayload = (
+  provider: RuntimeProviderConfig,
+  options: BuildProviderRequestOptions,
+): Record<string, unknown> => {
+  const upstreamModelId = normalizeModelIdForProvider(options.resolvedModelId, provider.provider)
+  const payload: Record<string, unknown> = {
+    model: upstreamModelId,
+    input: buildResponsesInput(options.messages),
+    stream: options.stream,
+  }
+  if (options.temperature !== undefined) payload.temperature = options.temperature
+  if (options.top_p !== undefined) payload.top_p = options.top_p
+  if (options.max_tokens !== undefined) payload.max_output_tokens = options.max_tokens
+  const reasoningPayload = resolveReasoningPayload(options.reasoning)
+  if (reasoningPayload) payload.reasoning = reasoningPayload
+  const tools = convertToolsForResponses(options.tools)
+  if (tools !== undefined) payload.tools = tools
+  const toolChoice = convertToolChoiceForResponses(options.tool_choice)
+  if (toolChoice !== undefined) payload.tool_choice = toolChoice
+  return payload
+}
+
+type ProviderRequestResult = {
+  response: Response
+  protocol: ProviderProtocol
+  url: string
+}
+
+const requestProvider = async (
+  provider: RuntimeProviderConfig,
+  options: BuildProviderRequestOptions,
+): Promise<ProviderRequestResult> => {
+  const endpoints = buildProviderEndpoints(provider.baseUrl, provider.provider)
+  let lastResponse: Response | null = null
+  let lastProtocol: ProviderProtocol = endpoints[0]?.protocol ?? 'chat-completions'
+  let lastUrl = endpoints[0]?.url ?? provider.baseUrl
+
+  for (let index = 0; index < endpoints.length; index += 1) {
+    const endpoint = endpoints[index]
+    const payload = endpoint.protocol === 'responses'
+      ? buildResponsesRequestPayload(provider, options)
+      : buildProviderRequestPayload(provider, { ...options, endpointUrl: endpoint.url })
+    const response = await fetch(endpoint.url, {
+      method: 'POST',
+      headers: buildUpstreamHeaders(provider, options.resolvedModelId),
+      body: JSON.stringify(payload),
+      redirect: 'error',
+    })
+    lastResponse = response
+    lastProtocol = endpoint.protocol
+    lastUrl = endpoint.url
+
+    if (response.ok) return { response, protocol: endpoint.protocol, url: endpoint.url }
+
+    const hasFallback = index < endpoints.length - 1
+    if (!hasFallback) break
+    const errorText = await response.clone().text()
+    if (!shouldFallbackProtocol(response.status, errorText)) break
+  }
+
+  if (!lastResponse) throw new Error('Provider endpoint unavailable')
+  return { response: lastResponse, protocol: lastProtocol, url: lastUrl }
+}
+
+const normalizeProviderPayload = (
+  protocol: ProviderProtocol,
+  payload: Record<string, unknown>,
+  modelId: string,
+) => protocol === 'responses' ? responsesToChatCompletion(payload, modelId) : payload
 
 const flattenOpenRouterTextParts = (value: unknown): string => {
   if (typeof value === 'string') {
@@ -465,15 +569,30 @@ const resolveRequestModelId = async (
   authHeader: string,
   apiKeyHeader: string,
   userId: string,
+  runtimeProvider: RuntimeProviderConfig,
 ) => {
   const explicitModelId = normalizeModelId(payload.modelId) ?? normalizeModelId(payload.model)
+
+  // Canonical Provider mode: enabled_models is the runtime source of truth.
+  // A stale session override must not silently bypass the active Provider catalog.
+  if (runtimeProvider.source === 'database' && runtimeProvider.enabledModelIds.length > 0) {
+    if (explicitModelId && runtimeProvider.enabledModelIds.includes(explicitModelId)) {
+      return explicitModelId
+    }
+    return runtimeProvider.defaultModelId
+      ?? runtimeProvider.enabledModelIds[0]
+      ?? 'openrouter/auto'
+  }
+
   if (explicitModelId) {
     return explicitModelId
   }
 
   const origin = new URL(reqUrl).origin
   const userSettings = await fetchUserCompressionSettings(origin, authHeader, apiKeyHeader, userId)
-  return normalizeModelId(userSettings?.default_model) ?? 'openrouter/auto'
+  return runtimeProvider.defaultModelId
+    ?? normalizeModelId(userSettings?.default_model)
+    ?? 'openrouter/auto'
 }
 
 const fetchConversationMessages = async (
@@ -482,19 +601,19 @@ const fetchConversationMessages = async (
   apikey: string,
   conversationId: string,
 ): Promise<StoredMessageRow[]> => {
-  const query = new URLSearchParams({
-    select: 'id,role,content',
-    session_id: `eq.${conversationId}`,
-    order: 'client_created_at.asc.nullslast,created_at.asc',
-  })
-  const response = await fetch(`${origin}/rest/v1/messages?${query.toString()}`, {
+  // Branch-aware: the runtime context must contain only the currently selected
+  // parent chain, never every sibling branch ordered by timestamp.
+  const response = await fetch(`${origin}/rest/v1/rpc/veyr_chat_branch_path`, {
+    method: 'POST',
     headers: {
       apikey,
       Authorization: authHeader,
+      'Content-Type': 'application/json',
     },
+    body: JSON.stringify({ p_session_id: conversationId, p_tip_message_id: null }),
   })
   if (!response.ok) {
-    throw new Error('load messages failed')
+    throw new Error('load branch messages failed')
   }
   const rows = (await response.json()) as Array<Record<string, unknown>>
   return rows
@@ -519,40 +638,106 @@ const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProvi
   const supabase = buildSupabaseServiceRoleClient()
   const { data, error } = await supabase
     .from('llm_providers')
-    .select('name,base_url,secret_name')
+    .select('id,name,base_url,secret_name')
     .eq('user_id', userId)
     .eq('active', true)
     .order('priority', { ascending: true })
     .limit(1)
     .maybeSingle<ActiveProviderRow>()
-  if (error || !data) {
-    return null
+  if (error) {
+    throw new ProviderConfigurationError(`读取 Provider 配置失败：${error.message}`, 500)
   }
-  const baseUrl = data.base_url?.trim() ?? ''
-  const secretName = data.secret_name?.trim() ?? ''
-  if (!baseUrl || !secretName) {
-    return null
-  }
-  const apiKey = Deno.env.get(secretName) ?? ''
-  if (!apiKey) {
-    return {
-      provider: data.name?.trim() || 'custom',
-      chatCompletionsUrl: `${baseUrl.replace(/\/+$/, '')}/chat/completions`,
-      apiKey: '',
+  if (!data) {
+    const { count, error: countError } = await supabase
+      .from('llm_providers')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+    if (countError) throw new ProviderConfigurationError(`读取 Provider 状态失败：${countError.message}`, 500)
+    if ((count ?? 0) > 0) {
+      throw new ProviderConfigurationError('已配置 Provider，但当前没有 active Provider。请在设置中重新选择。')
     }
+    return null
   }
+  const rawBaseUrl = data.base_url?.trim() ?? ''
+  const secretName = data.secret_name?.trim() ?? ''
+  let baseUrl = ''
+  try {
+    baseUrl = assertProviderCredentialBinding(rawBaseUrl, secretName)
+  } catch (providerError) {
+    throw new ProviderConfigurationError(providerError instanceof Error ? providerError.message : 'Provider 配置无效')
+  }
+  if (!baseUrl || !secretName) {
+    throw new ProviderConfigurationError('Provider base_url 或 secret_name 为空。')
+  }
+
+  const { data: enabledData, error: enabledError } = await supabase
+    .from('enabled_models')
+    .select('model_id,is_default,enabled_at,context_length')
+    .eq('user_id', userId)
+    .eq('provider_id', data.id)
+    .order('is_default', { ascending: false })
+    .order('enabled_at', { ascending: true })
+
+  if (enabledError) {
+    throw new ProviderConfigurationError(`读取启用模型失败：${enabledError.message}`, 500)
+  }
+  const enabledRows = (enabledData ?? []) as ActiveEnabledModelRow[]
+  const enabledModelIds = enabledRows
+    .map((row) => row.model_id?.trim() ?? '')
+    .filter(Boolean)
+  const defaultModelId = enabledRows
+    .find((row) => row.is_default && row.model_id?.trim())
+    ?.model_id?.trim()
+    ?? enabledModelIds[0]
+    ?? null
+  const contextLengthByModel = Object.fromEntries(
+    enabledRows
+      .map((row) => [row.model_id?.trim() ?? '', row.context_length] as const)
+      .filter(([modelId, contextLength]) => modelId && typeof contextLength === 'number' && contextLength > 0),
+  ) as Record<string, number>
+
+  const apiKey = resolveProviderApiKey(secretName)
   return {
     provider: data.name?.trim() || 'custom',
-    chatCompletionsUrl: `${baseUrl.replace(/\/+$/, '')}/chat/completions`,
+    baseUrl,
     apiKey,
+    defaultModelId,
+    enabledModelIds,
+    contextLengthByModel,
+    source: 'database',
   }
 }
 
 const fetchCompressionCache = async (
   module: 'chat' | 'rp',
   conversationId: string,
+  userId: string,
+  branchTipMessageId?: string | null,
+  branchPathMessageIds?: string[],
 ): Promise<CompressionCacheRow | null> => {
   const supabase = buildSupabaseServiceRoleClient()
+  if (module === 'chat') {
+    if (!branchTipMessageId) return null
+    const branchPathIds = new Set(branchPathMessageIds ?? [branchTipMessageId])
+    const { data, error } = await supabase
+      .from('veyr_branch_compression_cache')
+      .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,updated_at')
+      .eq('user_id', userId)
+      .eq('conversation_id', conversationId)
+      .order('updated_at', { ascending: false })
+      .limit(200)
+    if (error) throw new Error(`branch compression cache read failed: ${error.message}`)
+    const rows = (data ?? []) as CompressionCacheRow[]
+    const reusable = rows.find((row) => {
+      const cachedTip = row.branch_tip_message_id ?? ''
+      const cachedBoundary = row.compressed_up_to_message_id ?? ''
+      // A summary is reusable only when both its old leaf and compressed boundary
+      // are ancestors on the currently selected branch. Sibling summaries never match.
+      return branchPathIds.has(cachedTip) && branchPathIds.has(cachedBoundary)
+    })
+    return reusable ? { module: 'chat', ...reusable } : null
+  }
+
   const { data, error } = await supabase
     .from('compression_cache')
     .select('module,conversation_id,compressed_up_to_message_id,summary_text,updated_at')
@@ -561,28 +746,36 @@ const fetchCompressionCache = async (
     .order('updated_at', { ascending: false })
     .limit(1)
     .maybeSingle<CompressionCacheRow>()
-
-  if (error) {
-    throw new Error(`compression_cache read failed: ${error.message}`)
-  }
-
-  if (data) {
-    console.log('compression_cache hit', { conversationId })
-  } else {
-    console.log('compression_cache miss', { conversationId })
-  }
-
+  if (error) throw new Error(`compression_cache read failed: ${error.message}`)
   return data ?? null
 }
 
 const upsertCompressionCache = async (
   module: 'chat' | 'rp',
   conversationId: string,
+  userId: string,
   compressedUpToMessageId: string,
   summaryText: string,
+  branchTipMessageId?: string | null,
 ) => {
   const supabase = buildSupabaseServiceRoleClient()
-  const result = await supabase
+  if (module === 'chat') {
+    if (!branchTipMessageId) {
+      return { error: { message: 'branch tip missing for chat compression cache', code: 'VEYR_BRANCH_TIP_MISSING', details: '', hint: '' } }
+    }
+    return await supabase
+      .from('veyr_branch_compression_cache')
+      .upsert({
+        user_id: userId,
+        conversation_id: conversationId,
+        branch_tip_message_id: branchTipMessageId,
+        compressed_up_to_message_id: compressedUpToMessageId,
+        summary_text: summaryText,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id,conversation_id,branch_tip_message_id' })
+  }
+
+  return await supabase
     .from('compression_cache')
     .upsert(
       {
@@ -594,20 +787,6 @@ const upsertCompressionCache = async (
       },
       { onConflict: 'module,conversation_id' },
     )
-
-  if (result.error) {
-    console.error('compression_cache upsert failed', JSON.stringify({
-      module,
-      conversationId,
-      compressedUpToMessageId,
-      message: result.error.message,
-      code: result.error.code,
-      details: result.error.details,
-      hint: result.error.hint,
-    }))
-  }
-
-  return result
 }
 
 const formatHistoryMessagesForCompression = (
@@ -779,28 +958,23 @@ const summarizeCompressedWindow = async (
     .filter(Boolean)
     .join('\n\n')
 
-  const response = await fetch(provider.chatCompletionsUrl, {
-    method: 'POST',
-    headers: buildUpstreamHeaders(provider, summarizerModel),
-    body: JSON.stringify(
-      buildProviderRequestPayload(provider, {
-        resolvedModelId: summarizerModel,
-        messages: [
-          { role: 'system', content: '你负责维护对话运行时摘要。只输出最终摘要文本。' },
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.2,
-        top_p: undefined,
-        max_tokens: 550,
-        reasoning: undefined,
-        stream: false,
-      }),
-    ),
+  const result = await requestProvider(provider, {
+    resolvedModelId: summarizerModel,
+    messages: [
+      { role: 'system', content: '你负责维护对话运行时摘要。只输出最终摘要文本。' },
+      { role: 'user', content: prompt },
+    ],
+    temperature: 0.2,
+    top_p: undefined,
+    max_tokens: 550,
+    reasoning: undefined,
+    stream: false,
   })
-  if (!response.ok) {
+  if (!result.response.ok) {
     throw new Error('summarizer failed')
   }
-  const payload = (await response.json()) as Record<string, unknown>
+  const rawPayload = (await result.response.json()) as Record<string, unknown>
+  const payload = normalizeProviderPayload(result.protocol, rawPayload, summarizerModel)
   const choice = (payload.choices as Array<Record<string, unknown>> | undefined)?.[0]
   const message = (choice?.message as Record<string, unknown> | undefined) ?? {}
   return typeof message.content === 'string' ? message.content.trim() : ''
@@ -835,9 +1009,6 @@ const maybeCompressRuntimeContext = async (
       userId,
     )
     const compressionEnabled = userSettings?.compression_enabled ?? true
-    if (!compressionEnabled) {
-      return { messages, cacheWriteFailed, cacheWriteSucceeded, cacheWriteErrorMessage }
-    }
     const compressionTriggerRatio = userSettings?.compression_trigger_ratio ?? DEFAULT_CONTEXT_TRIGGER_RATIO
     const rawKeepRecentMessages = userSettings?.compression_keep_recent_messages
     const rpSessionCompressionSettings =
@@ -868,24 +1039,36 @@ const maybeCompressRuntimeContext = async (
       compressionModule === 'rp'
         ? await fetchRpConversationMessages(origin, authHeader, apiKeyHeader, conversationId)
         : await fetchConversationMessages(origin, authHeader, apiKeyHeader, conversationId)
+    const branchTipMessageId = compressionModule === 'chat'
+      ? (fullHistory[fullHistory.length - 1]?.id ?? null)
+      : null
     const totalHistoryMessages = fullHistory.length
-    if (totalHistoryMessages <= keepRecentMessages + MIN_EXTRA_MESSAGES_FOR_COMPRESSION) {
-      if (compressionModule === 'rp') {
-        const historyAsMessages = formatHistoryMessagesForCompression(compressionModule, fullHistory)
-        return {
-          messages: [...systemMessages, ...historyAsMessages],
-          cacheWriteFailed,
-          cacheWriteSucceeded,
-          cacheWriteErrorMessage,
-        }
+    const fullAsMessages: OpenAiMessage[] = formatHistoryMessagesForCompression(compressionModule, fullHistory)
+    // Paging and summarization are separate concerns. Even when the user turns
+    // summarization off, Chat must still rebuild the complete selected branch
+    // from the database instead of sending only the browser's current page.
+    if (!compressionEnabled) {
+      return {
+        messages: [...systemMessages, ...fullAsMessages],
+        cacheWriteFailed,
+        cacheWriteSucceeded,
+        cacheWriteErrorMessage,
       }
-
-      return { messages, cacheWriteFailed, cacheWriteSucceeded, cacheWriteErrorMessage }
+    }
+    if (totalHistoryMessages <= keepRecentMessages + MIN_EXTRA_MESSAGES_FOR_COMPRESSION) {
+      // The browser intentionally keeps only a bounded page of Chat messages.
+      // Rebuild runtime history from the selected database branch so UI paging
+      // never truncates the model's current-thread context.
+      return {
+        messages: [...systemMessages, ...fullAsMessages],
+        cacheWriteFailed,
+        cacheWriteSucceeded,
+        cacheWriteErrorMessage,
+      }
     }
 
-    const preCompressionTokens = estimateTotalTokens(messages)
+    const preCompressionTokens = estimateTotalTokens([...systemMessages, ...fullAsMessages])
 
-    const fullAsMessages: OpenAiMessage[] = formatHistoryMessagesForCompression(compressionModule, fullHistory)
     const contextEstimate = estimateTotalTokens([...systemMessages, ...fullAsMessages])
     const fallbackRpContextLimitFromSettings =
       rpSessionCompressionSettings?.settings && typeof rpSessionCompressionSettings.settings.rp_context_token_limit === 'number'
@@ -900,13 +1083,20 @@ const maybeCompressRuntimeContext = async (
       ),
       MAX_RP_CONTEXT_TOKEN_LIMIT,
     )
+    const requestedModelId = normalizeModelId(payload.modelId) ?? normalizeModelId(payload.model) ?? 'openrouter/auto'
+    const configuredContextLength = provider.contextLengthByModel[requestedModelId]
     const baseContextLimit =
       compressionModule === 'rp'
         ? rpContextTokenLimit
-        : estimateModelContextLimit(payload.model ?? 'openrouter/auto')
+        : (configuredContextLength ?? estimateModelContextLimit(requestedModelId))
     const triggerLimit = Math.floor(baseContextLimit * compressionTriggerRatio)
     if (contextEstimate < triggerLimit) {
-      return { messages, cacheWriteFailed, cacheWriteSucceeded, cacheWriteErrorMessage }
+      return {
+        messages: [...systemMessages, ...fullAsMessages],
+        cacheWriteFailed,
+        cacheWriteSucceeded,
+        cacheWriteErrorMessage,
+      }
     }
 
     const compressUntilIndex = fullHistory.length - keepRecentMessages - 1
@@ -915,7 +1105,13 @@ const maybeCompressRuntimeContext = async (
     }
     const targetBoundaryId = fullHistory[compressUntilIndex].id
 
-    const cache = await fetchCompressionCache(compressionModule, conversationId)
+    const cache = await fetchCompressionCache(
+      compressionModule,
+      conversationId,
+      userId,
+      branchTipMessageId,
+      fullHistory.map((message) => message.id),
+    )
     const targetBoundaryIndex = fullHistory.findIndex((message) => message.id === targetBoundaryId)
     let cacheBoundaryIndex = cache?.compressed_up_to_message_id
       ? fullHistory.findIndex((message) => message.id === cache.compressed_up_to_message_id)
@@ -976,8 +1172,10 @@ const maybeCompressRuntimeContext = async (
           const { error } = await upsertCompressionCache(
             compressionModule,
             conversationId,
+            userId,
             refreshBoundaryId,
             summaryText,
+            branchTipMessageId,
           )
           if (error) {
             cacheWriteFailed = true
@@ -1195,11 +1393,25 @@ serve(async (req) => {
 
   if (internalLounge && payload.module !== 'lounge') return new Response('Forbidden', { status: 403 })
 
-  const activeProvider = userId ? await resolveActiveProviderConfig(userId) : null
+  let activeProvider: RuntimeProviderConfig | null = null
+  try {
+    activeProvider = userId ? await resolveActiveProviderConfig(userId) : null
+  } catch (providerError) {
+    const status = providerError instanceof ProviderConfigurationError ? providerError.status : 500
+    const message = providerError instanceof Error ? providerError.message : 'Provider 配置不可用'
+    return new Response(JSON.stringify({ error: message, code: 'PROVIDER_CONFIGURATION_ERROR' }), {
+      status,
+      headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+    })
+  }
   const runtimeProvider: RuntimeProviderConfig = activeProvider ?? {
     provider: 'openrouter',
-    chatCompletionsUrl: 'https://openrouter.ai/api/v1/chat/completions',
+    baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: Deno.env.get('OPENROUTER_API_KEY') ?? '',
+    defaultModelId: null,
+    enabledModelIds: [],
+    contextLengthByModel: {},
+    source: 'openrouter-fallback',
   }
 
   if (!runtimeProvider.apiKey) {
@@ -1227,7 +1439,14 @@ serve(async (req) => {
       identitySlot: typeof payload.extra?.identitySlot === 'number' ? payload.extra.identitySlot : null,
     })
   }
-  const resolvedModelId = await resolveRequestModelId(payload, req.url, authHeader, apiKeyHeader, userId)
+  const resolvedModelId = await resolveRequestModelId(
+    payload,
+    req.url,
+    authHeader,
+    apiKeyHeader,
+    userId,
+    runtimeProvider,
+  )
   let messages = payload.messages
   let compressionCacheWriteFailed = false
   let compressionCacheWriteSucceeded = false
@@ -1276,23 +1495,18 @@ serve(async (req) => {
   }
 
   try {
-    const upstream = await fetch(runtimeProvider.chatCompletionsUrl, {
-      method: 'POST',
-      headers: buildUpstreamHeaders(runtimeProvider, resolvedModelId),
-      body: JSON.stringify(
-        buildProviderRequestPayload(runtimeProvider, {
-          resolvedModelId,
-          messages,
-          temperature,
-          top_p,
-          max_tokens,
-          reasoning,
-          tools,
-          tool_choice,
-          stream,
-        }),
-      ),
+    const providerResult = await requestProvider(runtimeProvider, {
+      resolvedModelId,
+      messages,
+      temperature,
+      top_p,
+      max_tokens,
+      reasoning,
+      tools,
+      tool_choice,
+      stream,
     })
+    const upstream = providerResult.response
 
     if (!upstream.ok) {
       const errorText = await upstream.text()
@@ -1322,7 +1536,11 @@ serve(async (req) => {
         })
       }
 
-      return new Response(upstream.body, {
+      const responseBody = providerResult.protocol === 'responses'
+        ? transformResponsesSseToChat(upstream.body, normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider))
+        : upstream.body
+
+      return new Response(responseBody, {
         status: 200,
         headers: {
           ...buildCorsHeaders(origin),
@@ -1354,7 +1572,12 @@ serve(async (req) => {
 
     let parsedUpstreamPayload: Record<string, unknown> | null = null
     try {
-      parsedUpstreamPayload = JSON.parse(payloadText) as Record<string, unknown>
+      const rawPayload = JSON.parse(payloadText) as Record<string, unknown>
+      parsedUpstreamPayload = normalizeProviderPayload(
+        providerResult.protocol,
+        rawPayload,
+        normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider),
+      )
     } catch {
       parsedUpstreamPayload = null
     }
@@ -1415,7 +1638,8 @@ serve(async (req) => {
       console.info('[openrouter-chat][forum] forwarding upstream payload to client')
     }
 
-    return new Response(payloadText, {
+    const clientPayloadText = parsedUpstreamPayload ? JSON.stringify(parsedUpstreamPayload) : payloadText
+    return new Response(clientPayloadText, {
       status: 200,
       headers: {
         ...buildCorsHeaders(origin),

@@ -8,6 +8,7 @@ import {
   getPromptTemplateLabel,
 } from '../lib/promptPresentation'
 import { supabase } from '../supabase/client'
+import { enableModelForProvider, fetchEnabledModelsWithProviders, fetchLlmProviders } from '../storage/llmProviders'
 import type { Json } from '../supabase/database.types'
 import './HamsterConsolePage.css'
 
@@ -60,11 +61,6 @@ type SyzygyCommandRow = {
   result: unknown
   created_at: string
   completed_at: string | null
-}
-
-type ProviderModelRow = {
-  model_id: string
-  enabled?: boolean | null
 }
 
 type WechatQueueSummary = {
@@ -375,6 +371,12 @@ const HamsterConsolePage = ({ user }: { user: User | null }) => {
     setErrorMessage(null)
 
     const { start: todayStart, end: todayEnd } = getTodayIsoRange()
+    const canonicalModelsRequest = fetchEnabledModelsWithProviders(scopedUserId)
+      .then((data) => ({ data, error: null as Error | null }))
+      .catch((error: unknown) => ({
+        data: [],
+        error: error instanceof Error ? error : new Error('模型列表加载失败'),
+      }))
     const [channelRes, settingsRes, templateRes, commandsRes, modelRes, codexRes, wechatRes, taskRes, snapshotRes, digestRes, capsuleRes, capabilityRes] = await Promise.all([
       supabase
         .from('channel_config')
@@ -400,11 +402,7 @@ const HamsterConsolePage = ({ user }: { user: User | null }) => {
         .eq('user_id', scopedUserId)
         .order('created_at', { ascending: false })
         .limit(20),
-      supabase
-        .from('provider_models')
-        .select('model_id')
-        .eq('enabled', true)
-        .order('model_id', { ascending: true }),
+      canonicalModelsRequest,
       supabase
         .from('codex_control')
         .select('id, action, status, created_at')
@@ -437,8 +435,8 @@ const HamsterConsolePage = ({ user }: { user: User | null }) => {
     const channelRows = channelRes.data ?? []
     setChannels(channelRows)
 
-    const modelRows = (modelRes.data ?? []) as ProviderModelRow[]
-    setAvailableModels(modelRows.map((item) => item.model_id).filter((item) => item.trim().length > 0))
+    const modelRows = modelRes.data ?? []
+    setAvailableModels(modelRows.map((item) => item.modelId).filter((item) => item.trim().length > 0))
     setCodexControlRow((codexRes.data as CodexControlRow | null) ?? null)
 
     const settingsRow = settingsRes.data
@@ -650,38 +648,20 @@ const HamsterConsolePage = ({ user }: { user: User | null }) => {
 
     setAddingModel(true)
     setErrorMessage(null)
-    const { data: provider, error: providerError } = await supabase
-      .from('providers')
-      .select('id')
-      .eq('user_id', scopedUserId)
-      .eq('enabled', true)
-      .order('priority', { ascending: true })
-      .limit(1)
-      .maybeSingle()
-
-    if (providerError || !provider) {
+    try {
+      const providers = await fetchLlmProviders(scopedUserId)
+      const provider = providers.find((item) => item.active) ?? providers[0] ?? null
+      if (!provider) {
+        throw new Error('没有可用的模型 Provider，请先在设置中配置。')
+      }
+      await enableModelForProvider(scopedUserId, provider.id, normalizedModelId, normalizedModelId)
+    } catch (error) {
       setAddingModel(false)
-      setErrorMessage(providerError?.message ?? '没有可用的模型 Provider，请先在设置中配置。')
+      setErrorMessage(error instanceof Error ? error.message : '添加模型失败')
       return
     }
-
-    const { error } = await supabase
-      .from('provider_models')
-      .upsert(
-        {
-          provider_id: provider.id,
-          user_id: scopedUserId,
-          model_id: normalizedModelId,
-          enabled: true,
-        },
-        { onConflict: 'provider_id,model_id,model_type' },
-      )
 
     setAddingModel(false)
-    if (error) {
-      setErrorMessage(error.message)
-      return
-    }
 
     setManualModelId('')
     void loadAll()
@@ -821,10 +801,10 @@ const HamsterConsolePage = ({ user }: { user: User | null }) => {
   return (
     <div className="hamster-console-page">
       <header className="hamster-console-page__header">
-        <Link to="/" className="hamster-console-page__back">← 返回小窝</Link>
+        <Link to="/" className="hamster-console-page__back">← 返回首页</Link>
         <div className="hamster-console-page__title-wrap">
-          <p className="hamster-console-page__kicker">HAMSTER MACHINE</p>
-          <h1 className="ui-title">仓鼠机</h1>
+          <p className="hamster-console-page__kicker">VEYR CONSOLE</p>
+          <h1 className="ui-title">运行台</h1>
         </div>
         <p>远程控制 Mini Agent（用户：{scopedUserId.slice(0, 8)}...）</p>
       </header>
@@ -832,7 +812,7 @@ const HamsterConsolePage = ({ user }: { user: User | null }) => {
       {errorMessage ? <div className="hamster-console-alert">{errorMessage}</div> : null}
       {toast ? <div className="hamster-console-toast">{toast}</div> : null}
 
-      {loading ? <div className="hamster-console-loading">正在加载仓鼠机面板...</div> : null}
+      {loading ? <div className="hamster-console-loading">正在加载 Veyr 运行台...</div> : null}
 
       {!loading ? (
         <>
@@ -1199,7 +1179,7 @@ const HamsterConsolePage = ({ user }: { user: User | null }) => {
             </button>
             <div className={`hamster-console-accordion__content ${expandedSection === 'model-switching' ? 'expanded' : ''}`}>
               <div className="hamster-console-accordion__inner">
-                <p className="hamster-console-card__hint">按渠道配置 active_model，保存后立即生效。</p>
+                <p className="hamster-console-card__hint">按渠道配置 active_model，保存后立即生效。模型列表与「设置 → Provider」共用同一数据源。</p>
                 <div className="hamster-console-model-add">
                   <input
                     className="input-glass"

@@ -1,30 +1,37 @@
-const APP_SHELL_CACHE = 'hamster-nest-app-shell-v2'
-const RUNTIME_CACHE = 'hamster-nest-runtime-v2'
-const LETTERS_PATH = '/#/letters'
-const DEFAULT_NOTIFICATION_TITLE = 'Hamster Nest'
+const APP_SHELL_CACHE = 'veyr-app-shell-v4'
+const RUNTIME_CACHE = 'veyr-runtime-v4'
+const LETTERS_HASH = '#/letters'
+const DEFAULT_NOTIFICATION_TITLE = 'Veyr'
 const DEFAULT_NOTIFICATION_BODY = '你收到了一条新的提醒。'
 const DEFAULT_NOTIFICATION_ICON = './icons/pwa-192.png'
 const DEFAULT_NOTIFICATION_TAG = 'auto-letter'
 
 const APP_SHELL_URLS = ['./', './index.html', './manifest.webmanifest']
 
-const resolveLettersUrl = () => new URL(LETTERS_PATH, self.location.origin).href
+const resolveAppUrl = (hash = '') => {
+  const scope = new URL(self.registration.scope)
+  scope.hash = hash
+  return scope.href
+}
+
+const resolveLettersUrl = () => resolveAppUrl(LETTERS_HASH)
 
 // Push payloads carry a structured navigation contract shared with the
 // future native app: `screen` + `params` is authoritative, `url` is the
 // web-only fallback. Screens map to hash routes here; the native app maps
 // the same names to its own navigator.
 const SCREEN_ROUTES = {
-  letters: '/#/letters',
+  letters: '#/letters',
 }
 
 const resolveScreenUrl = (payload = {}) => {
   if (typeof payload.screen === 'string' && SCREEN_ROUTES[payload.screen]) {
-    return new URL(SCREEN_ROUTES[payload.screen], self.location.origin).href
+    return resolveAppUrl(SCREEN_ROUTES[payload.screen])
   }
 
   if (typeof payload.url === 'string' && payload.url.trim().length > 0) {
-    return new URL(payload.url, self.location.origin).href
+    const rawUrl = payload.url.trim()
+    return rawUrl.startsWith('#') ? resolveAppUrl(rawUrl) : new URL(rawUrl, self.registration.scope).href
   }
 
   return resolveLettersUrl()

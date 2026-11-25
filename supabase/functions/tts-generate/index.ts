@@ -1,5 +1,5 @@
 /// <reference types="npm:@supabase/functions-js@2.110.8/src/edge-runtime.d.ts" />
-import { verifyAuth } from "../_shared/auth.ts";
+import { verifyOwnerOrMachine } from "../_shared/auth.ts";
 import { consumeQuota, quotaExceededResponse } from "../_shared/quota.ts";
 import { getOwnerUserId } from "../_shared/owner.ts";
 
@@ -29,7 +29,7 @@ Deno.serve(async (req: Request) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
-  if (!(await verifyAuth(req))) {
+  if (!(await verifyOwnerOrMachine(req, USER_ID))) {
     return new Response(
       JSON.stringify({ error: "unauthorized" }),
       { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -69,7 +69,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const response = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
       {
         method: "POST",
         headers: {
@@ -77,6 +77,7 @@ Deno.serve(async (req: Request) => {
           "Content-Type": "application/json",
           "Accept": "audio/mpeg",
         },
+        redirect: 'error',
         body: JSON.stringify({
           text,
           model_id: DEFAULTS.model_id,

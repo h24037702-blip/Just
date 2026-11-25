@@ -8,4 +8,12 @@ export const requireUuidEnv = (name: string): string => {
   return value
 }
 
-export const getOwnerUserId = (): string => requireUuidEnv('HAMSTER_OWNER_USER_ID')
+export const getOwnerUserId = (): string => {
+  const preferred = Deno.env.get('VEYR_OWNER_USER_ID')?.trim()
+  if (preferred) {
+    if (!UUID_PATTERN.test(preferred)) throw new Error('VEYR_OWNER_USER_ID is not configured as a UUID')
+    return preferred
+  }
+  // Compatibility with existing deployments; new installs should use VEYR_OWNER_USER_ID.
+  return requireUuidEnv('HAMSTER_OWNER_USER_ID')
+}

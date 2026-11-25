@@ -23,7 +23,7 @@
 | 🟡 **填 key 开启** | 瑞幸 / 麦当劳 / 高德（hamster-life-mcp） | 各家官方 MCP token / 高德 key | 不用就不设 |
 | 🔴 **需要你自己实现** | 微信收发、CLI（Claude Code / Codex）聊天窗口与客厅 CLI 回复、议事厅拍板后自动执行、远程打印、X 发帖、晨报 / 日总结等定时任务、设备心跳 | 一台常驻电脑 + **你自己写的本地 worker** | 见第 11 节协议说明；不实现的话这些入口会一直显示离线 / 任务停在 `pending`，不影响其他功能 |
 
-> 「直接配置」指在本地 `npm run dev` 跑起来不用改代码。**如果要把前端部署到网上（GitHub Pages 或其他域名），或者用 GitHub Actions 自动部署，就需要改第 9 节列出的几个文件**，里面写着原作者的项目标识和域名。
+> 「直接配置」指在本地 `npm run dev` 跑起来不用改代码。线上部署主要通过 GitHub/Supabase Secrets、Vault 与 `VEYR_ALLOWED_ORIGINS` 配置；运行时代码已移除原作者 Supabase 项目 ref 的硬编码。
 
 ---
 
@@ -37,12 +37,12 @@ Dashboard → Authentication → Users → Add user，用邮箱+密码创建你�
 
 ## 3. 运行 supabase/schema.sql
 
-用编辑器打开仓库里的 `supabase/schema.sql`，做两个全局替换：`11111111-1111-1111-1111-111111111111` → 你的 user UUID；`YOUR_PROJECT_REF` → 你的项目 ref。
+用编辑器打开仓库里的 `supabase/schema.sql`，把 `11111111-1111-1111-1111-111111111111` 全局替换成你的 user UUID。历史 SQL 段里出现的 `YOUR_PROJECT_REF` 会在文末 release tail 被 Vault 版函数覆盖，不再要求手工替换；部署后在 Vault 设置 `veyr_functions_base_url=https://<你的项目ref>.supabase.co`。
 把替换后的整个文件粘贴进 SQL Editor 运行一次（约 550KB；文件幂等，报错修复后可整体重跑）。如果网页编辑器嫌文件太大，也可以用命令行：`psql "<Dashboard → Connect 里的连接串>" -f supabase/schema.sql`。
 
 > **已有部署报 42703（如 messages.client_id 不存在）或某张表 404 的**：在 SQL Editor 里重跑一遍 `supabase/schema.sql` 即可补齐缺表缺列（重跑前同样要做上面两个占位符替换）。
 
-> `schema.sql` 已与线上对齐到迁移 `20260921122013_wiki_app_save`（2026-09-28 同步），**只跑这一个文件就够了，不需要再跑 `supabase/migrations/`**。它还会用 pg_cron 注册两个每分钟任务（Feed 通知派发、客厅 API 兜底唤醒），Supabase 上直接可用。
+> `schema.sql` 现在包含 Veyr 2026-11-25 的发布尾部（Library、分支、附件、生图、Provider 收口与发布加固），**新库只跑这一份文件即可，不需要再重放 `supabase/migrations/`**。它还会用 pg_cron 注册两个每分钟任务（Feed 通知派发、客厅 API 兜底唤醒），Supabase 上直接可用。
 
 > **Supabase 2026-10-30 起的新规**：`public` 里新建的表不再自动获得 Data API（PostgREST / supabase-js）权限，缺 GRANT 的表会报 `permission denied`。`schema.sql` 与 `supabase/migrations/` 里每张表都已自带 `GRANT ... TO authenticated / service_role`，照常跑即可；你自己以后加表时，请把 GRANT 写进建表的同一份 SQL（`npm test` 里的 `migration-grants` 会检查迁移目录）。
 
@@ -60,9 +60,9 @@ Dashboard → Authentication → Sign In / Up → 确认 Email 登录已启用�
 
 1. 仓库 Settings → Pages → Source 选 **GitHub Actions**；
 2. 仓库 Settings → Secrets and variables → Actions 里添加 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`；
-3. 处理 `deploy-pages.yml` 里的「Verify generated database types」这一步（它默认连原作者的项目，fork 里一定会失败）：改好第 9 节的 `scripts/supabase-types.mjs` 并添加 `SUPABASE_ACCESS_TOKEN` secret，**或者直接删掉这一步**；
-4. 如果你把仓库改了名，同步改 `vite.config.ts` 里的 `base: '/Hamster-Nest/'`，否则页面白屏；
-5. **把你的前端域名加进 Edge Functions 的 CORS 白名单**：`supabase secrets set HAMSTER_ALLOWED_ORIGINS=https://你的用户名.github.io`（多个用英文逗号分隔，只写协议+域名，不带路径），否则页面能打开，但聊天等请求全部会被浏览器拦截。本地 `npm run dev` 走 localhost，不受影响。
+3. Pages 发布不再自动连接远端数据库生成类型；数据库结构部署完成后，手动运行 `Database Types Check` workflow 校验自己的 `SUPABASE_PROJECT_REF`；
+4. GitHub Pages 的 base 会从 `GITHUB_REPOSITORY` 自动推导；只有非标准路径才需要设置 `VITE_BASE_PATH`。
+5. **把你的前端域名加进 Edge Functions 的 CORS 白名单**：`supabase secrets set VEYR_ALLOWED_ORIGINS=https://你的用户名.github.io`（多个用英文逗号分隔，只写协议+域名，不带路径），否则页面能打开，但聊天等请求全部会被浏览器拦截。本地 `npm run dev` 走 localhost，不受影响。
 
 Edge Functions 的密钥不写文件，下一步部署后用 `supabase secrets set` 逐个配置（清单见 `.env.example` 的 Edge Functions 段，标了「可选」的用不到可不设）。
 
@@ -74,12 +74,12 @@ Edge Functions 的密钥不写文件，下一步部署后用 `supabase secrets s
 supabase login
 supabase link --project-ref 你的项目ref
 supabase functions deploy        # 按 supabase/config.toml 一次性部署全部函数
-supabase secrets set OPENROUTER_API_KEY=xxx   # 依 .env.example 清单逐个设置
+supabase secrets set YOUR_PROVIDER_API_KEY=xxx   # 名称必须与 llm_providers.secret_name 一致；OPENROUTER_API_KEY 仅作可选回退
 ```
 
 全部函数（19 个）：`hamster-mcp`、`hamster-knowledge-mcp`、`hamster-lounge-mcp`、`hamster-reading-mcp`、`hamster-life-mcp`、`hamster-print-mcp`、`openrouter-chat`、`openrouter-models`、`memory-extract`、`letter-generate`、`letter-check`、`wechat-reply`、`tts-generate`、`device-report`、`push-dispatch`、`signal-bus-consumer`、`conversation-dispatch`、`conversation-task-cancel`、`runtime-control`。也可 `supabase functions deploy 函数名` 单个部署。
 
-**最小可用路径**：只部署 `openrouter-chat` + `openrouter-models`（网页聊天），再加上你想用的 `hamster-*-mcp`，设好 `OPENROUTER_API_KEY`、`SUPABASE_SECRET_KEYS`、`HAMSTER_OWNER_USER_ID`、`HAMSTER_MCP_KEY` 四个 secret，就已经是一个能聊天、有记忆的窝了。
+**最小可用路径**：只部署 `openrouter-chat` + `openrouter-models`（网页聊天），再加上你想用的 `hamster-*-mcp`。在 `llm_providers` 中配置 active Provider，并在 Edge Functions Secrets 添加与其 `secret_name` 同名的 key；`OPENROUTER_API_KEY` 现在只作向后兼容回退。再设好 `SUPABASE_SECRET_KEYS`、`VEYR_OWNER_USER_ID`、`HAMSTER_MCP_KEY`，就已经是一个能聊天、有记忆的窝了。
 
 想让推送到 `main` 时自动部署函数：在 GitHub Secrets 里加 `SUPABASE_PROJECT_REF` 和 `SUPABASE_ACCESS_TOKEN`（`deploy-edge-functions.yml` 会用）；不需要的话可以删掉这个工作流，否则每次改函数它都会报红。
 
@@ -92,7 +92,7 @@ openssl rand -hex 32
 supabase secrets set HAMSTER_MCP_KEY=上面生成的串
 ```
 
-MCP 客户端（Claude / 其他）连 `https://你的ref.supabase.co/functions/v1/hamster-mcp` 等 6 个 `*-mcp` 端点时，带请求头 `x-hamster-mcp-key: 这个串` 即可；`HAMSTER_OWNER_USER_ID` 也要一并 `secrets set` 成第 2 步的 UUID。
+MCP 客户端（Claude / 其他）连 `https://你的ref.supabase.co/functions/v1/hamster-mcp` 等 6 个 `*-mcp` 端点时，带请求头 `x-hamster-mcp-key: 这个串` 即可；`VEYR_OWNER_USER_ID` 也要一并 `secrets set` 成第 2 步的 UUID；`HAMSTER_OWNER_USER_ID` 仅保留旧部署兼容。
 
 ## 8. 把名字改成你自己的
 
@@ -112,26 +112,26 @@ Syzygy（AI 名）和串串（用户名）可以在这几处换成你们的名�
 
 ---
 
-## 9. Fork 后需要自己改的地方（写着原作者项目标识的文件）
+## 9. 部署相关的项目级配置
 
-这些文件里写着原作者的 Supabase 项目 ref `crfhiumxzmaszkapanrb`、GitHub 用户名 `chuan-101` 或密钥，**只在你用到对应功能时才需要改**。一条命令就能全部找出来：
+当前运行时代码已经不依赖原作者 Supabase project ref。新部署主要确认下面这些配置：
+
+| 位置 | 用途 | 需要做什么 |
+|:---|:---|:---|
+| GitHub Secrets | Pages / Edge 部署 | 设置 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`；需要自动部署 Edge 时再设 `SUPABASE_PROJECT_REF`、`SUPABASE_ACCESS_TOKEN` |
+| Supabase Edge Secrets | Owner / Provider / MCP | 设置 `VEYR_OWNER_USER_ID`、`SUPABASE_SECRET_KEYS`、所用 Provider 的 secret；MCP 用到时再设 `HAMSTER_MCP_KEY` |
+| Supabase Vault | 数据库回调 | 设置 `veyr_functions_base_url=https://<project-ref>.supabase.co`；推送用到时再设 `push_dispatch_secret` |
+| `VEYR_ALLOWED_ORIGINS` | 浏览器 CORS | 自定义域名或不同 GitHub Pages owner 时设置；多个 origin 用英文逗号分隔 |
+| `scripts/supabase-types.mjs` | DB types | 不含固定 project ref；通过 `SUPABASE_PROJECT_REF` 连接你自己的项目 |
+| `vite.config.ts` | Pages 子路径 | GitHub Actions 自动从 `GITHUB_REPOSITORY` 推导；特殊部署才设置 `VITE_BASE_PATH` |
+
+若想确认运行时代码没有重新混入旧项目 ref，可执行：
 
 ```sh
-grep -rn "crfhiumxzmaszkapanrb\|chuan-101" --exclude-dir=node_modules --exclude-dir=.git .
+grep -rn "crfhiumxzmaszkapanrb" src public supabase/functions cloudflare .github scripts vite.config.ts
 ```
 
-| 文件 | 用途 | 怎么改 |
-|:---|:---|:---|
-| `supabase/config.toml` → `project_id` | Supabase CLI 本地配置 | 换成你的 ref |
-| `scripts/supabase-types.mjs` → `projectRef` | `npm run db:types:*` 从哪个项目生成类型；Pages 部署前也会跑 | 换成你的 ref；或按第 5 步删掉工作流里的检查 |
-| `.github/workflows/deploy-pages.yml` | 推送 main 时发布 GitHub Pages | 见第 5 步 |
-| `.github/workflows/deploy-edge-functions.yml` | 推送 main 时部署函数 | 加 `SUPABASE_PROJECT_REF` / `SUPABASE_ACCESS_TOKEN` 两个 secret，或删掉 |
-| `.github/workflows/signal-bus-cron.yml` | 每 10 分钟触发 `signal-bus-consumer` | 把 URL 换成你的项目，**删掉** `if: github.repository == 'chuan-101/Hamster-Nest'` 这一行，并添加 `SIGNAL_BUS_SECRET` secret。不删的话它在 fork 里不会运行 |
-| `supabase/functions/_shared/cors.ts` | Edge Functions 的 CORS 白名单，默认只放行 `https://chuan-101.github.io` 和 localhost | **不用改代码**：设置 secret `HAMSTER_ALLOWED_ORIGINS=https://你的域名`（见第 5 步）。想彻底去掉原站也可以改这个文件里的 `PRIMARY_BROWSER_ORIGIN` |
-| `vite.config.ts` → `base` | GitHub Pages 子路径 | 换成 `/你的仓库名/` |
-| `src/lib/pushNotifications.ts` → `WEB_PUSH_VAPID_PUBLIC_KEY` | Web 推送公钥 | `npx web-push generate-vapid-keys` 生成后换成你的公钥，私钥用 `supabase secrets set` 设置 |
-| `supabase/migrations/20260712073230_*`、`20260919062843_*` | 历史迁移里的回调 URL | 只有你按顺序重放 migrations 时才要改；用 `schema.sql` 的话不用管（里面已是 `YOUR_PROJECT_REF` 占位符） |
-| `CITATION.cff`、`README.md` | 原作者的署名与介绍 | 随你 |
+正常结果应为空。历史 migration / 文档中的考古文字不参与运行时；最终 hardening migration 会覆盖旧数据库回调定义。
 
 ---
 
@@ -177,7 +177,7 @@ grep -rn "crfhiumxzmaszkapanrb\|chuan-101" --exclude-dir=node_modules --exclude-
 3. 他们的 AI 和他们自己叫什么？（第 8 步要用）
 
 **推荐的操作顺序**：
-1. `grep -rn "crfhiumxzmaszkapanrb\|chuan-101" --exclude-dir=node_modules --exclude-dir=.git .`，按第 9 节逐项处理用户需要的那些（前端要上线的话，记得设 `HAMSTER_ALLOWED_ORIGINS`）；
+1. 核对第 9 节的 GitHub Secrets、Edge Secrets、Vault 与 `VEYR_ALLOWED_ORIGINS`；运行时代码中的旧项目 ref 扫描应为空；
 2. 帮用户做 `schema.sql` 的两个占位符替换（**不要把替换后的文件提交回仓库**，里面有用户的 UUID）；
 3. 新库只跑 `schema.sql`，不要再跑 `supabase/migrations/`（那是原项目的历史记录，含数据搬迁，重放会出错）；
 4. 按第 5–7 步配置环境变量和 secrets；

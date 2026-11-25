@@ -84,7 +84,7 @@ const DEFAULT_PAGE_LAYOUTS: Record<HomeLayoutPageId, HomePageLayoutState> = {
     appIconConfigs: {},
   },
   page3: {
-    iconOrder: ['syzygy-feed', 'archive', 'events', 'diary'],
+    iconOrder: ['syzygy-feed', 'archive', 'events', 'diary', 'stash', 'travel', 'voss-advice'],
     widgetOrder: [],
     widgets: [],
     checkinSize: '1x1',

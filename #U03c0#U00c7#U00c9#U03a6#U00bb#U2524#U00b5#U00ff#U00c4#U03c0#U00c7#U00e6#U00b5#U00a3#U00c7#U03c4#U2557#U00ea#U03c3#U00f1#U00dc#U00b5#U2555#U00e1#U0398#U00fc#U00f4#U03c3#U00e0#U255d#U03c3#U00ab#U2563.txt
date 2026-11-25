@@ -1,0 +1,29 @@
+Just 最终多渠道兼容版（2026-11-25）
+
+已完成：
+1. 保留邮箱+密码登录，AuthPage user prop 可选，兼容原 App.tsx 路由。
+2. 主聊天 openrouter-chat 支持两套协议：
+   - OpenAI-compatible /chat/completions
+   - OpenAI Responses API /responses
+3. Responses API 的非流式返回会转换成现有 Chat Completions JSON，前端无需改。
+4. Responses API 的 SSE 流式文本会转换成 choices[0].delta.content；reasoning delta 和 function/tool-call arguments 也转换。
+5. memory-extract / letter-generate / wechat-reply 跟随 active Provider，并通过共享协议层支持 Chat Completions + Responses。
+6. openrouter-models 在 base_url 是完整 /responses 或 /chat/completions 时，会先还原 API root 再请求 /models。
+7. 普通 base_url（例如 https://example.com/v1）默认先尝试 Chat Completions；如果渠道名包含 codex 或 responses，则优先尝试 Responses。对明确的“端点不存在/协议不支持”错误会自动尝试另一套协议。
+8. 如果 base_url 直接以 /responses 或 /chat/completions 结尾，则尊重该明确协议，不再猜。
+9. OpenRouter 只保留兼容回退：数据库没有 active Provider 时才使用 OPENROUTER_API_KEY。
+
+Provider 填写建议：
+- 通用中转：base_url 填 https://example.com/v1
+- 明确只支持 Responses：base_url 可直接填 https://example.com/v1/responses
+- 明确只支持 Chat Completions：base_url 可直接填 https://example.com/v1/chat/completions
+- name 若含 codex / responses，普通 /v1 地址会优先走 Responses。
+- secret_name 填 Supabase Edge Function Secret 的名字，不要把真实 API key 存进数据库。
+
+上线仍需要：
+- 把本仓库提交到 GitHub；Cloudflare负责前端。
+- 重新部署改动过的 Supabase Edge Functions（openrouter-chat、openrouter-models、memory-extract、letter-generate、wechat-reply，以及共享 _shared 文件会随函数打包）。
+
+验证：
+- tests/provider-routing.test.mjs：5/5 通过。
+- npm ci 在当前执行环境因依赖下载超时，未完成全仓 npm build；该超时不是 TypeScript 编译错误。

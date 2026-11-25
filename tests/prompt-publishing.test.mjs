@@ -25,6 +25,11 @@ const dispatchUrl = new URL(
   '../supabase/functions/conversation-dispatch/index.ts',
   import.meta.url,
 )
+const appUrl = new URL('../src/App.tsx', import.meta.url)
+const dispatchStorageUrl = new URL(
+  '../src/storage/conversationDispatch.ts',
+  import.meta.url,
+)
 
 test('legacy direct API sessions resolve to the intended chat profiles', () => {
   assert.equal(
@@ -219,4 +224,30 @@ test('API dispatch prefers active profile Prompt layers with legacy fallback', a
   assert.match(source, /\.from\('prompt_templates'\)/u)
   assert.match(source, /composeConversationSystemPrompt/u)
   assert.match(source, /settings\.system_prompt/u)
+})
+
+
+test('daily Chat resolves the published Prompt stack before building its existing rich request', async () => {
+  const [appSource, storageSource, dispatchSource] = await Promise.all([
+    readFile(appUrl, 'utf8'),
+    readFile(dispatchStorageUrl, 'utf8'),
+    readFile(dispatchUrl, 'utf8'),
+  ])
+
+  const sendStart = appSource.indexOf('const sendMessage = useCallback')
+  const sendEnd = appSource.indexOf('  const createNewSession', sendStart)
+  const sendHandler = appSource.slice(sendStart, sendEnd)
+
+  assert.notEqual(sendStart, -1)
+  assert.match(sendHandler, /resolveConversationRuntimePrompt\(sessionId\)/u)
+  assert.match(sendHandler, /systemPrompt = runtimePrompt\.systemPrompt/u)
+  assert.match(sendHandler, /buildMemoInjectionBlock/u)
+  assert.match(sendHandler, /listMcpTools/u)
+  assert.match(sendHandler, /IMAGE_GENERATION_TOOL_NAME/u)
+
+  assert.match(storageSource, /mode: 'runtime_prompt'/u)
+  assert.match(dispatchSource, /loungeBody\?\.mode === 'runtime_prompt'/u)
+  assert.match(dispatchSource, /loadConversationRuntimePrompt/u)
+  assert.match(dispatchSource, /loadActiveConversationProfile/u)
+  assert.match(dispatchSource, /loadActiveConversationGeneration/u)
 })

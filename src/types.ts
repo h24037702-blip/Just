@@ -7,6 +7,10 @@ export type ChatSession = {
   archivedAt: string | null
   overrideModel?: string | null
   overrideReasoning?: boolean | null
+  importSource?: string | null
+  externalConversationId?: string | null
+  currentMessageId?: string | null
+  rootMessageId?: string | null
 }
 
 export type ChatToolCallStatus = {
@@ -30,12 +34,18 @@ export type ChatMessage = {
     reasoning_text?: string
     reasoning_type?: 'reasoning' | 'thinking'
     toolCalls?: ChatToolCallStatus[]
+    attachmentIds?: string[]
+    referenceAssetIds?: string[]
     params?: {
       temperature?: number
       top_p?: number
       max_tokens?: number
     }
   }
+  parentMessageId?: string | null
+  branchPosition?: number | null
+  importSource?: string | null
+  externalMessageId?: string | null
   pending?: boolean
 }
 

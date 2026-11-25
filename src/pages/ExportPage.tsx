@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase/client'
+import { importSelectedVeyrConversations } from '../lib/chatgptArchiveImport'
+import { scanVeyrChatGptArchive, type ChatGptImportCandidate } from '../lib/chatgptArchiveParser'
 import './ExportPage.css'
 
 type ExportFormat = 'markdown' | 'json' | 'txt'
@@ -194,7 +196,7 @@ const renderMarkdown = (
   modules: ExportModules,
   data: ExportDataBundle,
 ) => {
-  const lines: string[] = ['# Hamster-Nest 导出', `- 导出时间: ${exportedAtIso}`, '- 版本: 1', '']
+  const lines: string[] = ['# Veyr 导出', `- 导出时间: ${exportedAtIso}`, '- 版本: 1', '']
 
   if (modules.chat) {
     lines.push('## 吱吱吱区（聊天记录）')
@@ -350,6 +352,14 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
+  const [chatImportFile, setChatImportFile] = useState<File | null>(null)
+  const [chatImportCandidates, setChatImportCandidates] = useState<ChatGptImportCandidate[]>([])
+  const [selectedChatImports, setSelectedChatImports] = useState<Set<string>>(new Set())
+  const [chatImportScanning, setChatImportScanning] = useState(false)
+  const [chatImportScanProgress, setChatImportScanProgress] = useState({ scanned: 0, candidates: 0 })
+  const [chatImporting, setChatImporting] = useState(false)
+  const [chatImportProgress, setChatImportProgress] = useState({ done: 0, total: 0, title: '' })
+  const [chatImportNotice, setChatImportNotice] = useState<string | null>(null)
 
   const selectedCount = useMemo(() => Object.values(modules).filter(Boolean).length, [modules])
 
@@ -386,6 +396,60 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
     }
 
     return { rows, reachedCap: rows.length >= MESSAGE_CAP }
+  }
+
+  const handleScanChatGptArchive = async () => {
+    if (!chatImportFile || chatImportScanning || chatImporting) return
+    setChatImportScanning(true)
+    setChatImportCandidates([])
+    setSelectedChatImports(new Set())
+    setChatImportNotice(null)
+    setChatImportScanProgress({ scanned: 0, candidates: 0 })
+    try {
+      const candidates = await scanVeyrChatGptArchive(chatImportFile, (scanned, candidateCount) => {
+        setChatImportScanProgress({ scanned, candidates: candidateCount })
+      })
+      setChatImportCandidates(candidates)
+      setSelectedChatImports(new Set(candidates.filter((candidate) => candidate.score >= 100).map((candidate) => candidate.conversationId)))
+      setChatImportNotice(
+        candidates.length > 0
+          ? `找到 ${candidates.length} 个维尔 / GPT-5.6 候选会话。高置信候选已预选，请确认后再导入。`
+          : '没有找到维尔 / GPT-5.6 候选会话；原文件未写入数据库。',
+      )
+    } catch (scanError) {
+      console.warn('扫描 ChatGPT 导出失败', scanError)
+      setChatImportNotice(scanError instanceof Error ? scanError.message : '扫描 ChatGPT 导出失败')
+    } finally {
+      setChatImportScanning(false)
+    }
+  }
+
+  const toggleChatImportCandidate = (conversationId: string) => {
+    setSelectedChatImports((current) => {
+      const next = new Set(current)
+      if (next.has(conversationId)) next.delete(conversationId)
+      else next.add(conversationId)
+      return next
+    })
+  }
+
+  const handleImportSelectedChatGpt = async () => {
+    if (!chatImportFile || selectedChatImports.size === 0 || chatImportScanning || chatImporting) return
+    setChatImporting(true)
+    setChatImportNotice(null)
+    setChatImportProgress({ done: 0, total: selectedChatImports.size, title: '' })
+    try {
+      const results = await importSelectedVeyrConversations(chatImportFile, selectedChatImports, (done, total, title) => {
+        setChatImportProgress({ done, total, title })
+      })
+      const messages = results.reduce((sum, result) => sum + result.messageCount, 0)
+      setChatImportNotice(`已导入 ${results.length} 个会话、${messages} 条消息。原始 JSON 没有保存到资料库。`)
+    } catch (importError) {
+      console.warn('导入 ChatGPT 会话失败', importError)
+      setChatImportNotice(importError instanceof Error ? importError.message : '导入失败')
+    } finally {
+      setChatImporting(false)
+    }
   }
 
   const handleExport = async () => {
@@ -532,7 +596,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
         extension = format === 'txt' ? 'txt' : 'md'
       }
 
-      const filename = `hamster-nest-export-${formatDownloadStamp(exportedAt)}.${extension}`
+      const filename = `veyr-export-${formatDownloadStamp(exportedAt)}.${extension}`
       const blob = new Blob([fileContent], {
         type: format === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8',
       })
@@ -559,12 +623,85 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
           <button type="button" className="ghost" onClick={() => navigate(-1)}>
             返回
           </button>
-        <h1 className="ui-title">数据导出</h1>
+        <h1 className="ui-title">数据迁移</h1>
           <button type="button" className="ghost" onClick={() => navigate('/')}>
             聊天
           </button>
         </header>
       ) : null}
+
+      <section className="export-card export-package-card chatgpt-import-card">
+        <h2 className="ui-title">迁移维尔旧线程</h2>
+        <p className="export-note">选择 ChatGPT 官方导出的 conversations.json。扫描会流式进行，不会一次把整份巨大 JSON 塞进手机内存，也不会把原文件存进资料库。</p>
+
+        <label className="chatgpt-import-file">
+          <span>ChatGPT conversations.json</span>
+          <input
+            type="file"
+            accept="application/json,.json"
+            disabled={chatImportScanning || chatImporting}
+            onChange={(event) => {
+              const file = event.target.files?.[0] ?? null
+              setChatImportFile(file)
+              setChatImportCandidates([])
+              setSelectedChatImports(new Set())
+              setChatImportNotice(null)
+              setChatImportScanProgress({ scanned: 0, candidates: 0 })
+            }}
+          />
+        </label>
+        {chatImportFile ? <p className="export-note">已选择：{chatImportFile.name} · {(chatImportFile.size / 1024 / 1024).toFixed(1)} MB</p> : null}
+        <button
+          type="button"
+          className="export-button"
+          disabled={!chatImportFile || chatImportScanning || chatImporting}
+          onClick={() => void handleScanChatGptArchive()}
+        >
+          {chatImportScanning
+            ? `扫描中… 已看 ${chatImportScanProgress.scanned} 个会话，命中 ${chatImportScanProgress.candidates} 个`
+            : '扫描维尔候选会话'}
+        </button>
+
+        {chatImportCandidates.length > 0 ? (
+          <div className="chatgpt-import-results">
+            <div className="chatgpt-import-results__toolbar">
+              <strong>候选会话 {chatImportCandidates.length}</strong>
+              <span>已选 {selectedChatImports.size}</span>
+            </div>
+            {chatImportCandidates.map((candidate) => (
+              <label key={candidate.conversationId} className="chatgpt-import-candidate">
+                <input
+                  type="checkbox"
+                  checked={selectedChatImports.has(candidate.conversationId)}
+                  disabled={chatImporting}
+                  onChange={() => toggleChatImportCandidate(candidate.conversationId)}
+                />
+                <span className="chatgpt-import-candidate__body">
+                  <strong>{candidate.title}</strong>
+                  <small>
+                    {candidate.updatedAt ? new Date(candidate.updatedAt).toLocaleString() : '时间未知'}
+                    {' · '}{candidate.messageCount} 条消息
+                  </small>
+                  <small>{candidate.reasons.join('；')}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+        ) : null}
+
+        {chatImporting ? (
+          <p className="export-note">正在导入 {chatImportProgress.done}/{chatImportProgress.total}：{chatImportProgress.title}</p>
+        ) : null}
+        {chatImportNotice ? <p className="tips">{chatImportNotice}</p> : null}
+        <button
+          type="button"
+          className="export-button"
+          disabled={!chatImportFile || selectedChatImports.size === 0 || chatImportScanning || chatImporting}
+          onClick={() => void handleImportSelectedChatGpt()}
+        >
+          {chatImporting ? '正在迁移…' : `导入选中的 ${selectedChatImports.size} 个会话`}
+        </button>
+      </section>
 
       <section className="export-card export-package-card">
         <span className="export-washi-tape" aria-hidden="true" />

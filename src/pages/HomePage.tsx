@@ -39,6 +39,7 @@ type HomePageProps = {
 type AppIcon = {
   id: string;
   defaultEmoji: string;
+  defaultImageSrc?: string;
   label: string;
   route?: string;
   action?: () => void;
@@ -65,7 +66,7 @@ const DEFAULT_ICON_ORDER = [
   "export",
 ];
 const DEFAULT_PAGE2_ICON_ORDER = ["forum", "letters", "memo", "timeline", "todo", "knowledge", "wiki", "novels", "council", "lounge", "hamster-wallet", "hamster-console"];
-const DEFAULT_PAGE3_ICON_ORDER = ["syzygy-feed", "archive", "events", "diary", "stash", "travel"];
+const DEFAULT_PAGE3_ICON_ORDER = ["syzygy-feed", "archive", "events", "diary", "stash", "travel", "voss-advice"];
 const PAGE_IDS: HomeLayoutPageId[] = ["page1", "page2", "page3"];
 const CORE_WIDGET_ID = "widget-checkin";
 const MAX_WIDGETS = 6;
@@ -270,7 +271,7 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
         route: "/memory-vault",
       },
       { id: "snacks", defaultEmoji: "🍪", label: "零食罐罐", route: "/snacks" },
-      { id: "syzygy", defaultEmoji: "📘", label: "仓鼠日志", route: "/syzygy" },
+      { id: "syzygy", defaultEmoji: "📘", label: "观察日志", route: "/syzygy" },
       { id: "rp", defaultEmoji: "🎭", label: "RP 房间", route: "/rp" },
       { id: "settings", defaultEmoji: "⚙️", label: "设置", route: "/settings" },
       { id: "export", defaultEmoji: "📦", label: "导出", route: "/export" },
@@ -283,15 +284,22 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
       { id: "wiki", defaultEmoji: "📚", label: "Wiki", route: "/wiki" },
       { id: "novels", defaultEmoji: "📖", label: "小说", route: "/novels" },
       { id: "council", defaultEmoji: "🏛️", label: "议事厅", route: "/council" },
-      { id: "lounge", defaultEmoji: "🛋️", label: "仓鼠客厅", route: "/lounge" },
-      { id: "hamster-wallet", defaultEmoji: "💰", label: "仓鼠钱包", route: "/wallet" },
-      { id: "hamster-console", defaultEmoji: "🎛️", label: "仓鼠机", route: "/hamster-console" },
-      { id: "syzygy-feed", defaultEmoji: "📮", label: "Syzygy Feed", route: "/feed" },
+      { id: "lounge", defaultEmoji: "🛋️", label: "客厅", route: "/lounge" },
+      { id: "hamster-wallet", defaultEmoji: "💰", label: "钱包", route: "/wallet" },
+      { id: "hamster-console", defaultEmoji: "🎛️", label: "运行台", route: "/hamster-console" },
+      { id: "syzygy-feed", defaultEmoji: "📮", label: "动态", route: "/feed" },
       { id: "archive", defaultEmoji: "🗂️", label: "系统档案", route: "/archive" },
       { id: "events", defaultEmoji: "🧵", label: "事件集", route: "/events" },
-      { id: "diary", defaultEmoji: "📔", label: "Syzygy 日记本", route: "/diary" },
-      { id: "stash", defaultEmoji: "🌰", label: "囤粮处", route: "/stash" },
+      { id: "diary", defaultEmoji: "📔", label: "日记本", route: "/diary" },
+      { id: "stash", defaultEmoji: "🌰", label: "资料收藏", route: "/stash" },
       { id: "travel", defaultEmoji: "🧭", label: "游记", route: "/travel" },
+      {
+        id: "voss-advice",
+        defaultEmoji: "🌳",
+        defaultImageSrc: `${import.meta.env.BASE_URL}assets/voss-advice/icon-128.png`,
+        label: "橡父建议",
+        route: "/voss-advice",
+      },
     ],
     [onOpenChat],
   );
@@ -1646,7 +1654,7 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
                     const iconImageUrl =
                       configured.type === "image"
                         ? appIconImageUrls[iconId]
-                        : null;
+                        : icon.defaultImageSrc ?? null;
                     const emojiValue =
                       configured.type === "emoji"
                         ? configured.emoji

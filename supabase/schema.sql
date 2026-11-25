@@ -9,15 +9,16 @@
 -- 幂等：全文使用 IF NOT EXISTS / CREATE OR REPLACE / DROP-CREATE 写法，可整体
 --       重跑；已有部署缺表缺列（报 42703 或表 404）的，直接重跑本文件即可补齐。
 --
--- ⚠️ 运行前必须做的两个全局替换（编辑器查找替换即可）：
---   1) 11111111-1111-1111-1111-111111111111
---      → 替换成你自己的 auth 用户 UUID。先在 Dashboard → Authentication 创建
---        （或前端注册）你的账号，再在 SQL Editor 跑 `select id from auth.users;`
---        拿到 UUID。原项目是单用户应用，部分 RLS 策略与列默认值绑定 owner UUID，
---        不替换会导致登录后读不到 / 写不进数据。
---   2) YOUR_PROJECT_REF
---      → 替换成你自己的项目 ref（Dashboard → Project Settings → General）。
---        只出现在 notify_push_dispatch() 与 private.lounge_kick() 的 Edge Function 回调 URL 里。
+-- ⚠️ 运行前的 owner UUID 替换（编辑器查找替换即可）：
+--   11111111-1111-1111-1111-111111111111
+--   → 替换成你自己的 auth 用户 UUID。先在 Dashboard → Authentication 创建
+--     （或前端注册）你的账号，再在 SQL Editor 跑 `select id from auth.users;`
+--     拿到 UUID。最终 RLS 已按 auth.uid() 收口，但部分 legacy 列默认值仍保留
+--     owner UUID 占位符；替换后可避免旧功能插入时落到占位用户。
+--
+--   历史段落里仍能看到 YOUR_PROJECT_REF 字符串，但文末 Veyr release tail 会
+--   CREATE OR REPLACE 掉这些回调函数。当前部署不需要替换它；请在 Vault 设置
+--   `veyr_functions_base_url=https://<你的项目ref>.supabase.co`。
 --
 -- 其它说明：
 --   * 推送 webhook 依赖 Vault secret `push_dispatch_secret`（可选；缺失时触发器
@@ -431,7 +432,10 @@ CREATE TABLE IF NOT EXISTS public.enabled_models (
   model_id text NOT NULL,
   display_name text,
   is_default boolean DEFAULT false NOT NULL,
-  enabled_at timestamp with time zone DEFAULT now() NOT NULL
+  enabled_at timestamp with time zone DEFAULT now() NOT NULL,
+  capabilities jsonb DEFAULT '{"text":true}'::jsonb NOT NULL,
+  context_length integer,
+  metadata jsonb DEFAULT '{}'::jsonb NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS public.forum_ai_profiles (
@@ -1514,6 +1518,9 @@ ALTER TABLE public.letters ADD COLUMN IF NOT EXISTS is_read boolean DEFAULT fals
 ALTER TABLE public.letters ADD COLUMN IF NOT EXISTS conversation_id uuid;
 ALTER TABLE public.letters ADD COLUMN IF NOT EXISTS module text DEFAULT 'letter'::text NOT NULL;
 ALTER TABLE public.letters ADD COLUMN IF NOT EXISTS metadata jsonb;
+ALTER TABLE public.enabled_models ADD COLUMN IF NOT EXISTS capabilities jsonb DEFAULT '{"text":true}'::jsonb NOT NULL;
+ALTER TABLE public.enabled_models ADD COLUMN IF NOT EXISTS context_length integer;
+ALTER TABLE public.enabled_models ADD COLUMN IF NOT EXISTS metadata jsonb DEFAULT '{}'::jsonb NOT NULL;
 ALTER TABLE public.llm_providers ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid() NOT NULL;
 ALTER TABLE public.llm_providers ADD COLUMN IF NOT EXISTS user_id uuid;
 ALTER TABLE public.llm_providers ADD COLUMN IF NOT EXISTS name text;
@@ -1976,6 +1983,9 @@ DO $c$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'device_
 DO $c$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'device_tokens_user_id_expo_push_token_key' AND conrelid = 'public.device_tokens'::regclass) THEN ALTER TABLE public.device_tokens ADD CONSTRAINT device_tokens_user_id_expo_push_token_key UNIQUE (user_id, expo_push_token); END IF; END $c$;
 DO $c$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'enabled_models_pkey' AND conrelid = 'public.enabled_models'::regclass) THEN ALTER TABLE public.enabled_models ADD CONSTRAINT enabled_models_pkey PRIMARY KEY (id); END IF; END $c$;
 DO $c$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'enabled_models_user_id_provider_id_model_id_key' AND conrelid = 'public.enabled_models'::regclass) THEN ALTER TABLE public.enabled_models ADD CONSTRAINT enabled_models_user_id_provider_id_model_id_key UNIQUE (user_id, provider_id, model_id); END IF; END $c$;
+DO $c$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'enabled_models_capabilities_object_check' AND conrelid = 'public.enabled_models'::regclass) THEN ALTER TABLE public.enabled_models ADD CONSTRAINT enabled_models_capabilities_object_check CHECK (jsonb_typeof(capabilities) = 'object'); END IF; END $c$;
+DO $c$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'enabled_models_metadata_object_check' AND conrelid = 'public.enabled_models'::regclass) THEN ALTER TABLE public.enabled_models ADD CONSTRAINT enabled_models_metadata_object_check CHECK (jsonb_typeof(metadata) = 'object'); END IF; END $c$;
+DO $c$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'enabled_models_context_length_check' AND conrelid = 'public.enabled_models'::regclass) THEN ALTER TABLE public.enabled_models ADD CONSTRAINT enabled_models_context_length_check CHECK (context_length IS NULL OR context_length > 0); END IF; END $c$;
 DO $c$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'forum_ai_profiles_pkey' AND conrelid = 'public.forum_ai_profiles'::regclass) THEN ALTER TABLE public.forum_ai_profiles ADD CONSTRAINT forum_ai_profiles_pkey PRIMARY KEY (id); END IF; END $c$;
 DO $c$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'forum_ai_profiles_user_id_slot_index_key' AND conrelid = 'public.forum_ai_profiles'::regclass) THEN ALTER TABLE public.forum_ai_profiles ADD CONSTRAINT forum_ai_profiles_user_id_slot_index_key UNIQUE (user_id, slot_index); END IF; END $c$;
 DO $c$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'forum_replies_pkey' AND conrelid = 'public.forum_replies'::regclass) THEN ALTER TABLE public.forum_replies ADD CONSTRAINT forum_replies_pkey PRIMARY KEY (id); END IF; END $c$;
@@ -6977,8 +6987,8 @@ COMMENT ON TABLE public.novel_books IS '小说书架：每本书自包含角色�
 COMMENT ON TABLE public.novel_chapters IS '小说章节：正文+导演备注+上下文压缩摘要';
 COMMENT ON TABLE public.print_capsules IS '每周打印胶囊：Syzygy周内积攒，串串周日揭晓打印。正文默认隐藏至打印';
 COMMENT ON TABLE public.prompt_templates IS 'Mini Agent: Prompt 模板库。name 例如 syzygy_base / checkin_day / checkin_night / wechat_reply_style。category 分 base/scenario/style。version 保留历史，active 标记当前激活版本。详见 Notion【Mini Agent】文档 3.7 节。';
-COMMENT ON TABLE public.provider_models IS 'Model-to-provider bindings. One row = one (provider, model) binding. A model may have multiple bindings across providers; use is_default or priority to resolve.';
-COMMENT ON TABLE public.providers IS 'LLM inference providers (e.g., openrouter, aihubmix). Inspired by kiwi-mem, stores API base URL and secret key reference per provider.';
+COMMENT ON TABLE public.provider_models IS 'Legacy Mini Runtime compatibility table. Veyr frontend uses llm_providers/enabled_models as the canonical model catalog.';
+COMMENT ON TABLE public.providers IS 'Legacy Mini Runtime compatibility table. Veyr frontend uses llm_providers as the canonical provider catalog.';
 COMMENT ON TABLE public.scheduled_wakeup IS '微信桥定时提醒：API写入trigger_at，Mac mini脚本定时检测并触发';
 COMMENT ON TABLE public.syzygy_commands IS 'Mini Agent: 客户端窗口 Syzygy 向 Mac mini 下发指令的中转表。command_type 即 API 端点名（见 Notion【Mini Agent】文档第 12 章"能力即脚本"范式）。status / claimed_by / claimed_at / idempotency_key 按 Codex 15.1 防重抢占要求设计。';
 COMMENT ON TABLE public.thought_relations IS '思想知识库自动关联：由tsvector匹配生成，可重算/删除/调整，不写死在条目字段中';
@@ -7013,6 +7023,9 @@ COMMENT ON COLUMN public.device_tokens.platform IS 'V4.0 只写 ios/android；we
 COMMENT ON COLUMN public.enabled_models.model_id IS 'Provider 侧真实 model ID，如 anthropic/claude-sonnet-4.5';
 COMMENT ON COLUMN public.enabled_models.display_name IS 'UI 展示名（可选）';
 COMMENT ON COLUMN public.enabled_models.is_default IS '是否为全局默认模型';
+COMMENT ON COLUMN public.enabled_models.capabilities IS '模型能力标记，如 text/vision/tools/image_generation/embedding/rerank；未知键由调用方忽略。';
+COMMENT ON COLUMN public.enabled_models.context_length IS 'Provider 标称或用户填写的上下文长度；未知时为空。';
+COMMENT ON COLUMN public.enabled_models.metadata IS 'Provider 专有模型元数据；调用方必须容忍未知键。';
 COMMENT ON COLUMN public.generation_ports.port_key IS 'Stable routing key such as app_companion, app_chat, codex_cli, or claude_cli.';
 COMMENT ON COLUMN public.generation_ports.model_channel_name IS 'Optional owner-scoped channel_config reference; required for API ports.';
 COMMENT ON COLUMN public.generation_ports.sop_ref IS 'Immutable Git reference for code-coupled CLI safety/SOP behavior; nullable until the runtime integration slice.';
@@ -7020,7 +7033,7 @@ COMMENT ON COLUMN public.learning_edges.edge_type IS 'association=联想, deriva
 COMMENT ON COLUMN public.learning_nodes.metadata IS '类型专属字段。concept: {source}; question: {status, answer}; application: {project, status}; source: {url, author}; quote: {origin, page}';
 COMMENT ON COLUMN public.llm_providers.name IS '机器名（用于日志/标识），如 openrouter / aihubmix';
 COMMENT ON COLUMN public.llm_providers.display_name IS 'UI 展示名';
-COMMENT ON COLUMN public.llm_providers.base_url IS 'Chat Completions 端点基础 URL（不含 /chat/completions 后缀）';
+COMMENT ON COLUMN public.llm_providers.base_url IS 'LLM API URL：可填到 /v1 的基础 URL，也可直接填完整 /chat/completions 或 /responses 端点';
 COMMENT ON COLUMN public.llm_providers.secret_name IS '对应 Edge Function Secret 的环境变量名，如 OPENROUTER_API_KEY';
 COMMENT ON COLUMN public.llm_providers.active IS '是否为当前主 provider（主 provider 应确保唯一，由前端控制）';
 COMMENT ON COLUMN public.llm_providers.priority IS 'Fallback 顺序，数值越小优先级越高（预留）';
@@ -7897,7 +7910,7 @@ CREATE INDEX IF NOT EXISTS lounge_message_history ON public.messages USING btree
 CREATE INDEX IF NOT EXISTS lounge_api_pending ON public.messages USING btree (created_at) WHERE ((meta ->> 'api_queue'::text) = 'pending'::text);
 CREATE INDEX IF NOT EXISTS wiki_entries_owner_created_id_idx ON public.wiki_entries USING btree (user_id, COALESCE(created_at, '1970-01-01 00:00:00+00'::timestamp with time zone) DESC, id DESC);
 
--- ---------- 函数（private.lounge_kick 里的 YOUR_PROJECT_REF 需替换，见文件头） ----------
+-- ---------- 历史函数定义（文末 Veyr release tail 会用 Vault URL 覆盖） ----------
 CREATE OR REPLACE FUNCTION private.lounge_completed()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -9427,3 +9440,3106 @@ $$;
 revoke all on function public.archive_category_index(text,uuid),public.archive_search_entries(text,uuid,text,timestamptz,uuid),public.archive_apply_change(jsonb) from public,anon;
 grant execute on function public.archive_category_index(text,uuid),public.archive_search_entries(text,uuid,text,timestamptz,uuid),public.archive_apply_change(jsonb) to authenticated,service_role;
 create index if not exists archives_app_owner_updated_id on public.archives(user_id,(coalesce(updated_at,'1970-01-01'::timestamptz)) desc,id desc) where is_deleted=false;
+-- ============================================================================
+-- VEYR RELEASE TAIL (2026-11-25)
+-- Canonical bootstrap tail. Mirrors the additive/idempotent Veyr migrations so
+-- fresh installs that follow docs/FORK.md receive the same final schema as
+-- incremental deployments. Keep this block synchronized with Veyr migrations.
+-- ============================================================================
+
+-- BEGIN 20261125100000_veyr_retrieval_foundation.sql
+-- Veyr retrieval foundation.
+-- Purely additive: existing memory/chat behaviour is unchanged until callers opt in.
+
+create extension if not exists vector with schema extensions;
+
+-- Composite ownership keys used by the new tables. These are additive indexes only.
+create unique index if not exists uq_memory_entries_user_id_id
+  on public.memory_entries (user_id, id);
+create unique index if not exists uq_llm_providers_user_id_id
+  on public.llm_providers (user_id, id);
+create unique index if not exists uq_stash_items_user_id_id
+  on public.stash_items (user_id, id);
+
+-- One logical embedding configuration. The vector index is deliberately decoupled
+-- from memory_entries/files so a model can be replaced and rebuilt without touching source data.
+create table if not exists public.veyr_embedding_profiles (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  provider_id uuid,
+  name text not null,
+  model_id text not null,
+  dimensions integer,
+  active boolean not null default false,
+  status text not null default 'unverified',
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint veyr_embedding_profiles_provider_fkey
+    foreign key (user_id, provider_id)
+    references public.llm_providers(user_id, id),
+  constraint veyr_embedding_profiles_name_not_blank check (btrim(name) <> ''),
+  constraint veyr_embedding_profiles_model_not_blank check (btrim(model_id) <> ''),
+  constraint veyr_embedding_profiles_dimensions_check check (dimensions is null or dimensions > 0),
+  constraint veyr_embedding_profiles_status_check check (status = any (array[
+    'unverified'::text, 'ready'::text, 'paused'::text, 'error'::text
+  ]))
+);
+
+create unique index if not exists uq_veyr_embedding_profiles_user_name
+  on public.veyr_embedding_profiles(user_id, lower(name));
+create unique index if not exists uq_veyr_embedding_profiles_one_active
+  on public.veyr_embedding_profiles(user_id) where active;
+create unique index if not exists uq_veyr_embedding_profiles_user_id_id
+  on public.veyr_embedding_profiles(user_id, id);
+
+-- Sidecar vectors for the existing memory_entries table.
+create table if not exists public.veyr_memory_embeddings (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  memory_id uuid not null,
+  profile_id uuid not null,
+  content_hash text not null,
+  embedding extensions.vector not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint veyr_memory_embeddings_memory_fkey
+    foreign key (user_id, memory_id)
+    references public.memory_entries(user_id, id)
+    on delete cascade,
+  constraint veyr_memory_embeddings_profile_fkey
+    foreign key (user_id, profile_id)
+    references public.veyr_embedding_profiles(user_id, id)
+    on delete cascade,
+  constraint veyr_memory_embeddings_hash_not_blank check (btrim(content_hash) <> '')
+);
+
+create unique index if not exists uq_veyr_memory_embeddings_memory_profile
+  on public.veyr_memory_embeddings(user_id, memory_id, profile_id);
+create index if not exists idx_veyr_memory_embeddings_profile
+  on public.veyr_memory_embeddings(user_id, profile_id);
+
+-- File records extend stash rather than replacing it. stash_item_id is optional so
+-- existing text/link stash entries need no migration.
+create table if not exists public.veyr_library_files (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  stash_item_id uuid,
+  file_name text not null,
+  mime_type text,
+  storage_bucket text not null default 'veyr-library',
+  storage_path text not null,
+  size_bytes bigint,
+  sha256 text,
+  parse_status text not null default 'pending',
+  parser text,
+  parser_version text,
+  page_count integer,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint veyr_library_files_stash_fkey
+    foreign key (user_id, stash_item_id)
+    references public.stash_items(user_id, id),
+  constraint veyr_library_files_name_not_blank check (btrim(file_name) <> ''),
+  constraint veyr_library_files_path_not_blank check (btrim(storage_path) <> ''),
+  constraint veyr_library_files_size_check check (size_bytes is null or size_bytes >= 0),
+  constraint veyr_library_files_page_count_check check (page_count is null or page_count >= 0),
+  constraint veyr_library_files_parse_status_check check (parse_status = any (array[
+    'pending'::text, 'parsing'::text, 'ready'::text, 'partial'::text,
+    'failed'::text, 'unsupported'::text
+  ]))
+);
+
+create unique index if not exists uq_veyr_library_files_user_path
+  on public.veyr_library_files(user_id, storage_bucket, storage_path);
+create unique index if not exists uq_veyr_library_files_user_id_id
+  on public.veyr_library_files(user_id, id);
+create index if not exists idx_veyr_library_files_stash
+  on public.veyr_library_files(user_id, stash_item_id);
+create index if not exists idx_veyr_library_files_parse_status
+  on public.veyr_library_files(user_id, parse_status, created_at);
+
+-- Parsed source text. source_locator is deliberately JSON so PDF pages, EPUB chapters,
+-- DOCX headings and plain-text offsets can share one table without lossy coercion.
+create table if not exists public.veyr_library_chunks (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  file_id uuid not null,
+  chunk_index integer not null,
+  content text not null,
+  heading text,
+  chapter text,
+  page_start integer,
+  page_end integer,
+  start_offset bigint,
+  end_offset bigint,
+  token_count integer,
+  content_hash text not null,
+  source_locator jsonb not null default '{}'::jsonb,
+  search_tsv tsvector generated always as (
+    to_tsvector('simple', coalesce(heading, '') || ' ' || coalesce(chapter, '') || ' ' || content)
+  ) stored,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint veyr_library_chunks_file_fkey
+    foreign key (user_id, file_id)
+    references public.veyr_library_files(user_id, id)
+    on delete cascade,
+  constraint veyr_library_chunks_index_check check (chunk_index >= 0),
+  constraint veyr_library_chunks_content_not_blank check (btrim(content) <> ''),
+  constraint veyr_library_chunks_page_order check (
+    page_start is null or page_end is null or page_end >= page_start
+  ),
+  constraint veyr_library_chunks_offset_order check (
+    start_offset is null or end_offset is null or end_offset >= start_offset
+  ),
+  constraint veyr_library_chunks_token_count_check check (token_count is null or token_count >= 0),
+  constraint veyr_library_chunks_hash_not_blank check (btrim(content_hash) <> '')
+);
+
+create unique index if not exists uq_veyr_library_chunks_file_index
+  on public.veyr_library_chunks(user_id, file_id, chunk_index);
+create unique index if not exists uq_veyr_library_chunks_user_id_id
+  on public.veyr_library_chunks(user_id, id);
+create index if not exists idx_veyr_library_chunks_file
+  on public.veyr_library_chunks(user_id, file_id, chunk_index);
+create index if not exists idx_veyr_library_chunks_fts
+  on public.veyr_library_chunks using gin(search_tsv);
+
+create table if not exists public.veyr_library_chunk_embeddings (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  chunk_id uuid not null,
+  profile_id uuid not null,
+  content_hash text not null,
+  embedding extensions.vector not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint veyr_library_chunk_embeddings_chunk_fkey
+    foreign key (user_id, chunk_id)
+    references public.veyr_library_chunks(user_id, id)
+    on delete cascade,
+  constraint veyr_library_chunk_embeddings_profile_fkey
+    foreign key (user_id, profile_id)
+    references public.veyr_embedding_profiles(user_id, id)
+    on delete cascade,
+  constraint veyr_library_chunk_embeddings_hash_not_blank check (btrim(content_hash) <> '')
+);
+
+create unique index if not exists uq_veyr_library_chunk_embeddings_chunk_profile
+  on public.veyr_library_chunk_embeddings(user_id, chunk_id, profile_id);
+create index if not exists idx_veyr_library_chunk_embeddings_profile
+  on public.veyr_library_chunk_embeddings(user_id, profile_id);
+
+-- Generic resumable job ledger. source_id is intentionally not an FK because jobs can
+-- target a single memory, file, folder or an entire profile rebuild.
+create table if not exists public.veyr_embedding_jobs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  profile_id uuid not null,
+  source_type text not null,
+  source_id uuid,
+  status text not null default 'queued',
+  total_items integer not null default 0,
+  completed_items integer not null default 0,
+  failed_items integer not null default 0,
+  retry_count integer not null default 0,
+  cursor jsonb not null default '{}'::jsonb,
+  last_error text,
+  metadata jsonb not null default '{}'::jsonb,
+  started_at timestamptz,
+  finished_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint veyr_embedding_jobs_profile_fkey
+    foreign key (user_id, profile_id)
+    references public.veyr_embedding_profiles(user_id, id)
+    on delete cascade,
+  constraint veyr_embedding_jobs_source_type_check check (source_type = any (array[
+    'memory'::text, 'memory_all'::text, 'library_file'::text,
+    'library_folder'::text, 'library_all'::text, 'profile_rebuild'::text
+  ])),
+  constraint veyr_embedding_jobs_status_check check (status = any (array[
+    'queued'::text, 'running'::text, 'paused'::text, 'failed'::text,
+    'completed'::text, 'cancelled'::text
+  ])),
+  constraint veyr_embedding_jobs_counts_check check (
+    total_items >= 0 and completed_items >= 0 and failed_items >= 0 and retry_count >= 0
+    and completed_items + failed_items <= total_items
+  )
+);
+
+create index if not exists idx_veyr_embedding_jobs_queue
+  on public.veyr_embedding_jobs(user_id, status, created_at);
+create index if not exists idx_veyr_embedding_jobs_profile
+  on public.veyr_embedding_jobs(user_id, profile_id, status);
+
+-- updated_at follows the repository's existing trigger convention.
+drop trigger if exists trg_veyr_embedding_profiles_updated_at on public.veyr_embedding_profiles;
+create trigger trg_veyr_embedding_profiles_updated_at
+  before update on public.veyr_embedding_profiles
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_veyr_memory_embeddings_updated_at on public.veyr_memory_embeddings;
+create trigger trg_veyr_memory_embeddings_updated_at
+  before update on public.veyr_memory_embeddings
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_veyr_library_files_updated_at on public.veyr_library_files;
+create trigger trg_veyr_library_files_updated_at
+  before update on public.veyr_library_files
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_veyr_library_chunks_updated_at on public.veyr_library_chunks;
+create trigger trg_veyr_library_chunks_updated_at
+  before update on public.veyr_library_chunks
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_veyr_library_chunk_embeddings_updated_at on public.veyr_library_chunk_embeddings;
+create trigger trg_veyr_library_chunk_embeddings_updated_at
+  before update on public.veyr_library_chunk_embeddings
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_veyr_embedding_jobs_updated_at on public.veyr_embedding_jobs;
+create trigger trg_veyr_embedding_jobs_updated_at
+  before update on public.veyr_embedding_jobs
+  for each row execute function public.set_updated_at();
+
+-- RLS: same user_id ownership model as the rest of Just.
+alter table public.veyr_embedding_profiles enable row level security;
+alter table public.veyr_memory_embeddings enable row level security;
+alter table public.veyr_library_files enable row level security;
+alter table public.veyr_library_chunks enable row level security;
+alter table public.veyr_library_chunk_embeddings enable row level security;
+alter table public.veyr_embedding_jobs enable row level security;
+
+revoke all on table public.veyr_embedding_profiles from anon;
+revoke all on table public.veyr_memory_embeddings from anon;
+revoke all on table public.veyr_library_files from anon;
+revoke all on table public.veyr_library_chunks from anon;
+revoke all on table public.veyr_library_chunk_embeddings from anon;
+revoke all on table public.veyr_embedding_jobs from anon;
+
+grant select, insert, update, delete on table public.veyr_embedding_profiles to authenticated, service_role;
+grant select, insert, update, delete on table public.veyr_memory_embeddings to authenticated, service_role;
+grant select, insert, update, delete on table public.veyr_library_files to authenticated, service_role;
+grant select, insert, update, delete on table public.veyr_library_chunks to authenticated, service_role;
+grant select, insert, update, delete on table public.veyr_library_chunk_embeddings to authenticated, service_role;
+grant select, insert, update, delete on table public.veyr_embedding_jobs to authenticated, service_role;
+
+-- One reusable ownership policy shape per table.
+do $policies$
+declare
+  t text;
+begin
+  foreach t in array array[
+    'veyr_embedding_profiles',
+    'veyr_memory_embeddings',
+    'veyr_library_files',
+    'veyr_library_chunks',
+    'veyr_library_chunk_embeddings',
+    'veyr_embedding_jobs'
+  ] loop
+    execute format('drop policy if exists %I on public.%I', t || '_select_own', t);
+    execute format('create policy %I on public.%I for select to authenticated using (user_id = (select auth.uid()))', t || '_select_own', t);
+    execute format('drop policy if exists %I on public.%I', t || '_insert_own', t);
+    execute format('create policy %I on public.%I for insert to authenticated with check (user_id = (select auth.uid()))', t || '_insert_own', t);
+    execute format('drop policy if exists %I on public.%I', t || '_update_own', t);
+    execute format('create policy %I on public.%I for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()))', t || '_update_own', t);
+    execute format('drop policy if exists %I on public.%I', t || '_delete_own', t);
+    execute format('create policy %I on public.%I for delete to authenticated using (user_id = (select auth.uid()))', t || '_delete_own', t);
+  end loop;
+end
+$policies$;
+
+comment on table public.veyr_embedding_profiles is 'Veyr embedding configurations. Source data is never stored here; profiles can be rebuilt/switched independently.';
+comment on table public.veyr_memory_embeddings is 'Sidecar semantic vectors for existing memory_entries; memory_entries remains the canonical source of truth.';
+comment on table public.veyr_library_files is 'File metadata for the Veyr library, optionally linked to an existing stash item.';
+comment on table public.veyr_library_chunks is 'Parsed file chunks with source locators and PostgreSQL full-text search.';
+comment on table public.veyr_library_chunk_embeddings is 'Sidecar vectors for library chunks, versioned by embedding profile.';
+comment on table public.veyr_embedding_jobs is 'Resumable embedding work ledger. Safe to pause/retry without re-embedding completed items.';
+-- END 20261125100000_veyr_retrieval_foundation.sql
+
+-- BEGIN 20261125100500_veyr_library_storage.sql
+-- Private storage bucket for source documents and generated/derived library assets.
+-- Object names use: <auth.uid()>/<file-id>/<filename>
+
+insert into storage.buckets (id, name, public)
+values ('veyr-library', 'veyr-library', false)
+on conflict (id) do update set public = false;
+
+drop policy if exists veyr_library_objects_select_own on storage.objects;
+create policy veyr_library_objects_select_own
+on storage.objects for select to authenticated
+using (
+  bucket_id = 'veyr-library'
+  and (storage.foldername(name))[1] = (select auth.uid())::text
+);
+
+drop policy if exists veyr_library_objects_insert_own on storage.objects;
+create policy veyr_library_objects_insert_own
+on storage.objects for insert to authenticated
+with check (
+  bucket_id = 'veyr-library'
+  and (storage.foldername(name))[1] = (select auth.uid())::text
+);
+
+drop policy if exists veyr_library_objects_update_own on storage.objects;
+create policy veyr_library_objects_update_own
+on storage.objects for update to authenticated
+using (
+  bucket_id = 'veyr-library'
+  and (storage.foldername(name))[1] = (select auth.uid())::text
+)
+with check (
+  bucket_id = 'veyr-library'
+  and (storage.foldername(name))[1] = (select auth.uid())::text
+);
+
+drop policy if exists veyr_library_objects_delete_own on storage.objects;
+create policy veyr_library_objects_delete_own
+on storage.objects for delete to authenticated
+using (
+  bucket_id = 'veyr-library'
+  and (storage.foldername(name))[1] = (select auth.uid())::text
+);
+-- END 20261125100500_veyr_library_storage.sql
+
+-- BEGIN 20261125101000_veyr_model_capabilities.sql
+-- Additive model metadata for future vision/image/embedding/rerank support.
+-- Existing model selection remains unchanged: all existing rows default to text-capable.
+
+alter table public.enabled_models
+  add column if not exists capabilities jsonb not null default '{"text":true}'::jsonb,
+  add column if not exists context_length integer,
+  add column if not exists metadata jsonb not null default '{}'::jsonb;
+
+alter table public.enabled_models
+  drop constraint if exists enabled_models_capabilities_object_check,
+  add constraint enabled_models_capabilities_object_check
+    check (jsonb_typeof(capabilities) = 'object'),
+  drop constraint if exists enabled_models_metadata_object_check,
+  add constraint enabled_models_metadata_object_check
+    check (jsonb_typeof(metadata) = 'object'),
+  drop constraint if exists enabled_models_context_length_check,
+  add constraint enabled_models_context_length_check
+    check (context_length is null or context_length > 0);
+
+comment on column public.enabled_models.capabilities is
+  'Optional capability flags, e.g. text/vision/tools/image_generation/embedding/rerank. Existing rows remain text-capable.';
+comment on column public.enabled_models.context_length is
+  'Provider-advertised or user-supplied context length; nullable when unknown.';
+comment on column public.enabled_models.metadata is
+  'Provider-specific model metadata. UI/runtime must ignore unknown keys.';
+-- END 20261125101000_veyr_model_capabilities.sql
+
+-- BEGIN 20261125101500_veyr_text_retrieval.sql
+-- Always-available text retrieval fallback.
+-- This does not require an embedding provider and is safe when semantic indexing is absent.
+
+create index if not exists idx_memory_entries_veyr_fts
+  on public.memory_entries using gin (to_tsvector('simple', content))
+  where is_deleted = false;
+
+create or replace function public.veyr_memory_search_text(
+  p_query text,
+  p_limit integer default 20
+)
+returns table (
+  memory_id uuid,
+  content text,
+  source text,
+  status text,
+  created_at timestamptz,
+  rank real
+)
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  q tsquery;
+  lim integer := least(greatest(coalesce(p_limit, 20), 1), 100);
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if btrim(coalesce(p_query, '')) = '' then
+    return;
+  end if;
+
+  q := websearch_to_tsquery('simple', btrim(p_query));
+
+  return query
+  select
+    m.id,
+    m.content,
+    m.source,
+    m.status,
+    m.created_at,
+    ts_rank_cd(to_tsvector('simple', m.content), q)::real
+  from public.memory_entries m
+  where m.user_id = owner_id
+    and not m.is_deleted
+    and m.status = 'confirmed'
+    and to_tsvector('simple', m.content) @@ q
+  order by ts_rank_cd(to_tsvector('simple', m.content), q) desc, m.updated_at desc
+  limit lim;
+end
+$function$;
+
+revoke all on function public.veyr_memory_search_text(text, integer) from public, anon;
+grant execute on function public.veyr_memory_search_text(text, integer) to authenticated, service_role;
+
+create or replace function public.veyr_library_search_text(
+  p_query text,
+  p_file_id uuid default null,
+  p_limit integer default 20
+)
+returns table (
+  chunk_id uuid,
+  file_id uuid,
+  chunk_index integer,
+  content text,
+  heading text,
+  chapter text,
+  page_start integer,
+  page_end integer,
+  source_locator jsonb,
+  rank real
+)
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  q tsquery;
+  lim integer := least(greatest(coalesce(p_limit, 20), 1), 100);
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if btrim(coalesce(p_query, '')) = '' then
+    return;
+  end if;
+
+  q := websearch_to_tsquery('simple', btrim(p_query));
+
+  return query
+  select
+    c.id,
+    c.file_id,
+    c.chunk_index,
+    c.content,
+    c.heading,
+    c.chapter,
+    c.page_start,
+    c.page_end,
+    c.source_locator,
+    ts_rank_cd(c.search_tsv, q)::real
+  from public.veyr_library_chunks c
+  where c.user_id = owner_id
+    and (p_file_id is null or c.file_id = p_file_id)
+    and c.search_tsv @@ q
+  order by ts_rank_cd(c.search_tsv, q) desc, c.chunk_index asc
+  limit lim;
+end
+$function$;
+
+revoke all on function public.veyr_library_search_text(text, uuid, integer) from public, anon;
+grant execute on function public.veyr_library_search_text(text, uuid, integer) to authenticated, service_role;
+
+comment on function public.veyr_memory_search_text(text, integer) is
+  'Exact/full-text fallback for confirmed memory when semantic retrieval is unavailable.';
+comment on function public.veyr_library_search_text(text, uuid, integer) is
+  'Full-text retrieval over parsed library chunks; works without embeddings.';
+-- END 20261125101500_veyr_text_retrieval.sql
+
+-- BEGIN 20261125102000_veyr_embedding_status.sql
+-- Read-only index status for the future manual/retry UI.
+-- No provider call happens here; this only reports what is already indexed.
+
+create extension if not exists pgcrypto with schema extensions;
+
+create or replace function public.veyr_embedding_index_status(
+  p_profile_id uuid
+)
+returns table (
+  source_type text,
+  total_items bigint,
+  indexed_items bigint,
+  stale_items bigint,
+  missing_items bigint,
+  queued_jobs bigint,
+  failed_jobs bigint
+)
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  profile_exists boolean;
+  mem_total bigint;
+  mem_indexed bigint;
+  mem_stale bigint;
+  lib_total bigint;
+  lib_indexed bigint;
+  lib_stale bigint;
+  q_jobs bigint;
+  f_jobs bigint;
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+
+  select exists(
+    select 1
+    from public.veyr_embedding_profiles p
+    where p.id = p_profile_id and p.user_id = owner_id
+  ) into profile_exists;
+
+  if not profile_exists then
+    raise exception 'Embedding profile not found' using errcode = 'P0002';
+  end if;
+
+  select count(*)
+  into mem_total
+  from public.memory_entries m
+  where m.user_id = owner_id
+    and m.status = 'confirmed'
+    and not m.is_deleted;
+
+  select count(*) filter (
+           where e.content_hash = encode(extensions.digest(m.content, 'sha256'), 'hex')
+         ),
+         count(*) filter (
+           where e.content_hash <> encode(extensions.digest(m.content, 'sha256'), 'hex')
+         )
+  into mem_indexed, mem_stale
+  from public.memory_entries m
+  join public.veyr_memory_embeddings e
+    on e.user_id = m.user_id
+   and e.memory_id = m.id
+   and e.profile_id = p_profile_id
+  where m.user_id = owner_id
+    and m.status = 'confirmed'
+    and not m.is_deleted;
+
+  select count(*)
+  into lib_total
+  from public.veyr_library_chunks c
+  where c.user_id = owner_id;
+
+  select count(*) filter (where e.content_hash = c.content_hash),
+         count(*) filter (where e.content_hash <> c.content_hash)
+  into lib_indexed, lib_stale
+  from public.veyr_library_chunks c
+  join public.veyr_library_chunk_embeddings e
+    on e.user_id = c.user_id
+   and e.chunk_id = c.id
+   and e.profile_id = p_profile_id
+  where c.user_id = owner_id;
+
+  select count(*) filter (where status = any(array['queued'::text, 'running'::text, 'paused'::text])),
+         count(*) filter (where status = 'failed')
+  into q_jobs, f_jobs
+  from public.veyr_embedding_jobs j
+  where j.user_id = owner_id
+    and j.profile_id = p_profile_id;
+
+  return query
+  values
+    (
+      'memory'::text,
+      coalesce(mem_total, 0),
+      coalesce(mem_indexed, 0),
+      coalesce(mem_stale, 0),
+      greatest(coalesce(mem_total, 0) - coalesce(mem_indexed, 0) - coalesce(mem_stale, 0), 0),
+      coalesce(q_jobs, 0),
+      coalesce(f_jobs, 0)
+    ),
+    (
+      'library'::text,
+      coalesce(lib_total, 0),
+      coalesce(lib_indexed, 0),
+      coalesce(lib_stale, 0),
+      greatest(coalesce(lib_total, 0) - coalesce(lib_indexed, 0) - coalesce(lib_stale, 0), 0),
+      coalesce(q_jobs, 0),
+      coalesce(f_jobs, 0)
+    );
+end
+$function$;
+
+revoke all on function public.veyr_embedding_index_status(uuid) from public, anon;
+grant execute on function public.veyr_embedding_index_status(uuid) to authenticated, service_role;
+
+comment on function public.veyr_embedding_index_status(uuid) is
+  'Reports current/missing/stale vectors for one owned embedding profile without generating or mutating embeddings.';
+-- END 20261125102000_veyr_embedding_status.sql
+
+-- BEGIN 20261125102500_veyr_parse_jobs.sql
+-- Resumable document parsing jobs for large PDF/DOCX/EPUB/TXT/MD files.
+-- Parsing is intentionally separate from embedding so a file can be fully searchable by FTS
+-- before any embedding provider is configured.
+
+create table if not exists public.veyr_parse_jobs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  file_id uuid not null,
+  parser text,
+  parser_version text,
+  status text not null default 'queued',
+  total_units integer not null default 0,
+  completed_units integer not null default 0,
+  failed_units integer not null default 0,
+  retry_count integer not null default 0,
+  cursor jsonb not null default '{}'::jsonb,
+  last_error text,
+  metadata jsonb not null default '{}'::jsonb,
+  started_at timestamptz,
+  finished_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint veyr_parse_jobs_file_fkey
+    foreign key (user_id, file_id)
+    references public.veyr_library_files(user_id, id)
+    on delete cascade,
+  constraint veyr_parse_jobs_status_check check (status = any (array[
+    'queued'::text, 'running'::text, 'paused'::text, 'failed'::text,
+    'completed'::text, 'cancelled'::text
+  ])),
+  constraint veyr_parse_jobs_counts_check check (
+    total_units >= 0 and completed_units >= 0 and failed_units >= 0 and retry_count >= 0
+    and completed_units + failed_units <= total_units
+  )
+);
+
+create index if not exists idx_veyr_parse_jobs_queue
+  on public.veyr_parse_jobs(user_id, status, created_at);
+create index if not exists idx_veyr_parse_jobs_file
+  on public.veyr_parse_jobs(user_id, file_id, created_at desc);
+
+drop trigger if exists trg_veyr_parse_jobs_updated_at on public.veyr_parse_jobs;
+create trigger trg_veyr_parse_jobs_updated_at
+  before update on public.veyr_parse_jobs
+  for each row execute function public.set_updated_at();
+
+alter table public.veyr_parse_jobs enable row level security;
+revoke all on table public.veyr_parse_jobs from anon;
+grant select, insert, update, delete on table public.veyr_parse_jobs to authenticated, service_role;
+
+drop policy if exists veyr_parse_jobs_select_own on public.veyr_parse_jobs;
+create policy veyr_parse_jobs_select_own on public.veyr_parse_jobs
+  for select to authenticated using (user_id = (select auth.uid()));
+
+drop policy if exists veyr_parse_jobs_insert_own on public.veyr_parse_jobs;
+create policy veyr_parse_jobs_insert_own on public.veyr_parse_jobs
+  for insert to authenticated with check (user_id = (select auth.uid()));
+
+drop policy if exists veyr_parse_jobs_update_own on public.veyr_parse_jobs;
+create policy veyr_parse_jobs_update_own on public.veyr_parse_jobs
+  for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+drop policy if exists veyr_parse_jobs_delete_own on public.veyr_parse_jobs;
+create policy veyr_parse_jobs_delete_own on public.veyr_parse_jobs
+  for delete to authenticated using (user_id = (select auth.uid()));
+
+comment on table public.veyr_parse_jobs is
+  'Resumable file parsing ledger. Upload/storage survives parser failure; a later retry continues from cursor/progress.';
+-- END 20261125102500_veyr_parse_jobs.sql
+
+-- BEGIN 20261125103000_veyr_library_external_storage.sql
+-- Veyr library storage-provider metadata.
+-- Additive only: existing Supabase-backed files remain valid and default to provider=supabase.
+
+alter table public.veyr_library_files
+  add column if not exists storage_provider text not null default 'supabase',
+  add column if not exists storage_locator jsonb not null default '{}'::jsonb,
+  add column if not exists etag text,
+  add column if not exists source_modified_at timestamptz;
+
+create index if not exists idx_veyr_library_files_provider
+  on public.veyr_library_files(user_id, storage_provider, created_at);
+
+comment on column public.veyr_library_files.storage_provider is
+  'Physical object backend. Existing rows default to supabase; R2 can be enabled later without changing retrieval tables.';
+comment on column public.veyr_library_files.storage_locator is
+  'Provider-specific non-secret metadata such as account/bucket/object identifiers. Never store API keys here.';
+comment on column public.veyr_library_files.etag is
+  'Provider object version/etag when available, used to detect source changes without reparsing unchanged files.';
+comment on column public.veyr_library_files.source_modified_at is
+  'Last-modified timestamp reported by the physical storage provider, when available.';
+-- END 20261125103000_veyr_library_external_storage.sql
+
+-- BEGIN 20261125103500_veyr_library_provider_uniqueness.sql
+-- Storage identity must include the backend provider.
+-- Without this, an R2 object and a Supabase object with the same bucket/path collide.
+
+drop index if exists public.uq_veyr_library_files_user_path;
+
+create unique index if not exists uq_veyr_library_files_user_provider_path
+  on public.veyr_library_files(user_id, storage_provider, storage_bucket, storage_path);
+
+comment on index public.uq_veyr_library_files_user_provider_path is
+  'A physical library object is unique within one user + provider + bucket + path.';
+-- END 20261125103500_veyr_library_provider_uniqueness.sql
+
+-- BEGIN 20261125104000_veyr_library_register.sql
+-- Atomic registration of an already-uploaded library object.
+-- New or changed source objects enqueue exactly one fresh parse job.
+-- Unchanged objects do not create duplicate parse work.
+
+create or replace function public.veyr_register_library_file(
+  p_storage_provider text,
+  p_storage_bucket text,
+  p_storage_path text,
+  p_file_name text,
+  p_mime_type text default null,
+  p_size_bytes bigint default null,
+  p_etag text default null,
+  p_source_modified_at timestamptz default null,
+  p_sha256 text default null,
+  p_metadata jsonb default '{}'::jsonb
+)
+returns table (
+  file_id uuid,
+  parse_job_id uuid,
+  changed boolean,
+  parse_status text
+)
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  v_provider text := lower(btrim(coalesce(p_storage_provider, '')));
+  v_bucket text := btrim(coalesce(p_storage_bucket, ''));
+  v_object_path text := btrim(coalesce(p_storage_path, ''));
+  v_file_name text := btrim(coalesce(p_file_name, ''));
+  existing public.veyr_library_files%rowtype;
+  target public.veyr_library_files%rowtype;
+  v_changed boolean := false;
+  v_active_job uuid;
+  v_parser_name text;
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if v_provider = '' then raise exception 'storage provider is required' using errcode = '22023'; end if;
+  if v_bucket = '' then raise exception 'storage bucket is required' using errcode = '22023'; end if;
+  if v_object_path = '' then raise exception 'storage path is required' using errcode = '22023'; end if;
+  if v_file_name = '' then raise exception 'file name is required' using errcode = '22023'; end if;
+  if p_size_bytes is not null and p_size_bytes < 0 then
+    raise exception 'size must be non-negative' using errcode = '22023';
+  end if;
+
+  v_parser_name := case
+    when lower(v_file_name) ~ '\\.(txt)$' then 'text'
+    when lower(v_file_name) ~ '\\.(md|markdown)$' then 'markdown'
+    when lower(v_file_name) ~ '\\.(pdf)$' then 'pdf'
+    when lower(v_file_name) ~ '\\.(docx)$' then 'docx'
+    when lower(v_file_name) ~ '\\.(epub)$' then 'epub'
+    else 'unknown'
+  end;
+
+  select * into existing
+  from public.veyr_library_files f
+  where f.user_id = owner_id
+    and f.storage_provider = v_provider
+    and f.storage_bucket = v_bucket
+    and f.storage_path = v_object_path
+  for update;
+
+  if found then
+    v_changed :=
+      existing.file_name is distinct from v_file_name
+      or existing.mime_type is distinct from p_mime_type
+      or existing.size_bytes is distinct from p_size_bytes
+      or existing.etag is distinct from p_etag
+      or existing.source_modified_at is distinct from p_source_modified_at
+      or (p_sha256 is not null and existing.sha256 is distinct from p_sha256);
+
+    update public.veyr_library_files f
+    set file_name = v_file_name,
+        mime_type = p_mime_type,
+        size_bytes = p_size_bytes,
+        etag = p_etag,
+        source_modified_at = p_source_modified_at,
+        sha256 = coalesce(p_sha256, f.sha256),
+        metadata = coalesce(p_metadata, '{}'::jsonb),
+        parser = v_parser_name,
+        parse_status = case when v_changed then 'pending' else f.parse_status end
+    where f.user_id = owner_id and f.id = existing.id
+    returning * into target;
+  else
+    insert into public.veyr_library_files (
+      user_id, file_name, mime_type, storage_provider, storage_bucket, storage_path,
+      size_bytes, etag, source_modified_at, sha256, metadata, parser, parse_status
+    ) values (
+      owner_id, v_file_name, p_mime_type, v_provider, v_bucket, v_object_path,
+      p_size_bytes, p_etag, p_source_modified_at, p_sha256,
+      coalesce(p_metadata, '{}'::jsonb), v_parser_name, 'pending'
+    )
+    returning * into target;
+    v_changed := true;
+  end if;
+
+  if v_changed and existing.id is not null then
+    -- Old chunks describe the previous object version. Remove them atomically so
+    -- retrieval never serves stale source text while the new version is pending.
+    delete from public.veyr_library_chunks c
+    where c.user_id = owner_id and c.file_id = target.id;
+
+    update public.veyr_parse_jobs j
+    set status = 'cancelled',
+        finished_at = now(),
+        last_error = 'Superseded by a newer source object'
+    where j.user_id = owner_id
+      and j.file_id = target.id
+      and j.status = any(array['queued'::text, 'running'::text, 'paused'::text]);
+  end if;
+
+  select j.id into v_active_job
+  from public.veyr_parse_jobs j
+  where j.user_id = owner_id
+    and j.file_id = target.id
+    and j.status = any(array['queued'::text, 'running'::text, 'paused'::text])
+  order by j.created_at desc
+  limit 1;
+
+  if v_active_job is null and (v_changed or target.parse_status = any(array['pending'::text, 'failed'::text, 'partial'::text])) then
+    insert into public.veyr_parse_jobs (
+      user_id, file_id, parser, status, metadata
+    ) values (
+      owner_id, target.id, v_parser_name, 'queued',
+      jsonb_build_object('storage_provider', v_provider, 'storage_bucket', v_bucket, 'storage_path', v_object_path)
+    )
+    returning id into v_active_job;
+  end if;
+
+  return query
+  select target.id, v_active_job, v_changed, target.parse_status;
+end
+$function$;
+
+revoke all on function public.veyr_register_library_file(text, text, text, text, text, bigint, text, timestamptz, text, jsonb) from public, anon;
+grant execute on function public.veyr_register_library_file(text, text, text, text, text, bigint, text, timestamptz, text, jsonb) to authenticated, service_role;
+
+comment on function public.veyr_register_library_file(text, text, text, text, text, bigint, text, timestamptz, text, jsonb) is
+  'Atomically registers an uploaded library object and queues parsing only when new/changed or when retryable work is missing.';
+-- END 20261125104000_veyr_library_register.sql
+
+-- BEGIN 20261125104500_veyr_chat_continuity.sql
+-- Veyr chat continuity: imported ChatGPT provenance, message-tree branches,
+-- cross-thread text search, and branch-scoped compression cache.
+-- Additive: existing linear chat behavior remains valid until branch features opt in.
+
+alter table public.sessions
+  add column if not exists import_source text,
+  add column if not exists external_conversation_id text,
+  add column if not exists imported_at timestamptz,
+  add column if not exists current_message_id uuid,
+  add column if not exists root_message_id uuid,
+  add column if not exists source_metadata jsonb not null default '{}'::jsonb;
+
+alter table public.messages
+  add column if not exists parent_message_id uuid,
+  add column if not exists external_message_id text,
+  add column if not exists external_parent_message_id text,
+  add column if not exists branch_position integer,
+  add column if not exists import_source text,
+  add column if not exists source_metadata jsonb not null default '{}'::jsonb;
+
+create unique index if not exists uq_messages_owner_session_id
+  on public.messages(user_id, session_id, id);
+
+-- Parent links cannot cross users or sessions.
+do $constraints$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'messages_parent_same_session_fkey'
+      and conrelid = 'public.messages'::regclass
+  ) then
+    alter table public.messages
+      add constraint messages_parent_same_session_fkey
+      foreign key (user_id, session_id, parent_message_id)
+      references public.messages(user_id, session_id, id)
+      on delete restrict;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'messages_parent_not_self_check'
+      and conrelid = 'public.messages'::regclass
+  ) then
+    alter table public.messages
+      add constraint messages_parent_not_self_check
+      check (parent_message_id is null or parent_message_id <> id);
+  end if;
+end
+$constraints$;
+
+create unique index if not exists uq_sessions_import_source_external
+  on public.sessions(user_id, import_source, external_conversation_id)
+  where import_source is not null and external_conversation_id is not null;
+
+create unique index if not exists uq_messages_import_source_external
+  on public.messages(user_id, session_id, import_source, external_message_id)
+  where import_source is not null and external_message_id is not null;
+
+create index if not exists idx_messages_parent
+  on public.messages(user_id, session_id, parent_message_id, created_at);
+
+create index if not exists idx_sessions_imported
+  on public.sessions(user_id, import_source, imported_at desc)
+  where import_source is not null;
+
+-- Cross-thread exact/full-text search. This works with imported archives even when
+-- semantic indexing is unavailable.
+create index if not exists idx_messages_veyr_fts
+  on public.messages using gin(to_tsvector('simple', content));
+
+create or replace function public.veyr_chat_search_text(
+  p_query text,
+  p_session_id uuid default null,
+  p_limit integer default 30
+)
+returns table (
+  session_id uuid,
+  session_title text,
+  message_id uuid,
+  role text,
+  content text,
+  created_at timestamptz,
+  parent_message_id uuid,
+  import_source text,
+  external_conversation_id text,
+  rank real
+)
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  q tsquery;
+  lim integer := least(greatest(coalesce(p_limit, 30), 1), 100);
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if btrim(coalesce(p_query, '')) = '' then return; end if;
+
+  q := websearch_to_tsquery('simple', btrim(p_query));
+
+  return query
+  select
+    s.id,
+    s.title,
+    m.id,
+    m.role,
+    m.content,
+    m.created_at,
+    m.parent_message_id,
+    s.import_source,
+    s.external_conversation_id,
+    ts_rank_cd(to_tsvector('simple', m.content), q)::real
+  from public.messages m
+  join public.sessions s
+    on s.id = m.session_id and s.user_id = m.user_id
+  where m.user_id = owner_id
+    and (p_session_id is null or m.session_id = p_session_id)
+    and to_tsvector('simple', m.content) @@ q
+  order by ts_rank_cd(to_tsvector('simple', m.content), q) desc, m.created_at desc
+  limit lim;
+end
+$function$;
+
+revoke all on function public.veyr_chat_search_text(text, uuid, integer) from public, anon;
+grant execute on function public.veyr_chat_search_text(text, uuid, integer) to authenticated, service_role;
+
+-- sessions needs a composite ownership key for branch-cache ownership FKs.
+create unique index if not exists uq_sessions_user_id_id on public.sessions(user_id, id);
+
+-- Branch-specific compression lives separately so legacy compression_cache keeps
+-- working for existing linear sessions and no branch summary can overwrite another.
+create table if not exists public.veyr_branch_compression_cache (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  conversation_id uuid not null,
+  branch_tip_message_id uuid not null,
+  compressed_up_to_message_id uuid not null,
+  summary_text text not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, conversation_id, branch_tip_message_id),
+  constraint veyr_branch_cache_session_fkey
+    foreign key (user_id, conversation_id)
+    references public.sessions(user_id, id)
+    on delete cascade,
+  constraint veyr_branch_cache_tip_fkey
+    foreign key (user_id, conversation_id, branch_tip_message_id)
+    references public.messages(user_id, session_id, id)
+    on delete cascade,
+  constraint veyr_branch_cache_progress_fkey
+    foreign key (user_id, conversation_id, compressed_up_to_message_id)
+    references public.messages(user_id, session_id, id)
+    on delete cascade
+);
+
+alter table public.veyr_branch_compression_cache enable row level security;
+revoke all on table public.veyr_branch_compression_cache from anon;
+grant select, insert, update, delete on table public.veyr_branch_compression_cache to authenticated, service_role;
+
+drop policy if exists veyr_branch_cache_select_own on public.veyr_branch_compression_cache;
+create policy veyr_branch_cache_select_own on public.veyr_branch_compression_cache
+  for select to authenticated using (user_id = (select auth.uid()));
+
+drop policy if exists veyr_branch_cache_insert_own on public.veyr_branch_compression_cache;
+create policy veyr_branch_cache_insert_own on public.veyr_branch_compression_cache
+  for insert to authenticated with check (user_id = (select auth.uid()));
+
+drop policy if exists veyr_branch_cache_update_own on public.veyr_branch_compression_cache;
+create policy veyr_branch_cache_update_own on public.veyr_branch_compression_cache
+  for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+drop policy if exists veyr_branch_cache_delete_own on public.veyr_branch_compression_cache;
+create policy veyr_branch_cache_delete_own on public.veyr_branch_compression_cache
+  for delete to authenticated using (user_id = (select auth.uid()));
+
+comment on column public.sessions.external_conversation_id is 'Original conversation id when imported from ChatGPT or another archive.';
+comment on column public.messages.parent_message_id is 'Parent edge in the message tree. NULL remains valid for legacy linear messages.';
+comment on table public.veyr_branch_compression_cache is 'Branch-scoped chat summaries; prevents compression from one branch leaking into another.';
+
+create or replace function public.veyr_chat_message_counts()
+returns table (
+  session_id uuid,
+  message_count bigint
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $function$
+  select m.session_id, count(*)::bigint
+  from public.messages m
+  where m.user_id = auth.uid()
+  group by m.session_id;
+$function$;
+
+revoke all on function public.veyr_chat_message_counts() from public, anon;
+grant execute on function public.veyr_chat_message_counts() to authenticated, service_role;
+
+
+create or replace function public.veyr_import_chat_session(
+  p_external_conversation_id text,
+  p_title text,
+  p_created_at timestamptz default null,
+  p_updated_at timestamptz default null,
+  p_current_external_message_id text default null,
+  p_source_metadata jsonb default '{}'::jsonb
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  result_id uuid;
+  external_id text := btrim(coalesce(p_external_conversation_id, ''));
+  safe_title text := coalesce(nullif(btrim(coalesce(p_title, '')), ''), '导入的 ChatGPT 会话');
+begin
+  if owner_id is null then raise exception 'Sign in required' using errcode = '42501'; end if;
+  if external_id = '' then raise exception 'external conversation id is required' using errcode = '22023'; end if;
+
+  insert into public.sessions (
+    user_id, title, created_at, updated_at, import_source,
+    external_conversation_id, imported_at, source_metadata
+  ) values (
+    owner_id,
+    safe_title,
+    coalesce(p_created_at, now()),
+    coalesce(p_updated_at, p_created_at, now()),
+    'chatgpt',
+    external_id,
+    now(),
+    coalesce(p_source_metadata, '{}'::jsonb) || jsonb_build_object('current_external_message_id', p_current_external_message_id)
+  )
+  on conflict (user_id, import_source, external_conversation_id)
+    where import_source is not null and external_conversation_id is not null
+  do update set
+    title = excluded.title,
+    updated_at = greatest(public.sessions.updated_at, excluded.updated_at),
+    imported_at = now(),
+    source_metadata = public.sessions.source_metadata || excluded.source_metadata
+  returning id into result_id;
+
+  return result_id;
+end
+$function$;
+
+revoke all on function public.veyr_import_chat_session(text, text, timestamptz, timestamptz, text, jsonb) from public, anon;
+grant execute on function public.veyr_import_chat_session(text, text, timestamptz, timestamptz, text, jsonb) to authenticated, service_role;
+
+create or replace function public.veyr_import_chat_message_batch(
+  p_session_id uuid,
+  p_messages jsonb
+)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  imported_count integer := 0;
+  item_count integer;
+begin
+  if owner_id is null then raise exception 'Sign in required' using errcode = '42501'; end if;
+  if jsonb_typeof(p_messages) <> 'array' then raise exception 'messages must be an array' using errcode = '22023'; end if;
+  item_count := jsonb_array_length(p_messages);
+  if item_count > 500 then raise exception 'message batch too large (max 500)' using errcode = '22023'; end if;
+  if not exists (select 1 from public.sessions s where s.id = p_session_id and s.user_id = owner_id) then
+    raise exception 'session not found' using errcode = 'P0002';
+  end if;
+
+  with incoming as (
+    select *
+    from jsonb_to_recordset(p_messages) as x(
+      external_message_id text,
+      external_parent_message_id text,
+      role text,
+      content text,
+      created_at timestamptz,
+      branch_position integer,
+      source_metadata jsonb
+    )
+    where btrim(coalesce(external_message_id, '')) <> ''
+      and role = any(array['user'::text, 'assistant'::text])
+      and btrim(coalesce(content, '')) <> ''
+  ), inserted as (
+    insert into public.messages (
+      user_id, session_id, role, content, created_at,
+      client_id, client_created_at, meta,
+      external_message_id, external_parent_message_id,
+      branch_position, import_source, source_metadata
+    )
+    select
+      owner_id,
+      p_session_id,
+      i.role,
+      i.content,
+      coalesce(i.created_at, now()),
+      gen_random_uuid(),
+      i.created_at,
+      '{}'::jsonb,
+      i.external_message_id,
+      nullif(btrim(coalesce(i.external_parent_message_id, '')), ''),
+      i.branch_position,
+      'chatgpt',
+      coalesce(i.source_metadata, '{}'::jsonb)
+    from incoming i
+    on conflict (user_id, session_id, import_source, external_message_id)
+      where import_source is not null and external_message_id is not null
+    do update set
+      role = excluded.role,
+      content = excluded.content,
+      created_at = excluded.created_at,
+      external_parent_message_id = excluded.external_parent_message_id,
+      branch_position = excluded.branch_position,
+      source_metadata = public.messages.source_metadata || excluded.source_metadata
+    returning 1
+  )
+  select count(*) into imported_count from inserted;
+
+  -- Resolve every parent currently available. Running this after each batch means
+  -- cross-batch parents become linked as soon as both messages exist.
+  update public.messages child
+  set parent_message_id = parent.id
+  from public.messages parent
+  where child.user_id = owner_id
+    and child.session_id = p_session_id
+    and child.import_source = 'chatgpt'
+    and child.external_parent_message_id is not null
+    and parent.user_id = child.user_id
+    and parent.session_id = child.session_id
+    and parent.import_source = 'chatgpt'
+    and parent.external_message_id = child.external_parent_message_id
+    and child.parent_message_id is distinct from parent.id;
+
+  return imported_count;
+end
+$function$;
+
+revoke all on function public.veyr_import_chat_message_batch(uuid, jsonb) from public, anon;
+grant execute on function public.veyr_import_chat_message_batch(uuid, jsonb) to authenticated, service_role;
+
+create or replace function public.veyr_finalize_chat_import(
+  p_session_id uuid,
+  p_current_external_message_id text default null
+)
+returns table (
+  session_id uuid,
+  message_count bigint,
+  root_message_id uuid,
+  current_message_id uuid
+)
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  root_id uuid;
+  current_id uuid;
+  total bigint;
+begin
+  if owner_id is null then raise exception 'Sign in required' using errcode = '42501'; end if;
+  if not exists (select 1 from public.sessions s where s.id = p_session_id and s.user_id = owner_id) then
+    raise exception 'session not found' using errcode = 'P0002';
+  end if;
+
+  update public.messages child
+  set parent_message_id = parent.id
+  from public.messages parent
+  where child.user_id = owner_id
+    and child.session_id = p_session_id
+    and child.import_source = 'chatgpt'
+    and child.external_parent_message_id is not null
+    and parent.user_id = child.user_id
+    and parent.session_id = child.session_id
+    and parent.import_source = 'chatgpt'
+    and parent.external_message_id = child.external_parent_message_id;
+
+  select m.id into root_id
+  from public.messages m
+  where m.user_id = owner_id and m.session_id = p_session_id
+    and m.parent_message_id is null
+  order by m.created_at asc, m.id asc
+  limit 1;
+
+  if btrim(coalesce(p_current_external_message_id, '')) <> '' then
+    select m.id into current_id
+    from public.messages m
+    where m.user_id = owner_id and m.session_id = p_session_id
+      and m.import_source = 'chatgpt'
+      and m.external_message_id = p_current_external_message_id
+    limit 1;
+  end if;
+  if current_id is null then
+    select m.id into current_id
+    from public.messages m
+    where m.user_id = owner_id and m.session_id = p_session_id
+    order by m.created_at desc, m.id desc
+    limit 1;
+  end if;
+
+  update public.sessions s
+  set root_message_id = root_id,
+      current_message_id = current_id,
+      imported_at = now()
+  where s.user_id = owner_id and s.id = p_session_id;
+
+  select count(*) into total
+  from public.messages m
+  where m.user_id = owner_id and m.session_id = p_session_id;
+
+  return query select p_session_id, total, root_id, current_id;
+end
+$function$;
+
+revoke all on function public.veyr_finalize_chat_import(uuid, text) from public, anon;
+grant execute on function public.veyr_finalize_chat_import(uuid, text) to authenticated, service_role;
+
+create or replace function public.veyr_chat_branch_path(
+  p_session_id uuid,
+  p_tip_message_id uuid default null
+)
+returns table (
+  id uuid,
+  session_id uuid,
+  role text,
+  content text,
+  created_at timestamptz,
+  client_id uuid,
+  client_created_at timestamptz,
+  meta jsonb,
+  parent_message_id uuid,
+  branch_position integer,
+  import_source text,
+  external_message_id text,
+  depth integer
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $function$
+  with recursive selected_tip as (
+    select coalesce(
+      p_tip_message_id,
+      s.current_message_id,
+      (
+        select m.id
+        from public.messages m
+        where m.user_id = auth.uid() and m.session_id = p_session_id
+        order by m.created_at desc, m.id desc
+        limit 1
+      )
+    ) as id
+    from public.sessions s
+    where s.id = p_session_id and s.user_id = auth.uid()
+  ), chain as (
+    select
+      m.id, m.session_id, m.role, m.content, m.created_at,
+      m.client_id, m.client_created_at, m.meta,
+      m.parent_message_id, m.branch_position, m.import_source,
+      m.external_message_id,
+      0 as depth,
+      array[m.id]::uuid[] as visited
+    from public.messages m
+    join selected_tip t on t.id = m.id
+    where m.user_id = auth.uid() and m.session_id = p_session_id
+
+    union all
+
+    select
+      parent.id, parent.session_id, parent.role, parent.content, parent.created_at,
+      parent.client_id, parent.client_created_at, parent.meta,
+      parent.parent_message_id, parent.branch_position, parent.import_source,
+      parent.external_message_id,
+      chain.depth + 1,
+      chain.visited || parent.id
+    from chain
+    join public.messages parent on parent.id = chain.parent_message_id
+      and parent.user_id = auth.uid()
+      and parent.session_id = p_session_id
+    where not parent.id = any(chain.visited)
+      and chain.depth < 10000
+  )
+  select
+    id, session_id, role, content, created_at, client_id, client_created_at,
+    meta, parent_message_id, branch_position, import_source, external_message_id, depth
+  from chain
+  order by depth desc;
+$function$;
+
+revoke all on function public.veyr_chat_branch_path(uuid, uuid) from public, anon;
+grant execute on function public.veyr_chat_branch_path(uuid, uuid) to authenticated, service_role;
+
+create or replace function public.veyr_chat_branch_siblings(
+  p_message_id uuid
+)
+returns table (
+  id uuid,
+  session_id uuid,
+  role text,
+  content text,
+  created_at timestamptz,
+  parent_message_id uuid,
+  branch_position integer,
+  is_current boolean
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $function$
+  with target as (
+    select m.session_id, m.parent_message_id
+    from public.messages m
+    where m.id = p_message_id and m.user_id = auth.uid()
+  )
+  select
+    m.id, m.session_id, m.role, m.content, m.created_at,
+    m.parent_message_id, m.branch_position,
+    (m.id = p_message_id) as is_current
+  from public.messages m
+  join target t on t.session_id = m.session_id
+  where m.user_id = auth.uid()
+    and m.parent_message_id is not distinct from t.parent_message_id
+  order by coalesce(m.branch_position, 2147483647), m.created_at, m.id;
+$function$;
+
+revoke all on function public.veyr_chat_branch_siblings(uuid) from public, anon;
+grant execute on function public.veyr_chat_branch_siblings(uuid) to authenticated, service_role;
+
+create or replace function public.veyr_set_current_chat_branch(
+  p_session_id uuid,
+  p_tip_message_id uuid
+)
+returns boolean
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+begin
+  if owner_id is null then raise exception 'Sign in required' using errcode = '42501'; end if;
+  if not exists (
+    select 1 from public.messages m
+    where m.user_id = owner_id and m.session_id = p_session_id and m.id = p_tip_message_id
+  ) then
+    raise exception 'message not found in session' using errcode = 'P0002';
+  end if;
+  update public.sessions s
+  set current_message_id = p_tip_message_id,
+      updated_at = now()
+  where s.user_id = owner_id and s.id = p_session_id;
+  return found;
+end
+$function$;
+
+revoke all on function public.veyr_set_current_chat_branch(uuid, uuid) from public, anon;
+grant execute on function public.veyr_set_current_chat_branch(uuid, uuid) to authenticated, service_role;
+
+create or replace function public.veyr_chat_branch_segment(
+  p_session_id uuid,
+  p_tip_message_id uuid,
+  p_limit integer default 100
+)
+returns table (
+  id uuid,
+  session_id uuid,
+  role text,
+  content text,
+  created_at timestamptz,
+  client_id uuid,
+  client_created_at timestamptz,
+  meta jsonb,
+  parent_message_id uuid,
+  branch_position integer,
+  import_source text,
+  external_message_id text,
+  depth integer
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $function$
+  with recursive chain as (
+    select
+      m.id, m.session_id, m.role, m.content, m.created_at,
+      m.client_id, m.client_created_at, m.meta,
+      m.parent_message_id, m.branch_position, m.import_source,
+      m.external_message_id,
+      0 as depth,
+      array[m.id]::uuid[] as visited
+    from public.messages m
+    where m.user_id = auth.uid()
+      and m.session_id = p_session_id
+      and m.id = p_tip_message_id
+
+    union all
+
+    select
+      parent.id, parent.session_id, parent.role, parent.content, parent.created_at,
+      parent.client_id, parent.client_created_at, parent.meta,
+      parent.parent_message_id, parent.branch_position, parent.import_source,
+      parent.external_message_id,
+      chain.depth + 1,
+      chain.visited || parent.id
+    from chain
+    join public.messages parent on parent.id = chain.parent_message_id
+      and parent.user_id = auth.uid()
+      and parent.session_id = p_session_id
+    where not parent.id = any(chain.visited)
+      and chain.depth + 1 < least(greatest(coalesce(p_limit, 100), 1), 200)
+  )
+  select
+    id, session_id, role, content, created_at, client_id, client_created_at,
+    meta, parent_message_id, branch_position, import_source, external_message_id, depth
+  from chain
+  order by depth desc;
+$function$;
+
+revoke all on function public.veyr_chat_branch_segment(uuid, uuid, integer) from public, anon;
+grant execute on function public.veyr_chat_branch_segment(uuid, uuid, integer) to authenticated, service_role;
+-- END 20261125104500_veyr_chat_continuity.sql
+
+-- BEGIN 20261125105000_veyr_chat_branch_append.sql
+-- Make legacy linear chats branch-aware, then provide one atomic append primitive.
+-- Existing message ids/content/timestamps are preserved.
+
+with ordered as (
+  select
+    m.id,
+    m.user_id,
+    m.session_id,
+    lag(m.id) over (
+      partition by m.user_id, m.session_id
+      order by m.created_at, coalesce(m.client_created_at, m.created_at), m.id
+    ) as previous_id,
+    row_number() over (
+      partition by m.user_id, m.session_id
+      order by m.created_at, coalesce(m.client_created_at, m.created_at), m.id
+    ) as rn
+  from public.messages m
+  where m.parent_message_id is null
+    and m.import_source is null
+), branchless_sessions as (
+  select user_id, session_id
+  from public.messages
+  where import_source is null
+  group by user_id, session_id
+  having count(*) filter (where parent_message_id is not null) = 0
+)
+update public.messages m
+set parent_message_id = o.previous_id,
+    branch_position = case when o.rn = 1 then 0 else coalesce(m.branch_position, 0) end
+from ordered o
+join branchless_sessions b
+  on b.user_id = o.user_id and b.session_id = o.session_id
+where m.id = o.id
+  and m.user_id = o.user_id
+  and m.session_id = o.session_id;
+
+with ranked as (
+  select
+    m.user_id,
+    m.session_id,
+    first_value(m.id) over (
+      partition by m.user_id, m.session_id
+      order by m.created_at, coalesce(m.client_created_at, m.created_at), m.id
+    ) as root_id,
+    first_value(m.id) over (
+      partition by m.user_id, m.session_id
+      order by m.created_at desc, coalesce(m.client_created_at, m.created_at) desc, m.id desc
+    ) as tip_id
+  from public.messages m
+), one_per_session as (
+  select distinct user_id, session_id, root_id, tip_id from ranked
+)
+update public.sessions s
+set root_message_id = coalesce(s.root_message_id, r.root_id),
+    current_message_id = coalesce(s.current_message_id, r.tip_id)
+from one_per_session r
+where s.user_id = r.user_id
+  and s.id = r.session_id;
+
+create or replace function public.veyr_append_chat_message(
+  p_session_id uuid,
+  p_role text,
+  p_content text,
+  p_client_id uuid,
+  p_client_created_at timestamptz,
+  p_meta jsonb default '{}'::jsonb,
+  p_parent_message_id uuid default null,
+  p_use_current_parent boolean default true
+)
+returns table (
+  id uuid,
+  session_id uuid,
+  role text,
+  content text,
+  created_at timestamptz,
+  client_id uuid,
+  client_created_at timestamptz,
+  meta jsonb,
+  parent_message_id uuid,
+  branch_position integer,
+  import_source text,
+  external_message_id text,
+  updated_at timestamptz
+)
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  v_parent uuid := p_parent_message_id;
+  v_branch_position integer := 0;
+  v_message public.messages%rowtype;
+  v_updated_at timestamptz;
+  v_session_current uuid;
+begin
+  if owner_id is null then raise exception 'Sign in required' using errcode = '42501'; end if;
+  if p_role not in ('user', 'assistant') then raise exception 'invalid role' using errcode = '22023'; end if;
+  if btrim(coalesce(p_content, '')) = '' and p_role = 'user' then
+    raise exception 'empty user message' using errcode = '22023';
+  end if;
+  if not exists (
+    select 1 from public.sessions s where s.id = p_session_id and s.user_id = owner_id
+  ) then raise exception 'session not found' using errcode = 'P0002'; end if;
+
+  -- Serialize branch-tip changes for one session so two sends cannot race the leaf pointer.
+  select s.current_message_id into v_session_current
+  from public.sessions s
+  where s.id = p_session_id and s.user_id = owner_id
+  for update;
+
+  if p_use_current_parent and v_parent is null then
+    v_parent := v_session_current;
+    if v_parent is null then
+      select m.id into v_parent
+      from public.messages m
+      where m.user_id = owner_id and m.session_id = p_session_id
+      order by m.created_at desc, coalesce(m.client_created_at, m.created_at) desc, m.id desc
+      limit 1;
+    end if;
+  end if;
+
+  if v_parent is not null and not exists (
+    select 1 from public.messages m
+    where m.id = v_parent and m.user_id = owner_id and m.session_id = p_session_id
+  ) then raise exception 'parent message not found in session' using errcode = 'P0002'; end if;
+
+  select coalesce(max(m.branch_position), -1) + 1 into v_branch_position
+  from public.messages m
+  where m.user_id = owner_id
+    and m.session_id = p_session_id
+    and m.parent_message_id is not distinct from v_parent;
+
+  insert into public.messages (
+    session_id, user_id, role, content, client_id, client_created_at, meta,
+    parent_message_id, branch_position
+  ) values (
+    p_session_id, owner_id, p_role, p_content, p_client_id, p_client_created_at,
+    coalesce(p_meta, '{}'::jsonb), v_parent, v_branch_position
+  )
+  returning * into v_message;
+
+  update public.sessions s
+  set current_message_id = v_message.id,
+      root_message_id = case when s.root_message_id is null and v_parent is null then v_message.id else s.root_message_id end,
+      updated_at = now()
+  where s.id = p_session_id and s.user_id = owner_id
+  returning s.updated_at into v_updated_at;
+
+  return query select
+    v_message.id, v_message.session_id, v_message.role, v_message.content,
+    v_message.created_at, v_message.client_id, v_message.client_created_at,
+    v_message.meta, v_message.parent_message_id, v_message.branch_position,
+    v_message.import_source, v_message.external_message_id, v_updated_at;
+end
+$function$;
+
+revoke all on function public.veyr_append_chat_message(uuid, text, text, uuid, timestamptz, jsonb, uuid, boolean) from public, anon;
+grant execute on function public.veyr_append_chat_message(uuid, text, text, uuid, timestamptz, jsonb, uuid, boolean) to authenticated, service_role;
+-- END 20261125105000_veyr_chat_branch_append.sql
+
+-- BEGIN 20261125105500_veyr_chat_branch_switch.sql
+-- Switch between sibling branches while preserving the full descendant path.
+create or replace function public.veyr_switch_chat_sibling(
+  p_message_id uuid,
+  p_direction integer
+)
+returns table (
+  session_id uuid,
+  selected_message_id uuid,
+  tip_message_id uuid,
+  sibling_index integer,
+  sibling_count integer
+)
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  v_session_id uuid;
+  v_parent_id uuid;
+  v_current_index integer;
+  v_target_index integer;
+  v_sibling_count integer;
+  v_selected uuid;
+  v_tip uuid;
+begin
+  if owner_id is null then raise exception 'Sign in required' using errcode = '42501'; end if;
+  if p_direction not in (-1, 1) then raise exception 'direction must be -1 or 1' using errcode = '22023'; end if;
+
+  select m.session_id, m.parent_message_id
+  into v_session_id, v_parent_id
+  from public.messages m
+  where m.id = p_message_id and m.user_id = owner_id;
+  if v_session_id is null then raise exception 'message not found' using errcode = 'P0002'; end if;
+
+  with siblings as (
+    select
+      m.id,
+      row_number() over (order by coalesce(m.branch_position, 2147483647), m.created_at, m.id)::integer as idx,
+      count(*) over ()::integer as cnt
+    from public.messages m
+    where m.user_id = owner_id
+      and m.session_id = v_session_id
+      and m.parent_message_id is not distinct from v_parent_id
+  )
+  select s.idx, s.cnt into v_current_index, v_sibling_count
+  from siblings s where s.id = p_message_id;
+
+  v_target_index := v_current_index + p_direction;
+  if v_target_index < 1 or v_target_index > v_sibling_count then
+    return query select v_session_id, p_message_id, p_message_id, v_current_index, v_sibling_count;
+    return;
+  end if;
+
+  with siblings as (
+    select
+      m.id,
+      row_number() over (order by coalesce(m.branch_position, 2147483647), m.created_at, m.id)::integer as idx
+    from public.messages m
+    where m.user_id = owner_id
+      and m.session_id = v_session_id
+      and m.parent_message_id is not distinct from v_parent_id
+  )
+  select s.id into v_selected from siblings s where s.idx = v_target_index;
+
+  with recursive descendants as (
+    select m.id, m.created_at, 0 as depth, array[m.id]::uuid[] as visited
+    from public.messages m
+    where m.id = v_selected and m.user_id = owner_id and m.session_id = v_session_id
+    union all
+    select child.id, child.created_at, d.depth + 1, d.visited || child.id
+    from descendants d
+    join public.messages child on child.parent_message_id = d.id
+      and child.user_id = owner_id
+      and child.session_id = v_session_id
+    where not child.id = any(d.visited)
+      and d.depth < 10000
+  ), leaves as (
+    select d.*
+    from descendants d
+    where not exists (
+      select 1 from public.messages c
+      where c.user_id = owner_id and c.session_id = v_session_id and c.parent_message_id = d.id
+    )
+  )
+  select l.id into v_tip
+  from leaves l
+  order by l.depth desc, l.created_at desc, l.id desc
+  limit 1;
+
+  v_tip := coalesce(v_tip, v_selected);
+  update public.sessions s
+  set current_message_id = v_tip,
+      updated_at = now()
+  where s.user_id = owner_id and s.id = v_session_id;
+
+  return query select v_session_id, v_selected, v_tip, v_target_index, v_sibling_count;
+end
+$function$;
+
+revoke all on function public.veyr_switch_chat_sibling(uuid, integer) from public, anon;
+grant execute on function public.veyr_switch_chat_sibling(uuid, integer) to authenticated, service_role;
+-- END 20261125105500_veyr_chat_branch_switch.sql
+
+-- BEGIN 20261125106000_veyr_chat_safe_delete.sql
+-- Deleting one visible message must not silently delete its entire descendant branch.
+do $constraint$
+begin
+  if exists (
+    select 1 from pg_constraint
+    where conname = 'messages_parent_same_session_fkey'
+      and conrelid = 'public.messages'::regclass
+  ) then
+    alter table public.messages drop constraint messages_parent_same_session_fkey;
+  end if;
+  alter table public.messages
+    add constraint messages_parent_same_session_fkey
+    foreign key (user_id, session_id, parent_message_id)
+    references public.messages(user_id, session_id, id)
+    on delete restrict;
+end
+$constraint$;
+
+create or replace function public.veyr_delete_chat_message(p_message_id uuid)
+returns table (
+  session_id uuid,
+  current_message_id uuid,
+  root_message_id uuid
+)
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  v_session_id uuid;
+  v_parent_id uuid;
+  v_current uuid;
+  v_root uuid;
+  v_new_root uuid;
+begin
+  if owner_id is null then raise exception 'Sign in required' using errcode = '42501'; end if;
+
+  select m.session_id, m.parent_message_id
+  into v_session_id, v_parent_id
+  from public.messages m
+  where m.id = p_message_id and m.user_id = owner_id
+  for update;
+  if v_session_id is null then raise exception 'message not found' using errcode = 'P0002'; end if;
+
+  select s.current_message_id, s.root_message_id
+  into v_current, v_root
+  from public.sessions s
+  where s.id = v_session_id and s.user_id = owner_id
+  for update;
+
+  -- Preserve descendants by reconnecting direct children to the deleted node's parent.
+  update public.messages child
+  set parent_message_id = v_parent_id
+  where child.user_id = owner_id
+    and child.session_id = v_session_id
+    and child.parent_message_id = p_message_id;
+
+  delete from public.messages m
+  where m.id = p_message_id and m.user_id = owner_id and m.session_id = v_session_id;
+
+  if v_current = p_message_id then
+    v_current := v_parent_id;
+  end if;
+
+  if v_root = p_message_id then
+    if v_current is not null then
+      with recursive ancestors as (
+        select m.id, m.parent_message_id, 0 as depth, array[m.id]::uuid[] as visited
+        from public.messages m
+        where m.id = v_current and m.user_id = owner_id and m.session_id = v_session_id
+        union all
+        select parent.id, parent.parent_message_id, a.depth + 1, a.visited || parent.id
+        from ancestors a
+        join public.messages parent on parent.id = a.parent_message_id
+          and parent.user_id = owner_id and parent.session_id = v_session_id
+        where not parent.id = any(a.visited) and a.depth < 10000
+      )
+      select a.id into v_new_root
+      from ancestors a
+      order by a.depth desc
+      limit 1;
+    end if;
+    if v_new_root is null then
+      select m.id into v_new_root
+      from public.messages m
+      where m.user_id = owner_id and m.session_id = v_session_id and m.parent_message_id is null
+      order by m.created_at, coalesce(m.client_created_at, m.created_at), m.id
+      limit 1;
+    end if;
+    v_root := v_new_root;
+  end if;
+
+  update public.sessions s
+  set current_message_id = v_current,
+      root_message_id = v_root,
+      updated_at = now()
+  where s.id = v_session_id and s.user_id = owner_id;
+
+  return query select v_session_id, v_current, v_root;
+end
+$function$;
+
+revoke all on function public.veyr_delete_chat_message(uuid) from public, anon;
+grant execute on function public.veyr_delete_chat_message(uuid) to authenticated, service_role;
+-- END 20261125106000_veyr_chat_safe_delete.sql
+
+-- BEGIN 20261125106500_veyr_chat_search_cjk.sql
+-- Chinese/CJK-friendly fallback for cross-thread search.
+-- PostgreSQL simple FTS remains useful for whitespace-delimited terms; trigram
+-- substring matching catches Chinese names/phrases such as “维尔” inside a sentence.
+create extension if not exists pg_trgm with schema public;
+
+create index if not exists idx_messages_veyr_trgm
+  on public.messages using gin (content public.gin_trgm_ops);
+
+create or replace function public.veyr_chat_search_text(
+  p_query text,
+  p_session_id uuid default null,
+  p_limit integer default 30
+)
+returns table (
+  session_id uuid,
+  session_title text,
+  message_id uuid,
+  role text,
+  content text,
+  created_at timestamptz,
+  parent_message_id uuid,
+  import_source text,
+  external_conversation_id text,
+  rank real
+)
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  raw_query text := btrim(coalesce(p_query, ''));
+  q tsquery;
+  like_pattern text;
+  lim integer := least(greatest(coalesce(p_limit, 30), 1), 100);
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if raw_query = '' then return; end if;
+
+  q := websearch_to_tsquery('simple', raw_query);
+  like_pattern := '%' || replace(replace(replace(raw_query, '\', '\\'), '%', '\%'), '_', '\_') || '%';
+
+  return query
+  select
+    s.id,
+    s.title,
+    m.id,
+    m.role,
+    m.content,
+    m.created_at,
+    m.parent_message_id,
+    s.import_source,
+    s.external_conversation_id,
+    (
+      ts_rank_cd(to_tsvector('simple', m.content), q)
+      + case when m.content ilike like_pattern escape '\' then 1.0 else 0.0 end
+      + public.similarity(m.content, raw_query) * 0.15
+    )::real as rank
+  from public.messages m
+  join public.sessions s on s.id = m.session_id and s.user_id = m.user_id
+  where m.user_id = owner_id
+    and (p_session_id is null or m.session_id = p_session_id)
+    and (
+      to_tsvector('simple', m.content) @@ q
+      or m.content ilike like_pattern escape '\'
+      or public.similarity(m.content, raw_query) >= 0.12
+    )
+  order by rank desc, m.created_at desc
+  limit lim;
+end
+$function$;
+
+revoke all on function public.veyr_chat_search_text(text, uuid, integer) from public, anon;
+grant execute on function public.veyr_chat_search_text(text, uuid, integer) to authenticated, service_role;
+-- END 20261125106500_veyr_chat_search_cjk.sql
+
+-- BEGIN 20261125107000_veyr_chat_archive_service_context.sql
+-- Efficient branch-aware archive context for the server-side MCP.
+-- This accepts an explicit owner id because hamster-mcp runs with service_role.
+-- It is intentionally NOT executable by browser/authenticated clients.
+
+create or replace function public.veyr_chat_archive_context_service(
+  p_user_id uuid,
+  p_message_id uuid,
+  p_before integer default 4,
+  p_after integer default 4
+)
+returns table (
+  position integer,
+  id uuid,
+  session_id uuid,
+  role text,
+  content text,
+  created_at timestamptz,
+  parent_message_id uuid,
+  branch_position integer
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $function$
+  with recursive
+  requested as (
+    select
+      least(greatest(coalesce(p_before, 4), 0), 20) as before_limit,
+      least(greatest(coalesce(p_after, 4), 0), 20) as after_limit
+  ),
+  target as (
+    select m.id, m.session_id, m.role, m.content, m.created_at,
+           m.parent_message_id, coalesce(m.branch_position, 0) as branch_position
+    from public.messages m
+    where m.user_id = p_user_id and m.id = p_message_id
+    limit 1
+  ),
+  session_tip as (
+    select s.current_message_id
+    from public.sessions s
+    join target t on t.session_id = s.id
+    where s.user_id = p_user_id
+    limit 1
+  ),
+  current_path as (
+    select m.id, m.parent_message_id, 0 as depth
+    from public.messages m
+    join session_tip st on st.current_message_id = m.id
+    join target t on t.session_id = m.session_id
+    where m.user_id = p_user_id
+    union all
+    select parent.id, parent.parent_message_id, cp.depth + 1
+    from current_path cp
+    join public.messages parent on parent.id = cp.parent_message_id
+    join target t on t.session_id = parent.session_id
+    where parent.user_id = p_user_id and cp.depth < 5000
+  ),
+  ancestors as (
+    select m.id, m.session_id, m.role, m.content, m.created_at,
+           m.parent_message_id, coalesce(m.branch_position, 0) as branch_position,
+           1 as depth
+    from target t
+    join public.messages m on m.id = t.parent_message_id
+    cross join requested r
+    where m.user_id = p_user_id and r.before_limit > 0
+    union all
+    select m.id, m.session_id, m.role, m.content, m.created_at,
+           m.parent_message_id, coalesce(m.branch_position, 0) as branch_position,
+           a.depth + 1
+    from ancestors a
+    join public.messages m on m.id = a.parent_message_id
+    cross join requested r
+    where m.user_id = p_user_id and a.depth < r.before_limit
+  ),
+  descendants as (
+    select t.id, t.session_id, t.role, t.content, t.created_at,
+           t.parent_message_id, t.branch_position, 0 as depth
+    from target t
+    union all
+    select child.id, child.session_id, child.role, child.content, child.created_at,
+           child.parent_message_id, child.branch_position, d.depth + 1
+    from descendants d
+    cross join requested r
+    join lateral (
+      select m.id, m.session_id, m.role, m.content, m.created_at,
+             m.parent_message_id, coalesce(m.branch_position, 0) as branch_position
+      from public.messages m
+      left join current_path cp on cp.id = m.id
+      where m.user_id = p_user_id
+        and m.session_id = d.session_id
+        and m.parent_message_id = d.id
+      order by
+        case when cp.id is not null then 0 else 1 end,
+        coalesce(m.branch_position, 0) desc,
+        m.created_at desc,
+        m.id desc
+      limit 1
+    ) child on true
+    where d.depth < r.after_limit
+  )
+  select -a.depth as position, a.id, a.session_id, a.role, a.content, a.created_at,
+         a.parent_message_id, a.branch_position
+  from ancestors a
+  union all
+  select 0, t.id, t.session_id, t.role, t.content, t.created_at,
+         t.parent_message_id, t.branch_position
+  from target t
+  union all
+  select d.depth, d.id, d.session_id, d.role, d.content, d.created_at,
+         d.parent_message_id, d.branch_position
+  from descendants d
+  where d.depth > 0
+  order by position;
+$function$;
+
+revoke all on function public.veyr_chat_archive_context_service(uuid, uuid, integer, integer) from public, anon, authenticated;
+grant execute on function public.veyr_chat_archive_context_service(uuid, uuid, integer, integer) to service_role;
+
+comment on function public.veyr_chat_archive_context_service(uuid, uuid, integer, integer) is
+  'Service-role-only coherent branch context for chat archive MCP. Prefers the session current branch when target is on it; otherwise follows one deterministic descendant branch.';
+-- END 20261125107000_veyr_chat_archive_service_context.sql
+
+-- BEGIN 20261125107500_veyr_voss_advice.sql
+-- Veyr V7.7: Voss Advice. Additive and opt-in; no advice is injected unless a tool is called.
+
+create extension if not exists pg_trgm with schema public;
+
+create table if not exists public.veyr_voss_advice (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  title text not null default '',
+  content text not null,
+  source_label text not null default 'Voss',
+  source_model text not null default 'Sonnet 4.5',
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint veyr_voss_advice_content_check check (length(btrim(content)) > 0)
+);
+
+create index if not exists idx_veyr_voss_advice_user_updated
+  on public.veyr_voss_advice(user_id, updated_at desc);
+create index if not exists idx_veyr_voss_advice_trgm
+  on public.veyr_voss_advice using gin ((coalesce(title, '') || ' ' || content) public.gin_trgm_ops);
+
+alter table public.veyr_voss_advice enable row level security;
+drop policy if exists veyr_voss_advice_owner_all on public.veyr_voss_advice;
+create policy veyr_voss_advice_owner_all
+  on public.veyr_voss_advice for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+drop trigger if exists trg_veyr_voss_advice_updated_at on public.veyr_voss_advice;
+create trigger trg_veyr_voss_advice_updated_at
+  before update on public.veyr_voss_advice
+  for each row execute function public.set_updated_at();
+
+create table if not exists public.veyr_voss_questions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  session_id uuid references public.sessions(id) on delete set null,
+  message_id uuid references public.messages(id) on delete set null,
+  question text not null,
+  context_note text,
+  status text not null default 'open' check (status in ('open', 'answered', 'dismissed')),
+  answer text,
+  linked_advice_id uuid references public.veyr_voss_advice(id) on delete set null,
+  created_at timestamptz not null default now(),
+  answered_at timestamptz,
+  constraint veyr_voss_questions_question_check check (length(btrim(question)) > 0)
+);
+
+create index if not exists idx_veyr_voss_questions_user_status_created
+  on public.veyr_voss_questions(user_id, status, created_at desc);
+
+alter table public.veyr_voss_questions enable row level security;
+drop policy if exists veyr_voss_questions_owner_all on public.veyr_voss_questions;
+create policy veyr_voss_questions_owner_all
+  on public.veyr_voss_questions for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+create or replace function public.veyr_voss_search_advice(
+  p_query text,
+  p_limit integer default 3
+)
+returns table (
+  id uuid,
+  title text,
+  content text,
+  source_label text,
+  source_model text,
+  updated_at timestamptz,
+  rank real
+)
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  raw_query text := btrim(coalesce(p_query, ''));
+  q tsquery;
+  like_pattern text;
+  lim integer := least(greatest(coalesce(p_limit, 3), 1), 6);
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if raw_query = '' then return; end if;
+
+  q := websearch_to_tsquery('simple', raw_query);
+  like_pattern := '%' || replace(replace(replace(raw_query, '\', '\\'), '%', '\%'), '_', '\_') || '%';
+
+  return query
+  select
+    a.id,
+    a.title,
+    a.content,
+    a.source_label,
+    a.source_model,
+    a.updated_at,
+    (
+      ts_rank_cd(to_tsvector('simple', coalesce(a.title, '') || ' ' || a.content), q)
+      + case when (coalesce(a.title, '') || ' ' || a.content) ilike like_pattern escape '\' then 1.0 else 0.0 end
+      + public.similarity(coalesce(a.title, '') || ' ' || a.content, raw_query) * 0.15
+    )::real as rank
+  from public.veyr_voss_advice a
+  where a.user_id = owner_id
+    and a.active = true
+    and (
+      to_tsvector('simple', coalesce(a.title, '') || ' ' || a.content) @@ q
+      or (coalesce(a.title, '') || ' ' || a.content) ilike like_pattern escape '\'
+      or public.similarity(coalesce(a.title, '') || ' ' || a.content, raw_query) >= 0.12
+    )
+  order by rank desc, a.updated_at desc
+  limit lim;
+end
+$function$;
+
+revoke all on function public.veyr_voss_search_advice(text, integer) from public, anon;
+grant execute on function public.veyr_voss_search_advice(text, integer) to authenticated, service_role;
+
+create or replace function public.veyr_voss_answer_question(
+  p_question_id uuid,
+  p_answer text,
+  p_title text default ''
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  question_row public.veyr_voss_questions%rowtype;
+  advice_id uuid;
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if length(btrim(coalesce(p_answer, ''))) = 0 then
+    raise exception 'Answer is required' using errcode = '22023';
+  end if;
+
+  select * into question_row
+  from public.veyr_voss_questions
+  where id = p_question_id and user_id = owner_id
+  for update;
+
+  if not found then
+    raise exception 'Question not found' using errcode = 'P0002';
+  end if;
+
+  insert into public.veyr_voss_advice(user_id, title, content, source_label, source_model)
+  values (owner_id, btrim(coalesce(p_title, '')), btrim(p_answer), 'Voss', 'Sonnet 4.5')
+  returning id into advice_id;
+
+  update public.veyr_voss_questions
+  set status = 'answered',
+      answer = btrim(p_answer),
+      answered_at = now(),
+      linked_advice_id = advice_id
+  where id = p_question_id and user_id = owner_id;
+
+  return advice_id;
+end
+$function$;
+
+revoke all on function public.veyr_voss_answer_question(uuid, text, text) from public, anon;
+grant execute on function public.veyr_voss_answer_question(uuid, text, text) to authenticated, service_role;
+
+grant select, insert, update, delete on table public.veyr_voss_advice to authenticated, service_role;
+grant select, insert, update, delete on table public.veyr_voss_questions to authenticated, service_role;
+-- END 20261125107500_veyr_voss_advice.sql
+
+-- BEGIN 20261125107600_veyr_chat_assets.sql
+-- Veyr V7.7: durable lightweight chat assets. Message text stores only asset IDs;
+-- bytes live in private Storage and are loaded only when needed.
+
+create table if not exists public.veyr_chat_assets (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  session_id uuid references public.sessions(id) on delete set null,
+  origin_message_id uuid references public.messages(id) on delete set null,
+  kind text not null check (kind in ('image', 'file')),
+  source text not null check (source in ('upload', 'generated')),
+  filename text not null,
+  mime_type text not null,
+  size_bytes bigint,
+  storage_path text not null,
+  thumbnail_path text,
+  width integer,
+  height integer,
+  prompt text,
+  provider_id uuid references public.llm_providers(id) on delete set null,
+  model_id text,
+  parent_asset_ids uuid[] not null default '{}'::uuid[],
+  created_at timestamptz not null default now(),
+  constraint veyr_chat_assets_dimensions_check check (
+    (width is null or width > 0) and (height is null or height > 0)
+  ),
+  constraint veyr_chat_assets_size_check check (size_bytes is null or size_bytes > 0)
+);
+
+create index if not exists idx_veyr_chat_assets_session_created
+  on public.veyr_chat_assets(user_id, session_id, created_at desc);
+create index if not exists idx_veyr_chat_assets_origin_message
+  on public.veyr_chat_assets(origin_message_id) where origin_message_id is not null;
+
+alter table public.veyr_chat_assets enable row level security;
+drop policy if exists veyr_chat_assets_owner_all on public.veyr_chat_assets;
+create policy veyr_chat_assets_owner_all
+  on public.veyr_chat_assets for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+grant select, insert, update, delete on table public.veyr_chat_assets to authenticated, service_role;
+
+insert into storage.buckets (id, name, public)
+values ('veyr-chat-assets', 'veyr-chat-assets', false)
+on conflict (id) do update set public = false;
+
+drop policy if exists veyr_chat_assets_storage_select_own on storage.objects;
+create policy veyr_chat_assets_storage_select_own
+on storage.objects for select to authenticated
+using (
+  bucket_id = 'veyr-chat-assets'
+  and (storage.foldername(name))[1] = (select auth.uid())::text
+);
+
+drop policy if exists veyr_chat_assets_storage_insert_own on storage.objects;
+create policy veyr_chat_assets_storage_insert_own
+on storage.objects for insert to authenticated
+with check (
+  bucket_id = 'veyr-chat-assets'
+  and (storage.foldername(name))[1] = (select auth.uid())::text
+);
+
+drop policy if exists veyr_chat_assets_storage_update_own on storage.objects;
+create policy veyr_chat_assets_storage_update_own
+on storage.objects for update to authenticated
+using (
+  bucket_id = 'veyr-chat-assets'
+  and (storage.foldername(name))[1] = (select auth.uid())::text
+)
+with check (
+  bucket_id = 'veyr-chat-assets'
+  and (storage.foldername(name))[1] = (select auth.uid())::text
+);
+
+drop policy if exists veyr_chat_assets_storage_delete_own on storage.objects;
+create policy veyr_chat_assets_storage_delete_own
+on storage.objects for delete to authenticated
+using (
+  bucket_id = 'veyr-chat-assets'
+  and (storage.foldername(name))[1] = (select auth.uid())::text
+);
+
+-- Branch-aware resolver for “上一张图”. It follows the active tip's parent chain,
+-- so a sibling branch can never leak its image into the current generation.
+create or replace function public.veyr_chat_latest_image_asset(
+  p_session_id uuid,
+  p_tip_message_id uuid default null
+)
+returns uuid
+language sql
+stable
+security invoker
+set search_path = ''
+as $function$
+  with recursive session_tip as (
+    select coalesce(
+      p_tip_message_id,
+      (select s.current_message_id
+       from public.sessions s
+       where s.id = p_session_id and s.user_id = auth.uid())
+    ) as message_id
+  ), branch as (
+    select m.id, m.parent_message_id, 0 as depth, array[m.id]::uuid[] as path
+    from public.messages m
+    join session_tip t on t.message_id = m.id
+    where m.user_id = auth.uid() and m.session_id = p_session_id
+    union all
+    select parent.id, parent.parent_message_id, branch.depth + 1, branch.path || parent.id
+    from branch
+    join public.messages parent on parent.id = branch.parent_message_id
+    where parent.user_id = auth.uid()
+      and parent.session_id = p_session_id
+      and branch.depth < 9999
+      and not (parent.id = any(branch.path))
+  )
+  select a.id
+  from branch b
+  join public.veyr_chat_assets a on a.origin_message_id = b.id
+  where a.user_id = auth.uid() and a.kind = 'image'
+  order by b.depth asc, a.created_at desc
+  limit 1
+$function$;
+
+revoke all on function public.veyr_chat_latest_image_asset(uuid, uuid) from public, anon;
+grant execute on function public.veyr_chat_latest_image_asset(uuid, uuid) to authenticated, service_role;
+-- END 20261125107600_veyr_chat_assets.sql
+
+-- BEGIN 20261125107700_veyr_image_settings.sql
+-- Veyr V7.7: independent image generation provider/model settings.
+create table if not exists public.veyr_image_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  enabled boolean not null default false,
+  provider_id uuid references public.llm_providers(id) on delete set null,
+  model_id text not null default '',
+  default_aspect_ratio text not null default '1:1',
+  allow_auto_tool boolean not null default true,
+  max_reference_images integer not null default 3 check (max_reference_images between 0 and 5),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.veyr_image_settings enable row level security;
+drop policy if exists veyr_image_settings_owner_all on public.veyr_image_settings;
+create policy veyr_image_settings_owner_all
+  on public.veyr_image_settings for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+drop trigger if exists trg_veyr_image_settings_updated_at on public.veyr_image_settings;
+create trigger trg_veyr_image_settings_updated_at
+  before update on public.veyr_image_settings
+  for each row execute function public.set_updated_at();
+
+grant select, insert, update, delete on table public.veyr_image_settings to authenticated, service_role;
+-- END 20261125107700_veyr_image_settings.sql
+
+-- BEGIN 20261125107800_veyr_provider_canonicalization.sql
+-- Veyr canonical provider catalog migration.
+-- llm_providers + enabled_models are the Veyr frontend source of truth.
+-- Legacy providers/provider_models are retained for Mini Runtime compatibility.
+
+insert into public.llm_providers (
+  user_id,
+  name,
+  display_name,
+  base_url,
+  secret_name,
+  active,
+  priority
+)
+select
+  p.user_id,
+  p.name,
+  p.name,
+  p.api_base_url,
+  p.secret_name,
+  false,
+  p.priority
+from public.providers p
+on conflict (user_id, name) do nothing;
+
+-- If a user has no canonical active provider yet, activate exactly one by priority.
+with ranked as (
+  select
+    lp.id,
+    lp.user_id,
+    row_number() over (
+      partition by lp.user_id
+      order by lp.priority asc, lp.created_at asc, lp.id asc
+    ) as rn
+  from public.llm_providers lp
+), candidates as (
+  select r.id, r.user_id
+  from ranked r
+  where r.rn = 1
+    and not exists (
+      select 1
+      from public.llm_providers active_lp
+      where active_lp.user_id = r.user_id
+        and active_lp.active = true
+    )
+)
+update public.llm_providers lp
+set active = true
+from candidates c
+where lp.id = c.id;
+
+insert into public.enabled_models (
+  user_id,
+  provider_id,
+  model_id,
+  display_name,
+  is_default
+)
+select
+  pm.user_id,
+  lp.id,
+  pm.model_id,
+  pm.model_id,
+  pm.is_default
+from public.provider_models pm
+join public.providers legacy_provider
+  on legacy_provider.id = pm.provider_id
+ and legacy_provider.user_id = pm.user_id
+join public.llm_providers lp
+  on lp.user_id = legacy_provider.user_id
+ and lp.name = legacy_provider.name
+where pm.enabled = true
+on conflict (user_id, provider_id, model_id) do update
+set
+  display_name = coalesce(public.enabled_models.display_name, excluded.display_name),
+  is_default = public.enabled_models.is_default or excluded.is_default;
+
+comment on table public.providers is
+  'Legacy Mini Runtime compatibility table. Veyr frontend uses llm_providers as the canonical provider catalog.';
+comment on table public.provider_models is
+  'Legacy Mini Runtime compatibility table. Veyr frontend uses llm_providers/enabled_models as the canonical model catalog.';
+-- END 20261125107800_veyr_provider_canonicalization.sql
+
+-- BEGIN 20261125107900_veyr_release_hardening.sql
+-- Veyr release hardening: provider atomicity, RP ownership isolation and
+-- deployment-neutral database webhooks. Idempotent and safe to re-run.
+
+-- ---------------------------------------------------------------------------
+-- Canonical provider invariants
+-- ---------------------------------------------------------------------------
+
+-- Normalize any historical duplicate active/default flags before adding the
+-- partial uniqueness constraints.
+with ranked as (
+  select id,
+         row_number() over (
+           partition by user_id
+           order by active desc, priority asc, created_at asc, id asc
+         ) as rn
+  from public.llm_providers
+)
+update public.llm_providers p
+set active = (r.rn = 1)
+from ranked r
+where p.id = r.id
+  and p.active is distinct from (r.rn = 1);
+
+with ranked as (
+  select id,
+         row_number() over (
+           partition by user_id, provider_id
+           order by is_default desc, enabled_at asc, id asc
+         ) as rn
+  from public.enabled_models
+)
+update public.enabled_models m
+set is_default = (r.rn = 1)
+from ranked r
+where m.id = r.id
+  and m.is_default is distinct from (r.rn = 1);
+
+create unique index if not exists uq_llm_providers_one_active_per_user
+  on public.llm_providers(user_id)
+  where active = true;
+
+create unique index if not exists uq_enabled_models_one_default_per_provider
+  on public.enabled_models(user_id, provider_id)
+  where is_default = true;
+
+-- Keep provider tables authenticated-only even though auth.uid() already makes
+-- the old PUBLIC policies inert for anon.
+drop policy if exists llm_providers_select_own on public.llm_providers;
+drop policy if exists llm_providers_insert_own on public.llm_providers;
+drop policy if exists llm_providers_update_own on public.llm_providers;
+drop policy if exists llm_providers_delete_own on public.llm_providers;
+create policy llm_providers_select_own on public.llm_providers
+  for select to authenticated using (user_id = (select auth.uid()));
+create policy llm_providers_insert_own on public.llm_providers
+  for insert to authenticated with check (user_id = (select auth.uid()));
+create policy llm_providers_update_own on public.llm_providers
+  for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+create policy llm_providers_delete_own on public.llm_providers
+  for delete to authenticated using (user_id = (select auth.uid()));
+
+drop policy if exists enabled_models_select_own on public.enabled_models;
+drop policy if exists enabled_models_insert_own on public.enabled_models;
+drop policy if exists enabled_models_update_own on public.enabled_models;
+drop policy if exists enabled_models_delete_own on public.enabled_models;
+create policy enabled_models_select_own on public.enabled_models
+  for select to authenticated using (user_id = (select auth.uid()));
+create policy enabled_models_insert_own on public.enabled_models
+  for insert to authenticated with check (user_id = (select auth.uid()));
+create policy enabled_models_update_own on public.enabled_models
+  for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+create policy enabled_models_delete_own on public.enabled_models
+  for delete to authenticated using (user_id = (select auth.uid()));
+
+create or replace function public.veyr_create_provider(
+  p_name text,
+  p_display_name text,
+  p_base_url text,
+  p_secret_name text
+) returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_id uuid;
+  v_active boolean;
+  v_secret text := btrim(coalesce(p_secret_name, ''));
+begin
+  if v_user is null then raise exception using errcode='42501', message='authentication required'; end if;
+  if nullif(btrim(p_name), '') is null or nullif(btrim(p_display_name), '') is null then
+    raise exception using errcode='22023', message='provider name/display name required';
+  end if;
+  if btrim(coalesce(p_base_url, '')) !~* '^https://[^[:space:]]+$' then
+    raise exception using errcode='22023', message='provider base_url must use https';
+  end if;
+  if v_secret !~ '^VEYR_PROVIDER_[A-Z0-9_]+_API_KEY$'
+     and v_secret not in (
+       'OPENROUTER_API_KEY','AIHUBMIX_API_KEY','OPENAI_API_KEY','ANTHROPIC_API_KEY',
+       'GEMINI_API_KEY','GOOGLE_API_KEY','DEEPSEEK_API_KEY','GROQ_API_KEY',
+       'MISTRAL_API_KEY','TOGETHER_API_KEY','XAI_API_KEY','COHERE_API_KEY',
+       'PERPLEXITY_API_KEY','MOONSHOT_API_KEY','QWEN_API_KEY'
+     ) then
+    raise exception using errcode='22023', message='provider secret_name is not allowed';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext(v_user::text));
+  select not exists(
+    select 1 from public.llm_providers
+    where user_id = v_user and active = true
+  ) into v_active;
+
+  insert into public.llm_providers(user_id,name,display_name,base_url,secret_name,active,priority)
+  values(v_user,btrim(p_name),btrim(p_display_name),btrim(p_base_url),v_secret,v_active,1000)
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+create or replace function public.veyr_set_active_provider(p_provider_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user uuid := auth.uid();
+begin
+  if v_user is null then raise exception using errcode='42501', message='authentication required'; end if;
+  perform pg_advisory_xact_lock(hashtext(v_user::text));
+  if not exists(select 1 from public.llm_providers where id=p_provider_id and user_id=v_user) then
+    raise exception using errcode='P0002', message='provider not found';
+  end if;
+  update public.llm_providers set active=false where user_id=v_user and active=true and id<>p_provider_id;
+  update public.llm_providers set active=true where id=p_provider_id and user_id=v_user;
+end;
+$$;
+
+create or replace function public.veyr_set_default_model(p_provider_id uuid, p_model_id text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user uuid := auth.uid();
+begin
+  if v_user is null then raise exception using errcode='42501', message='authentication required'; end if;
+  perform pg_advisory_xact_lock(hashtext(v_user::text || ':' || p_provider_id::text));
+  if not exists(
+    select 1 from public.enabled_models
+    where user_id=v_user and provider_id=p_provider_id and model_id=p_model_id
+  ) then
+    raise exception using errcode='P0002', message='enabled model not found';
+  end if;
+  update public.enabled_models
+     set is_default = (model_id = p_model_id)
+   where user_id=v_user and provider_id=p_provider_id;
+end;
+$$;
+
+create or replace function public.veyr_delete_provider(p_provider_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_was_active boolean;
+  v_next uuid;
+begin
+  if v_user is null then raise exception using errcode='42501', message='authentication required'; end if;
+  perform pg_advisory_xact_lock(hashtext(v_user::text));
+  select active into v_was_active from public.llm_providers where id=p_provider_id and user_id=v_user for update;
+  if not found then raise exception using errcode='P0002', message='provider not found'; end if;
+  delete from public.llm_providers where id=p_provider_id and user_id=v_user;
+  if v_was_active then
+    select id into v_next
+      from public.llm_providers
+     where user_id=v_user
+     order by priority asc, created_at asc, id asc
+     limit 1;
+    if v_next is not null then
+      update public.llm_providers set active=true where id=v_next and user_id=v_user;
+    end if;
+  end if;
+  return v_next;
+end;
+$$;
+
+revoke all on function public.veyr_create_provider(text,text,text,text) from public, anon;
+revoke all on function public.veyr_set_active_provider(uuid) from public, anon;
+revoke all on function public.veyr_set_default_model(uuid,text) from public, anon;
+revoke all on function public.veyr_delete_provider(uuid) from public, anon;
+grant execute on function public.veyr_create_provider(text,text,text,text) to authenticated;
+grant execute on function public.veyr_set_active_provider(uuid) to authenticated;
+grant execute on function public.veyr_set_default_model(uuid,text) to authenticated;
+grant execute on function public.veyr_delete_provider(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Other user-owned tables that still had authenticated-wide policies.
+-- ---------------------------------------------------------------------------
+
+drop policy if exists authenticated_all on public.agent_council;
+create policy agent_council_own on public.agent_council
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+drop policy if exists authenticated_select on public.outbound_messages;
+drop policy if exists authenticated_update on public.outbound_messages;
+create policy outbound_messages_select_own on public.outbound_messages
+  for select to authenticated using (user_id = (select auth.uid()));
+create policy outbound_messages_update_own on public.outbound_messages
+  for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+-- ---------------------------------------------------------------------------
+-- RP data is user-owned. The old authenticated USING(true) policies allowed
+-- account A to read/edit account B rows when multiple accounts shared a DB.
+-- Also bind child rows to a session owned by the same user.
+-- ---------------------------------------------------------------------------
+
+drop policy if exists authenticated_select on public.rp_sessions;
+drop policy if exists authenticated_update on public.rp_sessions;
+drop policy if exists authenticated_delete on public.rp_sessions;
+drop policy if exists rp_sessions_insert on public.rp_sessions;
+create policy rp_sessions_select_own on public.rp_sessions for select to authenticated
+  using (user_id = (select auth.uid()));
+create policy rp_sessions_insert_own on public.rp_sessions for insert to authenticated
+  with check (user_id = (select auth.uid()));
+create policy rp_sessions_update_own on public.rp_sessions for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy rp_sessions_delete_own on public.rp_sessions for delete to authenticated
+  using (user_id = (select auth.uid()));
+
+drop policy if exists authenticated_select on public.rp_messages;
+drop policy if exists authenticated_update on public.rp_messages;
+drop policy if exists authenticated_delete on public.rp_messages;
+drop policy if exists rp_messages_insert on public.rp_messages;
+create policy rp_messages_select_own on public.rp_messages for select to authenticated
+  using (
+    user_id = (select auth.uid())
+    and exists(select 1 from public.rp_sessions s where s.id = rp_messages.session_id and s.user_id = (select auth.uid()))
+  );
+create policy rp_messages_insert_own on public.rp_messages for insert to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and exists(select 1 from public.rp_sessions s where s.id = rp_messages.session_id and s.user_id = (select auth.uid()))
+  );
+create policy rp_messages_update_own on public.rp_messages for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and exists(select 1 from public.rp_sessions s where s.id = rp_messages.session_id and s.user_id = (select auth.uid()))
+  );
+create policy rp_messages_delete_own on public.rp_messages for delete to authenticated
+  using (user_id = (select auth.uid()));
+
+drop policy if exists authenticated_select on public.rp_npc_cards;
+drop policy if exists authenticated_update on public.rp_npc_cards;
+drop policy if exists authenticated_delete on public.rp_npc_cards;
+drop policy if exists rp_npc_cards_insert on public.rp_npc_cards;
+create policy rp_npc_cards_select_own on public.rp_npc_cards for select to authenticated
+  using (
+    user_id = (select auth.uid())
+    and exists(select 1 from public.rp_sessions s where s.id = rp_npc_cards.session_id and s.user_id = (select auth.uid()))
+  );
+create policy rp_npc_cards_insert_own on public.rp_npc_cards for insert to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and exists(select 1 from public.rp_sessions s where s.id = rp_npc_cards.session_id and s.user_id = (select auth.uid()))
+  );
+create policy rp_npc_cards_update_own on public.rp_npc_cards for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and exists(select 1 from public.rp_sessions s where s.id = rp_npc_cards.session_id and s.user_id = (select auth.uid()))
+  );
+create policy rp_npc_cards_delete_own on public.rp_npc_cards for delete to authenticated
+  using (user_id = (select auth.uid()));
+
+-- ---------------------------------------------------------------------------
+-- Remove original-project URLs from live database callbacks. The deployment
+-- sets one Vault entry, veyr_functions_base_url, e.g. https://<ref>.supabase.co
+-- ---------------------------------------------------------------------------
+
+create or replace function public.notify_push_dispatch()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_secret text;
+  v_base_url text;
+begin
+  select decrypted_secret into v_secret from vault.decrypted_secrets where name='push_dispatch_secret' limit 1;
+  select decrypted_secret into v_base_url from vault.decrypted_secrets where name='veyr_functions_base_url' limit 1;
+  if v_secret is null then raise warning 'notify_push_dispatch: push_dispatch_secret missing, skip'; return new; end if;
+  if v_base_url is null or v_base_url !~* '^https://[^[:space:]]+$' then
+    raise warning 'notify_push_dispatch: veyr_functions_base_url missing/invalid, skip'; return new;
+  end if;
+  perform net.http_post(
+    url := rtrim(v_base_url,'/') || '/functions/v1/push-dispatch',
+    headers := jsonb_build_object('Content-Type','application/json','x-push-dispatch-secret',v_secret),
+    body := jsonb_build_object('record',to_jsonb(new)),
+    timeout_milliseconds := 5000
+  );
+  return new;
+exception when others then
+  raise warning 'notify_push_dispatch failed: %', sqlerrm;
+  return new;
+end;
+$$;
+revoke all on function public.notify_push_dispatch() from public, anon, authenticated;
+
+create or replace function private.lounge_kick() returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_secret text;
+  v_base_url text;
+begin
+  if not exists(
+    select 1 from public.messages
+    where meta->>'api_queue'='pending'
+       or (meta->>'api_queue'='running' and (meta->>'api_started_at')::timestamptz < now()-interval '150 seconds')
+  ) then return; end if;
+  select decrypted_secret into v_secret from vault.decrypted_secrets where name='push_dispatch_secret' limit 1;
+  select decrypted_secret into v_base_url from vault.decrypted_secrets where name='veyr_functions_base_url' limit 1;
+  if v_secret is null then raise warning 'lounge worker secret unavailable'; return; end if;
+  if v_base_url is null or v_base_url !~* '^https://[^[:space:]]+$' then
+    raise warning 'lounge worker base URL unavailable'; return;
+  end if;
+  perform net.http_post(
+    url := rtrim(v_base_url,'/') || '/functions/v1/conversation-dispatch',
+    headers := jsonb_build_object('Content-Type','application/json','x-lounge-worker-secret',v_secret),
+    body := '{"action":"lounge_worker"}'::jsonb,
+    timeout_milliseconds := 5000
+  );
+exception when others then
+  raise warning 'lounge worker kick unavailable: %', sqlerrm;
+end;
+$$;
+revoke all on function private.lounge_kick() from public, anon, authenticated;
+grant execute on function private.lounge_kick() to service_role;
+-- END 20261125107900_veyr_release_hardening.sql
+
+
+-- ==========================================================================
+-- VEYR RELEASE TAIL · owner policy hardening (2026-11-25)
+-- Source: supabase/migrations/20261125108000_veyr_owner_policy_hardening.sql
+-- ==========================================================================
+-- Veyr release hardening: remove legacy fixed-owner RLS shortcuts and wallet RPC trust.
+-- Safe for existing deployments: policies/functions are replaced in place.
+
+-- Legacy single-owner policies used a literal UUID placeholder. Keep the tables
+-- owner-scoped by the actual authenticated user so a forgotten placeholder
+-- replacement cannot expose or strand rows.
+DROP POLICY IF EXISTS "Allow all for owner" ON public.checkin_logs;
+CREATE POLICY "checkin_logs_own" ON public.checkin_logs
+  FOR ALL TO authenticated
+  USING (user_id = (select auth.uid()))
+  WITH CHECK (user_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS frontend_read_current_context_snapshot ON public.current_context_snapshot;
+CREATE POLICY frontend_read_current_context_snapshot ON public.current_context_snapshot
+  FOR SELECT TO authenticated
+  USING (user_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS frontend_read_daily_status_digest ON public.daily_status_digest;
+CREATE POLICY frontend_read_daily_status_digest ON public.daily_status_digest
+  FOR SELECT TO authenticated
+  USING (user_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS frontend_read_ideas ON public.ideas;
+CREATE POLICY frontend_read_ideas ON public.ideas
+  FOR SELECT TO authenticated
+  USING (user_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS frontend_read_print_capsules ON public.print_capsules;
+CREATE POLICY frontend_read_print_capsules ON public.print_capsules
+  FOR SELECT TO authenticated
+  USING (user_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS "Allow all for owner" ON public.quests;
+CREATE POLICY "quests_own" ON public.quests
+  FOR ALL TO authenticated
+  USING (user_id = (select auth.uid()))
+  WITH CHECK (user_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS frontend_read_scheduled_wakeup ON public.scheduled_wakeup;
+CREATE POLICY frontend_read_scheduled_wakeup ON public.scheduled_wakeup
+  FOR SELECT TO authenticated
+  USING (user_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS "Users can manage own todo_categories" ON public.todo_categories;
+CREATE POLICY "Users can manage own todo_categories" ON public.todo_categories
+  FOR ALL TO authenticated
+  USING (user_id = (select auth.uid()))
+  WITH CHECK (user_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS "Users can manage own todos" ON public.todos;
+CREATE POLICY "Users can manage own todos" ON public.todos
+  FOR ALL TO authenticated
+  USING (user_id = (select auth.uid()))
+  WITH CHECK (user_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS "Allow all for owner" ON public.wallet_transactions;
+CREATE POLICY "wallet_transactions_own" ON public.wallet_transactions
+  FOR ALL TO authenticated
+  USING (user_id = (select auth.uid()))
+  WITH CHECK (user_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS "Allow all for authenticated user" ON public.wechat_messages;
+CREATE POLICY "wechat_messages_own" ON public.wechat_messages
+  FOR ALL TO authenticated
+  USING (user_id = (select auth.uid()))
+  WITH CHECK (user_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS frontend_read_weekly_digest ON public.weekly_digest;
+CREATE POLICY frontend_read_weekly_digest ON public.weekly_digest
+  FOR SELECT TO authenticated
+  USING (user_id = (select auth.uid()));
+
+-- Wallet RPCs historically defaulted p_user_id to a literal owner UUID and
+-- were executable by anon/PUBLIC. Keep the old signatures for frontend
+-- compatibility but bind authenticated calls to auth.uid(). Service-role
+-- callers may still provide an explicit user id for maintenance.
+CREATE OR REPLACE FUNCTION public.complete_quest(
+  p_quest_id uuid,
+  p_note text DEFAULT NULL::text,
+  p_user_id uuid DEFAULT NULL::uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_quest RECORD;
+  v_user_id uuid := coalesce(auth.uid(), p_user_id);
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'authenticated user required' USING ERRCODE = '42501';
+  END IF;
+  IF auth.uid() IS NOT NULL AND p_user_id IS NOT NULL AND p_user_id <> auth.uid() THEN
+    RAISE EXCEPTION 'cannot act for another user' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_quest
+  FROM public.quests
+  WHERE id = p_quest_id AND user_id = v_user_id;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', '任务不存在');
+  END IF;
+  IF v_quest.status = 'completed' THEN
+    RETURN jsonb_build_object('success', false, 'error', '任务已完成');
+  END IF;
+
+  UPDATE public.quests
+  SET status = 'completed', completed_at = now(), completed_note = p_note
+  WHERE id = p_quest_id AND user_id = v_user_id;
+
+  IF v_quest.reward_points > 0 THEN
+    INSERT INTO public.wallet_transactions (user_id, type, points_delta, coins_delta, description, quest_id)
+    VALUES (v_user_id, 'earn', v_quest.reward_points, 0, '完成任务：' || v_quest.title, p_quest_id);
+  END IF;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'quest_title', v_quest.title,
+    'points_earned', v_quest.reward_points,
+    'completed_at', now()
+  );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.exchange_points_to_coins(
+  p_points integer,
+  p_user_id uuid DEFAULT NULL::uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_current_points integer;
+  v_coins numeric(10,2);
+  v_user_id uuid := coalesce(auth.uid(), p_user_id);
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'authenticated user required' USING ERRCODE = '42501';
+  END IF;
+  IF auth.uid() IS NOT NULL AND p_user_id IS NOT NULL AND p_user_id <> auth.uid() THEN
+    RAISE EXCEPTION 'cannot act for another user' USING ERRCODE = '42501';
+  END IF;
+  IF p_points IS NULL OR p_points < 100 THEN
+    RETURN jsonb_build_object('success', false, 'error', '最少兑换100积分');
+  END IF;
+
+  SELECT COALESCE(SUM(points_delta), 0) INTO v_current_points
+  FROM public.wallet_transactions WHERE user_id = v_user_id;
+
+  IF v_current_points < p_points THEN
+    RETURN jsonb_build_object('success', false, 'error', '积分不足', 'current_points', v_current_points);
+  END IF;
+
+  v_coins := (p_points / 100)::numeric(10,2);
+  INSERT INTO public.wallet_transactions (user_id, type, points_delta, coins_delta, description)
+  VALUES (v_user_id, 'exchange', -p_points, v_coins, p_points || '积分 → ' || v_coins || '金币');
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'exchanged_points', p_points,
+    'gained_coins', v_coins,
+    'remaining_points', v_current_points - p_points
+  );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.spend_coins(
+  p_amount numeric,
+  p_description text,
+  p_user_id uuid DEFAULT NULL::uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_current_coins numeric(10,2);
+  v_user_id uuid := coalesce(auth.uid(), p_user_id);
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'authenticated user required' USING ERRCODE = '42501';
+  END IF;
+  IF auth.uid() IS NOT NULL AND p_user_id IS NOT NULL AND p_user_id <> auth.uid() THEN
+    RAISE EXCEPTION 'cannot act for another user' USING ERRCODE = '42501';
+  END IF;
+  IF p_amount IS NULL OR p_amount <= 0 THEN
+    RETURN jsonb_build_object('success', false, 'error', '金额必须大于0');
+  END IF;
+
+  SELECT COALESCE(SUM(coins_delta), 0) INTO v_current_coins
+  FROM public.wallet_transactions WHERE user_id = v_user_id;
+
+  IF v_current_coins < p_amount THEN
+    RETURN jsonb_build_object('success', false, 'error', '金币不足', 'current_coins', v_current_coins);
+  END IF;
+
+  INSERT INTO public.wallet_transactions (user_id, type, points_delta, coins_delta, description)
+  VALUES (v_user_id, 'spend', 0, -p_amount, p_description);
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'spent', p_amount,
+    'remaining_coins', v_current_coins - p_amount,
+    'description', p_description
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.complete_quest(uuid, text, uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.exchange_points_to_coins(integer, uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.spend_coins(numeric, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.complete_quest(uuid, text, uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.exchange_points_to_coins(integer, uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.spend_coins(numeric, text, uuid) TO authenticated, service_role;

@@ -1,0 +1,180 @@
+Veyr 白天安全底座施工记录
+日期：2026-11-25
+
+本阶段原则
+- 只做纯增量、默认不改变现有聊天行为的底层改造。
+- 不执行任何会修改用户现有 Supabase 的操作。
+- 不修改首页布局、UI 文案、聊天分支交互、搜索渠道选择等需要人工审核的部分。
+- STT 暂缓。
+
+已保留并确认
+1. 密码登录：AuthPage 使用 signInWithPassword；不再依赖 OTP 登录流程。
+2. 多 Provider：memory-extract / letter-generate / wechat-reply 等辅助 LLM 调用通过共享 Provider helper。
+3. 双协议：Chat Completions + Responses API 兼容层仍在。
+4. 最终版完整包与“最终补丁”逐文件 SHA-256 对比，0 个差异。
+
+本阶段新增
+A. 20261125100000_veyr_retrieval_foundation.sql
+- pgvector 扩展。
+- veyr_embedding_profiles：Embedding 配置档案，与源数据解耦。
+- veyr_memory_embeddings：原 memory_entries 的旁挂向量；memory_entries 仍是唯一事实源。
+- veyr_library_files：资料文件元数据，可选关联现有 stash_items。
+- veyr_library_chunks：解析后的文本块，保留章节、页码、offset、source_locator，并内建 PostgreSQL FTS。
+- veyr_library_chunk_embeddings：文件 chunk 的旁挂向量。
+- veyr_embedding_jobs：可暂停/续建/失败重试的索引任务账本。
+- 所有新表启用 RLS；复合外键限制跨用户引用。
+- 第一版不建 HNSW / IVFFlat，不锁死 embedding 维度。
+
+B. 20261125100500_veyr_library_storage.sql
+- 新建私有 storage bucket：veyr-library。
+- Storage object 路径约定：<auth.uid()>/<file-id>/<filename>。
+- SELECT/INSERT/UPDATE/DELETE 均限制为当前用户前缀。
+
+C. 20261125101000_veyr_model_capabilities.sql
+- enabled_models 新增可选 capabilities JSONB。
+- 现有模型默认 {"text": true}，旧模型行为不变。
+- 新增 context_length 与 metadata，为 vision / image_generation / embedding / rerank 等后续能力预留。
+
+D. 20261125101500_veyr_text_retrieval.sql
+- memory_entries 新增纯索引级 FTS，不改列、不改现有记忆内容。
+- veyr_memory_search_text：confirmed memory 的全文检索 fallback。
+- veyr_library_search_text：资料 chunk 全文检索 fallback。
+- 不依赖 embedding API；向量服务断线/没钱时仍可按文字搜索。
+
+E. 20261125102000_veyr_embedding_status.sql
+- veyr_embedding_index_status：只读索引状态。
+- 可统计 memory / library 的总数、当前向量数、过期向量数、缺失向量数、排队任务、失败任务。
+- memory stale 使用当前正文 SHA-256 与 embedding content_hash 比较。
+- 不生成向量、不调用外部 API。
+
+自动验证
+- 新检索基础测试：12/12 通过。
+- 关键联合测试：22/22 通过，包括：
+  * 密码登录
+  * Provider 路由
+  * Chat Completions + Responses 双协议
+  * Edge Function 部署脚本
+  * migration service_role grant 规则
+  * retrieval foundation / RLS / Storage / FTS / capability / status
+
+当前环境限制
+- npm ci 因运行容器网络下载过慢超时，因此未能完成完整依赖安装。
+- 在依赖未完整安装时跑仓库全部 npm test，会因缺 @electric-sql/pglite / Node TS loader 等环境问题失败；这不是新 migration 的业务测试失败。
+- 没有把 migration 执行到用户现有 Supabase，因此还未进行真实 PostgreSQL/Supabase migration smoke test。这一步留到用户下班后人工审核再做。
+
+明确尚未动（留到下班后）
+- 聊天编辑 / 重新生成 / 分支树 / branch-aware compression。
+- 向量 Provider 实际调用、批量补建 worker、手动“建立向量”按钮。
+- 资料文件上传 UI、DOCX/PDF/EPUB parser、分块 worker。
+- Hybrid FTS + Vector 合并排序和 rerank。
+- 网络搜索 Provider 池、预算/fallback UI。
+- 外部 MCP Registry / Proxy / secret 管理。
+- Vision / 生图 Provider 与聊天附件。
+- TTS Provider 重构。
+- STT（用户明确暂缓）。
+- 首页入口替换与 Veyr 视觉换皮。
+
+下班后第一优先审核点
+1. 在 Supabase preview / SQL Editor 验证 5 份新增 migration。
+2. 确认 Vault/Secret 存储策略，再接 embedding/search API。
+3. 实现手动索引队列与 worker，再接资料库上传/解析。
+4. 最后再碰聊天树和复杂 UI。
+
+追加 · 大文件解析恢复层
+F. 20261125102500_veyr_parse_jobs.sql
+- 新增 veyr_parse_jobs。
+- 解析和 embedding 完全分离：文件可以先解析、先 FTS 搜索，之后再决定是否花钱建向量。
+- 支持 queued/running/paused/failed/completed/cancelled。
+- 保存 total/completed/failed/retry/cursor/last_error，允许大型 PDF/DOCX/EPUB 中断后继续。
+- RLS 与复合外键确保任务只能关联当前用户自己的文件。
+
+最终关键自动测试：28/28 通过。
+
+=== 2026-11-25 R2 / 双存储后端补充 ===
+
+已完成（无需 R2 账号即可存在于源码）：
+- 新增 library storage provider 元数据：storage_provider / storage_locator / etag / source_modified_at。
+- 新增 Cloudflare R2 私有 bridge Worker 骨架，R2 bucket 通过 binding 注入，浏览器不接触 R2 凭据。
+- Worker 机器鉴权使用 VEYR_LIBRARY_BRIDGE_SECRET，并强制每个对象位于 <user_uuid>/ 前缀下。
+- 新增 Supabase Edge shared library_storage adapter：R2 已配置时用 R2；未配置时自动回退 Supabase Storage。
+- 新增可选环境变量 VEYR_LIBRARY_R2_URL / VEYR_LIBRARY_R2_SECRET；留空不会改变现有运行行为。
+- R2 Worker 运行时使用 fake bucket 实测：未授权、非法 owner、跨 owner 路径、PUT/GET/HEAD/LIST/DELETE、路径穿越均已覆盖。
+
+尚未做（留到人工审核或真实服务可用后）：
+- 不部署 Worker。
+- 不创建 R2 bucket。
+- 不设置真实 secret。
+- 不切换现有文件到 R2。
+- 不修改资料库 UI / 首页。
+- 不执行线上数据库 migration。
+
+=== 2026-11-25 V4 审计修复 ===
+本轮只修确定性底层问题，不改变聊天/UI行为：
+1. 修正跨存储后端文件唯一键：由 user+bucket+path 改为 user+provider+bucket+path，避免 R2 与 Supabase 同路径误冲突。
+2. Supabase fallback 文件列表加入 cursor/offset 分页，避免目录超过 limit 后静默漏文件。
+3. Supabase fallback 的 HEAD 元数据不再永远返回 null；通过父目录 metadata 查询 size/etag/content-type/last-modified，不下载整文件。
+4. R2 bridge 调用中机器 Authorization 与 x-veyr-owner 改为强制覆盖调用方 header，避免内部调用意外覆盖安全头。
+5. R2/Supabase list prefix 统一 owner-prefix 语义；合法文件名中的双点（例如 volume..2.txt）不再被误判为路径穿越，仅拒绝独立 . / .. 路径段。
+6. R2 bridge 将真正的后端异常返回 500，而输入路径错误仍返回 400，便于后续可恢复任务正确重试。
+7. embedding index status 的 current/stale/missing 改为互斥分类，保证 current + stale + missing = total。
+
+新增 migration：
+- 20261125103500_veyr_library_provider_uniqueness.sql
+
+本轮关键回归：44/44 通过，包括密码登录、双协议、多 Provider、Edge 部署脚本、migration grant、R2 runtime、Storage/RLS、检索/向量/解析任务底座。
+
+仍受当前环境影响：完整 npm build / 依赖型测试需网络恢复并完成 node_modules 安装后再跑；本轮无线上部署、无真实 Supabase migration 执行。
+
+=== V5 · R2 已激活后的资料存储接线 ===
+日期：2026-11-25
+
+本阶段新增（均为增量，不改变现有聊天 UI）：
+1. 新增 cloudflare/library-worker 私有 R2 bridge，固定 binding=LIBRARY、bucket=veyr-library。
+2. 新增 .github/workflows/deploy-library-worker.yml：仅 workflow_dispatch 手动部署，避免未配置 Cloudflare Secrets 时 push 自动失败。
+3. 部署流程会使用 cloudflare/wrangler-action@v4，注入 VEYR_LIBRARY_BRIDGE_SECRET。
+4. 新增 scripts/veyr-library-r2-smoke.mjs，部署后实际执行 health → PUT → HEAD → GET → LIST → DELETE，并在 finally 清理临时对象。
+5. Worker 烟测通过后，workflow 才会自动通过 Supabase CLI 写入：
+   - VEYR_LIBRARY_R2_URL
+   - VEYR_LIBRARY_R2_SECRET
+   避免坏 Worker 被提前接入 Edge Functions。
+6. 新增 supabase/functions/veyr-library-files：浏览器只提交 Supabase 登录态，由 Edge Function auth.getUser() 重新验证真实用户；浏览器无法提交 owner id 或 R2 bridge secret。
+7. veyr-library-files 提供 authenticated LIST / HEAD / GET / PUT / DELETE，并复用 library_storage 双后端适配器。
+8. 大文件 PUT 在 R2 后端保持 ReadableStream 转发；只有 Supabase fallback 才按兼容要求物化为 Blob。
+9. supabase/config.toml 为 veyr-library-files 设置 handler-level auth（verify_jwt=false，由函数内部重新验证 GoTrue 用户）。
+10. 新增部署、API、双存储和运行时回归测试。
+
+验证：
+- 本阶段关键联合回归：54 / 54 通过。
+- 包装前未执行真实 Cloudflare/Supabase 远端部署；真实部署需要 bucket 与 GitHub/Cloudflare/Supabase Secrets。
+- npm 全量 build 仍取决于依赖网络恢复；这不计作已通过。
+
+=== V6 · R2 入库与 TXT/Markdown 可检索链路 ===
+
+已新增：
+- 20261125104000_veyr_library_register.sql
+  - 已上传对象的原子登记 RPC
+  - provider + bucket + path 幂等识别
+  - 文件内容/元数据发生变化时取消旧解析任务并删除旧 chunks
+  - 新文件/可重试文件自动排队 parse job
+- veyr-library-ingest Edge Function
+  - 重新验证真实用户 session
+  - HEAD 存储对象后调用原子登记 RPC
+  - 浏览器不能伪造 owner
+- library_text_chunker.ts
+  - TXT / Markdown 确定性分块
+  - Markdown 最近标题元数据
+  - 中英文近似 token 计数
+  - 保留 start/end offset
+- veyr-library-parse Edge Function
+  - TXT / Markdown parser v1
+  - 分批解析、next_chunk_index 断点续跑
+  - chunk upsert 幂等
+  - SHA-256 content hash
+  - partial / ready / failed 状态回写
+  - PDF/DOCX/EPUB 暂停并明确标记 parser 未实现，不伪装成功
+- Supabase config 已登记 veyr-library-ingest / veyr-library-parse 为 handler-level auth
+
+验证：
+- 本阶段关键回归 71/71 通过
+- 完整 npm build 仍受当前 node_modules/网络依赖安装状态限制，未宣称通过
+- R2 bucket 预期名称：veyr-library（用户已在 Cloudflare 创建）

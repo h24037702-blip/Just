@@ -1,0 +1,44 @@
+.voss-advice-page {
+  min-height: 100dvh;
+  padding: 1rem;
+  color: #e9e2d8;
+  background: radial-gradient(circle at 50% 0%, rgba(126, 92, 43, 0.2), transparent 36%), #151311;
+}
+.voss-advice-header {
+  max-width: 880px;
+  margin: 0 auto 1rem;
+  display: grid;
+  grid-template-columns: auto 56px 1fr;
+  gap: .8rem;
+  align-items: center;
+}
+.voss-advice-header img { width: 56px; height: 56px; border-radius: 14px; }
+.voss-advice-header h1 { margin: 0; color: #d8b27d; }
+.voss-advice-header p { margin: .25rem 0 0; color: #aaa096; }
+.voss-back { border: 0; background: transparent; color: #d8b27d; font-size: 2rem; }
+.voss-status { max-width: 880px; margin: 0 auto .8rem; padding: .65rem .8rem; border: 1px solid #5f4a32; border-radius: 12px; background: #211b16; }
+.voss-panel { max-width: 880px; margin: 0 auto 1rem; padding: 1rem; border: 1px solid #3f3428; border-radius: 18px; background: rgba(33, 27, 22, .92); }
+.voss-panel-title { display: flex; gap: 1rem; align-items: end; justify-content: space-between; margin-bottom: .8rem; }
+.voss-panel-title h2 { margin: 0; color: #d8b27d; }
+.voss-panel-title p { margin: .2rem 0 0; color: #9f958a; }
+.voss-panel input, .voss-panel textarea { width: 100%; box-sizing: border-box; border: 1px solid #4a3d30; border-radius: 11px; background: #15120f; color: #eee6dc; padding: .7rem .8rem; }
+.voss-panel button { border: 1px solid #7b6041; border-radius: 999px; background: #6c4b28; color: #fff2df; padding: .55rem .9rem; }
+.voss-panel button:disabled { opacity: .45; }
+.voss-new-advice { display: grid; gap: .6rem; margin-bottom: 1rem; }
+.voss-list { display: grid; gap: .75rem; }
+.voss-card { border: 1px solid #43382d; border-radius: 14px; background: #191511; padding: .85rem; }
+.voss-card p { white-space: pre-wrap; line-height: 1.55; }
+.voss-card small, .voss-muted { color: #978c80; }
+.voss-card-head { display: flex; gap: .7rem; justify-content: space-between; align-items: center; }
+.voss-card-head button { padding: .3rem .65rem; background: transparent; }
+.voss-question-card { display: grid; gap: .65rem; }
+.voss-question { color: #f1e7db; margin-bottom: 0; }
+.voss-context { color: #c5b5a4; font-size: .92rem; }
+.voss-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.voss-panel .voss-secondary { background: transparent; }
+@media (max-width: 620px) {
+  .voss-panel-title { align-items: stretch; flex-direction: column; }
+  .voss-advice-page { padding: .7rem; }
+}
+.voss-inline-actions { display: inline-flex; gap: .35rem; }
+.voss-new-question { margin-bottom: 1rem; }

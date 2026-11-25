@@ -24,6 +24,7 @@ type JsonRpcResponse = {
 
 const TOOLS_CACHE_TTL_MS = 5 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 30 * 1000
+const IMAGE_GENERATION_TIMEOUT_MS = 120 * 1000
 
 let cachedTools: McpToolDefinition[] | null = null
 let cachedToolsAt = 0
@@ -80,10 +81,11 @@ const sendJsonRpc = async (
   method: string,
   params?: Record<string, unknown>,
   signal?: AbortSignal,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<Record<string, unknown>> => {
   requestSequence += 1
   const requestId = requestSequence
-  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  const timeoutSignal = AbortSignal.timeout(timeoutMs)
   const response = await fetch(buildEndpoint(), {
     method: 'POST',
     headers: {
@@ -193,6 +195,7 @@ export const callMcpTool = async (
     }
   }
   try {
+    const timeoutMs = name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS : REQUEST_TIMEOUT_MS
     const result = await sendJsonRpc(
       auth,
       'tools/call',
@@ -201,6 +204,7 @@ export const callMcpTool = async (
         arguments: parsedArguments,
       },
       signal,
+      timeoutMs,
     )
     const text = flattenToolResultContent(result.content)
     if (result.isError) {
@@ -212,7 +216,7 @@ export const callMcpTool = async (
       throw error
     }
     if (error instanceof DOMException && error.name === 'TimeoutError') {
-      return { ok: false, text: `工具调用超时（${REQUEST_TIMEOUT_MS / 1000} 秒无响应）` }
+      return { ok: false, text: `工具调用超时（${name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS / 1000 : REQUEST_TIMEOUT_MS / 1000} 秒无响应）` }
     }
     return {
       ok: false,

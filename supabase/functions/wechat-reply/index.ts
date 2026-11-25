@@ -1,10 +1,11 @@
 import { readDeviceSnapshot, type Client } from '../_shared/device-sync.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { verifyAuth } from '../_shared/auth.ts'
+import { verifyOwnerOrMachine } from '../_shared/auth.ts'
 import { getBeijingTimeString } from '../_shared/time.ts'
 import { consumeQuota, quotaExceededResponse } from '../_shared/quota.ts'
 import { getOwnerUserId } from '../_shared/owner.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
+import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider } from '../_shared/llm-provider.ts'
 
 const buildServiceClient = () => {
   const url = Deno.env.get('SUPABASE_URL')!
@@ -48,7 +49,7 @@ Deno.serve(async (req: Request) => {
     })
   }
 
-  if (!(await verifyAuth(req))) {
+  if (!(await verifyOwnerOrMachine(req, USER_ID))) {
     return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })
   }
 
@@ -70,10 +71,6 @@ Deno.serve(async (req: Request) => {
   }
 
   const supabase = buildServiceClient()
-  const openRouterKey = Deno.env.get('OPENROUTER_API_KEY')
-  if (!openRouterKey) {
-    return new Response(JSON.stringify({ error: 'OPENROUTER_API_KEY not set' }), { status: 500 })
-  }
 
   // 读取用户设置
   const { data: settings } = await supabase
@@ -82,7 +79,12 @@ Deno.serve(async (req: Request) => {
     .eq('user_id', USER_ID)
     .single()
 
-  const model = body.model?.trim() || settings?.default_model?.trim() || DEFAULT_MODEL
+  const provider = await resolveActiveLlmProvider(supabase, USER_ID)
+  if (!provider) {
+    return new Response(JSON.stringify({ error: 'no active Provider configured' }), { status: 500 })
+  }
+
+  const model = chooseProviderModel(provider, body.model, provider.defaultModelId, settings?.default_model, DEFAULT_MODEL) || DEFAULT_MODEL
   const modelIdentity = getModelIdentity(model)
 
   // 读取记忆
@@ -140,32 +142,20 @@ Deno.serve(async (req: Request) => {
 
   messagesPayload.push({ role: 'user', content: message })
 
-  const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${openRouterKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      stream: false,
-      max_tokens: 512,
-      temperature: 0.8,
-      messages: messagesPayload,
-    }),
+  const completion = await callProviderChat({
+    provider,
+    modelId: model,
+    maxTokens: 512,
+    temperature: 0.8,
+    messages: messagesPayload,
   })
 
-  if (!upstream.ok) {
-    const errText = await upstream.text()
-    console.error('OpenRouter call failed', errText)
-    return new Response(JSON.stringify({ error: 'model call failed' }), { status: 502 })
+  if (completion.error) {
+    console.error('Provider call failed', { provider: provider.name, error: completion.error })
+    return new Response(JSON.stringify({ error: completion.error }), { status: completion.status || 502 })
   }
 
-  const result = await upstream.json() as Record<string, unknown>
-  const choices = result.choices as Array<Record<string, unknown>> | undefined
-  const msg = choices?.[0]?.message as Record<string, unknown> | undefined
-  const content = typeof msg?.content === 'string' ? msg.content.trim() : ''
-
+  const content = completion.content.trim()
   if (!content) {
     return new Response(JSON.stringify({ error: 'empty model response' }), { status: 502 })
   }

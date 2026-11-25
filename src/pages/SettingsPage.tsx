@@ -31,10 +31,17 @@ import {
   enableModelForProvider,
   fetchEnabledModelsForProvider,
   fetchLlmProviders,
+  isValidProviderBaseUrl,
+  isValidProviderSecretName,
+  isValidProviderCredentialBinding,
   type LlmProvider,
   setActiveProvider,
   setDefaultModelForProvider,
 } from '../storage/llmProviders'
+import {
+  fetchImageGenerationSettings,
+  saveImageGenerationSettings,
+} from '../storage/imageGenerationSettings'
 
 type OpenRouterModel = {
   id: string
@@ -194,6 +201,15 @@ const SettingsPage = ({
   const [newProviderDisplayName, setNewProviderDisplayName] = useState('')
   const [newProviderBaseUrl, setNewProviderBaseUrl] = useState('')
   const [newProviderSecretName, setNewProviderSecretName] = useState('')
+  const [imageSettingsLoaded, setImageSettingsLoaded] = useState(false)
+  const [imageEnabled, setImageEnabled] = useState(false)
+  const [imageProviderId, setImageProviderId] = useState('')
+  const [imageModelId, setImageModelId] = useState('')
+  const [imageAspectRatio, setImageAspectRatio] = useState('1:1')
+  const [imageAllowAutoTool, setImageAllowAutoTool] = useState(true)
+  const [imageMaxReferences, setImageMaxReferences] = useState(3)
+  const [imageSettingsStatus, setImageSettingsStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [imageSettingsError, setImageSettingsError] = useState<string | null>(null)
   const [errors, setErrors] = useState<{ temperature?: string; topP?: string; maxTokens?: string; compressionRatio?: string; compressionKeepRecent?: string }>(
     {},
   )
@@ -464,8 +480,46 @@ const SettingsPage = ({
     }
   }, [user])
 
+  useEffect(() => {
+    if (!user) {
+      setImageSettingsLoaded(false)
+      return
+    }
+    let active = true
+    const loadImageSettings = async () => {
+      try {
+        const row = await fetchImageGenerationSettings(user.id, { force: true })
+        if (!active) return
+        setImageEnabled(row.enabled)
+        setImageProviderId(row.providerId ?? '')
+        setImageModelId(row.modelId)
+        setImageAspectRatio(row.defaultAspectRatio)
+        setImageAllowAutoTool(row.allowAutoTool)
+        setImageMaxReferences(row.maxReferenceImages)
+        setImageSettingsStatus('idle')
+        setImageSettingsError(null)
+      } catch (error) {
+        if (!active) return
+        console.warn('加载生图设置失败', error)
+        setImageSettingsStatus('error')
+        setImageSettingsError('加载生图设置失败。')
+      } finally {
+        if (active) setImageSettingsLoaded(true)
+      }
+    }
+    void loadImageSettings()
+    return () => { active = false }
+  }, [user])
+
   const activeProvider = useMemo(
-    () => providers.find((item) => item.active) ?? providers[0] ?? null,
+    () => providers.find((item) => item.active) ?? null,
+    [providers],
+  )
+
+  const imageProviders = useMemo(
+    () => providers.filter((provider) =>
+      provider.name.trim().toLowerCase() === 'openrouter' || provider.baseUrl.includes('openrouter.ai'),
+    ),
     [providers],
   )
 
@@ -732,6 +786,21 @@ const SettingsPage = ({
       setProviderError('请完整填写 provider 信息。')
       return
     }
+    if (!isValidProviderBaseUrl(baseUrl)) {
+      setProviderStatus('error')
+      setProviderError('base_url 必须是公开可访问的 HTTPS 地址，不能使用本机或内网地址。')
+      return
+    }
+    if (!isValidProviderSecretName(secretName)) {
+      setProviderStatus('error')
+      setProviderError('secret_name 请使用常见 LLM API Key 名，或 VEYR_PROVIDER_*_API_KEY。')
+      return
+    }
+    if (!isValidProviderCredentialBinding(baseUrl, secretName)) {
+      setProviderStatus('error')
+      setProviderError('内置 Provider Secret 只能连接对应官方域名；自定义网关请单独配置 VEYR_PROVIDER_*_API_KEY。')
+      return
+    }
     setProviderStatus('saving')
     setProviderError(null)
     try {
@@ -774,12 +843,39 @@ const SettingsPage = ({
     setProviderError(null)
     try {
       await deleteProviderAndModels(user.id, providerId)
-      setProviders((current) => current.filter((item) => item.id !== providerId))
+      const refreshedProviders = await fetchLlmProviders(user.id)
+      setProviders(refreshedProviders)
       setProviderStatus('saved')
     } catch (error) {
       console.warn('删除 Provider 失败', error)
       setProviderStatus('error')
       setProviderError('删除 Provider 失败，请稍后重试。')
+    }
+  }
+
+  const handleSaveImageSettings = async () => {
+    if (!user) return
+    if (imageEnabled && (!imageProviderId || !imageModelId.trim())) {
+      setImageSettingsStatus('error')
+      setImageSettingsError('开启生图时需要选择 Provider 并填写生图模型 ID。')
+      return
+    }
+    setImageSettingsStatus('saving')
+    setImageSettingsError(null)
+    try {
+      await saveImageGenerationSettings(user.id, {
+        enabled: imageEnabled,
+        providerId: imageProviderId || null,
+        modelId: imageModelId.trim(),
+        defaultAspectRatio: imageAspectRatio,
+        allowAutoTool: imageAllowAutoTool,
+        maxReferenceImages: imageMaxReferences,
+      })
+      setImageSettingsStatus('saved')
+    } catch (error) {
+      console.warn('保存生图设置失败', error)
+      setImageSettingsStatus('error')
+      setImageSettingsError('保存生图设置失败。')
     }
   }
 
@@ -1922,10 +2018,10 @@ const SettingsPage = ({
               <label>新增 Provider（name / display_name / base_url / secret_name）</label>
               <input value={newProviderName} onChange={(event) => setNewProviderName(event.target.value)} placeholder="name (如 aihubmix)" />
               <input value={newProviderDisplayName} onChange={(event) => setNewProviderDisplayName(event.target.value)} placeholder="display_name" />
-              <input value={newProviderBaseUrl} onChange={(event) => setNewProviderBaseUrl(event.target.value)} placeholder="base_url (含 /v1)" />
+              <input value={newProviderBaseUrl} onChange={(event) => setNewProviderBaseUrl(event.target.value)} placeholder="base_url（推荐填到 /v1；也支持完整 /responses 或 /chat/completions）" />
               <input value={newProviderSecretName} onChange={(event) => setNewProviderSecretName(event.target.value)} placeholder="secret_name (如 AIHUBMIX_API_KEY)" />
               <p className="settings-helper-text">
-                新建后请在 Supabase Dashboard → Edge Functions → Secrets 中添加同名 secret：{newProviderSecretName || '{secret_name}'}。
+                Base URL 可填普通 /v1，也可直接填完整 /responses 或 /chat/completions；渠道名含 codex / responses 时会优先尝试 Responses API。新建后请在 Supabase Dashboard → Edge Functions → Secrets 中添加同名 secret：{newProviderSecretName || '{secret_name}'}。自定义名称请使用 VEYR_PROVIDER_*_API_KEY；这样 Edge Function 不会误读取其他系统密钥。
               </p>
               <div className="system-prompt-actions">
                 <button type="button" className="primary" onClick={() => void handleCreateProvider()} disabled={providerStatus === 'saving'}>
@@ -2094,6 +2190,90 @@ const SettingsPage = ({
                 onChange={(event) => handleMaxTokensChange(event.target.value)}
               />
               {errors.maxTokens ? <span className="field-error">{errors.maxTokens}</span> : null}
+            </div>
+
+            <div className="section-title nested-prompt-title">
+              <h2 className="ui-title">生图模型</h2>
+              <p>与聊天模型分开配置。维尔需要画图时会自己根据当前上下文写 prompt；历史图片只按引用 ID 按需取用。</p>
+            </div>
+            <div className="field-group">
+              <label className="toggle-control" htmlFor="imageGenerationEnabled">
+                <input
+                  id="imageGenerationEnabled"
+                  type="checkbox"
+                  checked={imageEnabled}
+                  disabled={!imageSettingsLoaded}
+                  onChange={(event) => { setImageEnabled(event.target.checked); setImageSettingsStatus('idle') }}
+                />
+                <span>{imageEnabled ? '生图已开启' : '生图已关闭'}</span>
+              </label>
+              <p className="field-hint">关闭时普通聊天完全不附带生图工具；开启后仅增加一个轻量 generate_image 工具。</p>
+            </div>
+            <div className="field-group">
+              <label htmlFor="imageProvider">Image Provider</label>
+              <select
+                id="imageProvider"
+                value={imageProviderId}
+                onChange={(event) => { setImageProviderId(event.target.value); setImageSettingsStatus('idle') }}
+              >
+                <option value="">请选择 Provider</option>
+                {imageProviders.map((provider) => (
+                  <option key={provider.id} value={provider.id}>{provider.displayName}</option>
+                ))}
+              </select>
+              <p className="field-hint">当前生图后端使用 OpenRouter Images API；这里只列 OpenRouter Provider，普通聊天 Provider 不受影响。</p>
+            </div>
+            <div className="field-group">
+              <label htmlFor="imageModelId">Image Model ID</label>
+              <input
+                id="imageModelId"
+                value={imageModelId}
+                placeholder="例如 google/gemini-3.1-flash-image"
+                onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
+              />
+              <p className="field-hint">填写 OpenRouter Images API 中支持图像输出的模型 slug。参考图能力由具体模型决定。</p>
+            </div>
+            <div className="field-group">
+              <label htmlFor="imageAspectRatio">默认画幅</label>
+              <select
+                id="imageAspectRatio"
+                value={imageAspectRatio}
+                onChange={(event) => { setImageAspectRatio(event.target.value); setImageSettingsStatus('idle') }}
+              >
+                {['1:1','3:2','2:3','4:3','3:4','16:9','9:16','21:9','auto'].map((ratio) => (
+                  <option key={ratio} value={ratio}>{ratio}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field-group">
+              <label htmlFor="imageMaxReferences">最多参考图</label>
+              <input
+                id="imageMaxReferences"
+                type="number"
+                min="0"
+                max="5"
+                step="1"
+                value={imageMaxReferences}
+                onChange={(event) => { setImageMaxReferences(Math.min(5, Math.max(0, Number(event.target.value) || 0))); setImageSettingsStatus('idle') }}
+              />
+            </div>
+            <div className="field-group">
+              <label className="toggle-control" htmlFor="imageAutoTool">
+                <input
+                  id="imageAutoTool"
+                  type="checkbox"
+                  checked={imageAllowAutoTool}
+                  onChange={(event) => { setImageAllowAutoTool(event.target.checked); setImageSettingsStatus('idle') }}
+                />
+                <span>{imageAllowAutoTool ? '允许维尔按需调用' : '仅保留配置，不向聊天暴露工具'}</span>
+              </label>
+            </div>
+            <div className="system-prompt-actions">
+              <button type="button" className="primary" onClick={() => void handleSaveImageSettings()} disabled={imageSettingsStatus === 'saving'}>
+                {imageSettingsStatus === 'saving' ? '保存中…' : '保存生图设置'}
+              </button>
+              {imageSettingsStatus === 'saved' ? <span className="system-prompt-status">生图设置已保存</span> : null}
+              {imageSettingsStatus === 'error' && imageSettingsError ? <span className="field-error">{imageSettingsError}</span> : null}
             </div>
           </div>
         ) : null}

@@ -1,0 +1,233 @@
+import { supabase } from '../supabase/client'
+
+export type ChatAsset = {
+  id: string
+  userId: string
+  sessionId: string | null
+  originMessageId: string | null
+  kind: 'image' | 'file'
+  source: 'upload' | 'generated'
+  filename: string
+  mimeType: string
+  sizeBytes: number | null
+  storagePath: string
+  thumbnailPath: string | null
+  width: number | null
+  height: number | null
+  prompt: string | null
+  providerId: string | null
+  modelId: string | null
+  parentAssetIds: string[]
+  createdAt: string
+}
+
+const BUCKET = 'veyr-chat-assets'
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+const THUMB_MAX_EDGE = 512
+const signedUrlCache = new Map<string, { url: string; expiresAt: number }>()
+const assetCache = new Map<string, ChatAsset>()
+
+const db = () => supabase as any
+
+const mapAsset = (row: Record<string, unknown>): ChatAsset => ({
+  id: String(row.id ?? ''),
+  userId: String(row.user_id ?? ''),
+  sessionId: typeof row.session_id === 'string' ? row.session_id : null,
+  originMessageId: typeof row.origin_message_id === 'string' ? row.origin_message_id : null,
+  kind: row.kind === 'image' ? 'image' : 'file',
+  source: row.source === 'generated' ? 'generated' : 'upload',
+  filename: String(row.filename ?? 'attachment'),
+  mimeType: String(row.mime_type ?? 'application/octet-stream'),
+  sizeBytes: typeof row.size_bytes === 'number' ? row.size_bytes : null,
+  storagePath: String(row.storage_path ?? ''),
+  thumbnailPath: typeof row.thumbnail_path === 'string' ? row.thumbnail_path : null,
+  width: typeof row.width === 'number' ? row.width : null,
+  height: typeof row.height === 'number' ? row.height : null,
+  prompt: typeof row.prompt === 'string' ? row.prompt : null,
+  providerId: typeof row.provider_id === 'string' ? row.provider_id : null,
+  modelId: typeof row.model_id === 'string' ? row.model_id : null,
+  parentAssetIds: Array.isArray(row.parent_asset_ids) ? row.parent_asset_ids.map(String) : [],
+  createdAt: String(row.created_at ?? ''),
+})
+
+const sanitizeFilename = (name: string) => {
+  const trimmed = name.trim() || 'attachment'
+  return trimmed.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').slice(0, 180)
+}
+
+const readImageDimensions = (file: File): Promise<{ width: number; height: number }> =>
+  new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      const dimensions = { width: img.naturalWidth, height: img.naturalHeight }
+      URL.revokeObjectURL(url)
+      resolve(dimensions)
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('无法读取图片尺寸'))
+    }
+    img.src = url
+  })
+
+const makeImageThumbnail = async (file: Blob): Promise<{ blob: Blob; sourceWidth: number; sourceHeight: number } | null> => {
+  if (file.type && !file.type.startsWith('image/')) return null
+  try {
+    const bitmap = await createImageBitmap(file)
+    const sourceWidth = bitmap.width
+    const sourceHeight = bitmap.height
+    const scale = Math.min(1, THUMB_MAX_EDGE / Math.max(sourceWidth, sourceHeight))
+    const width = Math.max(1, Math.round(sourceWidth * scale))
+    const height = Math.max(1, Math.round(sourceHeight * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) {
+      bitmap.close()
+      return null
+    }
+    context.drawImage(bitmap, 0, 0, width, height)
+    bitmap.close()
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.78))
+    return blob ? { blob, sourceWidth, sourceHeight } : null
+  } catch (error) {
+    console.warn('生成附件缩略图失败，将只保存原图', error)
+    return null
+  }
+}
+
+
+export const uploadChatAsset = async (userId: string, sessionId: string, file: File): Promise<ChatAsset> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  if (file.size <= 0) throw new Error('文件为空')
+  if (file.size > MAX_UPLOAD_BYTES) throw new Error('附件不能超过 25MB')
+
+  const assetId = crypto.randomUUID()
+  const filename = sanitizeFilename(file.name)
+  const storagePath = `${userId}/${sessionId}/${assetId}/${filename}`
+  const kind: 'image' | 'file' = file.type.startsWith('image/') ? 'image' : 'file'
+  const dimensions = kind === 'image' ? await readImageDimensions(file).catch(() => null) : null
+
+  const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, file, {
+    contentType: file.type || 'application/octet-stream',
+    upsert: false,
+  })
+  if (uploadError) throw uploadError
+
+  let thumbnailPath: string | null = null
+  if (kind === 'image') {
+    const thumbnail = await makeImageThumbnail(file)
+    if (thumbnail) {
+      thumbnailPath = `${userId}/${sessionId}/${assetId}/thumb.webp`
+      const { error: thumbError } = await supabase.storage.from(BUCKET).upload(thumbnailPath, thumbnail.blob, {
+        contentType: 'image/webp',
+        upsert: false,
+      })
+      if (thumbError) {
+        console.warn('上传缩略图失败，将使用原图懒加载', thumbError)
+        thumbnailPath = null
+      }
+    }
+  }
+
+  const { data, error } = await db().from('veyr_chat_assets').insert({
+    id: assetId,
+    user_id: userId,
+    session_id: sessionId,
+    kind,
+    source: 'upload',
+    filename,
+    mime_type: file.type || 'application/octet-stream',
+    size_bytes: file.size,
+    storage_path: storagePath,
+    thumbnail_path: thumbnailPath,
+    width: dimensions?.width ?? null,
+    height: dimensions?.height ?? null,
+  }).select('*').single()
+
+  if (error || !data) {
+    await supabase.storage.from(BUCKET).remove([storagePath, ...(thumbnailPath ? [thumbnailPath] : [])])
+    throw error ?? new Error('登记附件失败')
+  }
+  const asset = mapAsset(data as Record<string, unknown>)
+  assetCache.set(asset.id, asset)
+  return asset
+}
+
+export const fetchChatAssets = async (ids: string[]): Promise<ChatAsset[]> => {
+  if (!supabase) return []
+  const unique = [...new Set(ids.filter(Boolean))]
+  if (!unique.length) return []
+  const missing = unique.filter((id) => !assetCache.has(id))
+  if (missing.length) {
+    const { data, error } = await db().from('veyr_chat_assets').select('*').in('id', missing)
+    if (error) throw error
+    for (const row of data ?? []) {
+      const asset = mapAsset(row as Record<string, unknown>)
+      assetCache.set(asset.id, asset)
+    }
+  }
+  return unique.flatMap((id) => assetCache.get(id) ? [assetCache.get(id)!] : [])
+}
+
+export const createChatAssetSignedUrl = async (asset: ChatAsset, preferThumbnail = true): Promise<string> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const path = preferThumbnail && asset.thumbnailPath ? asset.thumbnailPath : asset.storagePath
+  const cached = signedUrlCache.get(path)
+  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.url
+  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60 * 60)
+  if (error || !data?.signedUrl) throw error ?? new Error('无法读取附件')
+  signedUrlCache.set(path, { url: data.signedUrl, expiresAt: Date.now() + 55 * 60 * 1000 })
+  return data.signedUrl
+}
+
+
+export const ensureChatAssetThumbnail = async (asset: ChatAsset): Promise<ChatAsset> => {
+  if (!supabase || asset.kind !== 'image' || asset.thumbnailPath) return asset
+  try {
+    const originalUrl = await createChatAssetSignedUrl(asset, false)
+    const response = await fetch(originalUrl)
+    if (!response.ok) return asset
+    const sourceBlob = await response.blob()
+    const thumbnail = await makeImageThumbnail(sourceBlob)
+    if (!thumbnail) return asset
+    const baseFolder = asset.storagePath.includes('/')
+      ? asset.storagePath.slice(0, asset.storagePath.lastIndexOf('/'))
+      : `${asset.userId}/${asset.sessionId ?? 'unassigned'}/${asset.id}`
+    const thumbnailPath = `${baseFolder}/thumb.webp`
+    const { error: uploadError } = await supabase.storage.from(BUCKET).upload(thumbnailPath, thumbnail.blob, {
+      contentType: 'image/webp',
+      upsert: true,
+    })
+    if (uploadError) return asset
+    const { data, error } = await db().from('veyr_chat_assets')
+      .update({
+        thumbnail_path: thumbnailPath,
+        width: asset.width ?? thumbnail.sourceWidth,
+        height: asset.height ?? thumbnail.sourceHeight,
+      })
+      .eq('id', asset.id)
+      .eq('user_id', asset.userId)
+      .select('*')
+      .single()
+    if (error || !data) return asset
+    const updated = mapAsset(data as Record<string, unknown>)
+    assetCache.set(updated.id, updated)
+    return updated
+  } catch (error) {
+    console.warn('补建生成图缩略图失败', error)
+    return asset
+  }
+}
+
+export const attachAssetsToMessage = async (userId: string, messageId: string, assetIds: string[]) => {
+  if (!supabase || assetIds.length === 0) return
+  const { error } = await db().from('veyr_chat_assets')
+    .update({ origin_message_id: messageId })
+    .eq('user_id', userId)
+    .in('id', [...new Set(assetIds)])
+    .is('origin_message_id', null)
+  if (error) throw error
+}

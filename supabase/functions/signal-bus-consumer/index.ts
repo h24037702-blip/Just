@@ -111,6 +111,19 @@ const getBaseMessage = (signal: SyzygySignalRow) => {
   )
 }
 
+
+const normalizeWebhookUrl = (raw: string | undefined): string | null => {
+  const value = raw?.trim() ?? ''
+  if (!value) return null
+  try {
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null
+    return parsed.toString()
+  } catch {
+    return null
+  }
+}
+
 const sendWechatMessage = async ({
   webhookUrl,
   text,
@@ -127,6 +140,7 @@ const sendWechatMessage = async ({
     headers: {
       'Content-Type': 'application/json',
     },
+    redirect: 'error',
     body: JSON.stringify({
       text,
       source: 'syzygy_signal_bus',
@@ -330,7 +344,8 @@ serve(async (req) => {
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')
   const serviceRoleKey = getSupabaseAdminKey()
-  const wechatWebhookUrl = Deno.env.get('CYBERBOSS_WECHAT_WEBHOOK_URL')
+  const wechatWebhookRaw = Deno.env.get('CYBERBOSS_WECHAT_WEBHOOK_URL')
+  const wechatWebhookUrl = normalizeWebhookUrl(wechatWebhookRaw)
 
   if (!supabaseUrl) {
     return jsonResponse({ error: 'Supabase URL env is missing' }, 500, origin)
@@ -372,7 +387,7 @@ serve(async (req) => {
     }
 
     if (!wechatWebhookUrl) {
-      console.warn('[signal-bus] pending signals skipped because webhook is not configured', {
+      console.warn('[signal-bus] pending signals skipped because webhook is missing or invalid', {
         userId,
         fetchedCount: pendingSignals.length,
       })

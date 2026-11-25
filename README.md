@@ -10,7 +10,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v5.3.0-pink?style=flat-square)](#)
 [![License](https://img.shields.io/badge/License-MIT-a3e635?style=flat-square)](./LICENSE)
-[![MCP Tools](https://img.shields.io/badge/MCP_Tools-101-2dd4bf?style=flat-square)](#-mcp-工具箱全部-101-个)
+[![MCP Tools](https://img.shields.io/badge/MCP_Tools-108-2dd4bf?style=flat-square)](#-mcp-工具箱全部-108-个)
 [![Edge Functions](https://img.shields.io/badge/Edge_Functions-19-8b5cf6?style=flat-square)](#-后端-edge-functions)
 [![PRs](https://img.shields.io/badge/PRs-1000+-ff69b4?style=flat-square)](#)
 [![PWA](https://img.shields.io/badge/PWA-可装进手机-f59e0b?style=flat-square)](#)
@@ -108,7 +108,7 @@
 
 | MCP 服务器 | 职责 | 工具数 |
 |:---|:---|:---:|
-| `hamster-mcp` | 时间轴 · 待办 · 备忘录 · 事件集 · 设备同步 · 健康步数 · 游记 | 29 |
+| `hamster-mcp` | 时间轴 · 待办 · 备忘录 · 事件集 · 设备同步 · 健康步数 · 游记 · 聊天档案 · Voss · 附件 · 生图 | 36 |
 | `hamster-knowledge-mcp` | 知识库 · 记忆档案 · Wiki · 囤粮处 | 17 |
 | `hamster-reading-mcp` | 阅读记录 · 书摘 · 章节 · 旁批共鸣 · 书籍问答 · 导读/总结 | 18 |
 | `hamster-lounge-mcp` | 仓鼠客厅 · 议事厅 · Syzygy 日记本 · 信箱 | 20 |
@@ -201,7 +201,7 @@ V4.1 起，两个 CLI 还各自收敛到一个持久的「正史会话」（dual
 
 ---
 
-### 🧰 MCP 工具箱（全部 101 个）
+### 🧰 MCP 工具箱（全部 108 个）
 
 > 每个 MCP 服务器都是一个独立的 Supabase Edge Function，走 JSON-RPC / MCP Streamable HTTP。
 > 鉴权优先使用 `x-hamster-mcp-key` 请求头（timing-safe 比对）或 Supabase Auth Header；`?key=` 仅为旧客户端迁移期兼容，避免新凭证进入 URL / Access Log。
@@ -230,7 +230,7 @@ npm test
 3. 能不能进已有的工厂 config，而不是再手写一个 `registerTool`？优先复用已有模式；本规则不要求为此重构现有工具。
 
 <details open>
-<summary><b>🐹 hamster-mcp</b> — 时间轴 · 待办 · 备忘录 · 事件集 · 健康步数 · 游记（29）</summary>
+<summary><b>🐹 hamster-mcp</b> — 时间轴 · 待办 · 备忘录 · 事件集 · 健康步数 · 游记 · 聊天档案 · Voss · 附件 · 生图（36）</summary>
 
 | 工具 | 作用 |
 |:---|:---|
@@ -263,6 +263,13 @@ npm test
 | `update_trip_stop` | 改攻略里的单个停留点：只传要改的字段，可选字段传 null 清除 |
 | `delete_trip_stop` | 物理删除单个攻略点（需 confirm=true 二次确认） |
 | `add_travel_comment` | 在串串的打卡点下留言 / 回复 |
+| `list_chat_sessions` | 列出聊天线程，用于定位历史对话 |
+| `read_chat_context` | 读取指定线程当前分支的上下文 |
+| `search_chat_archive` | 跨线程搜索聊天历史原话 |
+| `consult_voss` | 按需检索 Voss（橡父）的既有建议；当前用户明确说法优先 |
+| `leave_voss_question` | 既有建议不足时，把简短问题写入待问 Voss 区 |
+| `read_chat_asset_text` | 当前轮明确引用文本附件时，按需读取轻量文本片段 |
+| `generate_image` | 由当前聊天模型根据上下文写提示词，调用独立生图模型；可引用已有图片资产 |
 
 </details>
 
@@ -600,14 +607,14 @@ npm run db:types:check     # 检查 committed types 是否与生产 schema 一�
 
 本地需要一个 `.env.local`，至少提供 `VITE_SUPABASE_URL` 与 `VITE_SUPABASE_ANON_KEY`。
 
-Supabase CLI 固定为 `2.109.1`，类型源固定为项目 `crfhiumxzmaszkapanrb`。`src/supabase/database.types.ts` 是 generated 文件，禁止手改。数据库 migration 必须与本仓和 Expo App 的类型更新同批提交，并在 PR 中记录 migration / schema commit；生成和漂移检查均需通过环境变量提供 `SUPABASE_ACCESS_TOKEN`，脚本不会读取 macOS Keychain。
+Supabase CLI 固定为 `2.109.1`。`src/supabase/database.types.ts` 是 generated 文件；类型生成/漂移检查必须显式提供当前部署自己的 `SUPABASE_PROJECT_REF` 与 `SUPABASE_ACCESS_TOKEN`，脚本不会绑定任何原作者项目，也不会读取 macOS Keychain。数据库 migration 与类型更新应同批提交。 Pages 发布不再联网生成/比对数据库类型，避免新部署在 schema 尚未落库时被远端状态卡死；应用 `schema.sql`/migration 后，再显式运行 `npm run db:types:generate` 与 `npm run db:types:check`。
 
 加表守则（Supabase 2026-10-30 起 `public` 新表不再自动授予 Data API 权限）：`create table public.x` 与它的 `grant ... on table public.x to authenticated, service_role`（并 `revoke all ... from anon`）必须写在同一份 migration 里，`authenticated` 给到的动作与该表的 RLS 策略面一致；`tests/migration-grants.test.mjs` 会在 `npm test` 时检查迁移目录。
 
 **② 前端部署（GitHub Pages）**
 
 推送到 `main` 分支时，`deploy-pages.yml` 自动构建并发布到 GitHub Pages。
-生产环境 `base` 路径为 `/Hamster-Nest/`（见 `vite.config.ts`），构建所需的 `VITE_*` 变量从 GitHub Secrets 注入。
+生产环境 `base` 在 GitHub Actions 中按 `GITHUB_REPOSITORY` 自动推导为 `/<repo>/`；如需自定义路径可设置 `VITE_BASE_PATH`。构建所需的 `VITE_*` 变量从 GitHub Secrets 注入。
 
 **③ 后端部署（Supabase Edge Functions）**
 

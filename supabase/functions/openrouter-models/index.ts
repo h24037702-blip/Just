@@ -1,6 +1,8 @@
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
+import { getProviderApiRoot } from '../_shared/provider-protocol.ts'
+import { assertProviderCredentialBinding, resolveProviderApiKey } from '../_shared/provider-security.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -21,14 +23,15 @@ const resolveProvider = (value: ProviderConfig | null) => {
   if (!value) {
     return null
   }
-  const baseUrl = value.base_url?.trim() ?? ''
+  const rawBaseUrl = value.base_url?.trim() ?? ''
   const secretName = value.secret_name?.trim() ?? ''
+  let baseUrl = ''
+  try { baseUrl = assertProviderCredentialBinding(rawBaseUrl, secretName) } catch { return null }
   if (!baseUrl || !secretName) {
     return null
   }
-  const normalizedBase = baseUrl.replace(/\/+$/, '')
-  const modelsUrl = `${normalizedBase}/models`
-  const apiKey = Deno.env.get(secretName) ?? ''
+  const modelsUrl = `${getProviderApiRoot(baseUrl)}/models`
+  const apiKey = resolveProviderApiKey(secretName)
   return {
     name: value.name?.trim() || 'custom',
     modelsUrl,
@@ -97,10 +100,18 @@ serve(async (req) => {
   }
 
   let providerRow: ProviderConfig | null = null
+  let hasCanonicalProviders = false
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')
     if (supabaseUrl && userId) {
       const admin = createClient(supabaseUrl, getSupabaseAdminKey())
+      const { count, error: countError } = await admin
+        .from('llm_providers')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId)
+      if (countError) throw countError
+      hasCanonicalProviders = (count ?? 0) > 0
+
       let query = admin
         .from('llm_providers')
         .select('id,name,base_url,secret_name,active')
@@ -110,15 +121,38 @@ serve(async (req) => {
       } else {
         query = query.eq('active', true).order('priority', { ascending: true })
       }
-      const { data } = await query.limit(1).maybeSingle<ProviderConfig>()
+      const { data, error: providerError } = await query.limit(1).maybeSingle<ProviderConfig>()
+      if (providerError) throw providerError
       providerRow = data ?? null
     }
-  } catch {
-    providerRow = null
+  } catch (error) {
+    return new Response(JSON.stringify({ error: error instanceof Error ? error.message : 'Provider 配置读取失败' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+
+  if (providerId && !providerRow) {
+    return new Response(JSON.stringify({ error: 'Provider 不存在或不属于当前用户' }), {
+      status: 404,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+  if (!providerId && hasCanonicalProviders && !providerRow) {
+    return new Response(JSON.stringify({ error: '已配置 Provider，但当前没有 active Provider' }), {
+      status: 409,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
   }
 
   const customProvider = resolveProvider(providerRow)
-  const apiKey = customProvider?.apiKey || Deno.env.get('OPENROUTER_API_KEY')
+  if (providerRow && !customProvider) {
+    return new Response(JSON.stringify({ error: 'Provider base_url / secret_name 配置无效' }), {
+      status: 409,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+  const apiKey = customProvider?.apiKey || (!hasCanonicalProviders ? Deno.env.get('OPENROUTER_API_KEY') : null)
   if (!apiKey) {
     return new Response(JSON.stringify({ error: '服务未配置' }), {
       status: 500,
@@ -136,6 +170,7 @@ serve(async (req) => {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
+      redirect: 'error',
     })
 
     if (!upstream.ok) {

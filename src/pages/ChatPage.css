@@ -1322,3 +1322,99 @@
     border-radius: 14px;
   }
 }
+
+.chat-load-older {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 12px;
+}
+
+.chat-load-older__button {
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  opacity: 0.82;
+}
+
+.branch-edit-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(10, 11, 13, 0.56);
+  backdrop-filter: blur(8px);
+}
+
+.branch-edit-dialog {
+  width: min(560px, 100%);
+  max-height: min(78vh, 720px);
+  overflow: auto;
+  padding: 18px;
+  border-radius: 18px;
+}
+
+.branch-edit-dialog h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.branch-edit-dialog p {
+  margin: 0 0 14px;
+  font-size: 13px;
+  opacity: 0.72;
+  line-height: 1.55;
+}
+
+.branch-edit-dialog textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 150px;
+  resize: vertical;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  line-height: 1.55;
+}
+
+.branch-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.actions-menu button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.chat-asset-input { display: none; }
+.attachment-trigger {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(148, 163, 184, .32);
+  border-radius: 999px;
+  background: rgba(255,255,255,.28);
+  color: inherit;
+}
+.composer-asset-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin: .45rem 0; }
+.composer-asset-chip, .message-reference-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  max-width: 100%;
+  padding: .32rem .55rem;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, .07);
+  font-size: .78rem;
+}
+.composer-asset-chip--reference { background: rgba(91, 33, 182, .09); }
+.composer-asset-chip button { border: 0; background: transparent; color: inherit; font-size: 1rem; line-height: 1; }
+.message-reference-assets { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
