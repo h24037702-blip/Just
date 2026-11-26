@@ -78,7 +78,7 @@ const AuthPage = ({ user = null }: AuthPageProps) => {
         return
       }
 
-      setStatus('登录成功，正在进入小窝。')
+      setStatus('登录成功，正在进入 Veyr。')
       navigate('/')
     },
     [email, password, navigate],
@@ -104,7 +104,7 @@ const AuthPage = ({ user = null }: AuthPageProps) => {
           <span className="auth-logo-icon" />
         </div>
         <h1 className="ui-title">Welcome to Veyr Nest</h1>
-        <p className="subtitle">用自己的邮箱和密码解锁小窝</p>
+        <p className="subtitle">用自己的邮箱和密码进入 Veyr</p>
 
         <form className="auth-form" onSubmit={handleLogin}>
           <label className="field">
@@ -143,7 +143,7 @@ const AuthPage = ({ user = null }: AuthPageProps) => {
           </label>
 
           <button type="submit" className="primary" disabled={loggingIn}>
-            {loggingIn ? '正在开门...' : '进入小窝 ✨'}
+            {loggingIn ? '正在开门...' : '进入 Veyr ✨'}
           </button>
         </form>
 

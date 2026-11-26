@@ -238,6 +238,7 @@ export const enableModelForProvider = async (
   providerId: string,
   modelId: string,
   displayName: string,
+  metadata: { capabilities?: ModelCapabilities; contextLength?: number | null } = {},
 ) => {
   if (!supabase) throw new Error('Supabase client unavailable')
   const { error } = await supabase
@@ -248,6 +249,8 @@ export const enableModelForProvider = async (
       model_id: modelId,
       display_name: displayName,
       is_default: false,
+      capabilities: metadata.capabilities ?? { text: true },
+      context_length: metadata.contextLength ?? null,
     }, { onConflict: 'user_id,provider_id,model_id' })
   if (error) throw error
 }

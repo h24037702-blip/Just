@@ -1,0 +1,45 @@
+Veyr Chat V7.5 · 迁移候选
+日期：2026-11-25
+基线：Veyr Chat V7 / 底座 V6
+
+本轮只修复 Chat 迁移与连续性，不扩展其他 App 功能。
+
+已修复
+1. ChatGPT conversations.json 流式扫描跨 chunk 括号深度
+   - 修复嵌套对象的“{”恰好落在新数据块首字符时漏计 depth 的问题。
+   - 避免巨型导出 JSON 被提前截断并报格式异常。
+
+2. 中文/CJK 检索 SQL
+   - 在 search_path='' 下将 similarity 明确限定为 public.similarity。
+   - 避免 pg_trgm 函数解析失败。
+
+3. 长线程当前分支上下文
+   - 手机 UI 仍只分页加载最近 100 条，避免启动拉取整库。
+   - openrouter-chat 在未触发压缩时也从数据库 current branch path 重建完整运行时历史。
+   - UI 分页不再导致模型只看见最近一页。
+
+4. Chat 分支压缩缓存复用
+   - 缓存可复用当前 branch ancestor tip 的旧摘要。
+   - 只有 cached tip 与 compressed boundary 都属于当前 branch path 时才复用。
+   - sibling 分支摘要不会混入当前分支。
+
+5. 迁移中间态删除安全
+   - messages parent FK 在第一条 continuity migration 起即为 ON DELETE RESTRICT。
+   - 不再依赖后续 safe-delete migration 才从 CASCADE 改成 RESTRICT。
+   - 即使迁移中途失败，也不会留下“删父消息级联砍掉整个分支”的中间状态。
+
+验证
+- 可在当前 Node 环境直接运行的 Veyr Chat 回归：47 / 47 通过。
+- ChatGPT importer 的行为测试文件直接 import .ts；当前容器 Node 22.16 无 TS loader，因此该测试文件不能在这里直接执行。
+- 完整 npm ci 在当前容器网络下载阶段超时，所以这里没有伪造“npm build 已通过”的结论。
+- V7 原有说明中记录的“需在 Codespace 执行 npm ci / npm test / npm run build”仍然成立。
+
+部署顺序（重要）
+1. 先在仓库合并本包并执行 npm ci / npm test / npm run build。
+2. 再执行新增 Supabase migrations。
+3. 再部署 hamster-mcp / openrouter-chat 等 Supabase functions。
+4. 最后部署前端。
+
+原因：V7.5 前端会读取 sessions.current_message_id / root_message_id 并调用新的 Chat RPC；若先部署前端而数据库 migration 尚未落地，旧数据库无法满足这些字段/RPC。
+
+本包不包含 node_modules。

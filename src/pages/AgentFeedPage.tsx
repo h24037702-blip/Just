@@ -223,7 +223,7 @@ const AgentFeedPage = ({ user }: AgentFeedPageProps) => {
     <div className="feed-page">
       <header className="feed-page__header">
         <button type="button" className="feed-page__back" onClick={() => navigate('/')}>
-          ← 返回小窝
+          ← 返回首页
         </button>
         <div className="feed-page__title-wrap">
           <p className="feed-page__kicker">SYZYGY FEED</p>
@@ -325,9 +325,9 @@ const AgentFeedPage = ({ user }: AgentFeedPageProps) => {
       </section>
 
       <section className="feed-list" aria-label="当日记录">
-        {loading ? <p className="feed-tips">正在翻找小窝里的纸条…</p> : null}
+        {loading ? <p className="feed-tips">正在读取 Veyr 里的纸条…</p> : null}
         {!loading && items.length === 0 && !error ? (
-          <p className="feed-empty">小窝里还没有新纸条，等 Syzygy 给你写一张吧。</p>
+          <p className="feed-empty">Veyr 里还没有新纸条。</p>
         ) : null}
         {!loading && items.length > 0 && !selectedDate ? (
           <p className="feed-empty">点一个日期，看看那天的纸条。</p>

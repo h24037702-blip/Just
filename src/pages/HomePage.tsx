@@ -25,6 +25,7 @@ import {
   type DecorativeWidget,
   type HomeLayoutPageId,
   type HomePageLayoutState,
+  createDefaultHomePageLayouts,
 } from "../storage/homeLayout";
 import SyzygyFeedEntryCard from "../components/SyzygyFeedEntryCard";
 import "./HomePage.css";
@@ -55,18 +56,10 @@ type RenderedWidgetItem = {
   widget?: DecorativeWidget;
 };
 
-const DEFAULT_ICON_ORDER = [
-  "chat",
-  "checkin",
-  "memory",
-  "snacks",
-  "syzygy",
-  "rp",
-  "settings",
-  "export",
-];
-const DEFAULT_PAGE2_ICON_ORDER = ["forum", "letters", "memo", "timeline", "todo", "knowledge", "wiki", "novels", "council", "lounge", "hamster-wallet", "hamster-console"];
-const DEFAULT_PAGE3_ICON_ORDER = ["syzygy-feed", "archive", "events", "diary", "stash", "travel", "voss-advice"];
+const DEFAULT_PAGE_LAYOUTS = createDefaultHomePageLayouts();
+const DEFAULT_ICON_ORDER = DEFAULT_PAGE_LAYOUTS.page1.iconOrder;
+const DEFAULT_PAGE2_ICON_ORDER = DEFAULT_PAGE_LAYOUTS.page2.iconOrder;
+const DEFAULT_PAGE3_ICON_ORDER = DEFAULT_PAGE_LAYOUTS.page3.iconOrder;
 const PAGE_IDS: HomeLayoutPageId[] = ["page1", "page2", "page3"];
 const CORE_WIDGET_ID = "widget-checkin";
 const MAX_WIDGETS = 6;
@@ -81,32 +74,7 @@ const PAGE_LABELS: Record<HomeLayoutPageId, string> = {
   page2: "Page 2",
   page3: "Page 3",
 };
-const createDefaultPageLayouts = (): Record<HomeLayoutPageId, HomePageLayoutState> => ({
-  page1: {
-    iconOrder: DEFAULT_ICON_ORDER,
-    widgetOrder: [CORE_WIDGET_ID],
-    widgets: [],
-    checkinSize: "1x1",
-    showEmptySlots: false,
-    appIconConfigs: {},
-  },
-  page2: {
-    iconOrder: DEFAULT_PAGE2_ICON_ORDER,
-    widgetOrder: [],
-    widgets: [],
-    checkinSize: "1x1",
-    showEmptySlots: false,
-    appIconConfigs: {},
-  },
-  page3: {
-    iconOrder: DEFAULT_PAGE3_ICON_ORDER,
-    widgetOrder: [],
-    widgets: [],
-    checkinSize: "1x1",
-    showEmptySlots: false,
-    appIconConfigs: {},
-  },
-});
+const createDefaultPageLayouts = () => createDefaultHomePageLayouts();
 
 const imageCache = new Map<string, string>();
 
@@ -263,16 +231,15 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
   const appIcons = useMemo<AppIcon[]>(
     () => [
       { id: "chat", defaultEmoji: "💬", label: "聊天", action: onOpenChat },
+      { id: "library", defaultEmoji: "📚", label: "资料库", route: "/stash" },
+      { id: "memory", defaultEmoji: "🧠", label: "记忆", route: "/memory-vault" },
+      { id: "images", defaultEmoji: "🖼️", label: "图像", route: "/images" },
+      { id: "rp", defaultEmoji: "🎭", label: "RP", route: "/rp" },
+      { id: "today", defaultEmoji: "☀️", label: "今天", route: "/checkin" },
+      { id: "search", defaultEmoji: "🔎", label: "搜索", route: "/search" },
       { id: "checkin", defaultEmoji: "✅", label: "打卡", route: "/checkin" },
-      {
-        id: "memory",
-        defaultEmoji: "🧠",
-        label: "囤囤库",
-        route: "/memory-vault",
-      },
       { id: "snacks", defaultEmoji: "🍪", label: "零食罐罐", route: "/snacks" },
       { id: "syzygy", defaultEmoji: "📘", label: "观察日志", route: "/syzygy" },
-      { id: "rp", defaultEmoji: "🎭", label: "RP 房间", route: "/rp" },
       { id: "settings", defaultEmoji: "⚙️", label: "设置", route: "/settings" },
       { id: "export", defaultEmoji: "📦", label: "导出", route: "/export" },
       { id: "forum", defaultEmoji: "💭", label: "Forum", route: "/forum" },
@@ -285,8 +252,8 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
       { id: "novels", defaultEmoji: "📖", label: "小说", route: "/novels" },
       { id: "council", defaultEmoji: "🏛️", label: "议事厅", route: "/council" },
       { id: "lounge", defaultEmoji: "🛋️", label: "客厅", route: "/lounge" },
-      { id: "hamster-wallet", defaultEmoji: "💰", label: "钱包", route: "/wallet" },
-      { id: "hamster-console", defaultEmoji: "🎛️", label: "运行台", route: "/hamster-console" },
+      { id: "wallet", defaultEmoji: "💰", label: "钱包", route: "/wallet" },
+      { id: "console", defaultEmoji: "🎛️", label: "运行台", route: "/console" },
       { id: "syzygy-feed", defaultEmoji: "📮", label: "动态", route: "/feed" },
       { id: "archive", defaultEmoji: "🗂️", label: "系统档案", route: "/archive" },
       { id: "events", defaultEmoji: "🧵", label: "事件集", route: "/events" },
@@ -322,6 +289,10 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
 
   const activeLayout = pageLayouts[activePage];
   const iconOrder = activeLayout.iconOrder;
+  const availableAppIcons = useMemo(
+    () => appIcons.filter((icon) => !iconOrder.includes(icon.id)),
+    [appIcons, iconOrder],
+  );
   const widgetOrder = activeLayout.widgetOrder;
   const widgets = activeLayout.widgets;
   const checkinSize = activeLayout.checkinSize ?? "1x1";
@@ -874,6 +845,21 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
     setActivePage(page);
   };
 
+  const handleAddAppIcon = (iconId: string) => {
+    if (iconOrder.includes(iconId) || !iconMap.has(iconId)) return;
+    setIconOrder((current) => [...current, iconId]);
+    setEditingIconId(iconId);
+    setNotice(`${iconMap.get(iconId)?.label ?? '应用'}已加入${PAGE_LABELS[activePage]}`);
+  };
+
+  const handleRemoveAppIcon = (iconId: string) => {
+    if (!iconOrder.includes(iconId) || iconOrder.length <= 1) return;
+    const next = iconOrder.filter((item) => item !== iconId);
+    setIconOrder(next);
+    setEditingIconId(next[0] ?? 'chat');
+    setNotice(`${iconMap.get(iconId)?.label ?? '应用'}已从${PAGE_LABELS[activePage]}移除`);
+  };
+
   const canAddWidget = decoratedWidgetCount < MAX_WIDGETS;
   const showSettingsPanel = isSettingsPage
     ? isMobileViewport
@@ -893,7 +879,7 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
     }
     const id = `widget-text-${Date.now()}`;
     const text = window
-      .prompt("输入文本组件内容", "今天也要开心撸仓鼠！")
+      .prompt("输入文本组件内容", "今天也要留一点喜欢的东西。")
       ?.trim();
     if (!text) {
       return;
@@ -1423,6 +1409,37 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
                     恢复默认
                   </button>
                 </div>
+                <div className="background-controls">
+                  <button
+                    type="button"
+                    className="ghost home-remove-app"
+                    disabled={iconOrder.length <= 1 || !iconOrder.includes(editingIconId)}
+                    onClick={() => handleRemoveAppIcon(editingIconId)}
+                  >
+                    从本页移除
+                  </button>
+                </div>
+                <div className="home-app-library">
+                  <div className="home-app-library__head">
+                    <strong>应用库</strong>
+                    <span>{availableAppIcons.length} 个未放在本页</span>
+                  </div>
+                  {availableAppIcons.length ? (
+                    <div className="home-app-library__grid">
+                      {availableAppIcons.map((icon) => (
+                        <button
+                          type="button"
+                          className="home-app-library__item"
+                          key={icon.id}
+                          onClick={() => handleAddAppIcon(icon.id)}
+                        >
+                          <span>{icon.defaultEmoji}</span>
+                          <small>{icon.label}</small>
+                        </button>
+                      ))}
+                    </div>
+                  ) : <p className="home-app-library__empty">所有应用都已经在这一页。</p>}
+                </div>
                 <input
                   ref={appIconInputRef}
                   type="file"
@@ -1438,7 +1455,7 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
             <div className="home-page__content app-shell__content">
               <div className="home-layout">
                 {activePage === "page3" ? (
-                  <section className="home-feature-stage" aria-label="Syzygy Feed 入口">
+                  <section className="home-feature-stage" aria-label="Veyr 动态入口">
                     <SyzygyFeedEntryCard user={user} />
                   </section>
                 ) : null}

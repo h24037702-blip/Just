@@ -240,3 +240,21 @@
   .wiki-page { padding: 12px 10px 16px; }
   .wiki-filter-grid { grid-template-columns: 1fr; }
 }
+
+/* People/Wiki character cards. Machine-facing keys stay collapsed by default. */
+.wiki-person-mark { margin-left: 7px; padding: 2px 6px; border-radius: 999px; background: rgba(150, 120, 170, .12); color: #745d82; font-size: 10px; }
+.wiki-person-card { display: grid; gap: 14px; margin: 12px 0 18px; padding: 14px; border: 1px solid rgba(120, 90, 115, .14); border-radius: 16px; background: rgba(255, 250, 253, .72); }
+.wiki-person-card h3 { margin: 0 0 6px; color: #6d4e63; }
+.wiki-person-card p { white-space: pre-wrap; }
+.wiki-person-editor { display: grid; gap: 12px; padding: 12px; border: 1px solid rgba(120, 90, 115, .14); border-radius: 16px; background: rgba(255, 250, 253, .55); }
+.wiki-visual-profile { min-height: 150px; }
+.wiki-image-notes { min-height: 100px; }
+.wiki-visual-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.wiki-visual-slots > div { min-width: 0; display: grid; gap: 8px; padding: 10px; border-radius: 13px; background: rgba(255,255,255,.62); }
+.wiki-visual-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.wiki-visual-picker { display: grid; gap: 10px; max-height: 58vh; overflow: auto; padding: 12px; border: 1px solid rgba(120,90,115,.18); border-radius: 14px; background: rgba(255,255,255,.88); }
+.wiki-machine-fields { padding: 10px 12px; border: 1px dashed rgba(120, 90, 115, .22); border-radius: 12px; }
+.wiki-machine-fields summary { cursor: pointer; color: #755c6e; font-weight: 600; }
+.wiki-machine-fields[open] { display: grid; gap: 9px; }
+.wiki-machine-fields p { margin: 8px 0 0; }
+@media (max-width: 640px) { .wiki-visual-slots { grid-template-columns: 1fr; } .wiki-visual-picker { max-height: 64vh; } }

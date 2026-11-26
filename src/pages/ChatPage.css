@@ -1418,3 +1418,241 @@
 .composer-asset-chip--reference { background: rgba(91, 33, 182, .09); }
 .composer-asset-chip button { border: 0; background: transparent; color: inherit; font-size: 1rem; line-height: 1; }
 .message-reference-assets { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
+
+.context-inspector-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1450;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(8, 10, 14, 0.62);
+  backdrop-filter: blur(8px);
+}
+
+.context-inspector-dialog {
+  width: min(760px, 100%);
+  max-height: min(86vh, 900px);
+  overflow: auto;
+  padding: 18px;
+  border-radius: 18px;
+}
+
+.context-inspector-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.context-inspector-header h3 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+
+.context-inspector-header p,
+.context-inspector-status,
+.context-inspector-error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  opacity: 0.76;
+}
+
+.context-inspector-error {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(220, 38, 38, 0.12);
+  opacity: 1;
+}
+
+.context-inspector-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.context-inspector-grid > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(127, 127, 127, 0.10);
+}
+
+.context-inspector-grid span,
+.context-inspector-meta {
+  font-size: 12px;
+  opacity: 0.72;
+}
+
+.context-inspector-grid strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.context-inspector-notice {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(234, 179, 8, 0.13);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.context-inspector-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 10px 0 14px;
+}
+
+.context-inspector-messages {
+  display: grid;
+  gap: 8px;
+}
+
+.context-inspector-messages details {
+  overflow: hidden;
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  border-radius: 12px;
+  background: rgba(127, 127, 127, 0.06);
+}
+
+.context-inspector-messages summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.context-inspector-messages pre {
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-top: 1px solid rgba(128, 128, 128, 0.18);
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@media (max-width: 520px) {
+  .context-inspector-backdrop { padding: 8px; }
+  .context-inspector-dialog { max-height: 90vh; padding: 14px; }
+  .context-inspector-grid { grid-template-columns: 1fr; }
+}
+
+.message-context-excluded {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-top: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px dashed rgba(148, 163, 184, 0.48);
+  font-size: 11px;
+  opacity: 0.68;
+}
+
+.skill-library-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1450;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(8, 10, 14, 0.62);
+  backdrop-filter: blur(8px);
+}
+.skill-library-dialog {
+  width: min(680px, 100%);
+  max-height: min(86vh, 880px);
+  overflow: auto;
+  padding: 18px;
+  border-radius: 18px;
+}
+.skill-library-header { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
+.skill-library-header h3 { margin: 0 0 6px; }
+.skill-library-header p, .skill-library-status, .skill-library-error, .skill-library-empty { margin: 0; font-size: 13px; line-height: 1.55; opacity: .75; }
+.skill-library-error { margin-top: 10px; padding: 9px 11px; border-radius: 10px; background: rgba(220,38,38,.12); opacity: 1; }
+.skill-library-list { display: grid; gap: 8px; margin: 16px 0; }
+.skill-library-item { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 12px; background: rgba(127,127,127,.08); }
+.skill-library-item--enabled { outline: 1px solid rgba(59,130,246,.42); background: rgba(59,130,246,.10); }
+.skill-library-toggle { flex: 1; display: flex; gap: 9px; align-items: center; min-width: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.skill-library-toggle span:nth-child(2) { overflow-wrap: anywhere; }
+.skill-library-toggle small { margin-left: auto; opacity: .58; }
+.skill-library-editor { display: grid; gap: 9px; padding-top: 14px; border-top: 1px solid rgba(128,128,128,.2); }
+.skill-library-editor h4 { margin: 0; }
+.skill-library-editor input, .skill-library-editor textarea { box-sizing: border-box; width: 100%; border: 1px solid rgba(128,128,128,.28); border-radius: 12px; background: rgba(255,255,255,.06); color: inherit; padding: 10px 12px; font: inherit; }
+.skill-library-editor textarea { resize: vertical; line-height: 1.55; }
+.skill-library-editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 520px) { .skill-library-backdrop { padding: 8px; } .skill-library-dialog { max-height: 90vh; padding: 14px; } }
+
+.skill-library-editor-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.skill-library-editor-heading h4 { margin: 0; }
+.skill-library-file-input { display: none !important; }
+.skill-library-import-note { margin: 0; padding: 9px 11px; border-radius: 10px; background: rgba(59,130,246,.10); font-size: 12px; line-height: 1.5; opacity: .82; }
+@media (max-width: 520px) { .skill-library-editor-heading { align-items: stretch; flex-direction: column; } .skill-library-editor-heading .ghost { width: 100%; } }
+
+.context-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: -2px 0 14px;
+}
+
+.context-inspector-actions span {
+  font-size: 12px;
+  opacity: .7;
+}
+
+.skill-library-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Veyr: long-message editing stays usable on small screens. The textarea scrolls
+   internally while the action row remains reachable instead of falling below the viewport. */
+.branch-edit-dialog {
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+.branch-edit-dialog textarea {
+  max-height: min(48vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.branch-edit-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-top: 12px;
+  padding-bottom: 2px;
+  background: linear-gradient(180deg, rgba(20, 20, 24, 0), rgba(20, 20, 24, .92) 32%);
+}
+@media (max-width: 520px) {
+  .branch-edit-backdrop {
+    align-items: end;
+    padding: 8px;
+  }
+  .branch-edit-dialog {
+    width: 100%;
+    max-height: 92dvh;
+    padding: 14px;
+  }
+  .branch-edit-dialog textarea {
+    min-height: 180px;
+    max-height: 52dvh;
+    resize: none;
+  }
+}

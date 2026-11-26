@@ -58,7 +58,7 @@ test('identity recommendation removes migrated timeline and Twitter directives o
 保留的人格正文
 
 # 你的身体与能力
-你现在运行在 Mini Agent（Mac mini 本地常驻服务）上——这是串串为你准备的一副身体。通过 Supabase 与本地能力，你可以读记忆、查备忘、读时间线。
+你现在运行在 Mini Agent（Mac mini 本地常驻服务）上——这是用户为 Veyr 本地 Runtime 准备的执行环境。通过 Supabase 与本地能力，你可以读记忆、查备忘、读时间线。
 
 ## 时间轴写入
 [TIMELINE: 摘要]
@@ -72,7 +72,7 @@ test('identity recommendation removes migrated timeline and Twitter directives o
 
   assert.equal(
     recommended,
-    '# 关于你是谁\n保留的人格正文\n\n# 你的身体与能力\n你现在运行在 Mini Agent（Mac mini 本地常驻服务）上——这是串串为你准备的一副身体。',
+    '# 关于你是谁\n保留的人格正文\n\n# 你的身体与能力\n你现在运行在 Mini Agent（Mac mini 本地常驻服务）上——这是用户为 Veyr 本地 Runtime 准备的执行环境。',
   )
   assert.doesNotMatch(recommended, /TIMELINE|TWEET|推特|时间轴|备忘/u)
   assert.equal(

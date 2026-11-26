@@ -1116,6 +1116,13 @@ CREATE TABLE IF NOT EXISTS public.wiki_entries (
   category text DEFAULT '未分类'::text NOT NULL,
   tags text[] DEFAULT '{}'::text[],
   status text DEFAULT 'draft'::text NOT NULL,
+  entry_type text DEFAULT 'note'::text NOT NULL,
+  aliases text[] DEFAULT '{}'::text[] NOT NULL,
+  machine_keys text[] DEFAULT '{}'::text[] NOT NULL,
+  primary_asset_id uuid,
+  secondary_asset_id uuid,
+  visual_profile text DEFAULT ''::text NOT NULL,
+  image_prompt_notes text DEFAULT ''::text NOT NULL,
   created_at timestamp with time zone DEFAULT now(),
   updated_at timestamp with time zone DEFAULT now()
 );
@@ -1125,6 +1132,13 @@ CREATE TABLE IF NOT EXISTS public.wiki_entries (
 --     注意：无默认值的 NOT NULL 列在补列时不加 NOT NULL（老表已有数据时无法回填）。
 -- ============================================================================
 
+ALTER TABLE public.wiki_entries ADD COLUMN IF NOT EXISTS entry_type text DEFAULT 'note'::text NOT NULL;
+ALTER TABLE public.wiki_entries ADD COLUMN IF NOT EXISTS aliases text[] DEFAULT '{}'::text[] NOT NULL;
+ALTER TABLE public.wiki_entries ADD COLUMN IF NOT EXISTS machine_keys text[] DEFAULT '{}'::text[] NOT NULL;
+ALTER TABLE public.wiki_entries ADD COLUMN IF NOT EXISTS primary_asset_id uuid;
+ALTER TABLE public.wiki_entries ADD COLUMN IF NOT EXISTS secondary_asset_id uuid;
+ALTER TABLE public.wiki_entries ADD COLUMN IF NOT EXISTS visual_profile text DEFAULT ''::text NOT NULL;
+ALTER TABLE public.wiki_entries ADD COLUMN IF NOT EXISTS image_prompt_notes text DEFAULT ''::text NOT NULL;
 ALTER TABLE public.agent_council ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid() NOT NULL;
 ALTER TABLE public.agent_council ADD COLUMN IF NOT EXISTS speaker text;
 ALTER TABLE public.agent_council ADD COLUMN IF NOT EXISTS topic text;
@@ -12543,3 +12557,984 @@ REVOKE ALL ON FUNCTION public.spend_coins(numeric, text, uuid) FROM PUBLIC, anon
 GRANT EXECUTE ON FUNCTION public.complete_quest(uuid, text, uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.exchange_points_to_coins(integer, uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.spend_coins(numeric, text, uuid) TO authenticated, service_role;
+
+-- Veyr embedding worker control release tail (2026-11-26).
+-- Canonical definitions live in migrations/20261126073000_veyr_embedding_worker_control.sql.
+-- Resumable embedding job controls. Source data remains canonical; vector sidecars
+-- can be rebuilt under a new profile without touching memory/library rows.
+
+create or replace function public.veyr_enqueue_embedding_job(
+  p_profile_id uuid,
+  p_source_type text,
+  p_source_id uuid default null,
+  p_mode text default 'missing'
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  v_source_type text := lower(btrim(coalesce(p_source_type, '')));
+  v_mode text := lower(btrim(coalesce(p_mode, 'missing')));
+  v_total bigint := 0;
+  existing_job uuid;
+  new_job uuid;
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if not exists (
+    select 1 from public.veyr_embedding_profiles p
+    where p.user_id = owner_id and p.id = p_profile_id
+  ) then
+    raise exception 'Embedding profile not found' using errcode = 'P0002';
+  end if;
+  if v_mode not in ('missing', 'rebuild') then
+    raise exception 'Embedding mode must be missing or rebuild' using errcode = '22023';
+  end if;
+  if v_source_type not in ('memory', 'memory_all', 'library_file', 'library_all', 'profile_rebuild') then
+    raise exception 'Unsupported embedding source type' using errcode = '22023';
+  end if;
+
+  if v_source_type = 'library_file' then
+    if p_source_id is null or not exists (
+      select 1 from public.veyr_library_files f where f.user_id = owner_id and f.id = p_source_id
+    ) then
+      raise exception 'Library file not found' using errcode = 'P0002';
+    end if;
+    select count(*) into v_total from public.veyr_library_chunks c
+    where c.user_id = owner_id and c.file_id = p_source_id;
+  elsif v_source_type = 'library_all' then
+    select count(*) into v_total from public.veyr_library_chunks c where c.user_id = owner_id;
+  elsif v_source_type = 'memory' then
+    if p_source_id is null or not exists (
+      select 1 from public.memory_entries m
+      where m.user_id = owner_id and m.id = p_source_id and m.status = 'confirmed' and not m.is_deleted
+    ) then
+      raise exception 'Memory entry not found' using errcode = 'P0002';
+    end if;
+    v_total := 1;
+  elsif v_source_type = 'memory_all' then
+    select count(*) into v_total from public.memory_entries m
+    where m.user_id = owner_id and m.status = 'confirmed' and not m.is_deleted;
+  else
+    select
+      (select count(*) from public.veyr_library_chunks c where c.user_id = owner_id)
+      +
+      (select count(*) from public.memory_entries m where m.user_id = owner_id and m.status = 'confirmed' and not m.is_deleted)
+    into v_total;
+  end if;
+
+  select j.id into existing_job
+  from public.veyr_embedding_jobs j
+  where j.user_id = owner_id
+    and j.profile_id = p_profile_id
+    and j.source_type = v_source_type
+    and j.source_id is not distinct from p_source_id
+    and j.status = any(array['queued'::text, 'running'::text, 'paused'::text])
+    and coalesce(j.metadata->>'mode', 'missing') = v_mode
+  order by j.created_at desc
+  limit 1;
+  if existing_job is not null then return existing_job; end if;
+
+  insert into public.veyr_embedding_jobs (
+    user_id, profile_id, source_type, source_id, status,
+    total_items, completed_items, failed_items, cursor, metadata
+  ) values (
+    owner_id, p_profile_id, v_source_type, p_source_id, 'queued',
+    greatest(v_total, 0)::integer, 0, 0,
+    case when v_source_type = 'profile_rebuild'
+      then jsonb_build_object('phase', 'library', 'last_id', null)
+      else jsonb_build_object('last_id', null)
+    end,
+    jsonb_build_object('mode', v_mode)
+  ) returning id into new_job;
+  return new_job;
+end
+$function$;
+
+revoke all on function public.veyr_enqueue_embedding_job(uuid, text, uuid, text) from public, anon;
+grant execute on function public.veyr_enqueue_embedding_job(uuid, text, uuid, text) to authenticated, service_role;
+
+create or replace function public.veyr_set_active_embedding_profile(p_profile_id uuid)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  missing_library bigint;
+  missing_memory bigint;
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if not exists (
+    select 1 from public.veyr_embedding_profiles p
+    where p.user_id = owner_id and p.id = p_profile_id
+  ) then
+    raise exception 'Embedding profile not found' using errcode = 'P0002';
+  end if;
+
+  select count(*) into missing_library
+  from public.veyr_library_chunks c
+  left join public.veyr_library_chunk_embeddings e
+    on e.user_id = c.user_id and e.chunk_id = c.id and e.profile_id = p_profile_id
+  where c.user_id = owner_id
+    and (e.id is null or e.content_hash is distinct from c.content_hash);
+
+  select count(*) into missing_memory
+  from public.memory_entries m
+  left join public.veyr_memory_embeddings e
+    on e.user_id = m.user_id and e.memory_id = m.id and e.profile_id = p_profile_id
+  where m.user_id = owner_id
+    and m.status = 'confirmed'
+    and not m.is_deleted
+    and (e.id is null or e.content_hash is distinct from encode(extensions.digest(m.content, 'sha256'), 'hex'));
+
+  if missing_library + missing_memory > 0 then
+    raise exception 'Embedding profile is incomplete (% library, % memory items missing/stale)', missing_library, missing_memory
+      using errcode = '55000';
+  end if;
+
+  update public.veyr_embedding_profiles p
+  set active = false
+  where p.user_id = owner_id and p.active;
+
+  update public.veyr_embedding_profiles p
+  set active = true, status = 'ready'
+  where p.user_id = owner_id and p.id = p_profile_id;
+end
+$function$;
+
+revoke all on function public.veyr_set_active_embedding_profile(uuid) from public, anon;
+grant execute on function public.veyr_set_active_embedding_profile(uuid) to authenticated, service_role;
+
+-- BEGIN 20261126073000 embedding job action extension
+
+create or replace function public.veyr_set_embedding_job_status(
+  p_job_id uuid,
+  p_action text
+)
+returns text
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  v_action text := lower(btrim(coalesce(p_action, '')));
+  current_status text;
+  next_status text;
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+
+  select j.status into current_status
+  from public.veyr_embedding_jobs j
+  where j.id = p_job_id and j.user_id = owner_id
+  for update;
+
+  if current_status is null then
+    raise exception 'Embedding job not found' using errcode = 'P0002';
+  end if;
+
+  if v_action = 'pause' then
+    if current_status not in ('queued', 'running') then
+      raise exception 'Only queued/running jobs can be paused' using errcode = '55000';
+    end if;
+    next_status := 'paused';
+  elsif v_action in ('resume', 'retry') then
+    if current_status not in ('paused', 'failed') then
+      raise exception 'Only paused/failed jobs can be resumed' using errcode = '55000';
+    end if;
+    next_status := 'queued';
+  elsif v_action = 'cancel' then
+    if current_status in ('completed', 'cancelled') then return current_status; end if;
+    next_status := 'cancelled';
+  else
+    raise exception 'Unsupported embedding job action' using errcode = '22023';
+  end if;
+
+  update public.veyr_embedding_jobs
+  set status = next_status,
+      last_error = case when next_status = 'queued' then null else last_error end,
+      retry_count = case when v_action = 'retry' then retry_count + 1 else retry_count end,
+      finished_at = case when next_status = 'cancelled' then now() else null end
+  where id = p_job_id and user_id = owner_id;
+
+  return next_status;
+end
+$function$;
+
+revoke all on function public.veyr_set_embedding_job_status(uuid, text) from public, anon;
+grant execute on function public.veyr_set_embedding_job_status(uuid, text) to authenticated, service_role;
+
+-- END 20261126073000 embedding job action extension
+
+create or replace function public.veyr_library_file_index_status(p_profile_id uuid)
+returns table (
+  file_id uuid,
+  total_items bigint,
+  indexed_items bigint,
+  stale_items bigint,
+  missing_items bigint
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $function$
+  select
+    c.file_id,
+    count(*)::bigint as total_items,
+    count(*) filter (where e.content_hash = c.content_hash)::bigint as indexed_items,
+    count(*) filter (where e.id is not null and e.content_hash is distinct from c.content_hash)::bigint as stale_items,
+    count(*) filter (where e.id is null)::bigint as missing_items
+  from public.veyr_library_chunks c
+  left join public.veyr_library_chunk_embeddings e
+    on e.user_id = c.user_id
+   and e.chunk_id = c.id
+   and e.profile_id = p_profile_id
+  where c.user_id = auth.uid()
+    and exists (
+      select 1 from public.veyr_embedding_profiles p
+      where p.id = p_profile_id and p.user_id = auth.uid()
+    )
+  group by c.file_id
+$function$;
+
+revoke all on function public.veyr_library_file_index_status(uuid) from public, anon;
+grant execute on function public.veyr_library_file_index_status(uuid) to authenticated, service_role;
+
+-- BEGIN 20261126080000_veyr_hybrid_retrieval.sql
+-- Canonical definitions live in migrations/20261126080000_veyr_hybrid_retrieval.sql.
+-- Hybrid Library retrieval: full-text + literal substring/trigram + semantic vectors.
+-- Vector search is optional; callers can pass NULL and the function degrades to text retrieval.
+
+create extension if not exists pg_trgm with schema public;
+
+
+create index if not exists idx_veyr_library_chunks_content_trgm
+  on public.veyr_library_chunks using gin (content public.gin_trgm_ops);
+create index if not exists idx_veyr_library_chunks_heading_trgm
+  on public.veyr_library_chunks using gin ((coalesce(heading, '')) public.gin_trgm_ops);
+
+create or replace function public.veyr_library_search_hybrid(
+  p_query text,
+  p_query_embedding extensions.vector default null,
+  p_profile_id uuid default null,
+  p_file_id uuid default null,
+  p_limit integer default 12,
+  p_user_id uuid default null
+)
+returns table (
+  chunk_id uuid,
+  file_id uuid,
+  file_name text,
+  chunk_index integer,
+  content text,
+  heading text,
+  chapter text,
+  page_start integer,
+  page_end integer,
+  source_locator jsonb,
+  lexical_rank integer,
+  vector_rank integer,
+  lexical_score double precision,
+  vector_score double precision,
+  hybrid_score double precision,
+  retrieval_mode text
+)
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid;
+  query_text text := btrim(coalesce(p_query, ''));
+  q tsquery;
+  lim integer := least(greatest(coalesce(p_limit, 12), 1), 50);
+  candidate_lim integer;
+  resolved_profile_id uuid;
+begin
+  owner_id := case when auth.role() = 'service_role' then p_user_id else auth.uid() end;
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if query_text = '' then return; end if;
+
+  q := websearch_to_tsquery('simple', query_text);
+  candidate_lim := least(lim * 6, 240);
+  resolved_profile_id := coalesce(
+    p_profile_id,
+    (select p.id from public.veyr_embedding_profiles p where p.user_id = owner_id and p.active limit 1)
+  );
+  if resolved_profile_id is not null and not exists (
+    select 1 from public.veyr_embedding_profiles p
+    where p.user_id = owner_id and p.id = resolved_profile_id
+  ) then
+    raise exception 'Embedding profile not found' using errcode = 'P0002';
+  end if;
+
+  return query
+  with lexical_raw as (
+    select
+      c.id,
+      greatest(
+        ts_rank_cd(c.search_tsv, q)::double precision,
+        case when strpos(lower(c.content), lower(query_text)) > 0 then 1.0 else 0.0 end,
+        case when strpos(lower(coalesce(c.heading, '')), lower(query_text)) > 0 then 1.25 else 0.0 end,
+        case when strpos(lower(coalesce(c.chapter, '')), lower(query_text)) > 0 then 1.2 else 0.0 end,
+        public.similarity(c.content, query_text)::double precision * 0.45,
+        public.similarity(coalesce(c.heading, ''), query_text)::double precision * 0.55
+      ) as score
+    from public.veyr_library_chunks c
+    where c.user_id = owner_id
+      and (p_file_id is null or c.file_id = p_file_id)
+      and (
+        c.search_tsv @@ q
+        or c.content ilike '%' || query_text || '%'
+        or coalesce(c.heading, '') ilike '%' || query_text || '%'
+        or coalesce(c.chapter, '') ilike '%' || query_text || '%'
+        or c.content operator(public.%) query_text
+        or coalesce(c.heading, '') operator(public.%) query_text
+      )
+    order by score desc, c.chunk_index asc
+    limit candidate_lim
+  ),
+  lexical as (
+    select id, score,
+      row_number() over (order by score desc, id)::integer as rank_no
+    from lexical_raw
+  ),
+  vector_raw as (
+    select
+      c.id,
+      greatest(0.0, 1.0 - (e.embedding <=> p_query_embedding))::double precision as score
+    from public.veyr_library_chunk_embeddings e
+    join public.veyr_library_chunks c
+      on c.user_id = e.user_id and c.id = e.chunk_id
+    where p_query_embedding is not null
+      and resolved_profile_id is not null
+      and e.user_id = owner_id
+      and e.profile_id = resolved_profile_id
+      and e.content_hash = c.content_hash
+      and (p_file_id is null or c.file_id = p_file_id)
+    order by e.embedding <=> p_query_embedding
+    limit candidate_lim
+  ),
+  vector_ranked as (
+    select id, score,
+      row_number() over (order by score desc, id)::integer as rank_no
+    from vector_raw
+  ),
+  candidate_ids as (
+    select id from lexical
+    union
+    select id from vector_ranked
+  ),
+  scored as (
+    select
+      ids.id,
+      l.rank_no as lexical_rank,
+      v.rank_no as vector_rank,
+      coalesce(l.score, 0.0) as lexical_score,
+      coalesce(v.score, 0.0) as vector_score,
+      (
+        case when l.rank_no is null then 0.0 else 0.45 / (60.0 + l.rank_no) end
+        + case when v.rank_no is null then 0.0 else 0.55 / (60.0 + v.rank_no) end
+      )::double precision as hybrid_score,
+      case
+        when l.rank_no is not null and v.rank_no is not null then 'hybrid'
+        when v.rank_no is not null then 'vector'
+        else 'text'
+      end as retrieval_mode
+    from candidate_ids ids
+    left join lexical l on l.id = ids.id
+    left join vector_ranked v on v.id = ids.id
+  )
+  select
+    c.id,
+    c.file_id,
+    f.file_name,
+    c.chunk_index,
+    c.content,
+    c.heading,
+    c.chapter,
+    c.page_start,
+    c.page_end,
+    c.source_locator,
+    s.lexical_rank,
+    s.vector_rank,
+    s.lexical_score,
+    s.vector_score,
+    s.hybrid_score,
+    s.retrieval_mode
+  from scored s
+  join public.veyr_library_chunks c on c.id = s.id and c.user_id = owner_id
+  join public.veyr_library_files f on f.id = c.file_id and f.user_id = owner_id
+  order by s.hybrid_score desc, greatest(s.lexical_score, s.vector_score) desc, c.chunk_index asc
+  limit lim;
+end
+$function$;
+
+revoke all on function public.veyr_library_search_hybrid(text, extensions.vector, uuid, uuid, integer, uuid) from public, anon;
+grant execute on function public.veyr_library_search_hybrid(text, extensions.vector, uuid, uuid, integer, uuid) to authenticated, service_role;
+
+create or replace function public.veyr_library_chunk_neighbors(
+  p_chunk_id uuid,
+  p_before integer default 1,
+  p_after integer default 1,
+  p_user_id uuid default null
+)
+returns table (
+  chunk_id uuid,
+  file_id uuid,
+  file_name text,
+  chunk_index integer,
+  content text,
+  heading text,
+  chapter text,
+  page_start integer,
+  page_end integer,
+  source_locator jsonb,
+  is_anchor boolean
+)
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid;
+  before_count integer := least(greatest(coalesce(p_before, 1), 0), 8);
+  after_count integer := least(greatest(coalesce(p_after, 1), 0), 8);
+begin
+  owner_id := case when auth.role() = 'service_role' then p_user_id else auth.uid() end;
+  if owner_id is null then raise exception 'Sign in required' using errcode = '42501'; end if;
+
+  return query
+  with anchor as (
+    select c.file_id, c.chunk_index
+    from public.veyr_library_chunks c
+    where c.user_id = owner_id and c.id = p_chunk_id
+  )
+  select
+    c.id,
+    c.file_id,
+    f.file_name,
+    c.chunk_index,
+    c.content,
+    c.heading,
+    c.chapter,
+    c.page_start,
+    c.page_end,
+    c.source_locator,
+    c.id = p_chunk_id
+  from anchor a
+  join public.veyr_library_chunks c
+    on c.user_id = owner_id
+   and c.file_id = a.file_id
+   and c.chunk_index between greatest(a.chunk_index - before_count, 0) and a.chunk_index + after_count
+  join public.veyr_library_files f on f.user_id = owner_id and f.id = c.file_id
+  order by c.chunk_index asc;
+end
+$function$;
+
+revoke all on function public.veyr_library_chunk_neighbors(uuid, integer, integer, uuid) from public, anon;
+grant execute on function public.veyr_library_chunk_neighbors(uuid, integer, integer, uuid) to authenticated, service_role;
+-- END 20261126080000_veyr_hybrid_retrieval.sql
+
+-- Veyr manual message context exclusion (20261126090000)
+create or replace function public.veyr_set_message_context_excluded(
+  p_message_id uuid,
+  p_excluded boolean
+)
+returns table (id uuid, meta jsonb)
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+begin
+  return query
+  update public.messages m
+  set meta = case
+    when p_excluded then coalesce(m.meta, '{}'::jsonb) || jsonb_build_object('contextExcluded', true)
+    else coalesce(m.meta, '{}'::jsonb) - 'contextExcluded' - 'context_excluded'
+  end
+  where m.id = p_message_id
+    and m.user_id = auth.uid()
+  returning m.id, m.meta;
+
+  if not found then
+    raise exception 'message not found or not owned by caller';
+  end if;
+end
+$function$;
+revoke all on function public.veyr_set_message_context_excluded(uuid, boolean) from public, anon;
+grant execute on function public.veyr_set_message_context_excluded(uuid, boolean) to authenticated, service_role;
+
+-- Veyr Skill Library session bindings (20261126091000)
+alter table public.sessions add column if not exists skill_prompt_names text[] not null default '{}'::text[];
+alter table public.sessions drop constraint if exists sessions_skill_prompt_names_check;
+alter table public.sessions add constraint sessions_skill_prompt_names_check check (
+  cardinality(skill_prompt_names) = 0
+  or array_to_string(skill_prompt_names, ',') ~ '^skill_[a-z0-9_]+(,skill_[a-z0-9_]+)*$'
+);
+create or replace function public.veyr_set_session_skills(p_session_id uuid, p_skill_names text[])
+returns text[] language plpgsql security invoker set search_path = '' as $function$
+declare
+  v_owner uuid := auth.uid();
+  v_names text[] := array(select distinct lower(btrim(value)) from unnest(coalesce(p_skill_names, '{}'::text[])) as value where btrim(value) <> '' order by 1);
+  v_invalid text;
+begin
+  if v_owner is null then raise exception 'Authentication required'; end if;
+  select name into v_invalid from unnest(v_names) as name where name !~ '^skill_[a-z0-9_]+$' limit 1;
+  if v_invalid is not null then raise exception 'Invalid Skill name: %', v_invalid; end if;
+  select name into v_invalid from unnest(v_names) as name where not exists (
+    select 1 from public.prompt_templates p where p.user_id=v_owner and p.name=name and p.category='scenario' and p.active
+  ) limit 1;
+  if v_invalid is not null then raise exception 'Active Skill Prompt not found: %', v_invalid; end if;
+  update public.sessions set skill_prompt_names=v_names, updated_at=now() where id=p_session_id and user_id=v_owner;
+  if not found then raise exception 'Session not found'; end if;
+  return v_names;
+end $function$;
+revoke all on function public.veyr_set_session_skills(uuid, text[]) from public, anon;
+grant execute on function public.veyr_set_session_skills(uuid, text[]) to authenticated, service_role;
+
+-- BEGIN 20261126092000_veyr_web_search.sql
+-- Veyr Web Search settings: a thin adapter selection layer, not a second Provider registry.
+-- Secrets and upstream base URLs remain fixed in Edge runtime code.
+
+create table if not exists public.veyr_web_search_settings (
+  user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  enabled boolean not null default false,
+  provider text not null default 'brave' check (provider in ('brave', 'tavily')),
+  max_results integer not null default 5 check (max_results between 1 and 10),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.veyr_web_search_settings enable row level security;
+
+drop policy if exists "veyr_web_search_settings_select_own" on public.veyr_web_search_settings;
+create policy "veyr_web_search_settings_select_own"
+on public.veyr_web_search_settings for select to authenticated
+using (user_id = auth.uid());
+
+drop policy if exists "veyr_web_search_settings_insert_own" on public.veyr_web_search_settings;
+create policy "veyr_web_search_settings_insert_own"
+on public.veyr_web_search_settings for insert to authenticated
+with check (user_id = auth.uid());
+
+drop policy if exists "veyr_web_search_settings_update_own" on public.veyr_web_search_settings;
+create policy "veyr_web_search_settings_update_own"
+on public.veyr_web_search_settings for update to authenticated
+using (user_id = auth.uid())
+with check (user_id = auth.uid());
+
+drop policy if exists "veyr_web_search_settings_delete_own" on public.veyr_web_search_settings;
+create policy "veyr_web_search_settings_delete_own"
+on public.veyr_web_search_settings for delete to authenticated
+using (user_id = auth.uid());
+
+grant select, insert, update, delete on table public.veyr_web_search_settings to authenticated;
+grant all on table public.veyr_web_search_settings to service_role;
+-- END 20261126092000_veyr_web_search.sql
+
+-- BEGIN 20261126103000_veyr_parser_upgrade_reset.sql
+create or replace function public.veyr_reset_library_parse_for_version(
+  p_job_id uuid,
+  p_expected_updated_at timestamptz,
+  p_parser_version text
+)
+returns table(updated_at timestamptz)
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  target public.veyr_parse_jobs%rowtype;
+  next_updated_at timestamptz;
+begin
+  if owner_id is null then raise exception 'Authentication required'; end if;
+  if nullif(btrim(p_parser_version), '') is null then raise exception 'Parser version is required'; end if;
+  select * into target from public.veyr_parse_jobs j
+  where j.id = p_job_id and j.user_id = owner_id for update;
+  if not found then return; end if;
+  if target.updated_at is distinct from p_expected_updated_at then return; end if;
+  delete from public.veyr_library_chunks c where c.user_id = owner_id and c.file_id = target.file_id;
+  update public.veyr_parse_jobs j
+  set status='queued', parser_version=p_parser_version, total_units=0, completed_units=0,
+      failed_units=0, cursor='{}'::jsonb,
+      metadata=coalesce(j.metadata,'{}'::jsonb)||jsonb_build_object('parser_upgraded_from',target.parser_version,'parser_upgraded_at',now()),
+      started_at=null, finished_at=null, last_error=null
+  where j.id=target.id and j.user_id=owner_id
+  returning j.updated_at into next_updated_at;
+  update public.veyr_library_files f set parse_status='pending', parser_version=p_parser_version
+  where f.id=target.file_id and f.user_id=owner_id;
+  return query select next_updated_at;
+end
+$function$;
+revoke all on function public.veyr_reset_library_parse_for_version(uuid, timestamptz, text) from public, anon;
+grant execute on function public.veyr_reset_library_parse_for_version(uuid, timestamptz, text) to authenticated;
+-- END 20261126103000_veyr_parser_upgrade_reset.sql
+
+-- Veyr release tail: 20261126110000_veyr_library_lifecycle.sql
+-- Veyr Library lifecycle: durable promotion from chat attachments, per-file
+-- vector cleanup and owner-scoped file deletion. Chat Assets and Library Files
+-- remain separate lifecycles; the source id is only provenance.
+
+alter table public.veyr_library_files
+  add column if not exists source_chat_asset_id uuid;
+
+-- Source links are provenance only. Deleting the source Stash item or Chat Asset
+-- must not delete the independent Library copy. Single-column FKs can SET NULL
+-- without touching the Library row's user_id; a trigger below enforces same-owner links.
+alter table public.veyr_library_files
+  drop constraint if exists veyr_library_files_stash_fkey;
+alter table public.veyr_library_files
+  add constraint veyr_library_files_stash_fkey
+  foreign key (stash_item_id) references public.stash_items(id) on delete set null;
+
+alter table public.veyr_library_files
+  drop constraint if exists veyr_library_files_source_chat_asset_fkey;
+alter table public.veyr_library_files
+  add constraint veyr_library_files_source_chat_asset_fkey
+  foreign key (source_chat_asset_id) references public.veyr_chat_assets(id) on delete set null;
+
+create or replace function public.veyr_validate_library_provenance()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+begin
+  if new.stash_item_id is not null and not exists (
+    select 1 from public.stash_items s
+    where s.id = new.stash_item_id and s.user_id = new.user_id
+  ) then
+    raise exception 'Stash source must belong to the Library owner' using errcode = '42501';
+  end if;
+  if new.source_chat_asset_id is not null and not exists (
+    select 1 from public.veyr_chat_assets a
+    where a.id = new.source_chat_asset_id and a.user_id = new.user_id
+  ) then
+    raise exception 'Chat Asset source must belong to the Library owner' using errcode = '42501';
+  end if;
+  return new;
+end
+$function$;
+
+drop trigger if exists trg_veyr_library_files_validate_provenance on public.veyr_library_files;
+create trigger trg_veyr_library_files_validate_provenance
+  before insert or update of user_id, stash_item_id, source_chat_asset_id
+  on public.veyr_library_files
+  for each row execute function public.veyr_validate_library_provenance();
+
+revoke all on function public.veyr_validate_library_provenance() from public, anon;
+grant execute on function public.veyr_validate_library_provenance() to authenticated, service_role;
+
+create unique index if not exists uq_veyr_library_files_source_chat_asset
+  on public.veyr_library_files(user_id, source_chat_asset_id)
+  where source_chat_asset_id is not null;
+
+create index if not exists idx_veyr_library_files_source_chat_asset
+  on public.veyr_library_files(user_id, source_chat_asset_id)
+  where source_chat_asset_id is not null;
+
+create or replace function public.veyr_delete_library_file_vectors(
+  p_file_id uuid,
+  p_profile_id uuid
+)
+returns bigint
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  v_owner uuid := auth.uid();
+  v_deleted bigint := 0;
+begin
+  if v_owner is null then
+    raise exception 'Authentication required' using errcode = '42501';
+  end if;
+  if not exists (
+    select 1 from public.veyr_library_files f
+    where f.id = p_file_id and f.user_id = v_owner
+  ) then
+    raise exception 'Library file not found' using errcode = 'P0002';
+  end if;
+  if not exists (
+    select 1 from public.veyr_embedding_profiles p
+    where p.id = p_profile_id and p.user_id = v_owner
+  ) then
+    raise exception 'Embedding profile not found' using errcode = 'P0002';
+  end if;
+
+  delete from public.veyr_library_chunk_embeddings e
+  using public.veyr_library_chunks c
+  where e.user_id = v_owner
+    and e.profile_id = p_profile_id
+    and e.chunk_id = c.id
+    and c.user_id = v_owner
+    and c.file_id = p_file_id;
+  get diagnostics v_deleted = row_count;
+  return v_deleted;
+end
+$function$;
+
+revoke all on function public.veyr_delete_library_file_vectors(uuid, uuid) from public, anon;
+grant execute on function public.veyr_delete_library_file_vectors(uuid, uuid) to authenticated, service_role;
+
+create or replace function public.veyr_delete_library_file_record(p_file_id uuid)
+returns table (
+  storage_provider text,
+  storage_bucket text,
+  storage_path text
+)
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  v_owner uuid := auth.uid();
+  v_row public.veyr_library_files%rowtype;
+begin
+  if v_owner is null then
+    raise exception 'Authentication required' using errcode = '42501';
+  end if;
+
+  delete from public.veyr_library_files f
+  where f.id = p_file_id and f.user_id = v_owner
+  returning f.* into v_row;
+
+  if not found then
+    raise exception 'Library file not found' using errcode = 'P0002';
+  end if;
+
+  return query
+  select v_row.storage_provider, v_row.storage_bucket, v_row.storage_path;
+end
+$function$;
+
+revoke all on function public.veyr_delete_library_file_record(uuid) from public, anon;
+grant execute on function public.veyr_delete_library_file_record(uuid) to authenticated, service_role;
+
+comment on column public.veyr_library_files.source_chat_asset_id is
+  'Optional provenance link to the source chat asset. Library bytes remain independent so deleting the chat message/asset does not remove the Library file.';
+comment on function public.veyr_delete_library_file_vectors(uuid, uuid) is
+  'Deletes only one owned file''s vectors for one owned embedding profile. Source chunks remain intact and can be rebuilt.';
+comment on function public.veyr_delete_library_file_record(uuid) is
+  'Deletes one owned Library database record (cascading parse/chunk/vector rows) and returns storage coordinates for best-effort object cleanup.';
+
+-- Veyr release tail: 20261126123000_veyr_voss_advice_hardening.sql
+-- Veyr Voss Advice hardening: idempotent answer conversion, provenance-safe
+-- session/message references, and source-model metadata for new answers.
+
+create or replace function public.veyr_voss_validate_question_refs()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  resolved_message_session uuid;
+begin
+  if new.session_id is not null and not exists (
+    select 1
+    from public.sessions s
+    where s.id = new.session_id
+      and s.user_id = new.user_id
+  ) then
+    raise exception 'Voss question session does not belong to owner' using errcode = '23503';
+  end if;
+
+  if new.message_id is not null then
+    select m.session_id
+      into resolved_message_session
+    from public.messages m
+    join public.sessions s on s.id = m.session_id
+    where m.id = new.message_id
+      and s.user_id = new.user_id;
+
+    if not found then
+      raise exception 'Voss question message does not belong to owner' using errcode = '23503';
+    end if;
+
+    if new.session_id is null then
+      new.session_id := resolved_message_session;
+    elsif new.session_id <> resolved_message_session then
+      raise exception 'Voss question message is outside the referenced session' using errcode = '23503';
+    end if;
+  end if;
+
+  return new;
+end
+$function$;
+
+drop trigger if exists trg_veyr_voss_question_refs on public.veyr_voss_questions;
+create trigger trg_veyr_voss_question_refs
+  before insert or update of user_id, session_id, message_id
+  on public.veyr_voss_questions
+  for each row execute function public.veyr_voss_validate_question_refs();
+
+drop function if exists public.veyr_voss_answer_question(uuid, text, text);
+
+create or replace function public.veyr_voss_answer_question(
+  p_question_id uuid,
+  p_answer text,
+  p_title text default '',
+  p_source_model text default 'Sonnet 4.5'
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  question_row public.veyr_voss_questions%rowtype;
+  advice_id uuid;
+  source_model_value text := coalesce(nullif(btrim(p_source_model), ''), 'Voss');
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if length(btrim(coalesce(p_answer, ''))) = 0 then
+    raise exception 'Answer is required' using errcode = '22023';
+  end if;
+
+  select * into question_row
+  from public.veyr_voss_questions
+  where id = p_question_id and user_id = owner_id
+  for update;
+
+  if not found then
+    raise exception 'Question not found' using errcode = 'P0002';
+  end if;
+
+  -- Network retries / double taps return the already-created Advice instead of
+  -- inserting a duplicate row. Deliberate revisions belong in Advice editing.
+  if question_row.linked_advice_id is not null then
+    return question_row.linked_advice_id;
+  end if;
+
+  if question_row.status = 'dismissed' then
+    raise exception 'Dismissed question must be reopened before answering' using errcode = '22023';
+  end if;
+
+  insert into public.veyr_voss_advice(user_id, title, content, source_label, source_model)
+  values (owner_id, btrim(coalesce(p_title, '')), btrim(p_answer), 'Voss', source_model_value)
+  returning id into advice_id;
+
+  update public.veyr_voss_questions
+  set status = 'answered',
+      answer = btrim(p_answer),
+      answered_at = now(),
+      linked_advice_id = advice_id
+  where id = p_question_id and user_id = owner_id;
+
+  return advice_id;
+end
+$function$;
+
+revoke all on function public.veyr_voss_answer_question(uuid, text, text, text) from public, anon;
+grant execute on function public.veyr_voss_answer_question(uuid, text, text, text) to authenticated, service_role;
+
+comment on function public.veyr_voss_answer_question(uuid, text, text, text) is
+  'Idempotently converts one owned Voss question into one Advice row and preserves the source-model label supplied for this answer.';
+
+-- Veyr release tail: 20261126130000_veyr_people_wiki_visual_profiles.sql
+-- Veyr People/Wiki character cards + visual references.
+-- Additive/idempotent: ordinary Wiki entries keep working unchanged.
+
+alter table public.wiki_entries
+  add column if not exists entry_type text not null default 'note',
+  add column if not exists aliases text[] not null default '{}'::text[],
+  add column if not exists machine_keys text[] not null default '{}'::text[],
+  add column if not exists primary_asset_id uuid,
+  add column if not exists secondary_asset_id uuid,
+  add column if not exists visual_profile text not null default '',
+  add column if not exists image_prompt_notes text not null default '';
+
+do $$ begin
+  alter table public.wiki_entries
+    add constraint wiki_entries_entry_type_check check (entry_type in ('note','person'));
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  alter table public.wiki_entries
+    add constraint wiki_entries_primary_asset_id_fkey foreign key (primary_asset_id)
+    references public.veyr_chat_assets(id) on delete set null;
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  alter table public.wiki_entries
+    add constraint wiki_entries_secondary_asset_id_fkey foreign key (secondary_asset_id)
+    references public.veyr_chat_assets(id) on delete set null;
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  alter table public.wiki_entries
+    add constraint wiki_entries_visual_assets_distinct_check
+    check (primary_asset_id is null or secondary_asset_id is null or primary_asset_id <> secondary_asset_id);
+exception when duplicate_object then null; end $$;
+
+create index if not exists wiki_entries_aliases_gin_idx on public.wiki_entries using gin (aliases);
+create index if not exists wiki_entries_machine_keys_gin_idx on public.wiki_entries using gin (machine_keys);
+create index if not exists wiki_entries_people_idx on public.wiki_entries (user_id, entry_type, updated_at desc);
+
+-- Keep the existing compact search contract while extending discovery to aliases/machine keys.
+create or replace function public.wiki_search_entries(
+  p_search text default '',
+  p_category text default null,
+  p_tag text default null,
+  p_status text default null,
+  p_link_title text default null,
+  p_before_time timestamptz default null,
+  p_before_id uuid default null,
+  p_limit integer default 31
+)
+returns table (
+  id uuid, user_id uuid, title text, category text, tags text[], status text,
+  created_at timestamptz, updated_at timestamptz
+)
+language sql stable security invoker set search_path = ''
+as $function$
+  select w.id, w.user_id, w.title, w.category, w.tags, w.status,
+    w.created_at, w.updated_at
+  from public.wiki_entries w
+  where w.user_id = (select auth.uid())
+    and (p_category is null or w.category = p_category)
+    and (p_tag is null or w.tags @> array[p_tag])
+    and (p_status is null or w.status = p_status)
+    and (coalesce(btrim(p_search), '') = '' or
+      strpos(lower(w.title), lower(btrim(p_search))) > 0 or
+      strpos(lower(w.content), lower(btrim(p_search))) > 0 or
+      exists (select 1 from unnest(w.tags) t where strpos(lower(t), lower(btrim(p_search))) > 0) or
+      exists (select 1 from unnest(w.aliases) a where strpos(lower(a), lower(btrim(p_search))) > 0) or
+      exists (select 1 from unnest(w.machine_keys) k where strpos(lower(k), lower(btrim(p_search))) > 0))
+    and (p_link_title is null or exists (
+      select 1 from regexp_matches(w.content, '\[\[([^\]]+)\]\]', 'g') m
+      where btrim(m[1]) = p_link_title
+    ))
+    and (p_before_id is null or
+      (coalesce(w.created_at, '1970-01-01'::timestamptz), w.id) <
+      (coalesce(p_before_time, '1970-01-01'::timestamptz), p_before_id))
+  order by coalesce(w.created_at, '1970-01-01'::timestamptz) desc, w.id desc
+  limit greatest(1, least(coalesce(p_limit, 31), 100));
+$function$;
+
+comment on column public.wiki_entries.entry_type is 'note = ordinary Wiki entry; person = People/Wiki character card.';
+comment on column public.wiki_entries.machine_keys is 'Hidden model-facing lookup keys. UI keeps them collapsed by default.';
+comment on column public.wiki_entries.primary_asset_id is 'One primary visual reference for a person card.';
+comment on column public.wiki_entries.secondary_asset_id is 'Optional one secondary/turnaround visual reference for a person card.';
+

@@ -102,6 +102,38 @@ const fetchEnabledModels = async (
   return { defaultModelId, enabledModelIds }
 }
 
+export const resolveLlmProviderById = async (
+  supabase: SupabaseClient,
+  userId: string,
+  providerId: string,
+): Promise<RuntimeLlmProvider | null> => {
+  const { data, error } = await supabase
+    .from('llm_providers')
+    .select('id,name,display_name,base_url,secret_name')
+    .eq('user_id', userId)
+    .eq('id', providerId)
+    .maybeSingle<ProviderRow>()
+
+  if (error || !data) return null
+  const rawBaseUrl = data.base_url?.trim() ?? ''
+  const secretName = data.secret_name?.trim() ?? ''
+  let baseUrl = ''
+  try { baseUrl = assertProviderCredentialBinding(rawBaseUrl, secretName) } catch { return null }
+  if (!baseUrl || !secretName) return null
+  const models = await fetchEnabledModels(supabase, userId, data.id)
+  return {
+    id: data.id,
+    name: data.name?.trim() || 'custom',
+    displayName: data.display_name?.trim() || data.name?.trim() || 'Custom Provider',
+    baseUrl,
+    secretName,
+    apiKey: resolveProviderApiKey(secretName),
+    defaultModelId: models.defaultModelId,
+    enabledModelIds: models.enabledModelIds,
+    source: 'database',
+  }
+}
+
 export const resolveActiveLlmProvider = async (
   supabase: SupabaseClient,
   userId: string,

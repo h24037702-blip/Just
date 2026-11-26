@@ -2,7 +2,7 @@
 // 和 recorder（记录者：串串 / Syzygy）是两个维度。
 
 export const RECORD_SOURCE_META: Record<string, { label: string }> = {
-  frontend: { label: '仓鼠窝前端' },
+  frontend: { label: 'Veyr 前端' },
   wechat_api: { label: '微信' },
   client_gpt: { label: '客户端 GPT' },
   client_claude: { label: '客户端 Claude' },

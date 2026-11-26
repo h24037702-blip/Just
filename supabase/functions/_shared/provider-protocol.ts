@@ -49,11 +49,48 @@ export const shouldFallbackProtocol = (status: number, body: string) => {
   ].some((needle) => text.includes(needle))
 }
 
-type ChatLikeMessage = {
+export type ChatTextPart = {
+  type: 'text'
+  text: string
+}
+
+export type ChatImageUrlPart = {
+  type: 'image_url'
+  image_url: {
+    url: string
+    detail?: 'auto' | 'low' | 'high'
+  }
+}
+
+export type ChatMessageContent = string | Array<ChatTextPart | ChatImageUrlPart>
+
+export type ChatLikeMessage = {
   role: 'system' | 'user' | 'assistant' | 'tool'
-  content: string
+  content: ChatMessageContent
   tool_calls?: unknown
   tool_call_id?: string
+}
+
+export const chatMessageContentText = (content: ChatMessageContent): string => {
+  if (typeof content === 'string') return content
+  return content
+    .filter((part): part is ChatTextPart => part.type === 'text')
+    .map((part) => part.text)
+    .join('')
+}
+
+const buildResponsesMessageContent = (content: ChatMessageContent): string | unknown[] => {
+  if (typeof content === 'string') return content
+  return content.map((part) => {
+    if (part.type === 'image_url') {
+      return {
+        type: 'input_image',
+        image_url: part.image_url.url,
+        ...(part.image_url.detail ? { detail: part.image_url.detail } : {}),
+      }
+    }
+    return { type: 'input_text', text: part.text }
+  })
 }
 
 type ChatTool = {
@@ -75,14 +112,15 @@ export const buildResponsesInput = (messages: ChatLikeMessage[]): unknown[] => {
         input.push({
           type: 'function_call_output',
           call_id: message.tool_call_id,
-          output: message.content,
+          output: chatMessageContentText(message.content),
         })
       }
       continue
     }
 
-    if (message.content) {
-      input.push({ role: message.role, content: message.content })
+    const contentText = chatMessageContentText(message.content)
+    if (contentText || Array.isArray(message.content)) {
+      input.push({ role: message.role, content: buildResponsesMessageContent(message.content) })
     }
 
     if (message.role === 'assistant' && Array.isArray(message.tool_calls)) {

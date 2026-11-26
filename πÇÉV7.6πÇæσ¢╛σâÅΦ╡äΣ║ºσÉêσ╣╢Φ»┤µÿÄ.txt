@@ -1,0 +1,21 @@
+【V7.6 图像资产合并说明】
+
+本版本只合并图像资产，不改 Chat 代码。
+
+已替换：
+- public/assets/game/chuan1.png -> Veyr 64x64 透明 sprite
+- public/icons/pwa-512.png -> Veyr 512x512 App icon
+- public/icons/pwa-192.png -> Veyr 192x192 App icon
+- public/icons/pwa-180.png -> Veyr 180x180 App icon
+
+已新增但未接线：
+- public/assets/voss/Voss_icon_512.png
+- public/assets/voss/Voss_icon_192.png
+- public/assets/voss/Voss_icon_180.png
+
+保持不动：
+- public/assets/game/syzygy1.png
+- public/assets/game/floor_tile.png
+- README Banner 等非运行时素材
+
+说明：当前仓库没有检出已接线的 Voss/橡父专属窗口资源路径，因此先只收纳资产，不擅自绑定。

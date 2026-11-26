@@ -12,7 +12,7 @@ export const getStashStatusLabel = (status: string) => STASH_STATUS_LABELS[statu
 
 // 谁囤的 / 谁留言：串串是 🐹，各端口是 🩵 + 端口名。
 export const getStashAuthorLabel = (author: string) =>
-  author === 'chuanchuan' ? '🐹 串串' : `🩵 ${getRecordSourceLabel(author)}`
+  author === 'chuanchuan' ? '● 你' : `🩵 ${getRecordSourceLabel(author)}`
 
 export const DEFAULT_STASH_FOLDER_ICON = '📁'
 

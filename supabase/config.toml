@@ -97,3 +97,11 @@ verify_jwt = false
 
 [functions.veyr-library-parse]
 verify_jwt = false
+[functions.veyr-embedding-worker]
+verify_jwt = false
+
+
+[functions.veyr-library-mcp]
+verify_jwt = false
+[functions.veyr-web-search-mcp]
+verify_jwt = false

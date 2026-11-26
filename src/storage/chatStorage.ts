@@ -169,6 +169,24 @@ export const addMessage = (
   return { message, session: updatedSession }
 }
 
+export const editMessageContent = (messageId: string, content: string): ChatMessage | null => {
+  if (!content.trim()) {
+    return null
+  }
+  let updatedMessage: ChatMessage | null = null
+  snapshot.messages = snapshot.messages.map((message) => {
+    if (message.id !== messageId && message.clientId !== messageId) {
+      return message
+    }
+    updatedMessage = { ...message, content }
+    return updatedMessage
+  })
+  if (updatedMessage) {
+    scheduleWrite()
+  }
+  return updatedMessage
+}
+
 export const deleteMessage = (messageId: string) => {
   snapshot.messages = snapshot.messages.filter((message) => message.id !== messageId)
   scheduleWrite()

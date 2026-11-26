@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+test('Veyr home defaults prioritize the two agreed high-frequency pages and retire old entries from defaults', () => {
+  const storage = read('src/storage/homeLayout.ts')
+  assert.match(storage, /iconOrder: \['chat', 'library', 'memory', 'images', 'rp', 'today', 'settings', 'export'\]/u)
+  assert.match(storage, /iconOrder: \['search', 'memo', 'timeline', 'todo', 'wiki', 'novels', 'council', 'console'\]/u)
+  const currentDefaults = storage.slice(storage.indexOf('export const createDefaultHomePageLayouts'), storage.indexOf('const DEFAULT_PAGE_LAYOUTS'))
+  for (const retired of ['forum', 'letters', 'lounge', 'hamster-wallet', 'syzygy-feed', 'snacks', 'knowledge']) {
+    assert.doesNotMatch(currentDefaults, new RegExp(`['\"]${retired}['\"]`), `${retired} should not be a new default home icon`)
+  }
+})
+
+test('legacy homepage migration only replaces iconOrder and preserves widgets/icon configs', () => {
+  const storage = read('src/storage/homeLayout.ts')
+  assert.match(storage, /migrateLegacyPageOrders/u)
+  assert.match(storage, /\{ \.\.\.pages\.page1, iconOrder:/u)
+  assert.match(storage, /\{ \.\.\.pages\.page2, iconOrder:/u)
+  assert.match(storage, /\{ \.\.\.pages\.page3, iconOrder:/u)
+  assert.doesNotMatch(storage.slice(storage.indexOf('const migrateLegacyPageOrders'), storage.indexOf('let schemaUpgradeLogged')), /widgets:\s*\[\]/u)
+})
+
+test('new Search and Image routes are real pages, while retired routes remain available', () => {
+  const app = read('src/App.tsx')
+  const home = read('src/pages/HomePage.tsx')
+  assert.match(app, /path="\/search"/u)
+  assert.match(app, /path="\/images"/u)
+  assert.match(home, /id: "search"[^\n]+route: "\/search"/u)
+  assert.match(home, /id: "images"[^\n]+route: "\/images"/u)
+  for (const route of ['/forum', '/letters', '/lounge', '/wallet', '/knowledge']) assert.match(app, new RegExp(`path="${route.replace('/', '\\/')}"`))
+})
+
+test('Search page is tool-only and aggregates chat archive, Library and optional Web Search', () => {
+  const page = read('src/pages/SearchPage.tsx')
+  assert.match(page, /search_chat_archive/u)
+  assert.match(page, /library_search/u)
+  assert.match(page, /web_search/u)
+  assert.doesNotMatch(page, /openrouter-chat|conversation-dispatch/u)
+})
+
+test('Image page reuses private chat asset lifecycle instead of creating another image store', () => {
+  const page = read('src/pages/ImageLibraryPage.tsx')
+  const storage = read('src/storage/chatAssets.ts')
+  assert.match(page, /ChatAssetGallery/u)
+  assert.match(storage, /listChatImageAssets/u)
+  assert.match(storage, /\.eq\('kind', 'image'\)/u)
+  assert.doesNotMatch(page, /storage\.from/u)
+})

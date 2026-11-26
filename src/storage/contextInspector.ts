@@ -1,0 +1,89 @@
+import { supabase, supabasePublicConfig } from '../supabase/client'
+
+export type ContextInspectorMessage = {
+  index: number
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string
+  imagePlaceholderCount: number
+}
+
+export type ContextInspectorResult = {
+  mode: 'context_inspector'
+  exact: boolean
+  provider: {
+    name: string
+    source: 'database' | 'openrouter-fallback' | string
+  }
+  model: {
+    id: string
+    contextLength: number
+    capabilities: Record<string, boolean>
+  }
+  vision: {
+    requestedAssetCount: number
+    supportedByModel: boolean
+    note: string | null
+  }
+  tokenEstimate: number
+  historyMessageCount: number
+  branchTipMessageId: string | null
+  compression: {
+    module: 'chat' | 'rp' | null
+    enabled: boolean
+    source: 'none' | 'full-history' | 'cached-summary' | 'would-resummarize'
+    wouldResummarize: boolean
+    cachedSummaryUsed: boolean
+    keepRecentMessages: number | null
+    contextLimit: number | null
+    triggerLimit: number | null
+    compressedUpToMessageId: string | null
+  }
+  messages: ContextInspectorMessage[]
+}
+
+export type InspectChatContextRequest = {
+  messages: Array<{ role: 'system' | 'user' | 'assistant' | 'tool'; content: string }>
+  modelId: string
+  conversationId: string
+  branchTipMessageId?: string | null
+  module?: string
+  visionAssetIds?: string[]
+}
+
+export const inspectChatContext = async (
+  request: InspectChatContextRequest,
+): Promise<ContextInspectorResult> => {
+  if (!supabase || !supabasePublicConfig) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const { data, error } = await supabase.auth.getSession()
+  if (error) throw error
+  const accessToken = data.session?.access_token
+  if (!accessToken) throw new Error('登录状态异常，请重新登录')
+
+  const response = await fetch(`${supabasePublicConfig.url}/functions/v1/openrouter-chat`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      apikey: supabasePublicConfig.publishableKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      ...request,
+      mode: 'context_inspector',
+      stream: false,
+    }),
+  })
+  const bodyText = await response.text()
+  if (!response.ok) {
+    let message = `上下文检查失败（HTTP ${response.status}）`
+    try {
+      const payload = JSON.parse(bodyText) as { error?: unknown }
+      if (typeof payload.error === 'string' && payload.error.trim()) message = payload.error
+    } catch {
+      // Preserve the HTTP fallback for non-JSON responses.
+    }
+    throw new Error(message)
+  }
+  return JSON.parse(bodyText) as ContextInspectorResult
+}

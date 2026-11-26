@@ -107,11 +107,11 @@ test('runtime-control Edge handler uses caller auth and no privileged client', a
 
 test('runtime-control CORS admits only the established browser origins', () => {
   const headers = buildRuntimeControlCorsHeaders(
-    'https://chuan-101.github.io',
+    'https://veyr.example',
   )
   assert.equal(
     headers['Access-Control-Allow-Origin'],
-    'https://chuan-101.github.io',
+    'https://veyr.example',
   )
   assert.match(headers['Access-Control-Allow-Headers'], /authorization/u)
 })

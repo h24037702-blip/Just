@@ -5,6 +5,7 @@ import {
   fetchChatAssets,
   type ChatAsset,
 } from '../storage/chatAssets'
+import { continueLibraryParse, listPromotedChatAssetIds, promoteChatAssetToLibrary } from '../storage/libraryFiles'
 import './ChatAssetGallery.css'
 
 type Props = {
@@ -12,7 +13,7 @@ type Props = {
   onReference?: (asset: ChatAsset) => void
 }
 
-const LazyAsset = ({ asset, onReference }: { asset: ChatAsset; onReference?: (asset: ChatAsset) => void }) => {
+const LazyAsset = ({ asset, onReference, promoted, promoting, onPromote }: { asset: ChatAsset; onReference?: (asset: ChatAsset) => void; promoted: boolean; promoting: boolean; onPromote: (asset: ChatAsset) => void }) => {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [visible, setVisible] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -75,6 +76,11 @@ const LazyAsset = ({ asset, onReference }: { asset: ChatAsset; onReference?: (as
       <div className="chat-asset-actions">
         <span>{asset.source === 'generated' ? '生成图' : asset.filename}</span>
         {onReference ? <button type="button" onClick={() => onReference(asset)}>引用</button> : null}
+        {asset.kind === 'file' ? (
+          <button type="button" disabled={promoted || promoting} onClick={() => onPromote(asset)}>
+            {promoted ? '已在资料库' : promoting ? '保存中…' : '存入资料库'}
+          </button>
+        ) : null}
       </div>
     </div>
   )
@@ -82,18 +88,54 @@ const LazyAsset = ({ asset, onReference }: { asset: ChatAsset; onReference?: (as
 
 const ChatAssetGallery = ({ assetIds, onReference }: Props) => {
   const [assets, setAssets] = useState<ChatAsset[]>([])
+  const [promotedIds, setPromotedIds] = useState<Set<string>>(new Set())
+  const [promotingId, setPromotingId] = useState<string | null>(null)
   const assetKey = assetIds.join('|')
   useEffect(() => {
     let cancelled = false
-    void fetchChatAssets(assetIds)
-      .then((rows) => { if (!cancelled) setAssets(rows) })
+    void Promise.all([fetchChatAssets(assetIds), listPromotedChatAssetIds(assetIds)])
+      .then(([rows, promoted]) => {
+        if (!cancelled) {
+          setAssets(rows)
+          setPromotedIds(promoted)
+        }
+      })
       .catch((error) => console.warn('读取聊天附件失败', error))
     return () => { cancelled = true }
   // Reload is intentionally keyed by the serialized attachment-id list.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assetKey])
+
+  const handlePromote = async (asset: ChatAsset) => {
+    if (promotingId || asset.kind !== 'file') return
+    setPromotingId(asset.id)
+    try {
+      const result = await promoteChatAssetToLibrary(asset.id)
+      if (result.parseJobId) await continueLibraryParse(result.parseJobId)
+      setPromotedIds((current) => new Set(current).add(asset.id))
+    } catch (error) {
+      console.warn('聊天附件存入资料库失败', error)
+      window.alert(error instanceof Error ? error.message : '聊天附件存入资料库失败')
+    } finally {
+      setPromotingId(null)
+    }
+  }
+
   if (!assetIds.length) return null
-  return <div className="chat-asset-gallery">{assets.map((asset) => <LazyAsset key={asset.id} asset={asset} onReference={onReference} />)}</div>
+  return (
+    <div className="chat-asset-gallery">
+      {assets.map((asset) => (
+        <LazyAsset
+          key={asset.id}
+          asset={asset}
+          onReference={onReference}
+          promoted={promotedIds.has(asset.id)}
+          promoting={promotingId === asset.id}
+          onPromote={handlePromote}
+        />
+      ))}
+    </div>
+  )
 }
 
 export default ChatAssetGallery

@@ -106,7 +106,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
   const [deletingMessageId, setDeletingMessageId] = useState<string | null>(null)
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
   const [actionsMenuPosition, setActionsMenuPosition] = useState<{ top: number; left: number } | null>(null)
-  const [playerDisplayNameInput, setPlayerDisplayNameInput] = useState('串串')
+  const [playerDisplayNameInput, setPlayerDisplayNameInput] = useState('玩家')
   const [playerAvatarUrlInput, setPlayerAvatarUrlInput] = useState('')
   const [worldbookTextInput, setWorldbookTextInput] = useState('')
   const [keepRecentMessagesInput, setKeepRecentMessagesInput] = useState(String(RP_ROOM_KEEP_RECENT_MESSAGES_DEFAULT))
@@ -123,7 +123,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
   const [deletingNpcId, setDeletingNpcId] = useState<string | null>(null)
   const [selectedNpcId, setSelectedNpcId] = useState('')
   const { enabledModelIds, enabledModelOptions } = useEnabledModels(user)
-  const playerName = room?.playerDisplayName?.trim() ? room.playerDisplayName.trim() : '串串'
+  const playerName = room?.playerDisplayName?.trim() ? room.playerDisplayName.trim() : '玩家'
   const isDashboardPage = mode === 'dashboard'
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const timelineBottomRef = useRef<HTMLDivElement | null>(null)
@@ -195,7 +195,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
     if (!room) {
       return
     }
-    setPlayerDisplayNameInput(room.playerDisplayName?.trim() || '串串')
+    setPlayerDisplayNameInput(room.playerDisplayName?.trim() || '玩家')
     setPlayerAvatarUrlInput(room.playerAvatarUrl ?? '')
     setWorldbookTextInput(room.worldbookText ?? '')
     setKeepRecentMessagesInput(String(readRoomKeepRecentMessages(room.rpKeepRecentMessages)))
@@ -725,7 +725,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
     setSavingRoomSettings(true)
     setError(null)
     setNotice(null)
-    const normalizedDisplayName = playerDisplayNameInput.trim() || '串串'
+    const normalizedDisplayName = playerDisplayNameInput.trim() || '玩家'
     const normalizedAvatar = playerAvatarUrlInput.trim()
     const parsedKeepRecentMessages = Number.parseInt(keepRecentMessagesInput, 10)
     const parsedContextTokenLimit = Number.parseInt(contextTokenLimitInput, 10)
@@ -1032,7 +1032,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
             type="text"
             value={playerDisplayNameInput}
             onChange={(event) => setPlayerDisplayNameInput(event.target.value)}
-            placeholder="串串"
+            placeholder="玩家"
           />
         </label>
         <label>

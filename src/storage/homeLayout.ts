@@ -42,6 +42,7 @@ export type HomePageLayoutState = {
 }
 
 export type HomeSettingsState = {
+  layoutVersion?: number
   pageLayouts?: Record<HomeLayoutPageId, HomePageLayoutState>
   iconOrder: string[]
   widgetOrder: string[]
@@ -57,18 +58,37 @@ export type HomeSettingsState = {
   appIconConfigs?: Record<string, AppIconConfig>
 }
 
-const HOME_SETTINGS_STORAGE_KEY = 'hamster_widget_prefs_v1'
-const LEGACY_HOME_LAYOUT_STORAGE_KEY = 'hamster.home.layout.v1'
-const LEGACY_HOME_SETTINGS_STORAGE_KEY = 'hamster_home_settings_v1'
+const HOME_SETTINGS_STORAGE_KEY = 'veyr.home.settings.v2'
+const LEGACY_HOME_SETTINGS_STORAGE_KEYS = [
+  'hamster_widget_prefs_v1',
+  'hamster_home_settings_v1',
+  'hamster.home.layout.v1',
+] as const
+// IndexedDB name stays unchanged so existing image blobs remain readable.
 const IMAGE_DB_NAME = 'hamster-home-db'
 const IMAGE_STORE_NAME = 'home_assets'
 const IMAGE_DB_VERSION = 2
-const IMAGE_FALLBACK_STORAGE_KEY = 'hamster_home_assets_fallback_v1'
+const IMAGE_FALLBACK_STORAGE_KEY = 'veyr.home.assets.fallback.v1'
+const LEGACY_IMAGE_FALLBACK_STORAGE_KEY = 'hamster_home_assets_fallback_v1'
 const DATA_URL_PREFIX = 'data:image/'
 
-const DEFAULT_PAGE_LAYOUTS: Record<HomeLayoutPageId, HomePageLayoutState> = {
+export const VEYR_HOME_LAYOUT_VERSION = 3
+
+const LEGACY_PAGE1_ORDERS = [
+  ['chat', 'checkin', 'memory', 'snacks', 'syzygy', 'rp', 'settings', 'export'],
+]
+const LEGACY_PAGE2_ORDERS = [
+  ['search', 'memo', 'timeline', 'todo', 'wiki', 'novels', 'council', 'hamster-console'],
+  ['forum', 'letters', 'memo', 'timeline', 'wiki', 'novels', 'council', 'hamster-wallet', 'hamster-console'],
+  ['forum', 'letters', 'memo', 'timeline', 'todo', 'knowledge', 'wiki', 'novels', 'council', 'lounge', 'hamster-wallet', 'hamster-console'],
+]
+const LEGACY_PAGE3_ORDERS = [
+  ['syzygy-feed', 'archive', 'events', 'diary', 'stash', 'travel', 'voss-advice'],
+]
+
+export const createDefaultHomePageLayouts = (): Record<HomeLayoutPageId, HomePageLayoutState> => ({
   page1: {
-    iconOrder: ['chat', 'checkin', 'memory', 'snacks', 'syzygy', 'rp', 'settings', 'export'],
+    iconOrder: ['chat', 'library', 'memory', 'images', 'rp', 'today', 'settings', 'export'],
     widgetOrder: ['widget-checkin'],
     widgets: [],
     checkinSize: '1x1',
@@ -76,22 +96,67 @@ const DEFAULT_PAGE_LAYOUTS: Record<HomeLayoutPageId, HomePageLayoutState> = {
     appIconConfigs: {},
   },
   page2: {
-    iconOrder: ['forum', 'letters', 'memo', 'timeline', 'wiki', 'novels', 'council', 'hamster-wallet', 'hamster-console'],
-    widgetOrder: ['widget-checkin'],
-    widgets: [],
-    checkinSize: '1x1',
-    showEmptySlots: false,
-    appIconConfigs: {},
-  },
-  page3: {
-    iconOrder: ['syzygy-feed', 'archive', 'events', 'diary', 'stash', 'travel', 'voss-advice'],
+    iconOrder: ['search', 'memo', 'timeline', 'todo', 'wiki', 'novels', 'council', 'console'],
     widgetOrder: [],
     widgets: [],
     checkinSize: '1x1',
     showEmptySlots: false,
     appIconConfigs: {},
   },
+  page3: {
+    iconOrder: ['archive', 'events', 'diary', 'travel', 'voss-advice'],
+    widgetOrder: [],
+    widgets: [],
+    checkinSize: '1x1',
+    showEmptySlots: false,
+    appIconConfigs: {},
+  },
+})
+
+const DEFAULT_PAGE_LAYOUTS = createDefaultHomePageLayouts()
+
+const sameOrder = (left: string[], right: string[]) =>
+  left.length === right.length && left.every((value, index) => value === right[index])
+
+const matchesAnyOrder = (value: string[], candidates: string[][]) =>
+  candidates.some((candidate) => sameOrder(value, candidate))
+
+const normalizeLegacyIconIds = (page: HomePageLayoutState): HomePageLayoutState => {
+  const replacements: Record<string, string> = {
+    'hamster-console': 'console',
+    'hamster-wallet': 'wallet',
+  }
+  if (!page.iconOrder.some((iconId) => iconId in replacements)) return page
+  const appIconConfigs = { ...(page.appIconConfigs ?? {}) }
+  for (const [legacyId, nextId] of Object.entries(replacements)) {
+    if (!appIconConfigs[nextId] && appIconConfigs[legacyId]) {
+      appIconConfigs[nextId] = appIconConfigs[legacyId]
+    }
+  }
+  return {
+    ...page,
+    iconOrder: page.iconOrder.map((iconId) => replacements[iconId] ?? iconId),
+    appIconConfigs,
+  }
 }
+
+const migrateLegacyPageOrders = (
+  pages: Record<HomeLayoutPageId, HomePageLayoutState>,
+): Record<HomeLayoutPageId, HomePageLayoutState> => {
+  const defaults = createDefaultHomePageLayouts()
+  return {
+    page1: matchesAnyOrder(pages.page1.iconOrder, LEGACY_PAGE1_ORDERS)
+      ? { ...pages.page1, iconOrder: [...defaults.page1.iconOrder] }
+      : normalizeLegacyIconIds(pages.page1),
+    page2: matchesAnyOrder(pages.page2.iconOrder, LEGACY_PAGE2_ORDERS)
+      ? { ...pages.page2, iconOrder: [...defaults.page2.iconOrder] }
+      : normalizeLegacyIconIds(pages.page2),
+    page3: matchesAnyOrder(pages.page3.iconOrder, LEGACY_PAGE3_ORDERS)
+      ? { ...pages.page3, iconOrder: [...defaults.page3.iconOrder] }
+      : normalizeLegacyIconIds(pages.page3),
+  }
+}
+
 
 let schemaUpgradeLogged = false
 let activeImageDbVersion = IMAGE_DB_VERSION
@@ -99,9 +164,14 @@ const imageCache = new Map<string, string>()
 
 const getFallbackAssetMap = (): Record<string, string> => {
   try {
-    const raw = localStorage.getItem(IMAGE_FALLBACK_STORAGE_KEY)
+    const current = localStorage.getItem(IMAGE_FALLBACK_STORAGE_KEY)
+    const legacy = localStorage.getItem(LEGACY_IMAGE_FALLBACK_STORAGE_KEY)
+    const raw = current ?? legacy
     if (!raw) {
       return {}
+    }
+    if (!current && legacy) {
+      localStorage.setItem(IMAGE_FALLBACK_STORAGE_KEY, legacy)
     }
     const parsed = JSON.parse(raw)
     if (parsed && typeof parsed === 'object') {
@@ -304,12 +374,17 @@ const parseHomeSettings = (raw: string | null): HomeSettingsState | null => {
       page3: normalizePageLayout(rawPageLayouts?.page3, DEFAULT_PAGE_LAYOUTS.page3),
     }
 
+    const pageLayouts = (parsed.layoutVersion ?? 0) < VEYR_HOME_LAYOUT_VERSION
+      ? migrateLegacyPageOrders(normalizedPageLayouts)
+      : normalizedPageLayouts
+
     return {
       ...parsed,
+      layoutVersion: VEYR_HOME_LAYOUT_VERSION,
       widgetOrder: Array.isArray(parsed.widgetOrder) ? parsed.widgetOrder : [],
       widgets: normalizedWidgets,
       checkinSize: parsed.checkinSize ?? '1x1',
-      pageLayouts: normalizedPageLayouts,
+      pageLayouts,
     }
   } catch (error) {
     console.warn('解析 Home 配置失败', error)
@@ -323,25 +398,20 @@ export const loadHomeSettings = (): HomeSettingsState | null => {
     return current
   }
 
-  const legacySettings = parseHomeSettings(localStorage.getItem(LEGACY_HOME_SETTINGS_STORAGE_KEY))
-  if (legacySettings) {
-    localStorage.setItem(HOME_SETTINGS_STORAGE_KEY, JSON.stringify(legacySettings))
-    localStorage.removeItem(LEGACY_HOME_SETTINGS_STORAGE_KEY)
-    return legacySettings
-  }
-
-  const legacy = parseHomeSettings(localStorage.getItem(LEGACY_HOME_LAYOUT_STORAGE_KEY))
-  if (legacy) {
+  for (const legacyKey of LEGACY_HOME_SETTINGS_STORAGE_KEYS) {
+    const legacy = parseHomeSettings(localStorage.getItem(legacyKey))
+    if (!legacy) continue
     localStorage.setItem(HOME_SETTINGS_STORAGE_KEY, JSON.stringify(legacy))
-    localStorage.removeItem(LEGACY_HOME_LAYOUT_STORAGE_KEY)
+    return legacy
   }
-  return legacy
+  return null
 }
 
 export const saveHomeSettings = (state: HomeSettingsState) => {
   const pageLayouts = state.pageLayouts ?? DEFAULT_PAGE_LAYOUTS
   const nextState: HomeSettingsState = {
     ...state,
+    layoutVersion: VEYR_HOME_LAYOUT_VERSION,
     widgets: state.widgets.map((widget) => ({
       ...widget,
       size: widget.size ?? '1x1',
@@ -375,6 +445,8 @@ export const saveHomeSettings = (state: HomeSettingsState) => {
     },
   }
   localStorage.setItem(HOME_SETTINGS_STORAGE_KEY, JSON.stringify(nextState))
+  window.dispatchEvent(new Event('veyr-home-settings-changed'))
+  // Legacy event keeps old open tabs/extensions in sync during migration.
   window.dispatchEvent(new Event('hamster-home-settings-changed'))
 }
 

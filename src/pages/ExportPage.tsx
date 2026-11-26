@@ -253,7 +253,7 @@ const renderMarkdown = (
   }
 
   if (modules.syzygy) {
-    lines.push('## 仓鼠饲养日志')
+    lines.push('## Veyr 观察日志')
     const repliesByPost = new Map<string, SyzygyReplyRow[]>()
     data.syzygyReplies.forEach((reply) => {
       const list = repliesByPost.get(reply.post_id) ?? []
@@ -273,7 +273,7 @@ const renderMarkdown = (
       lines.push('')
     })
     if (data.syzygyPosts.length === 0) {
-      lines.push('暂无仓鼠饲养日志', '')
+      lines.push('暂无 Veyr 观察日志', '')
     }
   }
 
@@ -741,7 +741,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
           </label>
           <label>
             <input type="checkbox" checked={modules.syzygy} onChange={() => toggleModule('syzygy')} />
-            仓鼠饲养日志（syzygy_posts + syzygy_replies）
+            Veyr 观察日志（syzygy_posts + syzygy_replies）
           </label>
           <label>
             <input type="checkbox" checked={modules.memory} onChange={() => toggleModule('memory')} />
@@ -758,7 +758,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
         </div>
 
         <p className="export-note">可一次性打包多个模块，导出后将自动下载到本地设备。</p>
-        <p className="export-signoff">Your memories are safely packed by Syzygy. 🎀</p>
+        <p className="export-signoff">Your Veyr data is safely packed. 🎀</p>
 
         {warning ? <p className="tips">{warning}</p> : null}
         {error ? <p className="error">{error}</p> : null}

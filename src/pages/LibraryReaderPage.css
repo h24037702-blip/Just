@@ -1,0 +1,139 @@
+.library-reader-page {
+  min-height: 100vh;
+  padding: clamp(14px, 3vw, 28px);
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+.library-reader-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.library-reader-title { min-width: 0; }
+.library-reader-title h1 { margin: 0; overflow-wrap: anywhere; }
+.library-reader-title > p:last-child { margin: 5px 0 0; opacity: .68; }
+.library-reader-kicker { margin: 0 0 4px; font-size: 11px; letter-spacing: .16em; opacity: .62; }
+
+.library-reader-error {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(180, 35, 24, .1);
+  color: #9d2017;
+}
+
+.library-reader-loading { opacity: .68; }
+
+.library-reader-toolbar {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  backdrop-filter: blur(14px);
+}
+
+.library-reader-toolbar button:last-child { justify-self: end; }
+.library-reader-toolbar span { font-size: 12px; opacity: .62; }
+.library-reader-toolbar--bottom { position: static; grid-template-columns: 1fr 1fr; }
+
+.library-reader-document { display: grid; gap: 12px; }
+.library-reader-chunk {
+  padding: clamp(14px, 3vw, 22px);
+  border-radius: 16px;
+  scroll-margin-top: 74px;
+}
+.library-reader-chunk.is-hit { outline: 2px solid rgba(112, 87, 211, .42); }
+.library-reader-chunk-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  opacity: .66;
+}
+.library-reader-chunk-meta strong { overflow-wrap: anywhere; }
+.library-reader-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.72;
+  font-size: 15px;
+}
+
+@media (max-width: 600px) {
+  .library-reader-page { padding: 10px; }
+  .library-reader-header { gap: 8px; }
+  .library-reader-toolbar { grid-template-columns: auto 1fr auto; }
+  .library-reader-chunk-meta { display: grid; gap: 3px; }
+}
+
+.library-reader-jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+}
+
+.library-reader-jump label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  opacity: .78;
+}
+
+.library-reader-jump input {
+  width: 110px;
+  padding: 7px 9px;
+  border: 1px solid rgba(128, 128, 128, .22);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .08);
+  color: inherit;
+}
+
+.library-reader-jump > span {
+  font-size: 12px;
+  opacity: .68;
+}
+
+.library-reader-search {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+}
+.library-reader-search__form { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+.library-reader-search__form input { min-width:0; border:1px solid rgba(128,128,128,.22); border-radius:12px; padding:9px 11px; background:rgba(255,255,255,.08); color:inherit; }
+.library-reader-search__results { display:grid; gap:7px; max-height:360px; overflow:auto; }
+.library-reader-search__results button { display:grid; gap:4px; text-align:left; border:1px solid rgba(128,128,128,.18); border-radius:12px; padding:9px 10px; background:rgba(255,255,255,.05); color:inherit; }
+.library-reader-search__results button > span { font-size:11px; opacity:.58; }
+.library-reader-search__results button > p { margin:0; font-size:12px; line-height:1.45; max-height:3.1em; overflow:hidden; }
+.library-reader-search__error { margin:0; font-size:12px; color:#9d2017; }
+@media (max-width:520px) { .library-reader-search__form { grid-template-columns:1fr; } }
+
+.library-reader-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-reader-header__actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.library-reader-header__actions .ghost,
+.library-reader-toolbar .ghost,
+.library-reader-search .ghost { min-height:44px; }
+.library-reader-chunk { scroll-margin-top:88px; }
+@media (max-width:640px) {
+  .library-reader-header { align-items:stretch; }
+  .library-reader-header__actions { width:100%; }
+  .library-reader-header__actions .ghost { flex:1; }
+  .library-reader-toolbar { align-items:stretch; flex-wrap:wrap; }
+  .library-reader-toolbar__actions { width:100%; }
+  .library-reader-toolbar__actions .ghost { flex:1; }
+}

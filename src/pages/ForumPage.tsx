@@ -94,7 +94,7 @@ const ForumPage = () => {
           <button type="button" className="forum-pixel-btn" onClick={() => navigate('/')}>
             返回主页
           </button>
-          <h1 className="ui-title">🎀 小窝论坛 🎀</h1>
+          <h1 className="ui-title">论坛</h1>
           <div className="forum-header__actions">
             <button type="button" className="forum-pixel-btn" onClick={() => navigate('/forum/settings')}>
               Forum 设置

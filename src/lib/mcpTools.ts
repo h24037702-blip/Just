@@ -1,5 +1,5 @@
-// hamster-mcp 客户端：通过 JSON-RPC (MCP Streamable HTTP) 获取工具列表并执行工具调用。
-// 工具 schema 一律来自服务端 tools/list，前端不做任何硬编码。
+// Veyr MCP 客户端：聚合主兼容工具箱、机器资料库与可选 Web Search 工具箱。
+// 工具 schema 一律来自服务端 tools/list，前端不硬编码参数结构。
 
 export type McpToolDefinition = {
   type: 'function'
@@ -22,14 +22,49 @@ type JsonRpcResponse = {
   error?: { code: number; message: string }
 }
 
+type McpServerKey = 'main' | 'library' | 'web'
+
+type McpServerDefinition = {
+  key: McpServerKey
+  functionName: string
+}
+
+const MCP_SERVERS: readonly McpServerDefinition[] = [
+  { key: 'main', functionName: 'hamster-mcp' },
+  { key: 'library', functionName: 'veyr-library-mcp' },
+  { key: 'web', functionName: 'veyr-web-search-mcp' },
+] as const
+
 const TOOLS_CACHE_TTL_MS = 5 * 60 * 1000
+const PARTIAL_TOOLS_CACHE_TTL_MS = 30 * 1000
 const REQUEST_TIMEOUT_MS = 30 * 1000
 const IMAGE_GENERATION_TIMEOUT_MS = 120 * 1000
 
 let cachedTools: McpToolDefinition[] | null = null
-let cachedToolsAt = 0
+let cachedToolsExpiresAt = 0
+const toolServerByName = new Map<string, McpServerKey>()
 
-const buildEndpoint = () => `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/hamster-mcp`
+
+export const invalidateMcpToolsCache = () => {
+  cachedTools = null
+  cachedToolsExpiresAt = 0
+  toolServerByName.clear()
+}
+
+const buildEndpoint = (server: McpServerDefinition) =>
+  `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${server.functionName}`
+
+const serverDefinition = (key: McpServerKey) => {
+  const server = MCP_SERVERS.find((candidate) => candidate.key === key)
+  if (!server) throw new Error(`未知 MCP server: ${key}`)
+  return server
+}
+
+const fallbackServerForTool = (name: string): McpServerKey => {
+  if (name.startsWith('library_')) return 'library'
+  if (name === 'web_search') return 'web'
+  return 'main'
+}
 
 let requestSequence = 0
 
@@ -78,6 +113,7 @@ const parseJsonRpcResponse = async (response: Response, requestId: number): Prom
 
 const sendJsonRpc = async (
   auth: McpAuth,
+  serverKey: McpServerKey,
   method: string,
   params?: Record<string, unknown>,
   signal?: AbortSignal,
@@ -86,7 +122,8 @@ const sendJsonRpc = async (
   requestSequence += 1
   const requestId = requestSequence
   const timeoutSignal = AbortSignal.timeout(timeoutMs)
-  const response = await fetch(buildEndpoint(), {
+  const server = serverDefinition(serverKey)
+  const response = await fetch(buildEndpoint(server), {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${auth.accessToken}`,
@@ -104,11 +141,11 @@ const sendJsonRpc = async (
   })
   if (!response.ok) {
     const errorText = await response.text()
-    throw new Error(`MCP 请求失败 (${response.status}): ${errorText.slice(0, 300)}`)
+    throw new Error(`${server.functionName} MCP 请求失败 (${response.status}): ${errorText.slice(0, 300)}`)
   }
   const payload = await parseJsonRpcResponse(response, requestId)
   if (payload.error) {
-    throw new Error(`MCP 错误 (${payload.error.code}): ${payload.error.message}`)
+    throw new Error(`${server.functionName} MCP 错误 (${payload.error.code}): ${payload.error.message}`)
   }
   return payload.result ?? {}
 }
@@ -133,18 +170,63 @@ const toOpenAiTool = (tool: Record<string, unknown>): McpToolDefinition | null =
   }
 }
 
-/** 动态获取 hamster-mcp 工具列表（OpenAI function calling 格式），带 5 分钟缓存。 */
-export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise<McpToolDefinition[]> => {
-  if (cachedTools && Date.now() - cachedToolsAt < TOOLS_CACHE_TTL_MS) {
-    return cachedTools
-  }
-  const result = await sendJsonRpc(auth, 'tools/list', undefined, signal)
+const listServerTools = async (
+  auth: McpAuth,
+  server: McpServerDefinition,
+  signal?: AbortSignal,
+) => {
+  const result = await sendJsonRpc(auth, server.key, 'tools/list', undefined, signal)
   const rawTools = Array.isArray(result.tools) ? (result.tools as Array<Record<string, unknown>>) : []
-  const tools = rawTools
+  return rawTools
     .map(toOpenAiTool)
     .filter((tool): tool is McpToolDefinition => tool !== null)
+}
+
+/**
+ * 动态聚合主 MCP 与 Library MCP 工具列表（OpenAI function calling 格式），带 5 分钟缓存。
+ * 任一 server 暂时不可用时保留其余 server，避免 Library 故障拖垮普通工具箱。
+ */
+export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise<McpToolDefinition[]> => {
+  if (cachedTools && Date.now() < cachedToolsExpiresAt) {
+    return cachedTools
+  }
+
+  const settled = await Promise.allSettled(
+    MCP_SERVERS.map(async (server) => ({ server, tools: await listServerTools(auth, server, signal) })),
+  )
+
+  const tools: McpToolDefinition[] = []
+  const nextRoutes = new Map<string, McpServerKey>()
+  const failures: string[] = []
+
+  for (const result of settled) {
+    if (result.status === 'rejected') {
+      failures.push(result.reason instanceof Error ? result.reason.message : String(result.reason))
+      continue
+    }
+    const { server, tools: serverTools } = result.value
+    for (const tool of serverTools) {
+      const name = tool.function.name
+      if (nextRoutes.has(name)) {
+        console.warn(`[Veyr MCP] duplicate tool name ignored: ${name} from ${server.functionName}`)
+        continue
+      }
+      nextRoutes.set(name, server.key)
+      tools.push(tool)
+    }
+  }
+
+  if (tools.length === 0 && failures.length > 0) {
+    throw new Error(`MCP 工具列表全部不可用: ${failures.join(' | ')}`)
+  }
+  if (failures.length > 0) {
+    console.warn(`[Veyr MCP] 部分工具服务暂不可用: ${failures.join(' | ')}`)
+  }
+
+  toolServerByName.clear()
+  for (const [name, key] of nextRoutes) toolServerByName.set(name, key)
   cachedTools = tools
-  cachedToolsAt = Date.now()
+  cachedToolsExpiresAt = Date.now() + (failures.length > 0 ? PARTIAL_TOOLS_CACHE_TTL_MS : TOOLS_CACHE_TTL_MS)
   return tools
 }
 
@@ -196,8 +278,10 @@ export const callMcpTool = async (
   }
   try {
     const timeoutMs = name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+    const serverKey = toolServerByName.get(name) ?? fallbackServerForTool(name)
     const result = await sendJsonRpc(
       auth,
+      serverKey,
       'tools/call',
       {
         name,

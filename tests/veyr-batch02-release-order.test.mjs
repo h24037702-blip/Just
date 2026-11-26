@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => fs.readFileSync(path, 'utf8')
+
+const CURRENT_VEYR_MIGRATIONS = [
+  '20261125100000_veyr_retrieval_foundation.sql',
+  '20261125100500_veyr_library_storage.sql',
+  '20261125101000_veyr_model_capabilities.sql',
+  '20261125101500_veyr_text_retrieval.sql',
+  '20261125102000_veyr_embedding_status.sql',
+  '20261125102500_veyr_parse_jobs.sql',
+  '20261125103000_veyr_library_external_storage.sql',
+  '20261125103500_veyr_library_provider_uniqueness.sql',
+  '20261125104000_veyr_library_register.sql',
+  '20261125104500_veyr_chat_continuity.sql',
+  '20261125105000_veyr_chat_branch_append.sql',
+  '20261125105500_veyr_chat_branch_switch.sql',
+  '20261125106000_veyr_chat_safe_delete.sql',
+  '20261125106500_veyr_chat_search_cjk.sql',
+  '20261125107000_veyr_chat_archive_service_context.sql',
+  '20261125107500_veyr_voss_advice.sql',
+  '20261125107600_veyr_chat_assets.sql',
+  '20261125107700_veyr_image_settings.sql',
+  '20261125107800_veyr_provider_canonicalization.sql',
+  '20261125107900_veyr_release_hardening.sql',
+  '20261125108000_veyr_owner_policy_hardening.sql',
+  '20261126073000_veyr_embedding_worker_control.sql',
+  '20261126080000_veyr_hybrid_retrieval.sql',
+  '20261126090000_veyr_context_exclusion.sql',
+  '20261126091000_veyr_skill_library.sql',
+  '20261126092000_veyr_web_search.sql',
+  '20261126103000_veyr_parser_upgrade_reset.sql',
+  '20261126110000_veyr_library_lifecycle.sql',
+  '20261126123000_veyr_voss_advice_hardening.sql',
+  '20261126130000_veyr_people_wiki_visual_profiles.sql',
+]
+
+test('Edge CI holds deployment whenever a Veyr migration changed', () => {
+  const workflow = read('.github/workflows/deploy-edge-functions.yml')
+  assert.match(workflow, /Detect Veyr migration changes/u)
+  assert.match(workflow, /migration_changes\.outputs\.changed != 'true'/u)
+  assert.match(workflow, /20261125\*_veyr_\*\.sql/u)
+  assert.match(workflow, /20261126\*_veyr_\*\.sql/u)
+  assert.match(workflow, /2026112\(5\|6\)\[0-9\]\{6\}_veyr_/u)
+})
+
+test('complete Veyr remote release allowlist matches every current Veyr migration', () => {
+  const release = read('scripts/veyr-remote-release.sh')
+  const actual = fs.readdirSync('supabase/migrations')
+    .filter((name) => /^2026112[56]\d{6}_veyr_.*\.sql$/u.test(name))
+    .sort()
+  assert.deepEqual(actual, [...CURRENT_VEYR_MIGRATIONS].sort())
+  for (const migration of CURRENT_VEYR_MIGRATIONS) {
+    assert.match(release, new RegExp(migration.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'u'))
+  }
+})
+
+test('remote release is fail-closed, supports preflight, and one apply aligns DB types plus Edge', () => {
+  const release = read('scripts/veyr-remote-release.sh')
+  assert.match(release, /db push --linked --dry-run/u)
+  assert.match(release, /unknown = mentioned - approved/u)
+  assert.match(release, /mode.*preflight/u)
+  assert.match(release, /db push --linked --yes/u)
+  assert.match(release, /npm run db:types:generate/u)
+  assert.match(release, /bash scripts\/deploy-edge-functions\.sh/u)
+  const deploy = read('scripts/deploy-edge-functions.sh')
+  assert.match(deploy, /functions deploy --use-api/u)
+  assert.match(release, /VEYR_SUPABASE_REMOTE_RELEASE_COMPLETE/u)
+})
+
+test('old Batch02 release entrypoint delegates to the complete remote release', () => {
+  const legacy = read('scripts/veyr-batch02-remote-release.sh')
+  assert.match(legacy, /veyr-remote-release\.sh/u)
+  assert.doesNotMatch(legacy, /20261126073000/u)
+})

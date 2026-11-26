@@ -43,10 +43,10 @@ test('stash url accepts a bare domain, keeps the root path and rejects garbage',
 })
 
 test('stash item derives a readable title from the url when none is given', () => {
-  assert.equal(deriveStashTitleFromUrl('https://www.github.com/chuan-101/Hamster-Nest/'), 'github.com/chuan-101/Hamster-Nest')
-  const result = normalizeStashItemInput({ url: 'https://github.com/chuan-101/Hamster-Nest' })
+  assert.equal(deriveStashTitleFromUrl('https://www.github.com/example/veyr/'), 'github.com/example/veyr')
+  const result = normalizeStashItemInput({ url: 'https://github.com/example/veyr' })
   assert.equal(result.ok, true)
-  assert.equal(result.row.title, 'github.com/chuan-101/Hamster-Nest')
+  assert.equal(result.row.title, 'github.com/example/veyr')
   assert.equal(result.row.added_by, 'chuanchuan')
   assert.equal(result.row.status, 'stashed')
   assert.equal(result.row.folder_id, null)

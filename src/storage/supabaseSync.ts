@@ -73,6 +73,7 @@ import type {
   WalletTransactionType,
   WikiEntry,
   WikiEntryStatus,
+  WikiEntryType,
   NovelBook,
   NovelChapter,
   NovelCharacterCard,
@@ -80,7 +81,7 @@ import type {
 import { supabase } from '../supabase/client'
 import type { Json } from '../supabase/database.types'
 
-const FORUM_USER_AUTHOR_NAME = '串串'
+const FORUM_USER_AUTHOR_NAME = '你'
 
 type SessionRow = {
   id: string
@@ -96,6 +97,7 @@ type SessionRow = {
   external_conversation_id: string | null
   current_message_id: string | null
   root_message_id: string | null
+  skill_prompt_names: string[] | null
 }
 
 type MessageRow = {
@@ -287,6 +289,13 @@ type WikiEntryRow = {
   category: string
   tags: string[] | null
   status: WikiEntryStatus
+  entry_type: WikiEntryType | null
+  aliases: string[] | null
+  machine_keys: string[] | null
+  primary_asset_id: string | null
+  secondary_asset_id: string | null
+  visual_profile: string | null
+  image_prompt_notes: string | null
   created_at: string
   updated_at: string
 }
@@ -778,6 +787,13 @@ const mapWikiEntryRow = (row: WikiEntryRow): WikiEntry => ({
   category: row.category,
   tags: row.tags ?? [],
   status: row.status,
+  entryType: row.entry_type === 'person' ? 'person' : 'note',
+  aliases: row.aliases ?? [],
+  machineKeys: row.machine_keys ?? [],
+  primaryAssetId: row.primary_asset_id ?? null,
+  secondaryAssetId: row.secondary_asset_id ?? null,
+  visualProfile: row.visual_profile ?? '',
+  imagePromptNotes: row.image_prompt_notes ?? '',
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 })
@@ -912,6 +928,7 @@ const mapSessionRow = (row: SessionRow): ChatSession => ({
   externalConversationId: row.external_conversation_id ?? null,
   currentMessageId: row.current_message_id ?? null,
   rootMessageId: row.root_message_id ?? null,
+  skillPromptNames: row.skill_prompt_names ?? [],
 })
 
 const mapLetterRow = (row: LetterRow): LetterEntry => ({
@@ -1130,7 +1147,7 @@ export const fetchRemoteSessions = async (userId: string): Promise<ChatSession[]
   }
   const { data, error } = await supabase
     .from('sessions')
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names')
     .eq('user_id', userId)
     .order('created_at', { ascending: true })
   if (error) {
@@ -1237,7 +1254,7 @@ export const createRemoteSession = async (
       user_id: userId,
       title,
     })
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names')
     .single()
   if (error || !data) {
     throw error ?? new Error('创建会话失败')
@@ -1705,7 +1722,7 @@ export const renameRemoteSession = async (
     .from('sessions')
     .update({ title })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话失败')
@@ -1724,7 +1741,7 @@ export const updateRemoteSessionOverride = async (
     .from('sessions')
     .update({ override_model: overrideModel })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话模型失败')
@@ -1743,7 +1760,7 @@ export const updateRemoteSessionReasoningOverride = async (
     .from('sessions')
     .update({ override_reasoning: overrideReasoning })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话思考链失败')
@@ -1768,7 +1785,7 @@ export const updateRemoteSessionArchiveState = async (
     .update(updates)
     .eq('id', sessionId)
     .eq('user_id', userId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话抽屉状态失败')
@@ -1836,6 +1853,37 @@ export const addRemoteMessage = async (
   }
   const message = mapMessageRow(row as MessageRow)
   return { message, updatedAt: String(row.updated_at ?? message.createdAt) }
+}
+
+export const updateRemoteMessageContent = async (
+  messageId: string,
+  content: string,
+): Promise<ChatMessage> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  if (!content.trim()) {
+    throw new Error('消息内容不能为空')
+  }
+  const { data: authData } = await supabase.auth.getUser()
+  const ownerId = authData.user?.id
+  if (!ownerId) {
+    throw new Error('请先登录')
+  }
+  const { data, error } = await (supabase as any)
+    .from('messages')
+    .update({ content })
+    .eq('id', messageId)
+    .eq('user_id', ownerId)
+    .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta,parent_message_id,branch_position,import_source,external_message_id')
+    .single()
+  if (error) {
+    throw error
+  }
+  if (!data) {
+    throw new Error('消息不存在或无权编辑')
+  }
+  return mapMessageRow(data as MessageRow)
 }
 
 export type RemoteBranchPage = {
@@ -3078,7 +3126,7 @@ export const createTimelineEntry = async (payload: {
     event_date: payload.eventDate,
     summary: payload.summary,
     recorder: payload.recorder,
-    // 仓鼠窝前端手动写入默认标记来源为 frontend。
+    // Veyr 前端手动写入默认标记来源为 frontend。
     source: payload.source ?? 'frontend',
   })
   if (error) {
@@ -3300,7 +3348,7 @@ export const deleteDiaryComment = async (commentId: string): Promise<void> => {
 }
 
 // ── 囤粮处 ────────────────────────────────────────────────────────────────
-// 仓鼠的颊囊：格子（自引用树）+ 粮食（链接 / 文本）+ 留言。folder_id 为空即待归仓。
+// 资料收藏：文件夹（自引用树）+ 链接 / 文本 + 留言。folder_id 为空即待归仓。
 // 链接的归一化与去重键在 stash_contract.ts（与 MCP 共用同一份规则）。
 
 const STASH_FOLDER_COLUMNS = 'id,user_id,parent_id,name,icon,description,sort_order,created_at,updated_at'
@@ -4148,7 +4196,7 @@ export const createEventEntry = async (payload: {
     thread_id: payload.threadId,
     entry_date: payload.entryDate,
     content: payload.content,
-    // 仓鼠窝前端手动写入默认标记来源为 frontend。
+    // Veyr 前端手动写入默认标记来源为 frontend。
     source: payload.source ?? 'frontend',
   })
   if (error) {
@@ -4439,7 +4487,7 @@ export const listWikiEntries = async (): Promise<WikiEntry[]> => {
   const userId = await requireAuthenticatedUserId()
   const { data, error } = await supabase
     .from('wiki_entries')
-    .select('id,user_id,title,content,category,tags,status,created_at,updated_at')
+    .select('id,user_id,title,content,category,tags,status,entry_type,aliases,machine_keys,primary_asset_id,secondary_asset_id,visual_profile,image_prompt_notes,created_at,updated_at')
     .eq('user_id', userId)
     .order('category', { ascending: true })
     .order('title', { ascending: true })
@@ -4455,6 +4503,13 @@ export const createWikiEntry = async (payload: {
   category: string
   tags: string[]
   status?: WikiEntryStatus
+  entryType?: WikiEntryType
+  aliases?: string[]
+  machineKeys?: string[]
+  primaryAssetId?: string | null
+  secondaryAssetId?: string | null
+  visualProfile?: string
+  imagePromptNotes?: string
 }): Promise<void> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
@@ -4467,6 +4522,13 @@ export const createWikiEntry = async (payload: {
     category: payload.category,
     tags: payload.tags,
     status: payload.status ?? 'draft',
+    entry_type: payload.entryType ?? 'note',
+    aliases: payload.aliases ?? [],
+    machine_keys: payload.machineKeys ?? [],
+    primary_asset_id: payload.primaryAssetId ?? null,
+    secondary_asset_id: payload.secondaryAssetId ?? null,
+    visual_profile: payload.visualProfile ?? '',
+    image_prompt_notes: payload.imagePromptNotes ?? '',
   })
   if (error) {
     throw error
@@ -4481,6 +4543,13 @@ export const updateWikiEntry = async (
     category: string
     tags: string[]
     status: WikiEntryStatus
+    entryType: WikiEntryType
+    aliases: string[]
+    machineKeys: string[]
+    primaryAssetId: string | null
+    secondaryAssetId: string | null
+    visualProfile: string
+    imagePromptNotes: string
   },
 ): Promise<void> => {
   if (!supabase) {
@@ -4494,9 +4563,17 @@ export const updateWikiEntry = async (
       category: payload.category,
       tags: payload.tags,
       status: payload.status,
+      entry_type: payload.entryType,
+      aliases: payload.aliases,
+      machine_keys: payload.machineKeys,
+      primary_asset_id: payload.primaryAssetId,
+      secondary_asset_id: payload.secondaryAssetId,
+      visual_profile: payload.visualProfile,
+      image_prompt_notes: payload.imagePromptNotes,
       updated_at: new Date().toISOString(),
     })
     .eq('id', entryId)
+    .eq('user_id', await requireAuthenticatedUserId())
   if (error) {
     throw error
   }
@@ -4608,8 +4685,8 @@ export const decideAgentCouncilProposal = async (payload: {
   const message = note
     ? note
     : nextExecutor
-      ? `串串拍板：${statusLabel}，指派 ${nextExecutor} 执行`
-      : `串串拍板：${statusLabel}`
+      ? `你已拍板：${statusLabel}，指派 ${nextExecutor} 执行`
+      : `你已拍板：${statusLabel}`
   const { error: insertError } = await supabase.from('agent_council').insert({
     user_id: userId,
     speaker: payload.speaker ?? 'chuanchuan',
@@ -5461,4 +5538,23 @@ export const softDeleteArchive = async (archiveId: string): Promise<void> => {
   if (error) {
     throw error
   }
+}
+
+export const setRemoteMessageContextExcluded = async (
+  messageId: string,
+  excluded: boolean,
+): Promise<boolean> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  // Additive Veyr RPC may not exist in older generated database.types yet.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any).rpc('veyr_set_message_context_excluded', {
+    p_message_id: messageId,
+    p_excluded: excluded,
+  })
+  if (error) throw error
+  const row = Array.isArray(data) ? data[0] : data
+  const meta = row?.meta && typeof row.meta === 'object' && !Array.isArray(row.meta)
+    ? row.meta as Record<string, unknown>
+    : null
+  return meta?.contextExcluded === true || meta?.context_excluded === true
 }

@@ -92,8 +92,8 @@ test('SSE accumulator survives split JSON frames and records the provider model'
 })
 
 test('CORS contract exposes canonical message identifiers', () => {
-  const headers = buildConversationCorsHeaders('https://chuan-101.github.io')
-  assert.equal(headers['Access-Control-Allow-Origin'], 'https://chuan-101.github.io')
+  const headers = buildConversationCorsHeaders('https://veyr.example')
+  assert.equal(headers['Access-Control-Allow-Origin'], 'https://veyr.example')
   assert.match(headers['Access-Control-Expose-Headers'], /x-conversation-reply-id/u)
   assert.match(headers['Access-Control-Expose-Headers'], /x-conversation-agent-task-id/u)
   assert.match(headers['Access-Control-Allow-Headers'], /authorization/u)

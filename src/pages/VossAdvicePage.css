@@ -15,30 +15,46 @@
 .voss-advice-header img { width: 56px; height: 56px; border-radius: 14px; }
 .voss-advice-header h1 { margin: 0; color: #d8b27d; }
 .voss-advice-header p { margin: .25rem 0 0; color: #aaa096; }
-.voss-back { border: 0; background: transparent; color: #d8b27d; font-size: 2rem; }
+.voss-back { border: 0; background: transparent; color: #d8b27d; font-size: 2rem; min-width: 44px; min-height: 44px; }
 .voss-status { max-width: 880px; margin: 0 auto .8rem; padding: .65rem .8rem; border: 1px solid #5f4a32; border-radius: 12px; background: #211b16; }
 .voss-panel { max-width: 880px; margin: 0 auto 1rem; padding: 1rem; border: 1px solid #3f3428; border-radius: 18px; background: rgba(33, 27, 22, .92); }
 .voss-panel-title { display: flex; gap: 1rem; align-items: end; justify-content: space-between; margin-bottom: .8rem; }
 .voss-panel-title h2 { margin: 0; color: #d8b27d; }
 .voss-panel-title p { margin: .2rem 0 0; color: #9f958a; }
 .voss-panel input, .voss-panel textarea { width: 100%; box-sizing: border-box; border: 1px solid #4a3d30; border-radius: 11px; background: #15120f; color: #eee6dc; padding: .7rem .8rem; }
-.voss-panel button { border: 1px solid #7b6041; border-radius: 999px; background: #6c4b28; color: #fff2df; padding: .55rem .9rem; }
+.voss-panel button { min-height: 44px; border: 1px solid #7b6041; border-radius: 999px; background: #6c4b28; color: #fff2df; padding: .55rem .9rem; touch-action: manipulation; }
 .voss-panel button:disabled { opacity: .45; }
 .voss-new-advice { display: grid; gap: .6rem; margin-bottom: 1rem; }
+.voss-source-model { display: grid; gap: .35rem; margin: 0 0 .8rem; }
+.voss-source-model label { color: #d8b27d; font-weight: 700; }
+.voss-source-model small { color: #978c80; }
 .voss-list { display: grid; gap: .75rem; }
 .voss-card { border: 1px solid #43382d; border-radius: 14px; background: #191511; padding: .85rem; }
+.voss-card--inactive { opacity: .7; border-style: dashed; }
 .voss-card p { white-space: pre-wrap; line-height: 1.55; }
 .voss-card small, .voss-muted { color: #978c80; }
 .voss-card-head { display: flex; gap: .7rem; justify-content: space-between; align-items: center; }
-.voss-card-head button { padding: .3rem .65rem; background: transparent; }
+.voss-card-title { display: inline-flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.voss-badge { padding: .14rem .45rem; border: 1px solid #66594c; border-radius: 999px; color: #b8aa9b; font-size: .75rem; font-weight: 600; }
+.voss-card-head button { min-height: 44px; padding: .45rem .75rem; background: transparent; }
 .voss-question-card { display: grid; gap: .65rem; }
 .voss-question { color: #f1e7db; margin-bottom: 0; }
 .voss-context { color: #c5b5a4; font-size: .92rem; }
+.voss-answer-history { padding: .7rem .8rem; border: 1px solid #3e342a; border-radius: 12px; background: #17130f; }
+.voss-answer-history strong { color: #d8b27d; }
+.voss-answer-history p { margin: .45rem 0 0; }
 .voss-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .voss-panel .voss-secondary { background: transparent; }
+.voss-panel .voss-danger { border-color: #7d493f; color: #efb5aa; background: transparent; }
+.voss-inline-actions { display: inline-flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.voss-new-question { margin-bottom: 1rem; }
+.voss-question-tabs { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0 0 .8rem; }
+.voss-question-tabs button { background: transparent; color: #c7b7a6; }
+.voss-question-tabs button.is-active { background: #6c4b28; color: #fff2df; }
 @media (max-width: 620px) {
   .voss-panel-title { align-items: stretch; flex-direction: column; }
   .voss-advice-page { padding: .7rem; }
+  .voss-card-head { align-items: flex-start; flex-direction: column; }
+  .voss-inline-actions { width: 100%; justify-content: flex-start; }
+  .voss-inline-actions button { flex: 1 1 auto; }
 }
-.voss-inline-actions { display: inline-flex; gap: .35rem; }
-.voss-new-question { margin-bottom: 1rem; }

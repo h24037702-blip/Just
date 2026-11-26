@@ -1,0 +1,12 @@
+.image-library-page { width: min(1120px, 100%); margin: 0 auto; padding: 18px 16px 80px; color: inherit; }
+.image-library-header { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 18px; }
+.image-library-header h1 { margin: 0; }
+.image-library-header p { margin: 5px 0 0; opacity: .72; font-size: 13px; line-height: 1.55; }
+.image-library-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+.image-library-toolbar button { border: 0; border-radius: 999px; padding: 8px 13px; background: rgba(255,255,255,.6); color: inherit; }
+.image-library-toolbar button.active { background: rgba(244,114,182,.18); box-shadow: inset 0 0 0 1px rgba(244,114,182,.28); }
+.image-library-toolbar span { margin-left: auto; font-size: 12px; opacity: .65; }
+.image-library-page .chat-asset-gallery { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; }
+.image-library-page .chat-image-frame { width: 100%; height: 220px; max-height: 220px; background: rgba(255,255,255,.38); }
+.image-library-page .chat-image-frame img { max-height: 220px; }
+@media (max-width: 640px) { .image-library-page .chat-asset-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .image-library-page .chat-image-frame { height: 160px; } .image-library-page .chat-image-frame img { max-height: 160px; } }

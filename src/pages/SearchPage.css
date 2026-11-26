@@ -1,0 +1,33 @@
+.veyr-search-page { width: min(980px,100%); margin: 0 auto; padding: 18px 16px 80px; }
+.veyr-search-header { display:flex; gap:14px; align-items:flex-start; margin-bottom:16px; }
+.veyr-search-header h1 { margin:0; }
+.veyr-search-header p { margin:5px 0 0; opacity:.7; font-size:13px; line-height:1.5; }
+.veyr-search-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-bottom:18px; }
+.veyr-search-form input { min-width:0; border:1px solid rgba(148,163,184,.28); border-radius:14px; padding:12px 14px; background:rgba(255,255,255,.7); color:inherit; }
+.veyr-search-groups { display:grid; gap:18px; }
+.veyr-search-groups section { display:grid; gap:8px; }
+.veyr-search-groups h2 { margin:0; font-size:15px; display:flex; gap:8px; align-items:center; }
+.veyr-search-groups h2 span { font-size:11px; opacity:.55; }
+.veyr-search-result { display:block; text-decoration:none; color:inherit; border-radius:16px; padding:12px 14px; background:rgba(255,255,255,.58); border:1px solid rgba(148,163,184,.18); }
+.veyr-search-result strong { font-size:14px; }
+.veyr-search-result p { margin:5px 0; font-size:13px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+.veyr-search-result small { opacity:.6; }
+.veyr-search-errors { margin-bottom:14px; border-radius:12px; padding:10px 12px; background:rgba(244,63,94,.08); font-size:12px; }
+@media(max-width:640px){ .veyr-search-form{grid-template-columns:1fr;} }
+.veyr-search-sources { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin:-8px 0 18px; }
+.veyr-search-sources > span { font-size:12px; opacity:.58; margin-right:2px; }
+.veyr-search-sources button { border:1px solid rgba(148,163,184,.24); border-radius:999px; padding:6px 10px; background:transparent; color:inherit; font-size:12px; }
+.veyr-search-sources button.is-active { background:rgba(112,87,211,.1); border-color:rgba(112,87,211,.28); }
+
+.veyr-search-header__actions { display:flex; gap:8px; flex-wrap:wrap; }
+.veyr-search-header__actions .ghost,
+.veyr-search-form button,
+.veyr-search-sources button { min-height:44px; }
+.veyr-search-result { transition: transform .12s ease, border-color .12s ease, background .12s ease; }
+.veyr-search-result:active { transform: scale(.992); }
+@media(max-width:640px){
+  .veyr-search-header { flex-direction:column; }
+  .veyr-search-header__actions { width:100%; }
+  .veyr-search-header__actions .ghost { flex:1; }
+  .veyr-search-form input { min-height:46px; }
+}

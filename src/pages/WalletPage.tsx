@@ -22,8 +22,8 @@ type WishEditorState = {
 }
 
 const CREATOR_META: Record<WalletQuestCreator, { emoji: string; label: string }> = {
-  chuanchuan: { emoji: '🐹', label: '串串' },
-  syzygy: { emoji: '🩵', label: 'Syzygy' },
+  chuanchuan: { emoji: '●', label: '你' },
+  syzygy: { emoji: '✦', label: 'Veyr' },
 }
 
 const buildWishEditor = (quest?: WalletQuest): WishEditorState => ({
@@ -123,11 +123,11 @@ const WalletPage = () => {
         }
         setError(null)
       } catch (loadError) {
-        console.warn('加载仓鼠钱包失败', loadError)
+        console.warn('加载钱包失败', loadError)
         if (!active) {
           return
         }
-        setError('加载仓鼠钱包失败，请稍后重试')
+        setError('加载钱包失败，请稍后重试')
       } finally {
         if (active) {
           setLoading(false)
@@ -251,8 +251,8 @@ const WalletPage = () => {
           ← 返回
         </button>
         <div className="wallet-title-wrap">
-          <p className="wallet-kicker">HAMSTER WALLET</p>
-          <h1 className="ui-title">仓鼠钱包</h1>
+          <p className="wallet-kicker">VEYR WALLET</p>
+          <h1 className="ui-title">钱包</h1>
         </div>
       </header>
 

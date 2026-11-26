@@ -22,34 +22,56 @@ const textResult = (text: string) => ({ content: [{ type: 'text' as const, text 
 
 // 服务器级使用说明：跨工具的共性约定统一放这里，工具描述只写"做什么"。
 const KNOWLEDGE_MCP_INSTRUCTIONS = [
-  '知识域三块：Wiki（串串或与Syzygy共同长出的原创判断与哲学，status 分 draft / published）、记忆档案 archives（十年后仍会被原样引用的既定事实与约定，scope 分 chuanchuan / syzygy）、囤粮处 stash（格子树 + 粮食 + 留言）。学习库图谱已退休，工具已下线。',
+  '知识域三块：Wiki（用户或与 Veyr 共同形成的原创判断与资料，status 分 draft / published）、记忆档案 archives（十年后仍会被原样引用的既定事实与约定，scope 分 chuanchuan / syzygy）、囤粮处 stash（格子树 + 粮食 + 留言）。学习库图谱已退休，工具已下线。',
   '写入习惯：add 前先用对应的 search_* / stash_read 查重，已有条目优先 update_* 维护；update 传入的 content / tags / metadata 均为整体替换，改前先读原值。',
-  'Wiki 标签家规：写入前先 list_wiki_tags 看现有分类与标签，能复用不新造；每条 3-5 个，只选会被多条目复用的检索词（人名 / 概念 / 主题域），不造一次性描述短语，日期不进标签。',
-  '囤粮处 stash_*（2026-09-18 起）：平时看到想留的东西一律进囤粮处。囤粮处是颊囊不是胃：格子（stash_folders，自引用树，一次只看一层）+ 粮食（stash_items：title + url / content 至少一样，不分类型，类型语义由格子承担）+ 留言。folder_id 为空即「待归仓」，拿不准放哪就不传 folder_id；串串已授权Syzygy根据自己的判断随时使用相关MCP。链接按归一化 url_key 去重，重复囤会原样返回已有那条而不报错，要补话用 stash_comment。吃掉（读过 / 看过 / 用过）用 stash_update 把 status 改成 eaten。',
+  'Wiki 标签家规：写入前先 list_wiki_tags 看现有分类与标签，能复用不新造；每条 3-5 个，只选会被多条目复用的检索词（人名 / 概念 / 主题域），不造一次性描述短语，日期不进标签。人物卡使用 entry_type=person，可维护 aliases、隐藏 machine_keys、visual_profile、image_prompt_notes，并且只指定 1 张主视觉 + 最多 1 张补充/三视图；其余图片继续留在私有图像资产库。',
+  '囤粮处 stash_*（2026-09-18 起）：平时看到想留的东西一律进囤粮处。囤粮处是颊囊不是胃：格子（stash_folders，自引用树，一次只看一层）+ 粮食（stash_items：title + url / content 至少一样，不分类型，类型语义由格子承担）+ 留言。folder_id 为空即「待归仓」，拿不准放哪就不传 folder_id；用户已授权 Veyr根据自己的判断随时使用相关MCP。链接按归一化 url_key 去重，重复囤会原样返回已有那条而不报错，要补话用 stash_comment。吃掉（读过 / 看过 / 用过）用 stash_update 把 status 改成 eaten。',
 ].join('\n')
 
 serveMcp('hamster-knowledge-mcp', (server) => {
   server.registerTool('search_wiki', {
     title: 'Search Wiki',
-    description: '按关键词搜索 Wiki 条目。',
+    description: '按关键词搜索 Wiki；人物卡会同时匹配标题、正文、普通标签、aliases 与隐藏 machine keys。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       query: z.string().describe('搜索关键词'),
-      limit: z.number().optional().describe('返回数量上限，默认10'),
+      limit: z.number().optional().describe('返回数量上限，默认10，最大50'),
     },
   }, async ({ query, limit }) => {
-    const { data, error } = await supabase.from('wiki_entries').select('id, title, content, category, tags, status, created_at, updated_at').eq('user_id', USER_ID).or(`title.ilike.%${query}%,content.ilike.%${query}%`).order('updated_at', { ascending: false }).limit(limit ?? 10)
-    if (error) return errorResult(error)
-    return jsonResult(data)
+    try {
+      const safeLimit = clampLimit(limit, 10, 50)
+      const needle = query.trim().toLowerCase()
+      const { data, error } = await supabase.from('wiki_entries')
+        .select('id,title,content,category,tags,status,entry_type,aliases,machine_keys,primary_asset_id,secondary_asset_id,visual_profile,image_prompt_notes,created_at,updated_at')
+        .eq('user_id', USER_ID)
+        .order('updated_at', { ascending: false })
+        .limit(300)
+      if (error) return errorResult(error)
+      const rows = ((data ?? []) as Record<string, unknown>[]).filter((row) => {
+        if (!needle) return true
+        const values = [row.title, row.content, row.category, row.visual_profile, row.image_prompt_notes]
+        const arrays = [row.tags, row.aliases, row.machine_keys]
+        return values.some((value) => typeof value === 'string' && value.toLowerCase().includes(needle)) ||
+          arrays.some((value) => Array.isArray(value) && value.some((item) => typeof item === 'string' && item.toLowerCase().includes(needle)))
+      }).slice(0, safeLimit)
+      return jsonResult(rows)
+    } catch (err) {
+      return errorResult(err)
+    }
   })
 
   server.registerTool('read_wiki', {
     title: 'Read Wiki',
-    description: '读取 Wiki 条目列表（更新时间倒序）。',
+    description: '读取 Wiki 条目列表（更新时间倒序），包括人物卡的 aliases、隐藏 machine keys 与视觉档案字段。',
     annotations: { readOnlyHint: true },
-    inputSchema: { limit: z.number().optional().describe('返回数量，默认20') },
+    inputSchema: { limit: z.number().optional().describe('返回数量，默认20，最大100') },
   }, async ({ limit }) => {
-    const { data, error } = await supabase.from('wiki_entries').select('id, title, category, tags, status, updated_at').eq('user_id', USER_ID).order('updated_at', { ascending: false }).limit(limit ?? 20)
+    const safeLimit = clampLimit(limit, 20, 100)
+    const { data, error } = await supabase.from('wiki_entries')
+      .select('id,title,content,category,tags,status,entry_type,aliases,machine_keys,primary_asset_id,secondary_asset_id,visual_profile,image_prompt_notes,created_at,updated_at')
+      .eq('user_id', USER_ID)
+      .order('updated_at', { ascending: false })
+      .limit(safeLimit)
     if (error) return errorResult(error)
     return jsonResult(data)
   })
@@ -75,17 +97,26 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('add_wiki', {
     title: 'Add Wiki Entry',
-    description: '新建一条 Wiki 条目，status 默认 draft。写入前先 search_wiki 查重、list_wiki_tags 看现有分类与标签。',
+    description: '新建 Wiki 条目或人物卡。人物卡可保存 aliases、隐藏 machine keys、视觉档案和 1 主 + 最多 1 补充视觉。',
     inputSchema: {
       title: z.string().describe('条目标题'),
       content: z.string().describe('条目正文（Markdown）'),
       category: z.string().optional().describe('分类名称，默认「未分类」；优先复用现有分类'),
-      tags: z.array(z.string()).optional().describe('标签数组，默认空；3-5 个为宜，按标签家规优先复用现有标签'),
+      tags: z.array(z.string()).optional().describe('普通可见标签数组'),
       status: z.enum(['draft', 'published']).optional().describe('条目状态，默认 draft'),
+      entry_type: z.enum(['note', 'person']).optional().describe('普通 Wiki 条目或人物卡，默认 note'),
+      aliases: z.array(z.string()).optional().describe('人物别名/常用称呼'),
+      machine_keys: z.array(z.string()).optional().describe('模型检索用隐藏 machine keys，不作为普通阅读标签展示'),
+      primary_asset_id: z.string().uuid().optional().describe('主视觉 asset id，只允许一张'),
+      secondary_asset_id: z.string().uuid().optional().describe('补充视觉/三视图 asset id，最多一张'),
+      visual_profile: z.string().optional().describe('人物稳定视觉档案：五官、体态、服装、材质、固定识别特征等'),
+      image_prompt_notes: z.string().optional().describe('稳定传给生图模型的补充约束'),
     },
-  }, async ({ title, content, category, tags, status }) => {
+  }, async ({ title, content, category, tags, status, entry_type, aliases, machine_keys, primary_asset_id, secondary_asset_id, visual_profile, image_prompt_notes }) => {
     try {
-      if (!title.trim()) return { content: [{ type: 'text' as const, text: 'Error: 条目标题不能为空' }] }
+      if (!title.trim()) return textResult('Error: 条目标题不能为空')
+      if (primary_asset_id && secondary_asset_id && primary_asset_id === secondary_asset_id) return textResult('Error: 主视觉与补充视觉不能是同一张图')
+      const type = entry_type ?? 'note'
       const { data, error } = await supabase.from('wiki_entries').insert({
         user_id: USER_ID,
         title: title.trim(),
@@ -93,9 +124,16 @@ serveMcp('hamster-knowledge-mcp', (server) => {
         category: category?.trim() || '未分类',
         tags: tags ?? [],
         status: status ?? 'draft',
-      }).select('id, title, category, tags, status, created_at, updated_at').single()
+        entry_type: type,
+        aliases: type === 'person' ? (aliases ?? []) : [],
+        machine_keys: type === 'person' ? (machine_keys ?? []) : [],
+        primary_asset_id: type === 'person' ? (primary_asset_id ?? null) : null,
+        secondary_asset_id: type === 'person' ? (secondary_asset_id ?? null) : null,
+        visual_profile: type === 'person' ? (visual_profile ?? '') : '',
+        image_prompt_notes: type === 'person' ? (image_prompt_notes ?? '') : '',
+      }).select('id,title,category,tags,status,entry_type,aliases,machine_keys,primary_asset_id,secondary_asset_id,visual_profile,image_prompt_notes,created_at,updated_at').single()
       if (error) return errorResult(error)
-      return { content: [{ type: 'text' as const, text: `Wiki 条目已创建: ${JSON.stringify(data)}` }] }
+      return textResult(`Wiki 条目已创建: ${JSON.stringify(data)}`)
     } catch (err) {
       return errorResult(err)
     }
@@ -103,31 +141,54 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('update_wiki', {
     title: 'Update Wiki Entry',
-    description: '更新 Wiki 条目的标题 / 正文 / 分类 / 标签 / 状态（至少一项；正文整体替换）。',
+    description: '更新 Wiki 条目/人物卡。普通字段与人物视觉字段均为原地更新，不会另造重复条目。',
     inputSchema: {
       id: z.string().describe('条目 UUID（用 search_wiki / read_wiki 查询）'),
       title: z.string().optional().describe('新标题'),
       content: z.string().optional().describe('新正文（整体替换）'),
       category: z.string().optional().describe('新分类名称'),
-      tags: z.array(z.string()).optional().describe('新标签数组（整体替换），遵循与 add_wiki 相同的标签家规'),
-      status: z.enum(['draft', 'published']).optional().describe('新状态：draft / published'),
+      tags: z.array(z.string()).optional().describe('新普通标签数组（整体替换）'),
+      status: z.enum(['draft', 'published']).optional().describe('新状态'),
+      entry_type: z.enum(['note', 'person']).optional().describe('普通 Wiki 条目或人物卡'),
+      aliases: z.array(z.string()).optional().describe('人物别名（整体替换）'),
+      machine_keys: z.array(z.string()).optional().describe('隐藏 machine keys（整体替换）'),
+      primary_asset_id: z.string().uuid().nullable().optional().describe('主视觉 asset id；null 清除'),
+      secondary_asset_id: z.string().uuid().nullable().optional().describe('补充视觉 asset id；null 清除'),
+      visual_profile: z.string().optional().describe('视觉档案'),
+      image_prompt_notes: z.string().optional().describe('生图补充约束'),
     },
-  }, async ({ id, title, content, category, tags, status }) => {
+  }, async ({ id, title, content, category, tags, status, entry_type, aliases, machine_keys, primary_asset_id, secondary_asset_id, visual_profile, image_prompt_notes }) => {
     try {
-      if (title === undefined && content === undefined && category === undefined && tags === undefined && status === undefined) {
-        return { content: [{ type: 'text' as const, text: 'Error: title / content / category / tags / status 至少需要提供一项' }] }
-      }
-      if (title !== undefined && !title.trim()) return { content: [{ type: 'text' as const, text: 'Error: 条目标题不能为空' }] }
+      const supplied = [title, content, category, tags, status, entry_type, aliases, machine_keys, primary_asset_id, secondary_asset_id, visual_profile, image_prompt_notes]
+      if (supplied.every((value) => value === undefined)) return textResult('Error: 至少需要提供一项要更新的字段')
+      if (title !== undefined && !title.trim()) return textResult('Error: 条目标题不能为空')
+      if (primary_asset_id && secondary_asset_id && primary_asset_id === secondary_asset_id) return textResult('Error: 主视觉与补充视觉不能是同一张图')
       const updates: Record<string, unknown> = { updated_at: new Date().toISOString() }
       if (title !== undefined) updates.title = title.trim()
       if (content !== undefined) updates.content = content
       if (category !== undefined) updates.category = category.trim() || '未分类'
       if (tags !== undefined) updates.tags = tags
       if (status !== undefined) updates.status = status
-      const { data, error } = await supabase.from('wiki_entries').update(updates).eq('user_id', USER_ID).eq('id', id).select('id, title, category, tags, status, created_at, updated_at')
+      if (entry_type !== undefined) updates.entry_type = entry_type
+      if (aliases !== undefined) updates.aliases = aliases
+      if (machine_keys !== undefined) updates.machine_keys = machine_keys
+      if (primary_asset_id !== undefined) updates.primary_asset_id = primary_asset_id
+      if (secondary_asset_id !== undefined) updates.secondary_asset_id = secondary_asset_id
+      if (visual_profile !== undefined) updates.visual_profile = visual_profile
+      if (image_prompt_notes !== undefined) updates.image_prompt_notes = image_prompt_notes
+      if (entry_type === 'note') {
+        updates.aliases = []
+        updates.machine_keys = []
+        updates.primary_asset_id = null
+        updates.secondary_asset_id = null
+        updates.visual_profile = ''
+        updates.image_prompt_notes = ''
+      }
+      const { data, error } = await supabase.from('wiki_entries').update(updates).eq('user_id', USER_ID).eq('id', id)
+        .select('id,title,category,tags,status,entry_type,aliases,machine_keys,primary_asset_id,secondary_asset_id,visual_profile,image_prompt_notes,created_at,updated_at')
       if (error) return errorResult(error)
-      if (!data || data.length === 0) return { content: [{ type: 'text' as const, text: `Error: 未找到 Wiki 条目: ${id}` }] }
-      return { content: [{ type: 'text' as const, text: `Wiki 条目已更新: ${JSON.stringify(data[0])}` }] }
+      if (!data || data.length === 0) return textResult(`Error: 未找到 Wiki 条目: ${id}`)
+      return textResult(`Wiki 条目已更新: ${JSON.stringify(data[0])}`)
     } catch (err) {
       return errorResult(err)
     }
@@ -449,7 +510,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('stash_comment', {
     title: 'Comment Stash Item',
-    description: '在某条粮食下留言或回复（串串 chuanchuan，端口用自己的名字）。',
+    description: '在某条粮食下留言或回复（用户（兼容 sender=chuanchuan），端口用自己的名字）。',
     inputSchema: {
       item_id: z.string().describe('粮食 UUID（用 stash_read 查询）'),
       author: STASH_ADDER_SCHEMA.describe('留言者'),

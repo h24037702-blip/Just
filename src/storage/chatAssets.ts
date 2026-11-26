@@ -53,11 +53,7 @@ const mapAsset = (row: Record<string, unknown>): ChatAsset => ({
 
 const sanitizeFilename = (name: string) => {
   const trimmed = name.trim() || 'attachment'
-  const forbidden = '\\/:*?"<>|'
-  return Array.from(trimmed, (char) => {
-    const code = char.charCodeAt(0)
-    return code < 32 || forbidden.includes(char) ? '_' : char
-  }).join('').slice(0, 180)
+  return trimmed.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').slice(0, 180)
 }
 
 const readImageDimensions = (file: File): Promise<{ width: number; height: number }> =>
@@ -159,6 +155,26 @@ export const uploadChatAsset = async (userId: string, sessionId: string, file: F
   const asset = mapAsset(data as Record<string, unknown>)
   assetCache.set(asset.id, asset)
   return asset
+}
+
+
+export const listChatImageAssets = async (options: {
+  source?: 'all' | 'upload' | 'generated'
+  limit?: number
+} = {}): Promise<ChatAsset[]> => {
+  if (!supabase) return []
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? 120), 1), 240)
+  let query = db().from('veyr_chat_assets')
+    .select('*')
+    .eq('kind', 'image')
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (options.source && options.source !== 'all') query = query.eq('source', options.source)
+  const { data, error } = await query
+  if (error) throw error
+  const rows = (data ?? []).map((row: Record<string, unknown>) => mapAsset(row))
+  for (const asset of rows) assetCache.set(asset.id, asset)
+  return rows
 }
 
 export const fetchChatAssets = async (ids: string[]): Promise<ChatAsset[]> => {

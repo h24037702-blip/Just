@@ -21,14 +21,25 @@ type VossQuestionRow = {
   context_note: string | null
   status: 'open' | 'answered' | 'dismissed'
   answer: string | null
+  linked_advice_id: string | null
   created_at: string
   answered_at: string | null
 }
 
+type QuestionView = VossQuestionRow['status']
 type Props = { user: User | null }
 
+const SOURCE_MODEL_STORAGE_KEY = 'veyr-voss-source-model-v1'
+
+// Voss tables are part of the staged Veyr schema and will be pulled into generated
+// database.types.ts during the one-shot remote release.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = () => supabase as any
+
+const initialSourceModel = () => {
+  if (typeof window === 'undefined') return 'Sonnet 4.5'
+  return window.localStorage.getItem(SOURCE_MODEL_STORAGE_KEY)?.trim() || 'Sonnet 4.5'
+}
 
 const VossAdvicePage = ({ user }: Props) => {
   const navigate = useNavigate()
@@ -38,11 +49,14 @@ const VossAdvicePage = ({ user }: Props) => {
   const [search, setSearch] = useState('')
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
+  const [sourceModel, setSourceModel] = useState(initialSourceModel)
   const [savingAdvice, setSavingAdvice] = useState(false)
   const [editingAdviceId, setEditingAdviceId] = useState<string | null>(null)
   const [questionDraft, setQuestionDraft] = useState('')
   const [questionContextDraft, setQuestionContextDraft] = useState('')
   const [savingQuestion, setSavingQuestion] = useState(false)
+  const [savingAnswerId, setSavingAnswerId] = useState<string | null>(null)
+  const [questionView, setQuestionView] = useState<QuestionView>('open')
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({})
   const [answerTitles, setAnswerTitles] = useState<Record<string, string>>({})
   const [status, setStatus] = useState<string | null>(null)
@@ -53,7 +67,7 @@ const VossAdvicePage = ({ user }: Props) => {
     try {
       const [{ data: adviceRows, error: adviceError }, { data: questionRows, error: questionError }] = await Promise.all([
         db().from('veyr_voss_advice').select('id,title,content,source_label,source_model,active,created_at,updated_at').eq('user_id', user.id).order('updated_at', { ascending: false }),
-        db().from('veyr_voss_questions').select('id,question,context_note,status,answer,created_at,answered_at').eq('user_id', user.id).order('created_at', { ascending: false }),
+        db().from('veyr_voss_questions').select('id,question,context_note,status,answer,linked_advice_id,created_at,answered_at').eq('user_id', user.id).order('created_at', { ascending: false }),
       ])
       if (adviceError) throw adviceError
       if (questionError) throw questionError
@@ -77,21 +91,42 @@ const VossAdvicePage = ({ user }: Props) => {
     return advice.filter((item) => `${item.title} ${item.content}`.toLowerCase().includes(q))
   }, [advice, search])
 
+  const visibleQuestions = useMemo(
+    () => questions.filter((item) => item.status === questionView),
+    [questionView, questions],
+  )
+
+  const questionCounts = useMemo(() => ({
+    open: questions.filter((item) => item.status === 'open').length,
+    answered: questions.filter((item) => item.status === 'answered').length,
+    dismissed: questions.filter((item) => item.status === 'dismissed').length,
+  }), [questions])
+
+  const handleSourceModelChange = (value: string) => {
+    setSourceModel(value)
+    const normalized = value.trim()
+    if (normalized) window.localStorage.setItem(SOURCE_MODEL_STORAGE_KEY, normalized)
+    else window.localStorage.removeItem(SOURCE_MODEL_STORAGE_KEY)
+  }
+
   const handleSaveAdvice = async () => {
     if (!user || !content.trim() || !supabase) return
     setSavingAdvice(true)
     setStatus(null)
     try {
-      const payload = {
+      const basePayload = {
         title: title.trim(),
         content: content.trim(),
-        source_label: 'Voss',
-        source_model: 'Sonnet 4.5',
-        active: true,
       }
       const { error } = editingAdviceId
-        ? await db().from('veyr_voss_advice').update(payload).eq('user_id', user.id).eq('id', editingAdviceId)
-        : await db().from('veyr_voss_advice').insert({ user_id: user.id, ...payload })
+        ? await db().from('veyr_voss_advice').update(basePayload).eq('user_id', user.id).eq('id', editingAdviceId)
+        : await db().from('veyr_voss_advice').insert({
+            user_id: user.id,
+            ...basePayload,
+            source_label: 'Voss',
+            source_model: sourceModel.trim() || 'Voss',
+            active: true,
+          })
       if (error) throw error
       setTitle('')
       setContent('')
@@ -119,6 +154,18 @@ const VossAdvicePage = ({ user }: Props) => {
     setContent('')
   }
 
+  const handleToggleAdvice = async (item: VossAdviceRow) => {
+    if (!user || !supabase) return
+    const nextActive = !item.active
+    const { error } = await db().from('veyr_voss_advice').update({ active: nextActive }).eq('user_id', user.id).eq('id', item.id)
+    if (error) {
+      setStatus(nextActive ? '恢复建议失败。' : '停用建议失败。')
+      return
+    }
+    setAdvice((rows) => rows.map((row) => row.id === item.id ? { ...row, active: nextActive } : row))
+    setStatus(nextActive ? '这条建议已恢复，会重新参与 consult_voss 检索。' : '这条建议已停用，内容仍保留。')
+  }
+
   const handleAddQuestion = async () => {
     if (!user || !supabase || !questionDraft.trim()) return
     setSavingQuestion(true)
@@ -133,6 +180,7 @@ const VossAdvicePage = ({ user }: Props) => {
       if (error) throw error
       setQuestionDraft('')
       setQuestionContextDraft('')
+      setQuestionView('open')
       setStatus('已加入待问 Voss。')
       await load()
     } catch (error) {
@@ -155,30 +203,35 @@ const VossAdvicePage = ({ user }: Props) => {
   }
 
   const handleAnswer = async (question: VossQuestionRow) => {
-    if (!supabase) return
+    if (!supabase || savingAnswerId) return
     const answer = (answerDrafts[question.id] ?? '').trim()
     if (!answer) return
+    setSavingAnswerId(question.id)
     setStatus(null)
-    const titleValue = (answerTitles[question.id] ?? '').trim()
-    const { error } = await db().rpc('veyr_voss_answer_question', {
-      p_question_id: question.id,
-      p_answer: answer,
-      p_title: titleValue,
-    })
-    if (error) {
+    try {
+      const titleValue = (answerTitles[question.id] ?? '').trim()
+      const { error } = await db().rpc('veyr_voss_answer_question', {
+        p_question_id: question.id,
+        p_answer: answer,
+        p_title: titleValue,
+        p_source_model: sourceModel.trim() || 'Voss',
+      })
+      if (error) throw error
+      setAnswerDrafts((current) => ({ ...current, [question.id]: '' }))
+      setAnswerTitles((current) => ({ ...current, [question.id]: '' }))
+      setStatus('回答已转入 Voss 建议库。重复提交也只会保留同一条建议。')
+      await load()
+    } catch (error) {
       console.warn('保存 Voss 回答失败', error)
       setStatus('保存回答失败。')
-      return
+    } finally {
+      setSavingAnswerId(null)
     }
-    setAnswerDrafts((current) => ({ ...current, [question.id]: '' }))
-    setAnswerTitles((current) => ({ ...current, [question.id]: '' }))
-    setStatus('回答已转入 Voss 建议库。')
-    await load()
   }
 
-  const handleDismiss = async (id: string) => {
-    if (!user || !supabase) return
-    const { error } = await db().from('veyr_voss_questions').update({ status: 'dismissed' }).eq('user_id', user.id).eq('id', id)
+  const handleQuestionStatus = async (id: string, nextStatus: 'open' | 'dismissed') => {
+    if (!user || !supabase || savingAnswerId === id) return
+    const { error } = await db().from('veyr_voss_questions').update({ status: nextStatus }).eq('user_id', user.id).eq('id', id)
     if (error) {
       setStatus('更新失败。')
       return
@@ -186,10 +239,28 @@ const VossAdvicePage = ({ user }: Props) => {
     await load()
   }
 
+  const handleDeleteQuestion = async (id: string) => {
+    if (!user || !supabase || savingAnswerId === id) return
+    if (!window.confirm('删除这条待问记录？对应的已生成建议不会被删除。')) return
+    const { error } = await db().from('veyr_voss_questions').delete().eq('user_id', user.id).eq('id', id)
+    if (error) {
+      setStatus('删除问题失败。')
+      return
+    }
+    setQuestions((rows) => rows.filter((row) => row.id !== id))
+  }
+
+  const locateAdvice = (id: string) => {
+    setSearch('')
+    window.requestAnimationFrame(() => {
+      document.getElementById(`voss-advice-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+  }
+
   return (
     <main className="voss-advice-page">
       <header className="voss-advice-header">
-        <button type="button" className="voss-back" onClick={() => navigate(-1)}>‹</button>
+        <button type="button" className="voss-back" onClick={() => navigate(-1)} aria-label="返回">‹</button>
         <img src={`${import.meta.env.BASE_URL}assets/voss-advice/icon-64.png`} alt="Voss Advice" />
         <div>
           <h1>Voss Advice</h1>
@@ -208,6 +279,17 @@ const VossAdvicePage = ({ user }: Props) => {
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索建议" />
         </div>
 
+        <div className="voss-source-model">
+          <label htmlFor="voss-source-model">Voss 当前模型</label>
+          <input
+            id="voss-source-model"
+            value={sourceModel}
+            onChange={(e) => handleSourceModelChange(e.target.value)}
+            placeholder="例如 Sonnet 4.5"
+          />
+          <small>只用于之后新建的建议与回答；旧建议保留原来的来源模型。</small>
+        </div>
+
         <div className="voss-new-advice">
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="标题（可选）" />
           <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={5} placeholder="粘贴 Voss 的建议" />
@@ -223,12 +305,16 @@ const VossAdvicePage = ({ user }: Props) => {
           {loading ? <p className="voss-muted">正在加载…</p> : null}
           {!loading && visibleAdvice.length === 0 ? <p className="voss-muted">还没有建议。</p> : null}
           {visibleAdvice.map((item) => (
-            <article key={item.id} className="voss-card">
+            <article key={item.id} id={`voss-advice-${item.id}`} className={`voss-card${item.active ? '' : ' voss-card--inactive'}`}>
               <div className="voss-card-head">
-                <strong>{item.title || 'Voss'}</strong>
+                <span className="voss-card-title">
+                  <strong>{item.title || 'Voss'}</strong>
+                  {!item.active ? <span className="voss-badge">已停用</span> : null}
+                </span>
                 <span className="voss-inline-actions">
                   <button type="button" onClick={() => handleEditAdvice(item)}>编辑</button>
-                  <button type="button" onClick={() => void handleDeleteAdvice(item.id)}>删除</button>
+                  <button type="button" onClick={() => void handleToggleAdvice(item)}>{item.active ? '停用' : '恢复'}</button>
+                  <button type="button" className="voss-danger" onClick={() => void handleDeleteAdvice(item.id)}>删除</button>
                 </span>
               </div>
               <p>{item.content}</p>
@@ -254,33 +340,78 @@ const VossAdvicePage = ({ user }: Props) => {
           </button>
         </div>
 
+        <div className="voss-question-tabs" role="tablist" aria-label="Voss 问题历史">
+          {([
+            ['open', `待问 ${questionCounts.open}`],
+            ['answered', `已回答 ${questionCounts.answered}`],
+            ['dismissed', `已忽略 ${questionCounts.dismissed}`],
+          ] as const).map(([key, label]) => (
+            <button
+              type="button"
+              key={key}
+              role="tab"
+              aria-selected={questionView === key}
+              className={questionView === key ? 'is-active' : ''}
+              onClick={() => setQuestionView(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
         <div className="voss-list">
-          {questions.filter((item) => item.status === 'open').length === 0 ? (
-            <p className="voss-muted">现在没有待问问题。</p>
+          {!loading && visibleQuestions.length === 0 ? (
+            <p className="voss-muted">{questionView === 'open' ? '现在没有待问问题。' : questionView === 'answered' ? '还没有已回答记录。' : '还没有已忽略记录。'}</p>
           ) : null}
-          {questions.filter((item) => item.status === 'open').map((item) => (
+
+          {visibleQuestions.map((item) => (
             <article key={item.id} className="voss-card voss-question-card">
               <div className="voss-card-head">
-                <strong>待问 Voss</strong>
-                <button type="button" onClick={() => navigator.clipboard.writeText([item.question, item.context_note].filter(Boolean).join('\n\n'))}>复制问题</button>
+                <strong>{item.status === 'open' ? '待问 Voss' : item.status === 'answered' ? '已回答' : '已忽略'}</strong>
+                <span className="voss-inline-actions">
+                  {item.status === 'open' ? (
+                    <button type="button" onClick={() => void navigator.clipboard.writeText([item.question, item.context_note].filter(Boolean).join('\n\n'))}>复制问题</button>
+                  ) : null}
+                  {item.status === 'dismissed' ? <button type="button" onClick={() => void handleQuestionStatus(item.id, 'open')}>重新加入待问</button> : null}
+                  {item.status === 'answered' && item.linked_advice_id ? <button type="button" onClick={() => locateAdvice(item.linked_advice_id!)}>查看建议</button> : null}
+                  <button type="button" className="voss-danger" disabled={savingAnswerId === item.id} onClick={() => void handleDeleteQuestion(item.id)}>删除</button>
+                </span>
               </div>
               <p className="voss-question">{item.question}</p>
-              {item.context_note ? <p className="voss-context">维尔的说明：{item.context_note}</p> : null}
-              <input
-                value={answerTitles[item.id] ?? ''}
-                onChange={(e) => setAnswerTitles((current) => ({ ...current, [item.id]: e.target.value }))}
-                placeholder="转成建议后的标题（可选）"
-              />
-              <textarea
-                rows={5}
-                value={answerDrafts[item.id] ?? ''}
-                onChange={(e) => setAnswerDrafts((current) => ({ ...current, [item.id]: e.target.value }))}
-                placeholder="把 Voss 的回答粘贴到这里"
-              />
-              <div className="voss-actions">
-                <button type="button" onClick={() => void handleAnswer(item)} disabled={!(answerDrafts[item.id] ?? '').trim()}>保存回答并转为建议</button>
-                <button type="button" className="voss-secondary" onClick={() => void handleDismiss(item.id)}>忽略</button>
-              </div>
+              {item.context_note ? <p className="voss-context">必要背景：{item.context_note}</p> : null}
+
+              {item.status === 'answered' ? (
+                <div className="voss-answer-history">
+                  <strong>Voss 的回答</strong>
+                  <p>{item.answer || '这条记录没有保存回答正文。'}</p>
+                </div>
+              ) : null}
+
+              {item.status === 'open' ? (
+                <>
+                  <input
+                    value={answerTitles[item.id] ?? ''}
+                    onChange={(e) => setAnswerTitles((current) => ({ ...current, [item.id]: e.target.value }))}
+                    placeholder="转成建议后的标题（可选）"
+                  />
+                  <textarea
+                    rows={5}
+                    value={answerDrafts[item.id] ?? ''}
+                    onChange={(e) => setAnswerDrafts((current) => ({ ...current, [item.id]: e.target.value }))}
+                    placeholder="把 Voss 的回答粘贴到这里"
+                  />
+                  <div className="voss-actions">
+                    <button
+                      type="button"
+                      onClick={() => void handleAnswer(item)}
+                      disabled={savingAnswerId !== null || !(answerDrafts[item.id] ?? '').trim()}
+                    >
+                      {savingAnswerId === item.id ? '保存中…' : '保存回答并转为建议'}
+                    </button>
+                    <button type="button" className="voss-secondary" disabled={savingAnswerId === item.id} onClick={() => void handleQuestionStatus(item.id, 'dismissed')}>忽略</button>
+                  </div>
+                </>
+              ) : null}
             </article>
           ))}
         </div>

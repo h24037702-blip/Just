@@ -11,6 +11,7 @@ export type ChatSession = {
   externalConversationId?: string | null
   currentMessageId?: string | null
   rootMessageId?: string | null
+  skillPromptNames?: string[]
 }
 
 export type ChatToolCallStatus = {
@@ -36,6 +37,7 @@ export type ChatMessage = {
     toolCalls?: ChatToolCallStatus[]
     attachmentIds?: string[]
     referenceAssetIds?: string[]
+    contextExcluded?: boolean
     params?: {
       temperature?: number
       top_p?: number
@@ -466,7 +468,7 @@ export type DiaryComment = {
   updatedAt: string
 }
 
-// 囤粮处：仓鼠的颊囊。格子 = 自引用文件夹树；粮食 = 链接或文本，folder_id 为空即待归仓；
+// 资料收藏：文件夹树 + 链接或文本。格子 = 自引用文件夹树；粮食 = 链接或文本，folder_id 为空即待归仓；
 // status=eaten 表示吃掉了（读过 / 看过 / 用过）。不分类型，类型语义由所在格子承担。
 export type StashStatus = 'stashed' | 'eaten'
 export type StashAdder = 'chuanchuan' | 'claude' | 'gpt' | 'gemini' | 'codex_cli' | 'claude_code_cli'
@@ -618,6 +620,7 @@ export type TodoItem = {
 }
 
 export type WikiEntryStatus = 'draft' | 'published'
+export type WikiEntryType = 'note' | 'person'
 
 export type WikiEntry = {
   id: string
@@ -627,6 +630,13 @@ export type WikiEntry = {
   category: string
   tags: string[]
   status: WikiEntryStatus
+  entryType: WikiEntryType
+  aliases: string[]
+  machineKeys: string[]
+  primaryAssetId: string | null
+  secondaryAssetId: string | null
+  visualProfile: string
+  imagePromptNotes: string
   createdAt: string
   updatedAt: string
 }

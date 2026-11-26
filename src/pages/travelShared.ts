@@ -19,7 +19,7 @@ export const TRAVEL_MOODS = ['😊', '🤩', '🥹', '😮‍💨', '🥶', '�
 
 // 写攻略 / 留言的是谁：串串是 🐹，各端口是 🩵 + 端口名。
 export const getTravelAuthorLabel = (author: string) =>
-  author === 'chuanchuan' ? '🐹 串串' : `🩵 ${getRecordSourceLabel(author)}`
+  author === 'chuanchuan' ? '● 你' : `🩵 ${getRecordSourceLabel(author)}`
 
 // ── 旅行编辑表单 ───────────────────────────────────────────────────────────
 

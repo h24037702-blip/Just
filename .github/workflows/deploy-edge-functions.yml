@@ -6,6 +6,10 @@ on:
     paths:
       - 'supabase/functions/**'
       - 'supabase/config.toml'
+      - 'supabase/migrations/20261125*_veyr_*.sql'
+      - 'supabase/migrations/20261126*_veyr_*.sql'
+      - 'scripts/veyr-remote-release.sh'
+      - 'scripts/veyr-batch02-remote-release.sh'
       - 'tests/edge-auth.test.mjs'
       - 'scripts/edge-import-smoke.mjs'
       - 'scripts/deploy-edge-functions.sh'
@@ -28,6 +32,8 @@ jobs:
       SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@v4
         with:
@@ -46,6 +52,26 @@ jobs:
           --config supabase/functions/conversation-dispatch/deno.json
           --allow-env --allow-read=supabase/functions scripts/edge-import-smoke.mjs
 
+      - name: Detect Veyr migration changes
+        id: migration_changes
+        shell: bash
+        run: |
+          changed=false
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            files=$(git diff-tree --no-commit-id --name-only -r HEAD)
+            if grep -Eq '^supabase/migrations/2026112(5|6)[0-9]{6}_veyr_' <<< "$files"; then
+              changed=true
+            fi
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          if [[ "$changed" == "true" ]]; then
+            {
+              echo '### Veyr database migration gate'
+              echo
+              echo 'Veyr migration files changed in this commit. Edge deployment is intentionally held until the remote database delta is reconciled.'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Detect deploy credentials
         id: deploy_credentials
         shell: bash
@@ -63,15 +89,15 @@ jobs:
           fi
 
       - name: Setup Supabase CLI
-        if: steps.deploy_credentials.outputs.ready == 'true'
+        if: steps.deploy_credentials.outputs.ready == 'true' && steps.migration_changes.outputs.changed != 'true'
         uses: supabase/setup-cli@v1
         with:
           version: 2.109.1
 
       - name: Link Supabase project
-        if: steps.deploy_credentials.outputs.ready == 'true'
+        if: steps.deploy_credentials.outputs.ready == 'true' && steps.migration_changes.outputs.changed != 'true'
         run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
 
       - name: Deploy all Edge Functions
-        if: steps.deploy_credentials.outputs.ready == 'true'
+        if: steps.deploy_credentials.outputs.ready == 'true' && steps.migration_changes.outputs.changed != 'true'
         run: bash scripts/deploy-edge-functions.sh

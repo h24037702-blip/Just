@@ -64,7 +64,7 @@ const GAME_FEATURE_META: Record<
   { title: string; subtitle: string }
 > = {
   snacks: { title: "零食罐罐区", subtitle: "游戏模式面板 · 零食管理与投喂" },
-  syzygy: { title: "仓鼠观察日志", subtitle: "游戏模式面板 · 观察记录" },
+  syzygy: { title: "观察日志", subtitle: "游戏模式面板 · 观察记录" },
   checkin: { title: "打卡", subtitle: "游戏模式面板 · 每日陪伴打卡" },
   export: { title: "数据导出", subtitle: "游戏模式面板 · 导出数据包" },
 };
@@ -585,7 +585,7 @@ const GameModeShell = ({
                     ref={npcMenuRef}
                     className="npc-actions-menu"
                     role="dialog"
-                    aria-label="仓鼠互动菜单"
+                    aria-label="互动菜单"
                     style={npcMenuPosition}
                   >
                     <button

@@ -7,10 +7,13 @@ import type { ChatMessage, ChatSession, ChatTimelineItem, LetterEntry } from '..
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ChatAssetGallery from '../components/ChatAssetGallery'
-import { uploadChatAsset, type ChatAsset } from '../storage/chatAssets'
+import { fetchChatAssets, uploadChatAsset, type ChatAsset } from '../storage/chatAssets'
 import ReasoningPanel from '../components/ReasoningPanel'
 import { fetchLettersByConversation } from '../storage/supabaseSync'
 import { useTtsPlayback } from '../hooks/useTtsPlayback'
+import type { ContextInspectorResult } from '../storage/contextInspector'
+import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
+import { readSkillImportFile, readVeyrSkillBundleFile } from '../lib/skillImport'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -30,7 +33,12 @@ export type ChatPageProps = {
   theme?: 'ios' | 'pixel'
   onOpenDrawer: () => void
   onSendMessage: (text: string, options?: ChatInjectionOptions) => Promise<void>
+  onEditMessage: (messageId: string, nextContent: string) => Promise<void>
   onBranchFromMessage: (messageId: string, nextContent: string) => Promise<void>
+  onRegenerateMessage: (assistantMessageId: string) => Promise<void>
+  onInspectContext: () => Promise<ContextInspectorResult>
+  onSetSessionSkills: (skillNames: string[]) => Promise<void>
+  onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
   onSwitchBranch: (messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => void | Promise<void>
   isStreaming: boolean
@@ -61,9 +69,32 @@ const buildLetterPreview = (content: string) => {
 }
 
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
-const MESSAGE_ACTIONS_MENU_HEIGHT = 220
+const MESSAGE_ACTIONS_MENU_HEIGHT = 300
 const VIEWPORT_MARGIN = 12
 const POPOVER_GAP = 6
+
+const contextInspectorPlainText = (result: ContextInspectorResult) => {
+  const lines = [
+    '# Veyr Context Inspector',
+    `Provider: ${result.provider.name}`,
+    `Model: ${result.model.id}`,
+    `Exact: ${result.exact ? 'yes' : 'no'}`,
+    `Token estimate: ${result.tokenEstimate}`,
+    `Context limit: ${result.model.contextLength}`,
+    `History messages: ${result.historyMessageCount}`,
+    `Branch tip: ${result.branchTipMessageId ?? '—'}`,
+    `Compression: ${result.compression.enabled ? result.compression.source : 'disabled'}`,
+    `Keep recent: ${result.compression.keepRecentMessages ?? '—'}`,
+    `Trigger limit: ${result.compression.triggerLimit ?? '—'}`,
+    '',
+  ]
+  for (const message of result.messages) {
+    lines.push(`## ${message.index + 1}. ${message.role}`)
+    if (message.imagePlaceholderCount > 0) lines.push(`[image placeholders: ${message.imagePlaceholderCount}]`)
+    lines.push(message.content || '(empty)', '')
+  }
+  return lines.join('\n')
+}
 
 const ChatPage = ({
   session,
@@ -74,7 +105,12 @@ const ChatPage = ({
   theme = 'ios',
   onOpenDrawer,
   onSendMessage,
+  onEditMessage,
   onBranchFromMessage,
+  onRegenerateMessage,
+  onInspectContext,
+  onSetSessionSkills,
+  onSetMessageContextExcluded,
   onSwitchBranch,
   onDeleteMessage,
   isStreaming,
@@ -90,6 +126,28 @@ const ChatPage = ({
   const [draft, setDraft] = useState('')
   const [pendingAssets, setPendingAssets] = useState<ChatAsset[]>([])
   const [referenceAssets, setReferenceAssets] = useState<ChatAsset[]>([])
+  useEffect(() => {
+    const raw = sessionStorage.getItem('veyr.chat.pending-reference-assets.v1')
+    if (!raw) return
+    sessionStorage.removeItem('veyr.chat.pending-reference-assets.v1')
+    let ids: string[] = []
+    try {
+      const parsed = JSON.parse(raw)
+      ids = Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string' && value.trim().length > 0) : []
+    } catch {
+      return
+    }
+    if (!ids.length) return
+    void fetchChatAssets(ids)
+      .then((rows) => {
+        setReferenceAssets((current) => {
+          const merged = new Map(current.map((asset) => [asset.id, asset]))
+          for (const asset of rows) merged.set(asset.id, asset)
+          return [...merged.values()]
+        })
+      })
+      .catch((error) => console.warn('读取图像库引用失败', error))
+  }, [session.id])
   const [assetUploading, setAssetUploading] = useState(false)
   const assetInputRef = useRef<HTMLInputElement | null>(null)
   const [memoToggle, setMemoToggle] = useState(false)
@@ -103,8 +161,25 @@ const ChatPage = ({
   const [injectionMenuPosition, setInjectionMenuPosition] = useState({ bottom: 0, left: 0 })
   const [pendingDelete, setPendingDelete] = useState<ChatMessage | null>(null)
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null)
+  const [editMode, setEditMode] = useState<'inline' | 'branch' | null>(null)
   const [branchDraft, setBranchDraft] = useState('')
   const [branchSubmitting, setBranchSubmitting] = useState(false)
+  const [contextInspectorOpen, setContextInspectorOpen] = useState(false)
+  const [contextInspectorLoading, setContextInspectorLoading] = useState(false)
+  const [contextInspectorResult, setContextInspectorResult] = useState<ContextInspectorResult | null>(null)
+  const [contextInspectorError, setContextInspectorError] = useState<string | null>(null)
+  const [contextInspectorExportStatus, setContextInspectorExportStatus] = useState<string | null>(null)
+  const [skillLibraryOpen, setSkillLibraryOpen] = useState(false)
+  const [skillTemplates, setSkillTemplates] = useState<SkillTemplate[]>([])
+  const [skillLoading, setSkillLoading] = useState(false)
+  const [skillSaving, setSkillSaving] = useState(false)
+  const [skillError, setSkillError] = useState<string | null>(null)
+  const [skillDraftName, setSkillDraftName] = useState('')
+  const [skillDraftContent, setSkillDraftContent] = useState('')
+  const [skillEditingVersion, setSkillEditingVersion] = useState<number | null>(null)
+  const [skillImportNote, setSkillImportNote] = useState<string | null>(null)
+  const skillImportInputRef = useRef<HTMLInputElement | null>(null)
+  const skillBundleInputRef = useRef<HTMLInputElement | null>(null)
   const [letters, setLetters] = useState<LetterEntry[]>([])
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const actionsMenuRef = useRef<HTMLDivElement | null>(null)
@@ -179,27 +254,30 @@ const ChatPage = ({
     setOpenActionsId(null)
   }
 
-  const handleEditBranch = (message: ChatMessage) => {
-    if (message.role !== 'user' || message.pending || isStreaming) {
+  const openMessageEditor = (message: ChatMessage, mode: 'inline' | 'branch') => {
+    if (message.pending || isStreaming || (mode === 'branch' && message.role !== 'user')) {
       return
     }
     setEditingMessage(message)
+    setEditMode(mode)
     setBranchDraft(message.content)
     setOpenActionsId(null)
+    setActionsMenuPosition(null)
   }
 
-  const handleConfirmBranch = async () => {
-    if (!editingMessage || branchSubmitting) {
-      return
-    }
-    const nextContent = branchDraft.trim()
-    if (!nextContent) {
+  const handleConfirmEdit = async () => {
+    if (!editingMessage || !editMode || branchSubmitting || !branchDraft.trim()) {
       return
     }
     setBranchSubmitting(true)
     try {
-      await onBranchFromMessage(editingMessage.id, nextContent)
+      if (editMode === 'branch') {
+        await onBranchFromMessage(editingMessage.id, branchDraft)
+      } else {
+        await onEditMessage(editingMessage.id, branchDraft)
+      }
       setEditingMessage(null)
+      setEditMode(null)
       setBranchDraft('')
     } finally {
       setBranchSubmitting(false)
@@ -459,6 +537,182 @@ const ChatPage = ({
     }
   }, [openInjectionMenu])
 
+  const handleOpenSkillLibrary = async () => {
+    setOpenHeaderMenu(false)
+    setSkillLibraryOpen(true)
+    setSkillLoading(true)
+    setSkillError(null)
+    try {
+      setSkillTemplates(await listSkillTemplates())
+    } catch (error) {
+      setSkillError(error instanceof Error ? error.message : 'Skill Library 加载失败')
+    } finally {
+      setSkillLoading(false)
+    }
+  }
+
+  const handleToggleSkill = async (skillName: string) => {
+    const current = session.skillPromptNames ?? []
+    const next = current.includes(skillName)
+      ? current.filter((name) => name !== skillName)
+      : [...current, skillName]
+    try {
+      await onSetSessionSkills(next)
+    } catch {
+      // App-level handler already surfaces the database error.
+    }
+  }
+
+  const handleEditSkill = (skill: SkillTemplate) => {
+    setSkillDraftName(skill.name)
+    setSkillDraftContent(skill.content)
+    setSkillEditingVersion(skill.version)
+    setSkillImportNote(null)
+  }
+
+  const handleImportSkillFile = async (file: File | null) => {
+    if (!file || skillSaving) return
+    setSkillError(null)
+    try {
+      const imported = await readSkillImportFile(file)
+      setSkillDraftName(imported.suggestedName)
+      setSkillDraftContent(imported.content)
+      setSkillEditingVersion(null)
+      setSkillImportNote(`已从 ${imported.sourceLabel} 导入到编辑器；发布前仍可修改。`)
+    } catch (error) {
+      setSkillImportNote(null)
+      setSkillError(error instanceof Error ? error.message : 'Skill 文件导入失败')
+    } finally {
+      if (skillImportInputRef.current) skillImportInputRef.current.value = ''
+    }
+  }
+
+  const handleImportSkillBundle = async (file: File | null) => {
+    if (!file || skillSaving) return
+    setSkillSaving(true)
+    setSkillError(null)
+    setSkillImportNote(null)
+    let importedCount = 0
+    try {
+      const drafts = await readVeyrSkillBundleFile(file)
+      if (!drafts) throw new Error('这不是 Veyr Skill 包；单个 GPT / Agent 文件请使用旁边的导入按钮。')
+      let nextTemplates = [...skillTemplates]
+      for (const draft of drafts) {
+        const current = nextTemplates.find((skill) => skill.name === draft.suggestedName)
+        const saved = await publishSkillTemplate({
+          name: draft.suggestedName,
+          content: draft.content,
+          expectedActiveVersion: current?.version ?? null,
+        })
+        nextTemplates = [...nextTemplates.filter((skill) => skill.name !== saved.name), saved]
+        importedCount += 1
+      }
+      nextTemplates.sort((left, right) => left.name.localeCompare(right.name))
+      setSkillTemplates(nextTemplates)
+      setSkillImportNote(`已恢复 ${importedCount} 个 Skill。`)
+    } catch (error) {
+      setSkillError(`${importedCount > 0 ? `已恢复 ${importedCount} 个；` : ''}${error instanceof Error ? error.message : 'Skill 包导入失败'}`)
+    } finally {
+      setSkillSaving(false)
+      if (skillBundleInputRef.current) skillBundleInputRef.current.value = ''
+    }
+  }
+
+  const handleExportSkills = () => {
+    const payload = {
+      format: 'veyr-skills-v1',
+      exportedAt: new Date().toISOString(),
+      skills: skillTemplates.map((skill) => ({
+        name: skill.name,
+        displayName: skill.name.replace(/^skill_/, ''),
+        version: skill.version,
+        content: skill.content,
+      })),
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `veyr-skills-${new Date().toISOString().slice(0, 10)}.json`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    setSkillImportNote(`已导出 ${skillTemplates.length} 个 Skill。`)
+  }
+
+  const handlePublishSkill = async () => {
+    if (!skillDraftName.trim() || !skillDraftContent.trim() || skillSaving) return
+    setSkillSaving(true)
+    setSkillError(null)
+    try {
+      const saved = await publishSkillTemplate({
+        name: skillDraftName,
+        content: skillDraftContent,
+        expectedActiveVersion: skillEditingVersion,
+      })
+      setSkillTemplates((current) => [...current.filter((skill) => skill.name !== saved.name), saved]
+        .sort((left, right) => left.name.localeCompare(right.name)))
+      setSkillDraftName('')
+      setSkillDraftContent('')
+      setSkillEditingVersion(null)
+      setSkillImportNote(null)
+    } catch (error) {
+      setSkillError(error instanceof Error ? error.message : 'Skill 发布失败')
+    } finally {
+      setSkillSaving(false)
+    }
+  }
+
+  const handleOpenContextInspector = async () => {
+    setOpenHeaderMenu(false)
+    setContextInspectorOpen(true)
+    setContextInspectorLoading(true)
+    setContextInspectorError(null)
+    setContextInspectorExportStatus(null)
+    try {
+      const result = await onInspectContext()
+      setContextInspectorResult(result)
+    } catch (error) {
+      setContextInspectorResult(null)
+      setContextInspectorError(error instanceof Error ? error.message : '上下文检查失败')
+    } finally {
+      setContextInspectorLoading(false)
+    }
+  }
+
+
+  const handleCopyContextInspector = async () => {
+    if (!contextInspectorResult) return
+    try {
+      await navigator.clipboard.writeText(contextInspectorPlainText(contextInspectorResult))
+      setContextInspectorExportStatus('已复制完整上下文快照')
+    } catch (error) {
+      console.warn('复制上下文快照失败', error)
+      setContextInspectorExportStatus('复制失败')
+    }
+  }
+
+  const handleDownloadContextInspector = () => {
+    if (!contextInspectorResult) return
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      sessionId: session.id,
+      sessionTitle: session.title,
+      inspector: contextInspectorResult,
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `veyr-context-${session.id}-${Date.now()}.json`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    setContextInspectorExportStatus('JSON 快照已导出')
+  }
+
   return (
     <div
       className={`chat-page chat-page--${theme}${theme === 'ios' ? ' chat-polka-dots' : ''}`}
@@ -512,7 +766,7 @@ const ChatPage = ({
                       navigate('/syzygy')
                     }}
                   >
-                    仓鼠观察日志
+                    Veyr 观察日志
                   </button>
                   <button
                     type="button"
@@ -540,6 +794,18 @@ const ChatPage = ({
                     }}
                   >
                     跑跑滚轮
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenSkillLibrary()}
+                  >
+                    会话 Skills{session.skillPromptNames?.length ? ` · ${session.skillPromptNames.length}` : ''}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenContextInspector()}
+                  >
+                    上下文检查
                   </button>
                   <button
                     type="button"
@@ -678,6 +944,11 @@ const ChatPage = ({
                       ))}
                     </div>
                   ) : null}
+                  {message.meta?.contextExcluded ? (
+                    <div className="message-context-excluded" title="这条消息保留在聊天历史中，但不会发送给模型">
+                      已排除上下文
+                    </div>
+                  ) : null}
                   {message.role === 'assistant' ? (() => {
                     const ttsState = ttsStates[message.id]
                     const isTooLongForTts = message.content.trim().length > ttsTextLimit
@@ -695,7 +966,7 @@ const ChatPage = ({
                           disabled={ttsState === 'loading' || isTooLongForTts}
                           aria-label={ttsState === 'playing' ? '暂停语音' : '播放语音'}
                           aria-pressed={ttsState === 'playing'}
-                          title={isTooLongForTts ? '文本超过 2000 字符，无法生成语音' : '播放 Syzygy 回复'}
+                          title={isTooLongForTts ? '文本超过 2000 字符，无法生成语音' : '播放 Veyr 回复'}
                         >
                           {ttsState === 'loading' ? (
                             <span className="message-tts-spinner" aria-hidden="true" />
@@ -752,6 +1023,34 @@ const ChatPage = ({
               >
                 复制
               </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isStreaming}
+                onClick={() => {
+                  const targetMessage = messages.find((message) => message.id === openActionsId)
+                  setOpenActionsId(null)
+                  setActionsMenuPosition(null)
+                  if (targetMessage) {
+                    void onSetMessageContextExcluded(targetMessage.id, !targetMessage.meta?.contextExcluded)
+                  }
+                }}
+              >
+                {messages.find((message) => message.id === openActionsId)?.meta?.contextExcluded
+                  ? '恢复到上下文'
+                  : '从上下文排除'}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isStreaming}
+                onClick={() => {
+                  const targetMessage = messages.find((message) => message.id === openActionsId)
+                  if (targetMessage) openMessageEditor(targetMessage, 'inline')
+                }}
+              >
+                编辑
+              </button>
               {messages.find((message) => message.id === openActionsId)?.role === 'user' ? (
                 <button
                   type="button"
@@ -759,10 +1058,25 @@ const ChatPage = ({
                   disabled={isStreaming}
                   onClick={() => {
                     const targetMessage = messages.find((message) => message.id === openActionsId)
-                    if (targetMessage) handleEditBranch(targetMessage)
+                    if (targetMessage) openMessageEditor(targetMessage, 'branch')
                   }}
                 >
                   编辑并分支
+                </button>
+              ) : null}
+              {messages.find((message) => message.id === openActionsId)?.role === 'assistant' ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={isStreaming}
+                  onClick={() => {
+                    const targetMessage = messages.find((message) => message.id === openActionsId)
+                    setOpenActionsId(null)
+                    setActionsMenuPosition(null)
+                    if (targetMessage) void onRegenerateMessage(targetMessage.id)
+                  }}
+                >
+                  重新生成
                 </button>
               ) : null}
               <button
@@ -956,12 +1270,21 @@ const ChatPage = ({
             document.body,
           )
         : null}
-      {editingMessage
+      {editingMessage && editMode
         ? createPortal(
             <div className="branch-edit-backdrop" role="presentation">
-              <section className="branch-edit-dialog glass-card" role="dialog" aria-modal="true" aria-label="编辑并建立分支">
-                <h3>编辑并建立新分支</h3>
-                <p>原消息和原回答会保留。确认后从这个位置建立另一条聊天路径。</p>
+              <section
+                className="branch-edit-dialog glass-card"
+                role="dialog"
+                aria-modal="true"
+                aria-label={editMode === 'branch' ? '编辑并建立分支' : '编辑消息'}
+              >
+                <h3>{editMode === 'branch' ? '编辑并建立新分支' : '编辑消息'}</h3>
+                <p>
+                  {editMode === 'branch'
+                    ? '原消息和原回答会保留。确认后从这个位置建立另一条聊天路径。'
+                    : '直接修改当前消息，不建立新分支；适合删去废话或缩短措辞。不会自动重建旧摘要。'}
+                </p>
                 <textarea
                   rows={7}
                   value={branchDraft}
@@ -976,6 +1299,7 @@ const ChatPage = ({
                     disabled={branchSubmitting}
                     onClick={() => {
                       setEditingMessage(null)
+                      setEditMode(null)
                       setBranchDraft('')
                     }}
                   >
@@ -985,11 +1309,162 @@ const ChatPage = ({
                     type="button"
                     className="btn-primary"
                     disabled={branchSubmitting || !branchDraft.trim()}
-                    onClick={() => void handleConfirmBranch()}
+                    onClick={() => void handleConfirmEdit()}
                   >
-                    {branchSubmitting ? '建立中…' : '建立分支'}
+                    {branchSubmitting
+                      ? (editMode === 'branch' ? '建立中…' : '保存中…')
+                      : (editMode === 'branch' ? '建立分支' : '保存修改')}
                   </button>
                 </div>
+              </section>
+            </div>,
+            document.body,
+          )
+        : null}
+      {skillLibraryOpen
+        ? createPortal(
+            <div className="skill-library-backdrop" role="presentation">
+              <section className="skill-library-dialog glass-card" role="dialog" aria-modal="true" aria-label="会话 Skills">
+                <div className="skill-library-header">
+                  <div>
+                    <h3>会话 Skills</h3>
+                    <p>Skill 复用版本化 Prompt；这里只决定当前会话启用哪些，不修改全局身份与规则。</p>
+                  </div>
+                  <div className="skill-library-header-actions">
+                    <button type="button" className="ghost" disabled={skillTemplates.length === 0} onClick={handleExportSkills}>导出 Skills</button>
+                    <button type="button" className="ghost" onClick={() => setSkillLibraryOpen(false)}>关闭</button>
+                  </div>
+                </div>
+                {skillLoading ? <p className="skill-library-status">正在读取 Skill Library…</p> : null}
+                {skillError ? <p className="skill-library-error">{skillError}</p> : null}
+                <div className="skill-library-list">
+                  {skillTemplates.map((skill) => {
+                    const enabled = session.skillPromptNames?.includes(skill.name) ?? false
+                    return (
+                      <div key={skill.id} className={`skill-library-item${enabled ? ' skill-library-item--enabled' : ''}`}>
+                        <button type="button" className="skill-library-toggle" onClick={() => void handleToggleSkill(skill.name)}>
+                          <span>{enabled ? '✓' : '○'}</span>
+                          <span>{skill.name}</span>
+                          <small>v{skill.version}</small>
+                        </button>
+                        <button type="button" className="ghost" onClick={() => handleEditSkill(skill)}>编辑</button>
+                      </div>
+                    )
+                  })}
+                  {!skillLoading && skillTemplates.length === 0 ? <p className="skill-library-empty">还没有 Skill，可以直接在下面创建。</p> : null}
+                </div>
+                <div className="skill-library-editor">
+                  <div className="skill-library-editor-heading">
+                    <h4>{skillEditingVersion ? `发布新版本 · v${skillEditingVersion + 1}` : '新建 Skill'}</h4>
+                    {!skillEditingVersion ? (
+                      <>
+                        <input
+                          ref={skillImportInputRef}
+                          className="skill-library-file-input"
+                          type="file"
+                          accept=".json,.txt,.md,application/json,text/plain,text/markdown"
+                          onChange={(event) => void handleImportSkillFile(event.target.files?.[0] ?? null)}
+                        />
+                        <button type="button" className="ghost" disabled={skillSaving} onClick={() => skillImportInputRef.current?.click()}>
+                          导入 GPT / Agent 文件
+                        </button>
+                        <input
+                          ref={skillBundleInputRef}
+                          className="skill-library-file-input"
+                          type="file"
+                          accept=".json,application/json"
+                          onChange={(event) => void handleImportSkillBundle(event.target.files?.[0] ?? null)}
+                        />
+                        <button type="button" className="ghost" disabled={skillSaving} onClick={() => skillBundleInputRef.current?.click()}>
+                          导入 Skill 包
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
+                  {skillImportNote ? <p className="skill-library-import-note">{skillImportNote}</p> : null}
+                  <input
+                    value={skillDraftName}
+                    onChange={(event) => setSkillDraftName(event.target.value)}
+                    placeholder="名称，例如 research / rp_reading（会自动补 skill_）"
+                    disabled={skillSaving || skillEditingVersion !== null}
+                  />
+                  <textarea
+                    rows={7}
+                    value={skillDraftContent}
+                    onChange={(event) => setSkillDraftContent(event.target.value)}
+                    placeholder="这个 Skill 需要追加到 system prompt 的规则或工作方式"
+                    disabled={skillSaving}
+                  />
+                  <div className="skill-library-editor-actions">
+                    {skillEditingVersion ? (
+                      <button type="button" className="ghost" onClick={() => {
+                        setSkillDraftName('')
+                        setSkillDraftContent('')
+                        setSkillEditingVersion(null)
+                        setSkillImportNote(null)
+                      }}>取消编辑</button>
+                    ) : null}
+                    <button type="button" className="btn-primary" disabled={skillSaving || !skillDraftName.trim() || !skillDraftContent.trim()} onClick={() => void handlePublishSkill()}>
+                      {skillSaving ? '发布中…' : skillEditingVersion ? '发布新版本' : '创建 Skill'}
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </div>,
+            document.body,
+          )
+        : null}
+      {contextInspectorOpen
+        ? createPortal(
+            <div className="context-inspector-backdrop" role="presentation">
+              <section className="context-inspector-dialog glass-card" role="dialog" aria-modal="true" aria-label="上下文检查">
+                <div className="context-inspector-header">
+                  <div>
+                    <h3>上下文检查</h3>
+                    <p>只读预览。不会调用聊天模型、不会重算摘要，也不会写入压缩缓存。</p>
+                  </div>
+                  <button type="button" className="ghost" onClick={() => setContextInspectorOpen(false)}>关闭</button>
+                </div>
+                {contextInspectorLoading ? <p className="context-inspector-status">正在读取当前分支…</p> : null}
+                {contextInspectorError ? <p className="context-inspector-error">{contextInspectorError}</p> : null}
+                {contextInspectorResult ? (
+                  <>
+                    <div className="context-inspector-grid">
+                      <div><span>Provider</span><strong>{contextInspectorResult.provider.name}</strong></div>
+                      <div><span>模型</span><strong>{contextInspectorResult.model.id}</strong></div>
+                      <div><span>预计 token</span><strong>{contextInspectorResult.tokenEstimate.toLocaleString()}</strong></div>
+                      <div><span>上下文上限</span><strong>{contextInspectorResult.model.contextLength.toLocaleString()}</strong></div>
+                      <div><span>分支消息</span><strong>{contextInspectorResult.historyMessageCount}</strong></div>
+                      <div><span>压缩</span><strong>{contextInspectorResult.compression.enabled ? contextInspectorResult.compression.source : '关闭'}</strong></div>
+                    </div>
+                    {!contextInspectorResult.exact ? (
+                      <div className="context-inspector-notice">
+                        下一次真实发送会触发重新摘要。Inspector 不调用摘要模型，所以这里展示的是重摘要前的源上下文，最终摘要文本会在真实发送时生成。
+                      </div>
+                    ) : null}
+                    <div className="context-inspector-meta">
+                      <span>视觉能力：{contextInspectorResult.model.capabilities.vision || contextInspectorResult.model.capabilities.image_input ? '可用' : '未启用'}</span>
+                      <span>保留最近消息：{contextInspectorResult.compression.keepRecentMessages ?? '—'}</span>
+                      <span>压缩阈值：{contextInspectorResult.compression.triggerLimit?.toLocaleString() ?? '—'}</span>
+                    </div>
+                    <div className="context-inspector-actions">
+                      <button type="button" className="ghost" onClick={() => void handleCopyContextInspector()}>复制完整快照</button>
+                      <button type="button" className="ghost" onClick={handleDownloadContextInspector}>导出 JSON</button>
+                      {contextInspectorExportStatus ? <span>{contextInspectorExportStatus}</span> : null}
+                    </div>
+                    <div className="context-inspector-messages">
+                      {contextInspectorResult.messages.map((message) => (
+                        <details key={`${message.index}-${message.role}`} open={message.role === 'system'}>
+                          <summary>
+                            <span>{message.index + 1}. {message.role}</span>
+                            <span>{message.content.length.toLocaleString()} 字符</span>
+                          </summary>
+                          <pre>{message.content || '(empty)'}</pre>
+                        </details>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
               </section>
             </div>,
             document.body,

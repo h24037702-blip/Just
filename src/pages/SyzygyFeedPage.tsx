@@ -715,13 +715,13 @@ const SyzygyFeedPage = ({ user, snackAiConfig, entryMode = 'phone' }: SyzygyFeed
         messagesPayload.push({
           role: 'user',
           content: `最近回复：\n${lastReplies
-            .map((reply) => `${reply.authorRole === 'ai' ? 'Syzygy' : '串串'}：${reply.content}`)
+            .map((reply) => `${reply.authorRole === 'ai' ? 'Veyr' : '你'}：${reply.content}`)
             .join('\n')}`,
         })
       }
       const latestUserComment = [...existingReplies].reverse().find((reply) => reply.authorRole === 'user')
       if (latestUserComment) {
-        messagesPayload.push({ role: 'user', content: `串串最新留言：${latestUserComment.content}` })
+        messagesPayload.push({ role: 'user', content: `用户最新留言：${latestUserComment.content}` })
       }
 
       const result = await requestOpenRouter(messagesPayload)
@@ -765,7 +765,7 @@ const SyzygyFeedPage = ({ user, snackAiConfig, entryMode = 'phone' }: SyzygyFeed
         ) : (
           <span className="snacks-header-spacer" aria-hidden="true" />
         )}
-        <h1 className="ui-title">{showTrash ? '观察日志回收站' : '仓鼠观察日志'}</h1>
+        <h1 className="ui-title">{showTrash ? '观察日志回收站' : '观察日志'}</h1>
         <button
           type="button"
           className="ghost compact-action"
@@ -790,7 +790,7 @@ const SyzygyFeedPage = ({ user, snackAiConfig, entryMode = 'phone' }: SyzygyFeed
           {trashPosts.map((post) => (
             <article key={post.id} className="post-card">
               <div className="post-header">
-                <span className="feed-badge">Syzygy动态</span>
+                <span className="feed-badge">Veyr 动态</span>
               </div>
               {post.modelId ? (
                 <div className="post-content assistant-markdown">
@@ -861,19 +861,19 @@ const SyzygyFeedPage = ({ user, snackAiConfig, entryMode = 'phone' }: SyzygyFeed
       ) : (
         <>
           {entryMode === 'phone' ? (
-            <section className="profile-header-card" aria-label="Syzygy主页头部">
+            <section className="profile-header-card" aria-label="Veyr 主页头部">
               <div className="profile-cover-banner" />
               <div className="profile-avatar-surrogate" aria-hidden="true">
                 <span className="profile-avatar-letter">S</span>
                 <span className="profile-avatar-accent">❤</span>
               </div>
               <div className="profile-meta">
-                <h2 className="profile-title">Syzygy的观察日志</h2>
-                <p className="profile-bio">专属于某只小仓鼠的饲养记录</p>
+                <h2 className="profile-title">Veyr 观察日志</h2>
+                <p className="profile-bio">Veyr 的观察与记录</p>
               </div>
             </section>
           ) : (
-            <section className="profile-header-card" aria-label="仓鼠观察日志功能说明">
+            <section className="profile-header-card" aria-label="观察日志功能说明">
               <div className="profile-meta">
                 <h2 className="profile-title">观察记录站</h2>
                 <p className="profile-bio">集中发布日志、生成动态，并在同一面板中查看全部回复。</p>
@@ -897,7 +897,7 @@ const SyzygyFeedPage = ({ user, snackAiConfig, entryMode = 'phone' }: SyzygyFeed
                   className="ghost"
                   onClick={() => void handleGeneratePost()}
                   disabled={generatingPost || publishing}
-                  title="生成 Syzygy 动态"
+                  title="生成 Veyr 动态"
                 >
                   {generatingPost ? '🤖 生成中…' : '🤖'}
                 </button>
@@ -921,7 +921,7 @@ const SyzygyFeedPage = ({ user, snackAiConfig, entryMode = 'phone' }: SyzygyFeed
               return (
                 <article key={post.id} className="post-card">
                   <div className="post-header">
-                    <span className="feed-badge">Syzygy动态</span>
+                    <span className="feed-badge">Veyr 动态</span>
                   </div>
                   {post.modelId ? (
                     <div className="post-content assistant-markdown">
@@ -972,11 +972,11 @@ const SyzygyFeedPage = ({ user, snackAiConfig, entryMode = 'phone' }: SyzygyFeed
                             <div className="reply-role">
                               {reply.authorRole === 'ai' ? (
                                 <>
-                                  <span>Syzygy</span>
+                                  <span>Veyr</span>
                                   <span className="reply-model-badge">{reply.modelId || '未知模型'}</span>
                                 </>
                               ) : (
-                                <span>串串</span>
+                                <span>你</span>
                               )}
                             </div>
                             {reply.authorRole === 'ai' ? (
@@ -999,7 +999,7 @@ const SyzygyFeedPage = ({ user, snackAiConfig, entryMode = 'phone' }: SyzygyFeed
                                     disabled={ttsState === 'loading' || isTooLongForTts}
                                     aria-label={ttsState === 'playing' ? '暂停语音' : '播放语音'}
                                     aria-pressed={ttsState === 'playing'}
-                                    title={isTooLongForTts ? '文本超过 2000 字符，无法生成语音' : '播放 Syzygy 回复'}
+                                    title={isTooLongForTts ? '文本超过 2000 字符，无法生成语音' : '播放 Veyr 回复'}
                                   >
                                     {ttsState === 'loading' ? (
                                       <span className="tts-spinner" aria-hidden="true" />

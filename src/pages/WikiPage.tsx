@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { WikiEntry, WikiEntryStatus } from '../types'
+import type { WikiEntry, WikiEntryStatus, WikiEntryType } from '../types'
 import MarkdownRenderer from '../components/MarkdownRenderer'
+import ChatAssetGallery from '../components/ChatAssetGallery'
+import { listChatImageAssets, type ChatAsset } from '../storage/chatAssets'
 import { createWikiEntry, listWikiEntries, updateWikiEntry } from '../storage/supabaseSync'
 import './WikiPage.css'
 
@@ -12,11 +14,21 @@ type EditorState = {
   category: string
   tags: string
   status: WikiEntryStatus
+  entryType: WikiEntryType
+  aliases: string
+  machineKeys: string
+  primaryAssetId: string | null
+  secondaryAssetId: string | null
+  visualProfile: string
+  imagePromptNotes: string
 }
 
 const COLLAPSED_TAG_COUNT = 12
 
-const emptyEditor = (): EditorState => ({ title: '', content: '', category: '', tags: '', status: 'draft' })
+const emptyEditor = (): EditorState => ({
+  title: '', content: '', category: '', tags: '', status: 'draft', entryType: 'note', aliases: '', machineKeys: '',
+  primaryAssetId: null, secondaryAssetId: null, visualProfile: '', imagePromptNotes: '',
+})
 
 const parseTags = (value: string) =>
   value
@@ -31,6 +43,13 @@ const toEditorState = (entry: WikiEntry): EditorState => ({
   category: entry.category,
   tags: entry.tags.join(', '),
   status: entry.status,
+  entryType: entry.entryType,
+  aliases: entry.aliases.join(', '),
+  machineKeys: entry.machineKeys.join(', '),
+  primaryAssetId: entry.primaryAssetId,
+  secondaryAssetId: entry.secondaryAssetId,
+  visualProfile: entry.visualProfile,
+  imagePromptNotes: entry.imagePromptNotes,
 })
 
 const WikiPage = () => {
@@ -46,6 +65,8 @@ const WikiPage = () => {
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState(false)
   const [editor, setEditor] = useState<EditorState>(emptyEditor())
+  const [imageAssets, setImageAssets] = useState<ChatAsset[]>([])
+  const [visualPicker, setVisualPicker] = useState<'primary' | 'secondary' | null>(null)
   const browseScrollRef = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -61,6 +82,15 @@ const WikiPage = () => {
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  useEffect(() => {
+    if (!editing || editor.entryType !== 'person') return
+    let cancelled = false
+    void listChatImageAssets({ source: 'all', limit: 120 })
+      .then((assets) => { if (!cancelled) setImageAssets(assets) })
+      .catch((error) => console.warn('读取人物视觉图片失败', error))
+    return () => { cancelled = true }
+  }, [editing, editor.entryType])
 
   const categories = useMemo(() => Array.from(new Set(entries.map((e) => e.category))).sort(), [entries])
 
@@ -89,7 +119,9 @@ const WikiPage = () => {
       return (
         entry.title.toLowerCase().includes(keyword) ||
         entry.content.toLowerCase().includes(keyword) ||
-        entry.tags.some((tag) => tag.toLowerCase().includes(keyword))
+        entry.tags.some((tag) => tag.toLowerCase().includes(keyword)) ||
+        entry.aliases.some((alias) => alias.toLowerCase().includes(keyword)) ||
+        entry.machineKeys.some((key) => key.toLowerCase().includes(keyword))
       )
     })
   }, [entries, search, categoryFilter, tagFilter])
@@ -170,6 +202,13 @@ const WikiPage = () => {
       category: editor.category.trim(),
       tags: parseTags(editor.tags),
       status: editor.status,
+      entryType: editor.entryType,
+      aliases: parseTags(editor.aliases),
+      machineKeys: parseTags(editor.machineKeys),
+      primaryAssetId: editor.entryType === 'person' ? editor.primaryAssetId : null,
+      secondaryAssetId: editor.entryType === 'person' ? editor.secondaryAssetId : null,
+      visualProfile: editor.entryType === 'person' ? editor.visualProfile : '',
+      imagePromptNotes: editor.entryType === 'person' ? editor.imagePromptNotes : '',
     }
     if (!payload.title || !payload.category) return
     if (editor.id) {
@@ -225,6 +264,7 @@ const WikiPage = () => {
                 {!collapsed[category] && list.map((entry) => (
                   <button type="button" key={entry.id} className="wiki-item" onClick={() => openEntry(entry)}>
                     {entry.title}
+                    {entry.entryType === 'person' && <span className="wiki-person-mark">人物</span>}
                     {entry.status === 'draft' && <span className="wiki-draft-mark">草稿</span>}
                   </button>
                 ))}
@@ -243,13 +283,29 @@ const WikiPage = () => {
               <button type="button" className="wiki-create" onClick={startEdit}>编辑</button>
             </header>
             <h1 className="wiki-reader-title">{selected.title}</h1>
-            <p className="wiki-meta">{selected.category} · {selected.status}</p>
+            <p className="wiki-meta">{selected.entryType === 'person' ? '人物卡 · ' : ''}{selected.category} · {selected.status}</p>
             {selected.tags.length > 0 && (
               <div className="wiki-entry-tags">
                 {selected.tags.map((tag) => (
                   <button key={tag} type="button" className="pill" onClick={() => filterByTag(tag)}>{tag}</button>
                 ))}
               </div>
+            )}
+            {selected.entryType === 'person' && (
+              <section className="wiki-person-card">
+                {(selected.primaryAssetId || selected.secondaryAssetId) && (
+                  <ChatAssetGallery assetIds={[selected.primaryAssetId, selected.secondaryAssetId].filter((id): id is string => Boolean(id))} />
+                )}
+                {selected.visualProfile ? <div><h3>视觉档案</h3><p>{selected.visualProfile}</p></div> : null}
+                {(selected.aliases.length > 0 || selected.machineKeys.length > 0 || selected.imagePromptNotes) && (
+                  <details className="wiki-machine-fields">
+                    <summary>人物索引与生图备注</summary>
+                    {selected.aliases.length > 0 ? <p><strong>aliases：</strong>{selected.aliases.join('、')}</p> : null}
+                    {selected.machineKeys.length > 0 ? <p><strong>machine keys：</strong>{selected.machineKeys.join('、')}</p> : null}
+                    {selected.imagePromptNotes ? <p><strong>生图备注：</strong>{selected.imagePromptNotes}</p> : null}
+                  </details>
+                )}
+              </section>
             )}
             <div className="wiki-content-body">
               <MarkdownRenderer
@@ -276,6 +332,10 @@ const WikiPage = () => {
               <button type="button" className="wiki-back" onClick={() => setEditing(false)}>← 取消</button>
               <span className="wiki-editor-heading">{editor.id ? '编辑条目' : '新建条目'}</span>
             </header>
+            <select className="wiki-input" value={editor.entryType} onChange={(e) => setEditor((prev) => ({ ...prev, entryType: e.target.value as WikiEntryType }))}>
+              <option value="note">普通 Wiki 条目</option>
+              <option value="person">人物卡</option>
+            </select>
             <input className="wiki-input" placeholder="标题" value={editor.title} onChange={(e) => setEditor((prev) => ({ ...prev, title: e.target.value }))} />
             <input className="wiki-input" placeholder="分类" value={editor.category} onChange={(e) => setEditor((prev) => ({ ...prev, category: e.target.value }))} list="wiki-category-options" />
             <datalist id="wiki-category-options">
@@ -293,6 +353,42 @@ const WikiPage = () => {
               <option value="draft">draft</option>
               <option value="published">published</option>
             </select>
+            {editor.entryType === 'person' && (
+              <section className="wiki-person-editor">
+                <textarea className="wiki-textarea wiki-visual-profile" placeholder="视觉档案：五官、体态、服装、材质、色彩、固定识别特征……" value={editor.visualProfile} onChange={(e) => setEditor((prev) => ({ ...prev, visualProfile: e.target.value }))} />
+                <textarea className="wiki-textarea wiki-image-notes" placeholder="生图备注：只记录需要稳定传给生图模型的补充约束" value={editor.imagePromptNotes} onChange={(e) => setEditor((prev) => ({ ...prev, imagePromptNotes: e.target.value }))} />
+                <div className="wiki-visual-slots">
+                  <div>
+                    <strong>主视觉</strong>
+                    {editor.primaryAssetId ? <ChatAssetGallery assetIds={[editor.primaryAssetId]} /> : <span>未选择</span>}
+                    <div className="wiki-visual-actions"><button type="button" className="pill" onClick={() => setVisualPicker('primary')}>从图像库选择</button>{editor.primaryAssetId ? <button type="button" className="pill" onClick={() => setEditor((prev) => ({ ...prev, primaryAssetId: null }))}>清除</button> : null}</div>
+                  </div>
+                  <div>
+                    <strong>补充 / 三视图</strong>
+                    {editor.secondaryAssetId ? <ChatAssetGallery assetIds={[editor.secondaryAssetId]} /> : <span>未选择</span>}
+                    <div className="wiki-visual-actions"><button type="button" className="pill" onClick={() => setVisualPicker('secondary')}>从图像库选择</button>{editor.secondaryAssetId ? <button type="button" className="pill" onClick={() => setEditor((prev) => ({ ...prev, secondaryAssetId: null }))}>清除</button> : null}</div>
+                  </div>
+                </div>
+                {visualPicker ? (
+                  <div className="wiki-visual-picker">
+                    <div className="wiki-reader-top"><strong>选择{visualPicker === 'primary' ? '主视觉' : '补充视觉'}</strong><button type="button" className="wiki-back" onClick={() => setVisualPicker(null)}>关闭</button></div>
+                    {imageAssets.length ? (
+                      <ChatAssetGallery assetIds={imageAssets.map((asset) => asset.id)} onReference={(asset) => {
+                        setEditor((prev) => visualPicker === 'primary'
+                          ? { ...prev, primaryAssetId: asset.id, secondaryAssetId: prev.secondaryAssetId === asset.id ? null : prev.secondaryAssetId }
+                          : { ...prev, secondaryAssetId: asset.id, primaryAssetId: prev.primaryAssetId === asset.id ? null : prev.primaryAssetId })
+                        setVisualPicker(null)
+                      }} />
+                    ) : <p className="wiki-empty">图像库里还没有图片。</p>}
+                  </div>
+                ) : null}
+                <details className="wiki-machine-fields">
+                  <summary>模型索引（默认隐藏）</summary>
+                  <input className="wiki-input" placeholder="aliases（逗号分隔）" value={editor.aliases} onChange={(e) => setEditor((prev) => ({ ...prev, aliases: e.target.value }))} />
+                  <input className="wiki-input" placeholder="machine keys（逗号分隔，不在普通阅读页展开）" value={editor.machineKeys} onChange={(e) => setEditor((prev) => ({ ...prev, machineKeys: e.target.value }))} />
+                </details>
+              </section>
+            )}
             <textarea className="wiki-textarea" placeholder="Markdown 正文，支持 [[词条]]" value={editor.content} onChange={(e) => setEditor((prev) => ({ ...prev, content: e.target.value }))} />
             <div className="wiki-editor-actions">
               <button type="button" className="wiki-create" onClick={save}>保存</button>

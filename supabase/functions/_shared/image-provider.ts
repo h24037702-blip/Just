@@ -1,0 +1,143 @@
+import { getProviderApiRoot } from './provider-protocol.ts'
+
+type ImageReference = {
+  type: 'image_url'
+  image_url: { url: string }
+}
+
+export type ImageProviderRuntime = {
+  providerName: string
+  baseUrl: string
+  apiKey: string
+  modelId: string
+}
+
+export type ImageGenerationRequest = {
+  prompt: string
+  aspectRatio: string
+  references: ImageReference[]
+}
+
+export type ImageGenerationResult = {
+  bytes: Uint8Array
+  mediaType: string
+  usage: Record<string, unknown> | null
+  upstream: 'openrouter-unified-images' | 'openai-compatible-images'
+}
+
+const normalizeProviderName = (value: string) => value.trim().toLowerCase()
+
+const isOpenRouterRuntime = (runtime: ImageProviderRuntime) => {
+  try {
+    const host = new URL(runtime.baseUrl).hostname.toLowerCase().replace(/\.$/, '')
+    return normalizeProviderName(runtime.providerName) === 'openrouter'
+      || host === 'openrouter.ai'
+      || host.endsWith('.openrouter.ai')
+  } catch {
+    return normalizeProviderName(runtime.providerName) === 'openrouter'
+  }
+}
+
+const aspectRatioToOpenAiSize = (value: string) => {
+  const [rawW, rawH] = value.split(':')
+  const width = Number(rawW)
+  const height = Number(rawH)
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return '1024x1024'
+  const ratio = width / height
+  if (ratio > 1.15) return '1536x1024'
+  if (ratio < 0.87) return '1024x1536'
+  return '1024x1024'
+}
+
+const decodeBase64 = (value: string) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0))
+
+const fetchImageUrl = async (url: string): Promise<{ bytes: Uint8Array; mediaType: string }> => {
+  const parsed = new URL(url)
+  if (parsed.protocol !== 'https:') throw new Error('生图 Provider 返回了非 HTTPS 图片地址。')
+  const response = await fetch(parsed, { redirect: 'error', signal: AbortSignal.timeout(45 * 1000) })
+  if (!response.ok) throw new Error(`读取生图结果失败 ${response.status}`)
+  const mediaType = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png'
+  if (!mediaType.startsWith('image/')) throw new Error('生图 Provider 返回的 URL 不是图片。')
+  return { bytes: new Uint8Array(await response.arrayBuffer()), mediaType }
+}
+
+const parseImagePayload = async (
+  payload: Record<string, unknown>,
+  upstream: ImageGenerationResult['upstream'],
+): Promise<ImageGenerationResult> => {
+  const data = Array.isArray(payload.data) ? payload.data as Array<Record<string, unknown>> : []
+  const first = data[0]
+  if (!first) throw new Error('生图成功响应里没有 data[0]。')
+  const usage = payload.usage && typeof payload.usage === 'object'
+    ? payload.usage as Record<string, unknown>
+    : null
+  const b64 = typeof first.b64_json === 'string' ? first.b64_json : ''
+  if (b64) {
+    return {
+      bytes: decodeBase64(b64),
+      mediaType: typeof first.media_type === 'string' ? first.media_type : 'image/png',
+      usage,
+      upstream,
+    }
+  }
+  const url = typeof first.url === 'string' ? first.url : ''
+  if (url) {
+    const fetched = await fetchImageUrl(url)
+    return { ...fetched, usage, upstream }
+  }
+  throw new Error('生图响应既没有 b64_json，也没有可读取的图片 URL。')
+}
+
+export const callImageProvider = async (
+  runtime: ImageProviderRuntime,
+  request: ImageGenerationRequest,
+): Promise<ImageGenerationResult> => {
+  const apiRoot = getProviderApiRoot(runtime.baseUrl)
+  if (isOpenRouterRuntime(runtime)) {
+    const body: Record<string, unknown> = {
+      model: runtime.modelId,
+      prompt: request.prompt,
+      aspect_ratio: request.aspectRatio,
+    }
+    if (request.references.length > 0) body.input_references = request.references
+    const response = await fetch(`${apiRoot}/images`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${runtime.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(110 * 1000),
+      redirect: 'error',
+    })
+    if (!response.ok) {
+      const text = await response.text()
+      throw new Error(`生图上游错误 ${response.status}: ${text.slice(0, 800)}`)
+    }
+    return parseImagePayload(await response.json() as Record<string, unknown>, 'openrouter-unified-images')
+  }
+
+  if (request.references.length > 0) {
+    throw new Error('当前 Provider 已支持独立生图，但参考图编辑仍需要对应 Provider 的 image-edit adapter；请暂时改用 OpenRouter 生图 Provider。')
+  }
+  const response = await fetch(`${apiRoot}/images/generations`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${runtime.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: runtime.modelId,
+      prompt: request.prompt,
+      size: aspectRatioToOpenAiSize(request.aspectRatio),
+      n: 1,
+    }),
+    signal: AbortSignal.timeout(110 * 1000),
+    redirect: 'error',
+  })
+  if (!response.ok) {
+    const text = await response.text()
+    throw new Error(`生图上游错误 ${response.status}: ${text.slice(0, 800)}`)
+  }
+  return parseImagePayload(await response.json() as Record<string, unknown>, 'openai-compatible-images')
+}

@@ -72,8 +72,8 @@ test('conversation push preview is bounded, readable, and fetched owner-scoped',
   assert.equal(supportsConversationPushPreview('conversation_message'), true)
   assert.equal(supportsConversationPushPreview('conversation_reply'), true)
   assert.equal(supportsConversationPushPreview('approval_request'), false)
-  assert.equal(resolvePushTitle('Syzygy 来找你啦', 'conversation_message'), 'Syzygy')
-  assert.equal(resolvePushTitle('Syzygy · 陪伴回复了你', 'conversation_reply'), 'Syzygy')
+  assert.equal(resolvePushTitle('Veyr 来找你啦', 'conversation_message'), 'Veyr')
+  assert.equal(resolvePushTitle('Veyr 回复了你', 'conversation_reply'), 'Veyr')
   assert.equal(resolvePushTitle('需要你确认', 'approval_request'), '需要你确认')
 
   const source = await readFile(pushUrl, 'utf8')

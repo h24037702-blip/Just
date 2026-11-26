@@ -60,7 +60,7 @@ export default function ConversationCanaryPage() {
 
   return (
     <main style={{ margin: '0 auto', maxWidth: 720, padding: 24 }}>
-      <Link to="/">‹ 返回小窝</Link>
+      <Link to="/">‹ 返回首页</Link>
       <h1>2.3c 会话链路自检</h1>
       <p>
         使用当前登录态，对临时会话执行一次真实 timeout 与同 client_id 并发补账。

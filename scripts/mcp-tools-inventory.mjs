@@ -1,4 +1,4 @@
-// MCP 工具清单盘点：核对 6 个 hamster MCP server 的工具数量与 schema 下发体积，
+// MCP 工具清单盘点：核对全部 Veyr MCP server 的工具数量与 schema 下发体积，
 // 防止 README / 文档计数漂移；README 里的工具数以本脚本输出为准。
 //
 // 两种模式：

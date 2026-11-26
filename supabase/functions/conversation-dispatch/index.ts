@@ -43,6 +43,7 @@ type SessionRow = {
   conversation_profile_key: string | null
   override_model: string | null
   override_reasoning: boolean | null
+  skill_prompt_names: string[] | null
 }
 
 type UserSettingsRow = {
@@ -114,6 +115,7 @@ const loadActiveConversationGeneration = async (
   profileKey: string,
   profile: ConversationProfileRow,
   legacySystemPrompt: string,
+  skillPromptNames: string[] = [],
 ) => {
   const portResult = await client
     .from('generation_ports')
@@ -135,10 +137,13 @@ const loadActiveConversationGeneration = async (
     stylePromptName: portResult.data.style_prompt_name,
     rulesPromptName: profile.rules_prompt_name,
   }
+  const normalizedSkillPromptNames = [...new Set(skillPromptNames)]
+    .filter((name) => /^skill_[a-z0-9_]+$/.test(name))
   const requiredPromptNames = [
     promptNames.identityPromptName,
     promptNames.stylePromptName,
     promptNames.rulesPromptName,
+    ...normalizedSkillPromptNames,
   ].filter((name): name is string => Boolean(name))
   const [promptsResult, channelResult] = await Promise.all([
     client
@@ -163,14 +168,22 @@ const loadActiveConversationGeneration = async (
     throw new Error('active app companion model channel was not found')
   }
 
-  return {
-    systemPrompt: promptsResult.error
-      ? legacySystemPrompt.trim()
-      : composeConversationSystemPrompt({
+  const activePrompts = promptsResult.data ?? []
+  const coreSystemPrompt = promptsResult.error
+    ? legacySystemPrompt.trim()
+    : composeConversationSystemPrompt({
         names: promptNames,
-        activePrompts: promptsResult.data ?? [],
+        activePrompts,
         legacySystemPrompt,
-      }),
+      })
+  const skillPrompts = normalizedSkillPromptNames
+    .map((name) => activePrompts.find((prompt) => prompt.name === name))
+    .filter((prompt): prompt is ConversationPromptRow => Boolean(prompt?.content?.trim()))
+    .map((prompt) => `[SESSION SKILL: ${prompt.name}]
+${prompt.content.trim()}`)
+
+  return {
+    systemPrompt: [coreSystemPrompt, ...skillPrompts].filter(Boolean).join('\n\n'),
     activeModel,
   }
 }
@@ -184,7 +197,7 @@ const loadConversationRuntimePrompt = async (
   const [sessionResult, settingsResult] = await Promise.all([
     client
       .from('sessions')
-      .select('id,session_key,conversation_profile_key,override_model,override_reasoning')
+      .select('id,session_key,conversation_profile_key,override_model,override_reasoning,skill_prompt_names')
       .eq('id', sessionId)
       .eq('user_id', userId)
       .maybeSingle<SessionRow>(),
@@ -213,6 +226,7 @@ const loadConversationRuntimePrompt = async (
     profileKey,
     profile,
     settingsResult.data.system_prompt,
+    sessionResult.data.skill_prompt_names ?? [],
   )
 
   return {
@@ -437,7 +451,7 @@ const publishApiReplyCompletedEvent = async (
     event_type: 'conversation_reply_completed',
     entity_type: 'conversation_reply',
     entity_id: dispatch.reply.id,
-    title: 'Syzygy · 陪伴回复了你',
+    title: 'Veyr 回复了你',
     payload: {
       schema_version: 1,
       screen: 'conversation_detail',
@@ -469,7 +483,7 @@ const loadConversationRequest = async (
     client
       .from('sessions')
       .select(
-        'id,session_key,conversation_profile_key,override_model,override_reasoning',
+        'id,session_key,conversation_profile_key,override_model,override_reasoning,skill_prompt_names',
       )
       .eq('id', sessionId)
       .eq('user_id', userId)
@@ -502,6 +516,7 @@ const loadConversationRequest = async (
     profileKey,
     profile,
     settings.system_prompt,
+    session.skill_prompt_names ?? [],
   )
   const systemPrompt = generation.systemPrompt
   const contextRecipe = parseConversationContextRecipe(profile.context_recipe)

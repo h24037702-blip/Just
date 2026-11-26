@@ -539,13 +539,13 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
         messagesPayload.push({
           role: 'user',
           content: `最近回复：\n${lastReplies
-            .map((reply) => `${reply.role === 'assistant' ? 'Syzygy' : '串串'}：${reply.content}`)
+            .map((reply) => `${reply.role === 'assistant' ? 'Veyr' : '你'}：${reply.content}`)
             .join('\n')}`,
         })
       }
       const latestUserComment = [...existingReplies].reverse().find((reply) => reply.role === 'user')
       if (latestUserComment) {
-        messagesPayload.push({ role: 'user', content: `串串最新留言：${latestUserComment.content}` })
+        messagesPayload.push({ role: 'user', content: `用户最新留言：${latestUserComment.content}` })
       }
 
       const result = await requestOpenRouter(messagesPayload)
@@ -672,15 +672,15 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       ) : (
         <>
           {entryMode === 'phone' ? (
-            <section className="profile-header-card" aria-label="串串主页头部">
+            <section className="profile-header-card" aria-label="用户主页头部">
               <div className="profile-cover-banner" />
               <div className="profile-avatar-surrogate" aria-hidden="true">
                 <span className="profile-avatar-letter">C</span>
                 <span className="profile-avatar-accent">🐾</span>
               </div>
               <div className="profile-meta">
-                <h2 className="profile-title">串串的零食罐罐</h2>
-                <p className="profile-bio">专属于某只小仓鼠的加餐记录</p>
+                <h2 className="profile-title">你的零食罐罐</h2>
+                <p className="profile-bio">个人加餐记录</p>
               </div>
             </section>
           ) : (
@@ -724,7 +724,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
               return (
                 <article key={post.id} className="post-card">
                   <div className="post-header">
-                    <span className="feed-badge">串串动态</span>
+                    <span className="feed-badge">你的动态</span>
                   </div>
                   <p className="post-content">{post.content}</p>
                   <div className="post-footer">
@@ -769,11 +769,11 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
                             <div className="reply-role">
                               {reply.role === 'assistant' ? (
                                 <>
-                                  <span>Syzygy</span>
+                                  <span>Veyr</span>
                                   <span className="reply-model-badge">{reply.meta?.model || '未知模型'}</span>
                                 </>
                               ) : (
-                                <span>串串</span>
+                                <span>你</span>
                               )}
                             </div>
                             {reply.role === 'assistant' ? (

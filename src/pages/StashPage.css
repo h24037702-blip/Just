@@ -928,3 +928,60 @@ a.stash-item__title:hover {
     max-width: 140px;
   }
 }
+
+/* ── Machine Library ─────────────────────────── */
+.stash-library {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid rgba(197, 211, 255, 0.9);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(249, 251, 255, 0.98), rgba(255, 255, 255, 0.98));
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  box-shadow: 0 10px 22px rgba(126, 151, 214, 0.12);
+}
+
+.stash-library__summary,
+.stash-library__hint {
+  margin: 3px 0 0;
+  color: #78839a;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.stash-library__hint { margin: 0; }
+
+.stash-library__upload {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.stash-library__upload.is-disabled { opacity: 0.6; cursor: default; }
+.stash-library__upload input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none; }
+
+.stash-library__list { display: grid; gap: 8px; }
+
+.stash-library-file {
+  border: 1px solid rgba(207, 217, 244, 0.9);
+  border-radius: 14px;
+  background: #fff;
+  padding: 10px 12px;
+  display: grid;
+  gap: 7px;
+}
+
+.stash-library-file__main { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
+.stash-library-file__main strong { color: #4d5872; font-size: 13px; overflow-wrap: anywhere; }
+.stash-library-file__main span { color: #929cb0; font-size: 10px; white-space: nowrap; }
+.stash-library-file__status { display: flex; flex-wrap: wrap; gap: 5px; }
+.stash-chip--library { color: #53678d; background: #f0f4ff; border-color: rgba(190, 204, 241, 0.9); }
+.stash-chip--library-ready { color: #376a58; background: #eefaf5; border-color: #c9ebdd; }
+.stash-chip--library-failed { color: #9a4a58; background: #fff2f4; border-color: #f4c9d0; }
+.stash-library-file__error { margin: 0; color: #a14f5d; font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+
+.stash-inline-btn--danger {
+  border-color: color-mix(in srgb, #b42318 38%, var(--border-subtle));
+  color: #b42318;
+}

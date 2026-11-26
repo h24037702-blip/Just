@@ -14,7 +14,7 @@ export const friendlyAuthError = (error: unknown, fallback: string): string => {
       error.code === 'otp_disabled' ||
       error.message.includes('Signups not allowed')
     ) {
-      return '这个邮箱不是小窝钥匙的持有者。'
+      return '这个邮箱没有 Veyr 的访问权限。'
     }
   }
   if (

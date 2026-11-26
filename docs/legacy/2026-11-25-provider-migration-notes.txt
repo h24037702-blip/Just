@@ -1,0 +1,44 @@
+Just / Veyr Nest 多渠道改造（2026-11-25）
+
+目标
+- 主聊天继续使用现有 active Provider。
+- memory-extract、letter-generate、wechat-reply 不再直接硬编码 OpenRouter。
+- 切换 llm_providers 中的 active Provider 后，以上辅助功能一起切换。
+- OpenRouter 仅保留为“数据库里没有 active Provider 时”的向后兼容回退。
+
+新增
+- supabase/functions/_shared/llm-provider.ts
+  统一读取 llm_providers / enabled_models、secret_name、默认模型，处理常见 vendor/model 前缀与 AiHubMix GPT-5/Claude 兼容。
+
+修改
+- supabase/functions/memory-extract/index.ts
+- supabase/functions/letter-generate/index.ts
+- supabase/functions/wechat-reply/index.ts
+- .env.example
+- docs/FORK.md
+- tests/provider-routing.test.mjs
+
+行为
+1. active Provider 存在时：读取其 base_url、secret_name、enabled_models/default model。
+2. Edge Functions Secret 必须存在一个与 secret_name 完全同名的 key。
+3. memory-extract 优先使用当前 Provider 中可用的 memory_extract_model；若旧设置不属于当前 Provider，会回退到该 Provider 默认模型，避免切渠道后继续拿旧渠道模型 ID。
+4. letter-generate / wechat-reply 优先使用当前 Provider 默认模型。
+5. 若数据库里没有 active Provider，但 OPENROUTER_API_KEY 仍配置，则保留 OpenRouter 回退，避免旧实例立即失效。
+
+当前兼容范围
+- 适合 OpenAI Chat Completions 兼容渠道：base_url 填到 /v1（函数自动追加 /chat/completions）。
+- OpenRouter 保留 vendor/model ID；其他 Provider 自动去掉常见 vendor 前缀。
+- AiHubMix GPT-5 会发送 X-Use-Responses-Enabled: true；Claude 走与主聊天现有逻辑一致的 system hoist 兼容。
+- 如果某个“Codex 渠道”只提供 /v1/responses、完全不兼容 /v1/chat/completions，则还需要单独增加 Responses API 适配。当前这版没有假装支持这种接口。
+
+检查结果
+- tests/provider-routing.test.mjs：2/2 通过。
+- 四个改动 TypeScript 文件：语法检查全部通过。
+- 全量 npm test 无法作为有效结论：上传的仓库副本 node_modules 不完整，缺少 pglite/typescript 等依赖，且当前 Node 环境直接导入部分 .ts 测试会失败；这些失败与本次 Provider 改动无关。
+
+上线注意
+- 这次改的是 Supabase Edge Functions，不是 Cloudflare 前端。
+- 仅把代码放进 GitHub 并不会由 Cloudflare 部署 Edge Functions。
+- 仓库已有 .github/workflows/deploy-edge-functions.yml；提交 supabase/functions/** 到 main 后会触发它，但 GitHub Secrets 必须配置 SUPABASE_ACCESS_TOKEN 和 SUPABASE_PROJECT_REF。
+- Provider 自己的 API key 放在 Supabase Dashboard → Edge Functions → Secrets，名称必须与 llm_providers.secret_name 完全一致。
+- 不要把任何真实 API key 写进仓库文件。

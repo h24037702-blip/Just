@@ -505,8 +505,8 @@ const KnowledgeLibraryPage = () => {
       <header className="knowledge-topbar">
         <button type="button" className="knowledge-ghost" onClick={() => navigate(-1)}>← 返回</button>
         <div className="knowledge-title-wrap">
-          <p className="knowledge-kicker">学习知识库</p>
-          <h1>仓鼠小窝 · 学习库</h1>
+          <p className="knowledge-kicker">LEGACY KNOWLEDGE</p>
+          <h1>旧学习库（已退休）</h1>
         </div>
         <button type="button" className="knowledge-primary" onClick={openCreateNode}>+ 新建节点</button>
       </header>

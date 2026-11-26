@@ -66,7 +66,7 @@ type ServeMcpOptions = {
 
 export function serveMcp(
   functionName: string,
-  registerTools: (server: McpServer) => void,
+  registerTools: (server: McpServer) => void | Promise<void>,
   options: string | ServeMcpOptions = {},
 ) {
   const { serverName = 'hamster-nest', instructions } =
@@ -107,7 +107,7 @@ export function serveMcp(
       { name: serverName, version: MCP_VERSION },
       instructions ? { instructions } : undefined,
     )
-    registerTools(server)
+    await registerTools(server)
     const transport = new WebStandardStreamableHTTPServerTransport()
     await server.connect(transport)
     return transport.handleRequest(c.req.raw)

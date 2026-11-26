@@ -22,23 +22,14 @@ test('all MCP registrations match the reviewed server/name snapshot, including r
   })), snapshot)
 })
 
-test('README badge, heading, server counts and complete tool tables match the snapshot', () => {
+test('README points to the canonical MCP inventory and reports the reviewed snapshot size', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
   const total = Object.values(snapshot).flat().length
-  assert.ok(readme.includes(`MCP_Tools-${total}-`))
-  assert.ok(readme.includes(`](#-mcp-工具箱全部-${total}-个)`))
-  assert.ok(readme.includes(`### 🧰 MCP 工具箱（全部 ${total} 个）`))
-  const serverCounts = Object.fromEntries([...readme.matchAll(/^\| `(hamster[^`]*-mcp)` \| [^\n]+ \| (\d+) \|$/gm)]
-    .map(([, server, count]) => [server, Number(count)]))
-  assert.deepEqual(serverCounts, Object.fromEntries(Object.entries(snapshot).map(([server, names]) => [server, names.length])))
-  const documented = {}
-  for (const match of readme.matchAll(/<summary><b>[^<]*? (hamster[^<]*-mcp)<\/b>[^\n]*（(\d+)）<\/summary>([\s\S]*?)<\/details>/g)) {
-    const [, server, count, body] = match
-    const names = [...body.matchAll(/^\| `([^`]+)` \|/gm)].map(([, name]) => name).sort()
-    assert.equal(Number(count), names.length, `${server} detail count`)
-    documented[server] = names
-  }
-  assert.deepEqual(documented, snapshot)
+  const servers = Object.keys(snapshot).length
+  assert.ok(readme.includes('npm run mcp:inventory'))
+  assert.ok(readme.includes(`${servers} MCP servers / ${total} tools`))
+  assert.ok(readme.includes('Veyr Library'))
+  assert.ok(readme.includes('Web Search MCP'))
 })
 
 test('static registration parsing ignores comments and text, accepts quote/format variations', () => {

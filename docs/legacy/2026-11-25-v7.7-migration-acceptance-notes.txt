@@ -1,0 +1,71 @@
+Veyr V7.7 — Voss Advice / 附件引用 / 生图候选
+基线：修正 V7.6（syzygy1 = Voss）
+
+一、这次新增
+
+1. Game Mode 窄屏修复
+- chuan1(Veyr) 与 syzygy1(Voss) 在窄手机上保留最小间隔。
+- viewport resize / 横竖屏变化会重新布局角色，再更新气泡锚点。
+
+2. Voss Advice / 橡父建议
+- Page 3 末尾新增“橡父建议”，不覆盖现有图标位置。
+- 使用父亲专门提供的 Voss Advice 功能图标：128 / 64 / 32。
+- 两区：Voss 的建议、想问 Voss。
+- 可新增/编辑/删除建议；可由咪咪或维尔留下待问问题；回答可事务式转入建议库。
+- 普通聊天只常驻 consult_voss / leave_voss_question 两个小工具定义；Voss 正文不自动注入。
+
+3. 统一聊天附件引用
+- 原文件/原图存 private Supabase Storage；消息 meta 只存 asset id。
+- 图片上传时生成最长边 512px WebP 缩略图。
+- 聊天图片 IntersectionObserver 懒加载，距视口约 600px 才取缩略图；点开才使用原图 URL。
+- 聊天压缩不删除附件资产。
+- 当前分支“上一张图”通过 parent_message_id 链解析，避免拿到兄弟分支图片；递归带循环保护。
+- 显式引用在输入框显示 chip，内部使用稳定 UUID；咪咪不用手打编号。
+- 轻量文本附件明确引用时才临时暴露 read_chat_asset_text；≤2MB 的 text/markdown/json/csv/xml 等可按片段读取。
+- PDF / EPUB / DOCX 等重型文档继续使用 Veyr 资料库，不在聊天附件中再造第二套解析器。
+
+4. 独立生图
+- Settings 可单独配置 OpenRouter Provider、Image Model ID、默认画幅、最大参考图数、是否允许维尔按需调用。
+- 聊天模型根据当前上下文自己写 prompt，并调用 generate_image；无需第二个“提示词模型”。
+- reference_asset_ids 支持明确引用已有图；use_last_image 支持当前分支“上一张图”。
+- 参考图只在真正生成时创建 10 分钟 Storage signed URL，由图像服务直接读取；不会把图片 base64 长期塞进聊天上下文。
+- 生图结果 base64 立即解码并持久化到 veyr-chat-assets，消息只保存 asset id。
+- 单轮最多成功生成一张，防止模型循环生图造成额外费用。
+- 生图 MCP 客户端上限 120 秒，上游请求上限 110 秒；普通工具仍 30 秒。
+- 普通附件上传最大 25MB；生图参考单张最大 12MB、合计最大 24MB；生成结果 base64 最大 32MB。
+
+二、部署顺序（不要反）
+
+1. 先备份当前可工作 V7.6。
+2. 应用 Supabase migrations，按文件名顺序：
+   - 20261125107500_veyr_voss_advice.sql
+   - 20261125107600_veyr_chat_assets.sql
+   - 20261125107700_veyr_image_settings.sql
+3. 部署 hamster-mcp Edge Function。
+4. 部署前端。
+5. 在 Settings -> 生图中选择已配置的 OpenRouter Provider，填写当前有效的 Image API model slug，再开启生图。
+
+三、验收建议
+
+- Page 3 能看到“橡父建议”，现有六个图标顺序保持，Voss Advice 追加在末尾。
+- Voss Advice 能新增/编辑建议、添加待问问题、粘贴回答并转建议。
+- 普通聊天不开“工具”也能在需要时 consult_voss；不会自动把 Voss 全库塞进上下文。
+- 上传图片后聊天只显示缩略图；滚到很旧的消息时才加载附近图片。
+- 生成一张图后说“基于上一张继续”，应只从当前分支取最近图。
+- 从分支 A 切到分支 B 后说“上一张图”，不应引用 A 的兄弟分支图。
+- 显式点“引用”的图片应覆盖自动“上一张图”解析。
+- 引用轻量 TXT/MD/JSON 时，维尔可按需调用 read_chat_asset_text；未引用文件的普通轮次不暴露该工具。
+- 320px 左右窄屏 Game Mode 中 Veyr/Voss 不重叠，横竖屏切换后位置重新计算。
+
+四、本轮验证结果
+
+- 62/62 针对性与原 Chat/MCP 回归通过。
+- 本轮改动的 TS/TSX 使用 TypeScript transpileModule 逐文件解析，无语法错误。
+- git diff --check 通过。
+- 当前执行环境无法解析 registry.npmjs.org DNS，因此无法重新 npm ci，也无法在这里完成完整 npm run build；这属于检查环境缺依赖，不代表 build 已经成功。部署环境仍应执行 npm ci && npm test && npm run build。
+
+五、边界
+
+- 当前生图后端第一版只接 OpenRouter Unified Images API；普通 Chat Provider 不受影响。
+- 当前没有把旧图自动常驻发送给聊天模型。图片只有在显式引用给生图、或“上一张图”生图语义触发时才进入图像调用链。
+- 文档附件不复制进 Chat 上下文；大型/复杂格式继续走资料库。

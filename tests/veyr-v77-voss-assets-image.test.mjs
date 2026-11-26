@@ -65,12 +65,16 @@ test('explicit lightweight text file references expose a reader only for that tu
 test('image generation is independent, persisted, reference-aware and bounded', () => {
   const sql = read('supabase/migrations/20261125107700_veyr_image_settings.sql')
   const mcp = read('supabase/functions/hamster-mcp/index.ts')
+  const imageProvider = read('supabase/functions/_shared/image-provider.ts')
   const app = read('src/App.tsx')
   assert.match(sql, /create table if not exists public\.veyr_image_settings/)
   assert.match(mcp, /registerTool\(['"]generate_image['"]/)
-  assert.match(mcp, /input_references/)
-  assert.match(mcp, /\/images`/)
-  assert.match(mcp, /b64_json/)
+  assert.match(mcp, /callImageProvider/)
+  assert.match(imageProvider, /input_references/)
+  assert.match(imageProvider, /\/images`/)
+  assert.match(imageProvider, /\/images\/generations`/)
+  assert.match(imageProvider, /b64_json/)
+  assert.match(imageProvider, /first\.url/)
   assert.match(mcp, /veyr_chat_latest_image_asset/)
   assert.match(mcp, /MAX_REFERENCE_IMAGE_BYTES = 12 \* 1024 \* 1024/)
   assert.match(mcp, /MAX_TOTAL_REFERENCE_BYTES = 24 \* 1024 \* 1024/)
@@ -81,10 +85,10 @@ test('image generation is independent, persisted, reference-aware and bounded', 
 
 test('image generation has a longer bounded MCP timeout than ordinary tools', () => {
   const client = read('src/lib/mcpTools.ts')
-  const mcp = read('supabase/functions/hamster-mcp/index.ts')
+  const imageProvider = read('supabase/functions/_shared/image-provider.ts')
   assert.match(client, /IMAGE_GENERATION_TIMEOUT_MS = 120 \* 1000/)
   assert.match(client, /name === 'generate_image' \? IMAGE_GENERATION_TIMEOUT_MS : REQUEST_TIMEOUT_MS/)
-  assert.match(mcp, /AbortSignal\.timeout\(110 \* 1000\)/)
+  assert.match(imageProvider, /AbortSignal\.timeout\(110 \* 1000\)/)
 })
 
 test('Game Mode relayout prevents narrow-screen character overlap after resize', () => {

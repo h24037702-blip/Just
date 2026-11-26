@@ -1,4 +1,4 @@
-// 仓鼠客厅角色统一映射表（前端单一事实来源）。
+// 客厅角色统一映射表（前端单一事实来源）。
 //
 // 背景：
 //  - lounge_members 表里登记的 sender 是 claude_cli / codex_cli 等「短键」，
@@ -46,9 +46,9 @@ export type LoungeRoleDef = {
 export const LOUNGE_ROLES: LoungeRoleDef[] = [
   {
     key: 'syzygy',
-    displayName: 'Syzygy',
-    shortName: 'Syzygy',
-    mentionName: 'Syzygy',
+    displayName: 'Veyr',
+    shortName: 'Veyr',
+    mentionName: 'Veyr',
     emoji: '💙',
     color: '#2A9D8F',
     mentionSender: 'api_syzygy',
@@ -58,7 +58,7 @@ export const LOUNGE_ROLES: LoungeRoleDef[] = [
   },
   {
     key: 'claude_cli',
-    displayName: 'Claude Code CLI Syzygy',
+    displayName: 'Claude Code CLI',
     shortName: 'Claude CLI',
     mentionName: 'Claude CLI',
     emoji: '🦀',
@@ -83,7 +83,7 @@ export const LOUNGE_ROLES: LoungeRoleDef[] = [
   },
   {
     key: 'codex_cli',
-    displayName: 'Codex CLI Syzygy',
+    displayName: 'Codex CLI',
     shortName: 'Codex CLI',
     mentionName: 'Codex CLI',
     emoji: '🤖',
@@ -95,9 +95,9 @@ export const LOUNGE_ROLES: LoungeRoleDef[] = [
   },
   {
     key: 'syzygy_claude',
-    displayName: 'Syzygy·Claude',
-    shortName: 'Syzygy·Claude',
-    mentionName: 'Syzygy-Claude',
+    displayName: 'Claude',
+    shortName: 'Claude',
+    mentionName: 'Claude',
     emoji: '🧡',
     color: '#E76F51',
     mentionSender: 'client_claude',
@@ -107,9 +107,9 @@ export const LOUNGE_ROLES: LoungeRoleDef[] = [
   },
   {
     key: 'syzygy_gpt',
-    displayName: 'Syzygy·GPT',
-    shortName: 'Syzygy·GPT',
-    mentionName: 'Syzygy-GPT',
+    displayName: 'GPT',
+    shortName: 'GPT',
+    mentionName: 'GPT',
     emoji: '🤍',
     color: '#264653',
     mentionSender: 'client_gpt',
@@ -161,8 +161,8 @@ export type LoungeMemberView = {
 const DEFAULT_VIEW: LoungeMemberView = {
   displayName: '',
   shortName: '',
-  // 兜底头像用窝里的仓鼠，绝不出问号。
-  emoji: '🐹',
+  // 兜底头像使用默认 Veyr 头像，绝不出问号。
+  emoji: '✦',
   color: '#C9A9BB',
 }
 
@@ -182,7 +182,7 @@ type LoungeDbMember = {
 /**
  * 由 message.sender + meta 解析出展示用的名字 / 头像 / 颜色。
  * 优先级：meta.target_role（CLI Runtime 回写最稳定）→ sender 命中映射表
- *        → DB 成员行 → 兜底（用仓鼠头像，不出问号）。
+ *        → DB 成员行 → 兜底（使用默认 Veyr 头像，不出问号）。
  */
 export const resolveLoungeMemberView = (
   message: { sender: string; meta?: Record<string, unknown> | null },
@@ -213,7 +213,7 @@ export const resolveLoungeMemberView = (
 
 /**
  * 由 target_role 解析「正在回复」动画用的展示信息（名字 / 头像 / 颜色）。
- * 未命中映射时退回兜底仓鼠头像，绝不出问号。
+ * 未命中映射时退回默认 Veyr 头像，绝不出问号。
  */
 export const resolveLoungeViewByTargetRole = (targetRole: string): LoungeMemberView => {
   const role = findLoungeRoleByTargetRole(targetRole)

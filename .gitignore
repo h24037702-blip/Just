@@ -28,3 +28,13 @@ check-log.txt
 verify-log.txt
 latest-failures.txt
 
+current-head-failures.txt
+verify-library-ui.txt
+verify-batch02.txt
+batch02-migration-status.txt
+batch02-db-dry-run.txt
+veyr-batch02-migration-list.txt
+veyr-batch02-db-dry-run.txt
+veyr-remote-migration-list.txt
+veyr-remote-db-dry-run.txt
+veyr-remote-functions-list.txt

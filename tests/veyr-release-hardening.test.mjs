@@ -104,7 +104,10 @@ test('library parser is ranged/resumable and duplicate workers cannot regress cu
   const storage = read('supabase/functions/_shared/library_storage.ts')
   const bridge = read('cloudflare/library-worker/worker.js')
   assert.match(parser, /readLibraryObjectRange/)
-  assert.doesNotMatch(parser, /response\.text\(\)/)
+  // OCR may read a bounded upstream error body for diagnostics. The source document
+  // itself must still be consumed through ranged reads rather than whole-file text().
+  assert.doesNotMatch(parser, /readLibraryObject\([^)]*\)[\s\S]{0,160}\.text\(\)/)
+  assert.match(parser, /body\.slice\(0, 500\)/)
   assert.match(parser, /next_byte_offset/)
   assert.match(parser, /\.eq\('updated_at', claimUpdatedAt\)/)
   assert.match(parser, /status: 'stale'/)
@@ -135,11 +138,11 @@ test('credential-bearing provider fetches reject redirects', () => {
   const shared = read('supabase/functions/_shared/llm-provider.ts')
   const chat = read('supabase/functions/openrouter-chat/index.ts')
   const models = read('supabase/functions/openrouter-models/index.ts')
-  const mcp = read('supabase/functions/hamster-mcp/index.ts')
+  const imageProvider = read('supabase/functions/_shared/image-provider.ts')
   assert.match(shared, /redirect:\s*'error'/)
   assert.match(chat, /redirect:\s*'error'/)
   assert.match(models, /redirect:\s*'error'/)
-  assert.match(mcp, /redirect:\s*'error'/)
+  assert.match(imageProvider, /redirect:\s*'error'/)
 })
 
 test('fresh-install schema contains the complete Veyr release tail', () => {

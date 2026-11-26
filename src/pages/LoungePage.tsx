@@ -121,7 +121,7 @@ const LoungePage = () => {
         <button type="button" className="lounge-back-btn" onClick={() => navigate('/')}>← 返回</button>
         <div className="lounge-title-wrap">
           <p className="lounge-kicker">LOUNGE</p>
-          <h1 className="ui-title">仓鼠客厅</h1>
+          <h1 className="ui-title">客厅</h1>
         </div>
         <button
           type="button"

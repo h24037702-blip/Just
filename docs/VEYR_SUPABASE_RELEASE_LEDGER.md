@@ -1,0 +1,74 @@
+# Veyr Supabase 最终一次上线总账
+
+> 目的：后续继续做纯前端/本地功能时，不再反复进入 Supabase。只有本文件列出的远端变更全部冻结后，才执行一次远端 preflight + apply。
+
+## 当前原则
+
+- `llm_providers + enabled_models` 是 Provider canonical；旧 `providers + provider_models` 只保留兼容。
+- Stash、Library Files、Chat Assets 生命周期分离；允许显式提升，但删除源对象不能连带删除已提升副本。
+- Chat Archive 是原话证据，Memory 是提炼事实，保持两层。
+- 所有新能力可降级：Embedding → FTS；Vision 不可用时图片仍保存；OCR 无视觉模型时暂停；R2 未配置时使用 Supabase Storage。
+- 兼容 ID 不做物理重命名：`hamster-mcp`、`HAMSTER_MCP_KEY`、部分 `syzygy_*` 表/角色、`hamster-home-db`、旧 `/hamster-console` alias。
+
+## 远端数据库迁移冻结清单
+
+以下 migration 均已写入仓库，最终远端上线前必须由 release 脚本统一 dry-run 核验：
+
+- `20261126073000_veyr_embedding_worker_control.sql`
+- `20261126080000_veyr_hybrid_retrieval.sql`
+- `20261126090000_veyr_context_exclusion.sql`
+- `20261126091000_veyr_skill_library.sql`
+- `20261126092000_veyr_web_search.sql`
+- `20261126103000_veyr_parser_upgrade_reset.sql`
+- `20261126110000_veyr_library_lifecycle.sql`
+- `20261126123000_veyr_voss_advice_hardening.sql` — Voss 回答幂等、会话/消息归属校验、来源模型元数据。
+- `20261126130000_veyr_people_wiki_visual_profiles.sql` — People/Wiki 人物卡、aliases / machine keys、1 主 + 最多 1 补充视觉与生图视觉档案。
+
+如后续又新增 Supabase migration，必须先追加到本清单与 `scripts/veyr-remote-release.sh` allowlist，再视为可上线。
+
+## 远端 Edge Functions 冻结清单
+
+最终 apply 时按仓库当前 `supabase/functions/*/index.ts` 为准统一部署；本轮核心新增/改造包括：
+
+- `veyr-library-parse`
+- `veyr-embedding-worker`
+- `veyr-library-mcp`
+- `veyr-web-search-mcp`
+- `veyr-library-ingest`
+- `openrouter-chat`
+- `openrouter-models`
+- `conversation-dispatch`
+- `hamster-mcp`（兼容 endpoint 名保留，内部已接 Veyr 生图/资产体系）
+
+## Storage / RLS / RPC 重点验收
+
+最终上线后至少核对：
+
+- `veyr-library` 私有 Storage bucket 与 owner scope；
+- `veyr-chat-assets` 私有 bucket 与消息/用户归属；
+- Library 文件注册、解析 job、chunks、FTS、Embedding profile/job/vector；
+- Chat Asset → Library 提升后为独立副本；
+- `veyr_delete_library_file_vectors` 只清指定文件 + profile 的向量；
+- `veyr_delete_library_file_record` 删除 Library 记录并让后端清理对应存储对象；
+- `veyr_reset_library_parse_for_version` 原子重置旧 parser chunks/cursor；
+- `veyr_set_message_context_excluded` 不删除消息，只控制模型上下文；
+- `veyr_set_session_skills` 只绑定当前 session 的 `skill_*` Prompt；
+- Voss 同一问题重复提交回答只返回同一 `linked_advice_id`，不会重复建 Advice；
+- Voss question 的 session/message 引用必须属于当前 owner；
+- Hybrid RAG / neighbors RPC 仍受 owner scope 与 active profile 约束。
+
+## 最终上线顺序
+
+1. GitHub `main` 代码与测试全部绿色。
+2. 运行 `scripts/veyr-remote-release.sh preflight`：只读 migration list + `db push --dry-run`。
+3. allowlist 外 migration 一律停止。
+4. 运行 `scripts/veyr-remote-release.sh apply`：应用 migration。
+5. 重新生成/核对 `database.types.ts`。
+6. 部署仓库全部 Edge Functions，或使用明确 allowlist 做分阶段部署。
+7. 远端 smoke：Library 注册/解析、OCR pause/resume、Embedding、Hybrid RAG、Vision、Web Search、Skill、Context exclusion、Chat Asset → Library。
+
+## 在最终上线前继续开发时
+
+- 纯前端、首页、视觉、文案、兼容迁移可以继续做，不需要更新本文件的 migration 清单。
+- 任何新增表、列、索引、RPC、RLS、Storage policy、Edge Function，都必须同步更新本文件。
+- 不因“顺手测试”提前对远端执行 `db push` 或单独 deploy 新 Edge；把远端变更集中到最终一次发布窗口。

@@ -68,7 +68,7 @@ export default function RuntimeControlCanaryPage() {
 
   return (
     <main style={{ margin: '0 auto', maxWidth: 720, padding: 24 }}>
-      <Link to="/">‹ 返回小窝</Link>
+      <Link to="/">‹ 返回首页</Link>
       <h1>2.4 Runtime 控制自检</h1>
       <p>
         使用当前登录态并发验证同一 wake / sleep 幂等键，并读取 mini

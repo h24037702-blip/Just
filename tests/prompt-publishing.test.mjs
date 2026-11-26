@@ -18,7 +18,7 @@ const rollbackUrl = new URL(
   import.meta.url,
 )
 const consoleUrl = new URL(
-  '../src/pages/HamsterConsolePage.tsx',
+  '../src/pages/VeyrConsolePage.tsx',
   import.meta.url,
 )
 const dispatchUrl = new URL(
@@ -212,7 +212,7 @@ test('Web editor locks Prompt selection and drafting while a publish is pending'
   )
   assert.match(
     editor,
-    /className="textarea-glass hamster-console-template-editor"[\s\S]*?disabled=\{savingTemplateId !== null\}/u,
+    /className="textarea-glass veyr-console-template-editor"[\s\S]*?disabled=\{savingTemplateId !== null\}/u,
   )
 })
 

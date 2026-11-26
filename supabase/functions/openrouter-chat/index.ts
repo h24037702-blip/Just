@@ -13,11 +13,14 @@ import { applyAnthropicPromptCaching } from './prompt-cache.ts'
 import {
   buildProviderEndpoints,
   buildResponsesInput,
+  chatMessageContentText,
   convertToolChoiceForResponses,
   convertToolsForResponses,
   responsesToChatCompletion,
   shouldFallbackProtocol,
   transformResponsesSseToChat,
+  type ChatMessageContent,
+  type ChatImageUrlPart,
   type ProviderProtocol,
 } from '../_shared/provider-protocol.ts'
 import { assertProviderCredentialBinding, resolveProviderApiKey } from '../_shared/provider-security.ts'
@@ -26,16 +29,18 @@ const DAILY_QUOTA = 1000
 
 type OpenAiMessage = {
   role: 'user' | 'assistant' | 'system' | 'tool'
-  content: string
+  content: ChatMessageContent
   tool_calls?: unknown
   tool_call_id?: string
 }
 
 type OpenRouterPayload = {
   messages: OpenAiMessage[]
+  mode?: 'context_inspector'
   model?: string
   modelId?: string
   conversationId?: string
+  branchTipMessageId?: string
   temperature?: number
   top_p?: number
   max_tokens?: number
@@ -47,6 +52,7 @@ type OpenRouterPayload = {
   rpKeepRecentMessages?: number
   debug?: boolean
   extra?: Record<string, unknown>
+  visionAssetIds?: string[]
 }
 
 type StoredMessageRow = {
@@ -87,6 +93,25 @@ type RuntimeCompressionResult = {
   cacheWriteFailed: boolean
   cacheWriteSucceeded: boolean
   cacheWriteErrorMessage: string | null
+}
+
+type RuntimeContextInspection = {
+  exact: boolean
+  messages: OpenAiMessage[]
+  tokenEstimate: number
+  historyMessageCount: number
+  branchTipMessageId: string | null
+  compression: {
+    module: 'chat' | 'rp' | null
+    enabled: boolean
+    source: 'none' | 'full-history' | 'cached-summary' | 'would-resummarize'
+    wouldResummarize: boolean
+    cachedSummaryUsed: boolean
+    keepRecentMessages: number | null
+    contextLimit: number | null
+    triggerLimit: number | null
+    compressedUpToMessageId: string | null
+  }
 }
 
 const isAllowedOrigin = (origin: string | null) => {
@@ -160,6 +185,7 @@ type RuntimeProviderConfig = {
   defaultModelId: string | null
   enabledModelIds: string[]
   contextLengthByModel: Record<string, number>
+  capabilitiesByModel: Record<string, Record<string, boolean>>
   source: 'database' | 'openrouter-fallback'
 }
 
@@ -175,6 +201,7 @@ type ActiveEnabledModelRow = {
   is_default: boolean | null
   enabled_at: string | null
   context_length: number | null
+  capabilities: Record<string, boolean> | null
 }
 
 class ProviderConfigurationError extends Error {
@@ -264,6 +291,31 @@ const isClaudeModelId = (modelId: string) => modelId.toLowerCase().includes('cla
 
 const isGpt5FamilyModelId = (modelId: string) => /^gpt-5(?:[.-]|$)/i.test(modelId)
 
+const normalizeCapabilityKey = (value: string) => value.trim().toLowerCase().replace(/[\s-]+/g, '_')
+
+const modelSupportsVision = (provider: RuntimeProviderConfig, modelId: string) => {
+  const capabilities = provider.capabilitiesByModel[modelId] ?? {}
+  const enabled = new Set(
+    Object.entries(capabilities)
+      .filter(([, value]) => value === true)
+      .map(([key]) => normalizeCapabilityKey(key)),
+  )
+  return ['vision', 'image', 'images', 'image_input', 'multimodal'].some((key) => enabled.has(key))
+}
+
+const buildAnthropicMessageContent = (content: ChatMessageContent): ChatMessageContent | unknown[] => {
+  if (typeof content === 'string') return content
+  return content.map((part) => {
+    if (part.type === 'image_url') {
+      return {
+        type: 'image',
+        source: { type: 'url', url: part.image_url.url },
+      }
+    }
+    return { type: 'text', text: part.text }
+  })
+}
+
 const buildProviderRequestPayload = (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
@@ -292,7 +344,7 @@ const buildProviderRequestPayload = (
   if (shouldHoistSystemToTopLevel) {
     const systemContents = messages
       .filter((message) => message.role === 'system')
-      .map((message) => message.content)
+      .map((message) => chatMessageContentText(message.content))
       .filter((content) => content.length > 0)
     outgoingMessages = messages.filter(
       (message) => message.role === 'user' || message.role === 'assistant' || message.role === 'tool',
@@ -302,9 +354,16 @@ const buildProviderRequestPayload = (
     }
   }
 
+  const providerMessages = isAnthropicNativeEndpoint
+    ? outgoingMessages.map((message) => ({
+        ...message,
+        content: buildAnthropicMessageContent(message.content),
+      }))
+    : outgoingMessages
+
   const basePayload: Record<string, unknown> = {
     model: upstreamModelId,
-    messages: outgoingMessages,
+    messages: providerMessages,
     stream,
   }
 
@@ -537,7 +596,7 @@ const estimateMessageTokens = (content: string) => {
 }
 
 const estimateTotalTokens = (messages: OpenAiMessage[]) =>
-  messages.reduce((sum, message) => sum + estimateMessageTokens(message.content), 0)
+  messages.reduce((sum, message) => sum + estimateMessageTokens(chatMessageContentText(message.content)), 0)
 
 const estimateModelContextLimit = (model: string) => {
   const normalized = model.toLowerCase().trim()
@@ -600,6 +659,7 @@ const fetchConversationMessages = async (
   authHeader: string,
   apikey: string,
   conversationId: string,
+  branchTipMessageId?: string | null,
 ): Promise<StoredMessageRow[]> => {
   // Branch-aware: the runtime context must contain only the currently selected
   // parent chain, never every sibling branch ordered by timestamp.
@@ -610,13 +670,19 @@ const fetchConversationMessages = async (
       Authorization: authHeader,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ p_session_id: conversationId, p_tip_message_id: null }),
+    body: JSON.stringify({ p_session_id: conversationId, p_tip_message_id: branchTipMessageId ?? null }),
   })
   if (!response.ok) {
     throw new Error('load branch messages failed')
   }
   const rows = (await response.json()) as Array<Record<string, unknown>>
   return rows
+    .filter((row) => {
+      const meta = row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta)
+        ? row.meta as Record<string, unknown>
+        : null
+      return meta?.contextExcluded !== true && meta?.context_excluded !== true
+    })
     .map((row) => ({
       id: typeof row.id === 'string' ? row.id : '',
       role: row.role === 'assistant' || row.role === 'system' ? row.role : 'user',
@@ -632,6 +698,82 @@ const buildSupabaseServiceRoleClient = () => {
   }
 
   return createClient(supabaseUrl, getSupabaseAdminKey())
+}
+
+const VISION_ASSET_BUCKET = 'veyr-chat-assets'
+const MAX_VISION_ASSETS_PER_TURN = 4
+const MAX_VISION_ASSET_BYTES = 12 * 1024 * 1024
+const MAX_VISION_TOTAL_BYTES = 24 * 1024 * 1024
+const VISION_SIGNED_URL_TTL_SECONDS = 15 * 60
+
+type VisionAssetRow = {
+  id: string
+  storage_path: string
+  mime_type: string
+  size_bytes: number | null
+}
+
+const attachVisionAssetsToMessages = async (
+  messages: OpenAiMessage[],
+  assetIds: string[] | undefined,
+  userId: string,
+  resolvedModelId: string,
+  provider: RuntimeProviderConfig,
+): Promise<OpenAiMessage[]> => {
+  const requestedIds = [...new Set((assetIds ?? []).filter((id) => typeof id === 'string' && id.trim()))]
+    .slice(0, MAX_VISION_ASSETS_PER_TURN)
+  if (requestedIds.length === 0 || !modelSupportsVision(provider, resolvedModelId)) return messages
+
+  const admin = buildSupabaseServiceRoleClient()
+  const { data, error } = await admin
+    .from('veyr_chat_assets')
+    .select('id,storage_path,mime_type,size_bytes')
+    .eq('user_id', userId)
+    .eq('kind', 'image')
+    .in('id', requestedIds)
+  if (error) {
+    console.warn('[openrouter-chat] vision asset lookup failed', error.message)
+    return messages
+  }
+
+  const byId = new Map((data ?? []).map((row) => [String(row.id), row as VisionAssetRow]))
+  const rows = requestedIds.flatMap((id) => byId.get(id) ? [byId.get(id)!] : [])
+  let totalBytes = 0
+  const imageParts: ChatImageUrlPart[] = []
+  for (const row of rows) {
+    const sizeBytes = typeof row.size_bytes === 'number' ? row.size_bytes : 0
+    if (sizeBytes > MAX_VISION_ASSET_BYTES) {
+      console.warn('[openrouter-chat] vision asset skipped: too large', { assetId: row.id, sizeBytes })
+      continue
+    }
+    if (sizeBytes > 0 && totalBytes + sizeBytes > MAX_VISION_TOTAL_BYTES) break
+    const { data: signed, error: signedError } = await admin.storage
+      .from(VISION_ASSET_BUCKET)
+      .createSignedUrl(row.storage_path, VISION_SIGNED_URL_TTL_SECONDS)
+    if (signedError || !signed?.signedUrl) {
+      console.warn('[openrouter-chat] vision signed URL failed', { assetId: row.id, error: signedError?.message })
+      continue
+    }
+    totalBytes += sizeBytes
+    imageParts.push({
+      type: 'image_url',
+      image_url: { url: signed.signedUrl, detail: 'auto' },
+    })
+  }
+  if (imageParts.length === 0) return messages
+
+  const userIndex = [...messages].map((message) => message.role).lastIndexOf('user')
+  if (userIndex < 0) return messages
+  const target = messages[userIndex]
+  const currentParts = typeof target.content === 'string'
+    ? (target.content ? [{ type: 'text' as const, text: target.content }] : [])
+    : target.content
+  const next = [...messages]
+  next[userIndex] = {
+    ...target,
+    content: [...currentParts, ...imageParts],
+  }
+  return next
 }
 
 const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProviderConfig | null> => {
@@ -672,7 +814,7 @@ const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProvi
 
   const { data: enabledData, error: enabledError } = await supabase
     .from('enabled_models')
-    .select('model_id,is_default,enabled_at,context_length')
+    .select('model_id,is_default,enabled_at,context_length,capabilities')
     .eq('user_id', userId)
     .eq('provider_id', data.id)
     .order('is_default', { ascending: false })
@@ -695,6 +837,14 @@ const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProvi
       .map((row) => [row.model_id?.trim() ?? '', row.context_length] as const)
       .filter(([modelId, contextLength]) => modelId && typeof contextLength === 'number' && contextLength > 0),
   ) as Record<string, number>
+  const capabilitiesByModel = Object.fromEntries(
+    enabledRows
+      .map((row) => [
+        row.model_id?.trim() ?? '',
+        row.capabilities && typeof row.capabilities === 'object' ? row.capabilities : { text: true },
+      ] as const)
+      .filter(([modelId]) => Boolean(modelId)),
+  ) as Record<string, Record<string, boolean>>
 
   const apiKey = resolveProviderApiKey(secretName)
   return {
@@ -704,6 +854,7 @@ const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProvi
     defaultModelId,
     enabledModelIds,
     contextLengthByModel,
+    capabilitiesByModel,
     source: 'database',
   }
 }
@@ -1038,9 +1189,15 @@ const maybeCompressRuntimeContext = async (
     const fullHistory =
       compressionModule === 'rp'
         ? await fetchRpConversationMessages(origin, authHeader, apiKeyHeader, conversationId)
-        : await fetchConversationMessages(origin, authHeader, apiKeyHeader, conversationId)
+        : await fetchConversationMessages(
+            origin,
+            authHeader,
+            apiKeyHeader,
+            conversationId,
+            payload.branchTipMessageId ?? null,
+          )
     const branchTipMessageId = compressionModule === 'chat'
-      ? (fullHistory[fullHistory.length - 1]?.id ?? null)
+      ? (payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null)
       : null
     const totalHistoryMessages = fullHistory.length
     const fullAsMessages: OpenAiMessage[] = formatHistoryMessagesForCompression(compressionModule, fullHistory)
@@ -1237,6 +1394,181 @@ const maybeCompressRuntimeContext = async (
   }
 }
 
+
+const inspectRuntimeContext = async (
+  payload: OpenRouterPayload,
+  messages: OpenAiMessage[],
+  reqUrl: string,
+  authHeader: string,
+  apiKeyHeader: string,
+  provider: RuntimeProviderConfig,
+  userId: string,
+): Promise<RuntimeContextInspection> => {
+  const compressionModule = resolveCompressionModule(payload)
+  const conversationId = payload.conversationId?.trim()
+  const fallback = (source: RuntimeContextInspection['compression']['source'] = 'none'): RuntimeContextInspection => ({
+    exact: true,
+    messages,
+    tokenEstimate: estimateTotalTokens(messages),
+    historyMessageCount: messages.filter((message) => message.role !== 'system').length,
+    branchTipMessageId: payload.branchTipMessageId?.trim() || null,
+    compression: {
+      module: compressionModule,
+      enabled: false,
+      source,
+      wouldResummarize: false,
+      cachedSummaryUsed: false,
+      keepRecentMessages: null,
+      contextLimit: null,
+      triggerLimit: null,
+      compressedUpToMessageId: null,
+    },
+  })
+
+  if (!compressionModule || !conversationId) return fallback()
+
+  const origin = new URL(reqUrl).origin
+  const systemMessages = messages.filter((message) => message.role === 'system')
+  const userSettings = await fetchUserCompressionSettings(origin, authHeader, apiKeyHeader, userId)
+  const compressionEnabled = userSettings?.compression_enabled ?? true
+  const compressionTriggerRatio = userSettings?.compression_trigger_ratio ?? DEFAULT_CONTEXT_TRIGGER_RATIO
+  const rawKeepRecentMessages = userSettings?.compression_keep_recent_messages
+  const rpSessionCompressionSettings = compressionModule === 'rp'
+    ? await fetchRpSessionCompressionSettings(origin, authHeader, apiKeyHeader, conversationId)
+    : null
+  const fallbackRpKeepRecentMessagesFromSettings =
+    rpSessionCompressionSettings?.settings && typeof rpSessionCompressionSettings.settings.compression_keep_recent_messages === 'number'
+      ? rpSessionCompressionSettings.settings.compression_keep_recent_messages
+      : null
+  const rpKeepRecentMessages =
+    rpSessionCompressionSettings?.rp_keep_recent_messages
+    ?? fallbackRpKeepRecentMessagesFromSettings
+    ?? rawKeepRecentMessages
+    ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_RP
+  const keepRecentMessages = compressionModule === 'rp'
+    ? Math.min(Math.max(rpKeepRecentMessages, MIN_RECENT_UNCOMPRESSED_MESSAGES_RP), MAX_RECENT_UNCOMPRESSED_MESSAGES_RP)
+    : (rawKeepRecentMessages ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT)
+
+  const fullHistory = compressionModule === 'rp'
+    ? await fetchRpConversationMessages(origin, authHeader, apiKeyHeader, conversationId)
+    : await fetchConversationMessages(
+        origin,
+        authHeader,
+        apiKeyHeader,
+        conversationId,
+        payload.branchTipMessageId ?? null,
+      )
+  const branchTipMessageId = compressionModule === 'chat'
+    ? (payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null)
+    : null
+  const fullAsMessages = formatHistoryMessagesForCompression(compressionModule, fullHistory)
+  const fullMessages = [...systemMessages, ...fullAsMessages]
+  const contextEstimate = estimateTotalTokens(fullMessages)
+  const fallbackRpContextLimitFromSettings =
+    rpSessionCompressionSettings?.settings && typeof rpSessionCompressionSettings.settings.rp_context_token_limit === 'number'
+      ? rpSessionCompressionSettings.settings.rp_context_token_limit
+      : null
+  const rpContextTokenLimit = Math.min(
+    Math.max(
+      rpSessionCompressionSettings?.rp_context_token_limit
+        ?? fallbackRpContextLimitFromSettings
+        ?? DEFAULT_RP_CONTEXT_TOKEN_LIMIT,
+      MIN_RP_CONTEXT_TOKEN_LIMIT,
+    ),
+    MAX_RP_CONTEXT_TOKEN_LIMIT,
+  )
+  const requestedModelId = normalizeModelId(payload.modelId) ?? normalizeModelId(payload.model) ?? 'openrouter/auto'
+  const configuredContextLength = provider.contextLengthByModel[requestedModelId]
+  const contextLimit = compressionModule === 'rp'
+    ? rpContextTokenLimit
+    : (configuredContextLength ?? estimateModelContextLimit(requestedModelId))
+  const triggerLimit = Math.floor(contextLimit * compressionTriggerRatio)
+
+  const buildResult = (
+    previewMessages: OpenAiMessage[],
+    options: {
+      exact: boolean
+      source: RuntimeContextInspection['compression']['source']
+      wouldResummarize?: boolean
+      cachedSummaryUsed?: boolean
+      compressedUpToMessageId?: string | null
+    },
+  ): RuntimeContextInspection => ({
+    exact: options.exact,
+    messages: previewMessages,
+    tokenEstimate: estimateTotalTokens(previewMessages),
+    historyMessageCount: fullHistory.length,
+    branchTipMessageId,
+    compression: {
+      module: compressionModule,
+      enabled: compressionEnabled,
+      source: options.source,
+      wouldResummarize: options.wouldResummarize ?? false,
+      cachedSummaryUsed: options.cachedSummaryUsed ?? false,
+      keepRecentMessages,
+      contextLimit,
+      triggerLimit,
+      compressedUpToMessageId: options.compressedUpToMessageId ?? null,
+    },
+  })
+
+  if (!compressionEnabled) return buildResult(fullMessages, { exact: true, source: 'full-history' })
+  if (fullHistory.length <= keepRecentMessages + MIN_EXTRA_MESSAGES_FOR_COMPRESSION) {
+    return buildResult(fullMessages, { exact: true, source: 'full-history' })
+  }
+  if (contextEstimate < triggerLimit) return buildResult(fullMessages, { exact: true, source: 'full-history' })
+
+  const compressUntilIndex = fullHistory.length - keepRecentMessages - 1
+  if (compressUntilIndex < 0) return buildResult(fullMessages, { exact: true, source: 'full-history' })
+  const targetBoundaryId = fullHistory[compressUntilIndex]?.id
+  if (!targetBoundaryId) return buildResult(fullMessages, { exact: true, source: 'full-history' })
+
+  const cache = await fetchCompressionCache(
+    compressionModule,
+    conversationId,
+    userId,
+    branchTipMessageId,
+    fullHistory.map((message) => message.id),
+  )
+  const targetBoundaryIndex = fullHistory.findIndex((message) => message.id === targetBoundaryId)
+  const cacheBoundaryIndex = cache?.compressed_up_to_message_id
+    ? fullHistory.findIndex((message) => message.id === cache.compressed_up_to_message_id)
+    : -1
+  const summaryText = cacheBoundaryIndex >= 0 ? (cache?.summary_text ?? '') : ''
+  const hasValidCachedSummary = Boolean(summaryText.trim())
+  const newMessagesCount = targetBoundaryIndex - cacheBoundaryIndex
+
+  if (hasValidCachedSummary && newMessagesCount < MIN_NEW_MESSAGES_BEFORE_RESUMMARIZE) {
+    const { summarizedMessages } = buildSummarizedMessages(
+      compressionModule,
+      systemMessages,
+      summaryText,
+      fullHistory,
+      cacheBoundaryIndex,
+      keepRecentMessages,
+      rpContextTokenLimit,
+      conversationId,
+    )
+    return buildResult(summarizedMessages, {
+      exact: true,
+      source: 'cached-summary',
+      cachedSummaryUsed: true,
+      compressedUpToMessageId: cache?.compressed_up_to_message_id ?? null,
+    })
+  }
+
+  // Read-only inspector: never calls the summarizer and never writes compression_cache.
+  // The next real send will refresh/create the summary, so the exact final summary text
+  // does not exist yet. Return the pre-summary source context and mark it explicitly.
+  return buildResult(fullMessages, {
+    exact: false,
+    source: 'would-resummarize',
+    wouldResummarize: true,
+    cachedSummaryUsed: hasValidCachedSummary,
+    compressedUpToMessageId: cache?.compressed_up_to_message_id ?? null,
+  })
+}
+
 const fetchMemoriesByStatus = async (
   origin: string,
   authHeader: string,
@@ -1365,7 +1697,10 @@ serve(async (req) => {
   if (!userId) return new Response(JSON.stringify({ error: '身份令牌无效' }), {
     status: 401, headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
   })
-  if (userId) {
+
+  const requestPreview = await req.clone().json().catch(() => null) as { mode?: unknown } | null
+  const contextInspectorMode = requestPreview?.mode === 'context_inspector'
+  if (userId && !contextInspectorMode) {
     const quota = await consumeQuota('openrouter-chat', userId, DAILY_QUOTA)
     if (!quota.allowed) {
       return new Response(JSON.stringify({ error: '今日调用额度已用完' }), {
@@ -1411,10 +1746,11 @@ serve(async (req) => {
     defaultModelId: null,
     enabledModelIds: [],
     contextLengthByModel: {},
+    capabilitiesByModel: {},
     source: 'openrouter-fallback',
   }
 
-  if (!runtimeProvider.apiKey) {
+  if (!runtimeProvider.apiKey && !contextInspectorMode) {
     return new Response(JSON.stringify({ error: '服务未配置' }), {
       status: 500,
       headers: {
@@ -1459,6 +1795,64 @@ serve(async (req) => {
     modelId: resolvedModelId,
   }
 
+  if (contextInspectorMode && userId && !internalLounge) {
+    const memoryAwareMessages = await maybeInjectMemory(
+      resolvedPayload,
+      messages,
+      userId,
+      req.url,
+      authHeader,
+      apiKeyHeader,
+    )
+    const inspection = await inspectRuntimeContext(
+      resolvedPayload,
+      memoryAwareMessages,
+      req.url,
+      authHeader,
+      apiKeyHeader,
+      runtimeProvider,
+      userId,
+    )
+    const capabilities = runtimeProvider.capabilitiesByModel[resolvedModelId] ?? { text: true }
+    const visionRequested = Array.isArray(payload.visionAssetIds) ? payload.visionAssetIds.length : 0
+    return new Response(JSON.stringify({
+      mode: 'context_inspector',
+      exact: inspection.exact,
+      provider: {
+        name: runtimeProvider.provider,
+        source: runtimeProvider.source,
+      },
+      model: {
+        id: resolvedModelId,
+        contextLength: runtimeProvider.contextLengthByModel[resolvedModelId]
+          ?? estimateModelContextLimit(resolvedModelId),
+        capabilities,
+      },
+      vision: {
+        requestedAssetCount: visionRequested,
+        supportedByModel: modelSupportsVision(runtimeProvider, resolvedModelId),
+        note: visionRequested > 0
+          ? 'Inspector 不生成签名 URL；真实发送时仅对当前用户私有图片临时签名。'
+          : null,
+      },
+      tokenEstimate: inspection.tokenEstimate,
+      historyMessageCount: inspection.historyMessageCount,
+      branchTipMessageId: inspection.branchTipMessageId,
+      compression: inspection.compression,
+      messages: inspection.messages.map((message, index) => ({
+        index,
+        role: message.role,
+        content: chatMessageContentText(message.content),
+        imagePlaceholderCount: Array.isArray(message.content)
+          ? message.content.filter((part) => part.type === 'image_url').length
+          : 0,
+      })),
+    }), {
+      status: 200,
+      headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+    })
+  }
+
   if (userId && !internalLounge) {
     messages = await maybeInjectMemory(resolvedPayload, messages, userId, req.url, authHeader, apiKeyHeader)
     const compressionResult = await maybeCompressRuntimeContext(
@@ -1474,6 +1868,16 @@ serve(async (req) => {
     compressionCacheWriteFailed = compressionResult.cacheWriteFailed
     compressionCacheWriteSucceeded = compressionResult.cacheWriteSucceeded
     compressionCacheWriteErrorMessage = compressionResult.cacheWriteErrorMessage
+  }
+
+  if (userId && !internalLounge) {
+    messages = await attachVisionAssetsToMessages(
+      messages,
+      resolvedPayload.visionAssetIds,
+      userId,
+      resolvedModelId,
+      runtimeProvider,
+    )
   }
 
   const buildRpCompressionDebugHeaders = (): Record<string, string> => {

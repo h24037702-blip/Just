@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
 const script = fileURLToPath(new URL('../scripts/deploy-edge-functions.sh', import.meta.url))
-function run(mode) {
+function run(mode, staged = true) {
   const cwd = mkdtempSync(join(tmpdir(), 'edge deploy '))
   try {
     for (const name of ['one', 'two', '_shared']) {
@@ -29,7 +29,7 @@ echo deployed
 `, { mode: 0o755 })
     const result = spawnSync('bash', [script], {
       cwd, encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SUPABASE_PROJECT_REF: 'test-project', SMOKE_DEPLOY_MODE: mode },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SUPABASE_PROJECT_REF: 'test-project', SMOKE_DEPLOY_MODE: mode, ...(staged ? { VEYR_DEPLOY_FUNCTIONS: 'one,two' } : {}) },
     })
     return { status: result.status, calls: readFileSync(join(cwd, 'calls'), 'utf8').trim().split('\n') }
   } finally {
@@ -45,4 +45,9 @@ test('Edge deployment immediately fails on a non-transient error', () => {
 })
 test('Edge deployment remains failed after three timeouts', () => {
   assert.deepEqual(run('exhausted'), { status: 9, calls: ['one', 'one', 'one'] })
+})
+
+
+test('Edge deployment uses one hosted CLI operation when no staged allowlist is requested', () => {
+  assert.deepEqual(run('all', false), { status: 0, calls: ['--use-api'] })
 })

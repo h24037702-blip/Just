@@ -1,0 +1,56 @@
+Veyr V7.8 首次回归断点
+基线：2026-11-25【候选V7.7】Voss附件生图.zip
+
+本轮只做 P0 收口与低风险品牌清理，不开始 RAG / Vision / Skill 大施工。
+
+一、本轮改动
+1. Provider 收口
+- Veyr 前端统一以 public.llm_providers + public.enabled_models 为模型/Provider 真相源。
+- 运行台不再直接读写 legacy public.providers / public.provider_models。
+- 新增非破坏式迁移 20261125107800_veyr_provider_canonicalization.sql：
+  * 旧 Provider/模型配置如果新表缺失，会补进 canonical 表。
+  * 旧表不删除，继续给原作者 Mini Runtime 兼容。
+
+2. Model capability 类型正式接通
+- enabled_models.capabilities / context_length / metadata 已同步到 database.types.ts。
+- src/storage/llmProviders.ts 开始读取并正规化 capabilities。
+- 新增 updateModelMetadataForProvider，后续 Vision / Image / Embedding 不再另造模型配置表。
+- supabase/schema.sql 同步补齐这些字段、约束和注释。
+
+3. Veyr 可见品牌第一轮
+- PWA name / short_name -> Veyr。
+- 浏览器 title -> Veyr；favicon 使用现有 Veyr PWA 图标。
+- Push 默认标题 -> Veyr。
+- Service Worker cache namespace -> veyr-* v3，避免手机继续命中旧 Hamster cache。
+- 首页若干纯展示标签先去原作者化：观察日志 / 客厅 / 钱包 / 运行台 / 动态 / 日记本 / 资料收藏。
+- 运行台标题 -> VEYR CONSOLE / 运行台。
+- 内部 route、CSS class、localStorage key 暂时保持旧名，避免已有布局/数据失效。
+
+二、刻意没做
+- 没删 legacy providers/provider_models。
+- 没重排首页。
+- 没把 Stash 冒充已经完成的 RAG 资料库。
+- 没做 EPUB/PDF/DOCX、Embedding worker、Hybrid RAG、Vision、Context Inspector、Skill Library。
+- 没全局替换所有 Syzygy/Hamster 字样；其中很多仍是旧功能实体名或 Prompt 语义，等对应功能收口时再改。
+
+三、当前验证
+- 新增 P0 静态回归：4/4 通过。
+- Provider + 分支 + 压缩 + V7.7附件/生图/Game 关键回归：26/26 通过。
+- 修改的 TS/TSX 使用全局 TypeScript compiler API 逐文件解析：通过。
+- 完整 tsc/build 在当前检查容器无法完成，因为仓库包中不含 node_modules，缺 vite/client 与 @types/node。
+- MCP snapshot 测试同样因本环境缺本地 typescript npm package 无法运行；属于检查环境依赖缺失，不是本轮逻辑断言失败。
+
+四、第一次线上/Just 回归重点
+1. 打开首页，确认 PWA/页面名显示 Veyr，原布局和用户自定义布局没有丢。
+2. 设置 -> Provider：原来已经配置的 Provider / enabled models 仍可见。
+3. 打开“运行台”模型切换区，模型列表应与设置页一致；手动添加模型后，设置页也应能看到同一条模型。
+4. 普通聊天发一轮文字，确认双协议聊天正常。
+5. 编辑一条用户消息并建立分支，切换前后分支。
+6. 上传一张图片，确认附件缩略图/引用功能仍正常。
+7. 如果已经部署 V7.7 生图 migration + hamster-mcp，再测试一次生成图；若还没有，不要只部署 V7.8 migration 就期待 V7.7 生图表自动出现。
+8. Game Mode 在窄屏确认 Veyr / Voss 不重叠。
+
+五、部署提醒
+- 本包包含 V7.7 的全部代码和 migrations，再追加 20261125107800_veyr_provider_canonicalization.sql。
+- 如果线上数据库还停在更早版本，应按 migrations 文件名顺序应用缺失 migration，不能只挑最后一个。
+- 本轮没有修改 Edge Function 逻辑；但若 V7.7 的 hamster-mcp 尚未部署，仍应按 V7.7 部署说明更新它。

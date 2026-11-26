@@ -1,5 +1,5 @@
 {
-  "name": "ham",
+  "name": "veyr",
   "private": true,
   "version": "0.0.0",
   "license": "MIT",
@@ -15,7 +15,10 @@
     "db:smoke:companion": "node ./scripts/companion-scheduler-db-smoke.mjs",
     "db:smoke:cli-singleton": "node ./scripts/cli-singleton-db-smoke.mjs",
     "mcp:inventory": "node ./scripts/mcp-tools-inventory.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "release:batch02:check": "node scripts/veyr-batch02-release-check.mjs",
+    "release:remote:preflight": "bash scripts/veyr-remote-release.sh preflight",
+    "release:remote:apply": "bash scripts/veyr-remote-release.sh apply"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.4",

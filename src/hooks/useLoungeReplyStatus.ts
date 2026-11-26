@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabase/client'
 
-// E-4A：仓鼠客厅「正在回复」状态。
+// E-4A：客厅「正在回复」状态。
 //
 // 数据源选型（只读，不改 schema / Runtime / Edge Function）：
 //  - lounge_messages 表没有 read_by 列 → 方案①（read_by 状态标记）不存在，排除。

@@ -5,7 +5,7 @@ import test from 'node:test'
 const read = (path) => fs.readFileSync(path, 'utf8')
 
 test('Veyr console uses the canonical provider/model catalog', () => {
-  const consolePage = read('src/pages/HamsterConsolePage.tsx')
+  const consolePage = read('src/pages/VeyrConsolePage.tsx')
   assert.match(consolePage, /fetchEnabledModelsWithProviders/)
   assert.match(consolePage, /enableModelForProvider/)
   assert.doesNotMatch(consolePage, /\.from\(['\"]provider_models['\"]\)/)

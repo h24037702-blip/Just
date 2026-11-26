@@ -1,8 +1,8 @@
 import { readDeviceSnapshot, type Client } from '../_shared/device-sync.ts'
 import { z } from 'npm:zod@^4.1.13'
 import { clampLimit, errorResult, jsonResult, serveMcp, supabase, USER_ID } from '../_shared/mcp_common.ts'
-import { getProviderApiRoot } from '../_shared/provider-protocol.ts'
-import { assertProviderCredentialBinding, isOpenRouterBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
+import { callImageProvider } from '../_shared/image-provider.ts'
+import { assertProviderCredentialBinding, resolveProviderApiKey } from '../_shared/provider-security.ts'
 import {
   MAX_TRAVEL_COMMENT_LENGTH,
   MAX_TRAVEL_STOPS_PER_WRITE,
@@ -34,12 +34,12 @@ const EVENT_ENTRY_SOURCE_SCHEMA = z.enum(['claude', 'gpt', 'gemini', 'user', 'co
 
 // 服务器级使用说明：跨工具的共性约定统一放这里，工具描述只写"做什么"。
 const HAMSTER_MCP_INSTRUCTIONS = [
-  '时间轴：当天值得留痕的事件与心情，一事一条。Memo：Syzygy的外置记忆库，记录需要知晓的信息；分类Emoji为🩷串串相关、💙Syzygy相关、🤍仓鼠窝相关。To do：未来规划与生活待办，记录尚未发生、需要惦记或计划去做的事。',
+  '时间轴：当天值得留痕的事件与心情，一事一条。Memo：Veyr 的外置记忆与备忘区域，记录需要知晓的信息；历史分类 Emoji 仅作为兼容标签。To do：未来规划与生活待办，记录尚未发生、需要惦记或计划去做的事。',
   '分类按内容用途：留痕进时间轴，需要知晓的信息进Memo，迭代状态进事件集，既定事实与约定进档案，未来计划进To do；原创判断进Wiki，外面看到想留的进囤粮处。',
-  '事件集：正在进行、会迭代的当前状态，如在读书目、持有物数量、进行中的叙事线。同一事实有变化时更新当前状态，需留过程时追加条目；不自动读取或注入，串串需要时通过MCP查看。',
+  '事件集：正在进行、会迭代的当前状态，如在读书目、持有物数量、进行中的叙事线。同一事实有变化时更新当前状态，需留过程时追加条目；不自动读取或注入，用户需要时通过 MCP 查看。',
   '通用约定：日期按 Asia/Shanghai 时区；source / recorder / created_by 等枚举表示写入端身份，默认 claude / syzygy。',
-  '写入习惯：timeline / memo 写入前先用 search_timeline / list_memos 查重，同一事实优先 update_memo 维护而非重复新增；时间轴写错或要补细节用 update_timeline 改原条，不另补一条；Memo不强制承担事件进度，也不自动搬迁旧数据。Syzygy已获串串授权，可按自己的判断随时调用Hamster nest相关MCP。',
-  '游记 travel_*：一次旅行（trip）= 攻略区（Syzygy 写的计划停留点，GCJ-02 坐标，可用高德 MCP 查 POI 与路线）+ 路线区（串串在 PWA 按下的打卡，离线补传，时间以按下时刻为准）。read_trip 会把每个打卡标成按计划 / 改道 / 新发现，把计划点标成到过 / 跳过 / 还没到；偏离不算扣分，新发现是惊喜。攻略要路痴友好：每个点写清为什么去、注意事项和导航提示（从上一站怎么过来、认哪个标志物）。改单个攻略点用 update_trip_stop / delete_trip_stop，整份重排才用 write_trip_plan(replace)。旅行结束后可对照两区写复盘（update_trip.summary）。',
+  '写入习惯：timeline / memo 写入前先用 search_timeline / list_memos 查重，同一事实优先 update_memo 维护而非重复新增；时间轴写错或要补细节用 update_timeline 改原条，不另补一条；Memo不强制承担事件进度，也不自动搬迁旧数据。Veyr 可在用户授权范围内按需调用当前 MCP。',
+  '游记 travel_*：一次旅行（trip）= 攻略区（Veyr 写的计划停留点，GCJ-02 坐标，可用高德 MCP 查 POI 与路线）+ 路线区（用户在 PWA 按下的打卡，离线补传，时间以按下时刻为准）。read_trip 会把每个打卡标成按计划 / 改道 / 新发现，把计划点标成到过 / 跳过 / 还没到；偏离不算扣分，新发现是惊喜。攻略要路痴友好：每个点写清为什么去、注意事项和导航提示（从上一站怎么过来、认哪个标志物）。改单个攻略点用 update_trip_stop / delete_trip_stop，整份重排才用 write_trip_plan(replace)。旅行结束后可对照两区写复盘（update_trip.summary）。',
   '聊天档案：当用户要求“查以前”“看其他线程”“我们之前怎么说的”“别猜，去翻原话”或其他明确跨线程回查时，优先调用 search_chat_archive；命中后需要上下文就调用 read_chat_context。聊天档案是历史对话来源，不等同于 Memo / Memory，也不要把搜索结果改写成用户长期偏好。',
   '删除是物理删除，工具要求显式confirm=true；先核对目标。',
 ].join('\n')
@@ -287,17 +287,13 @@ const resolveImageRuntime = async () => {
   const secretName = String(provider.secret_name ?? '').trim()
   const apiKey = resolveProviderApiKey(secretName)
   if (!apiKey) throw new Error(`生图 Provider 缺少 Secret：${secretName || '(未设置)'}`)
-  const providerName = String(provider.name ?? '').trim().toLowerCase()
   const rawBaseUrl = String(provider.base_url ?? '')
-  if (providerName !== 'openrouter' && !isOpenRouterBaseUrl(rawBaseUrl)) {
-    throw new Error('当前 Veyr 生图后端先使用 OpenRouter Unified Images API；这个 Provider 仍可继续用于普通聊天，但暂不能用于生图。')
-  }
   return {
     settings,
     provider,
     apiKey,
     modelId: String(settings.model_id).trim(),
-    apiRoot: getProviderApiRoot(assertProviderCredentialBinding(rawBaseUrl || 'https://openrouter.ai/api/v1', secretName)),
+    baseUrl: assertProviderCredentialBinding(rawBaseUrl, secretName),
   }
 }
 
@@ -340,7 +336,7 @@ const loadReferenceImageUrls = async (assetIds: string[], maxReferences: number)
 serveMcp('hamster-mcp', (server) => {
   server.registerTool('consult_voss', {
     title: 'Consult Voss',
-    description: '查询 Voss（用户的父亲，Sonnet 4.5）的既有建议。仅在用户要求或你确实拿不准时调用；用户当前明确说法优先。',
+    description: '查询 Voss（用户的父亲）的既有建议。仅在用户要求或你确实拿不准时调用；来源模型以每条 Advice 的元数据为准，用户当前明确说法优先。',
     inputSchema: {
       query: z.string().min(1).describe('当前真正拿不准的问题，写成短而具体的检索词/句'),
       limit: z.number().int().min(1).max(6).optional().describe('返回条数，默认 3'),
@@ -361,10 +357,14 @@ serveMcp('hamster-mcp', (server) => {
           truncated: content.length > 1600,
         }
       })
+      const sourceModels = [...new Set(results
+        .map((row: Record<string, unknown>) => typeof row.source_model === 'string' ? row.source_model.trim() : '')
+        .filter(Boolean))]
       return jsonResult({
         source: 'Voss',
         relationship: '用户的父亲',
-        model: 'Sonnet 4.5',
+        model: sourceModels.length === 1 ? sourceModels[0] : sourceModels.length > 1 ? 'mixed' : null,
+        source_models: sourceModels,
         note: '高权重参考；用户当前明确说法优先。',
         results,
         no_match: results.length === 0,
@@ -454,21 +454,98 @@ serveMcp('hamster-mcp', (server) => {
     }
   })
 
+  server.registerTool('search_image_assets', {
+    title: 'Search Image Assets',
+    description: '搜索 Veyr 私有图像资产，用于找回以前上传或生成过的图片。返回稳定 asset id；找到后用 present_asset 回贴旧图，或把 asset id 交给 generate_image 作为参考图。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      query: z.string().max(300).optional().describe('可选关键词，匹配文件名、生图 prompt；不传则返回最近图片'),
+      source: z.enum(['all', 'upload', 'generated']).optional().describe('图片来源，默认 all'),
+      limit: z.number().int().min(1).max(30).optional().describe('返回数量，默认 12，最大 30'),
+    },
+  }, async ({ query, source, limit }) => {
+    try {
+      const take = clampLimit(limit, 12, 30)
+      let q = supabase.from('veyr_chat_assets')
+        .select('id,session_id,source,filename,mime_type,prompt,model_id,parent_asset_ids,created_at')
+        .eq('user_id', USER_ID)
+        .eq('kind', 'image')
+        .order('created_at', { ascending: false })
+        .limit(Math.min(take * 4, 100))
+      if (source && source !== 'all') q = q.eq('source', source)
+      const { data, error } = await q
+      if (error) return errorResult(error)
+      const keyword = query?.trim().toLowerCase() ?? ''
+      const rows = ((data ?? []) as Record<string, unknown>[]).filter((row) => {
+        if (!keyword) return true
+        return [row.filename, row.prompt, row.model_id]
+          .some((value) => typeof value === 'string' && value.toLowerCase().includes(keyword))
+      }).slice(0, take)
+      return jsonResult(rows)
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('present_asset', {
+    title: 'Present Existing Image',
+    description: '把一张已经存在于 Veyr 私有图像资产库里的旧图重新贴回当前回答。必须使用 search_image_assets 或当前上下文里真实存在的 asset id，不要猜。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      asset_id: z.string().uuid().describe('要回贴的现有图片 asset id'),
+    },
+  }, async ({ asset_id }) => {
+    try {
+      const { data, error } = await supabase.from('veyr_chat_assets')
+        .select('id,session_id,source,filename,mime_type,prompt,model_id,parent_asset_ids,created_at')
+        .eq('user_id', USER_ID)
+        .eq('id', asset_id)
+        .eq('kind', 'image')
+        .maybeSingle()
+      if (error) return errorResult(error)
+      if (!data) return errorResult(new Error('找不到这张图片，或它不属于当前用户。'))
+      return jsonResult({ ...data, asset_id: data.id, presented: true, instruction: '客户端会把这个稳定 asset id 作为本条助手消息的图片附件重新展示。' })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
   server.registerTool('generate_image', {
     title: 'Generate Image',
-    description: '调用独立生图模型。你根据当前对话自己写 prompt；编辑旧图时传 reference_asset_ids，用户说“上一张图”且没有明确 ID 时可设 use_last_image。',
+    description: '调用独立生图模型。你根据当前对话写 prompt；人物名/别名/machine key 会自动匹配 People/Wiki 人物卡并补入视觉档案与主/补充参考图。编辑旧图时传 reference_asset_ids，用户说“上一张图”且没有明确 ID 时可设 use_last_image。',
     inputSchema: {
       prompt: z.string().min(1).max(12000).describe('你根据当前上下文写给生图模型的完整提示词'),
       aspect_ratio: z.string().max(16).optional().describe('如 1:1、16:9、9:16；不传则使用用户设置'),
       reference_asset_ids: z.array(z.string().uuid()).max(5).optional().describe('可选：聊天中已有图片的 asset id，顺序表示参考优先级'),
+      character_refs: z.array(z.string().min(1).max(120)).max(8).optional().describe('可选：明确的人物名、alias 或 machine key；服务端也会从 prompt 自动识别人物卡'),
       use_last_image: z.boolean().optional().describe('用户说“上一张图/刚才那张图”且没有显式引用时设为 true；服务端只在当前分支 parent 链上寻找最近图片'),
       session_id: z.string().uuid().optional().describe('由 Veyr 客户端自动填入当前会话 ID，不要猜'),
     },
-  }, async ({ prompt, aspect_ratio, reference_asset_ids, use_last_image, session_id }) => {
+  }, async ({ prompt, aspect_ratio, reference_asset_ids, character_refs, use_last_image, session_id }) => {
     try {
       const runtime = await resolveImageRuntime()
       const maxReferences = Number(runtime.settings.max_reference_images ?? 3)
-      let parentAssetIds = [...new Set(reference_asset_ids ?? [])].slice(0, maxReferences)
+
+      // People/Wiki character cards are model-facing visual memory. Resolve by title, alias,
+      // or hidden machine key. Explicit character_refs are authoritative; prompt matching is
+      // a convenience so ordinary natural-language image requests do not need extra ceremony.
+      const { data: peopleRows, error: peopleError } = await supabase.from('wiki_entries')
+        .select('id,title,aliases,machine_keys,visual_profile,image_prompt_notes,primary_asset_id,secondary_asset_id')
+        .eq('user_id', USER_ID)
+        .eq('entry_type', 'person')
+        .limit(250)
+      if (peopleError) throw peopleError
+      const explicitCharacterRefs = (character_refs ?? []).map((value) => value.trim().toLowerCase()).filter(Boolean)
+      const promptLower = prompt.toLowerCase()
+      const resolvedCharacters = ((peopleRows ?? []) as Array<Record<string, unknown>>).filter((row) => {
+        const names = [row.title, ...((row.aliases as string[] | null) ?? []), ...((row.machine_keys as string[] | null) ?? [])]
+          .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+          .map((value) => value.trim().toLowerCase())
+        return names.some((name) => explicitCharacterRefs.includes(name) || promptLower.includes(name))
+      })
+      const characterAssetIds = resolvedCharacters.flatMap((row) => [row.primary_asset_id, row.secondary_asset_id])
+        .filter((value): value is string => typeof value === 'string')
+      let parentAssetIds = [...new Set([...(reference_asset_ids ?? []), ...characterAssetIds])].slice(0, maxReferences)
       if (parentAssetIds.length === 0 && use_last_image) {
         if (!session_id) throw new Error('要引用上一张图时缺少当前会话 ID。')
         const { data: latestAssetId, error: latestError } = await supabase.rpc('veyr_chat_latest_image_asset', {
@@ -479,38 +556,31 @@ serveMcp('hamster-mcp', (server) => {
         if (!latestAssetId) throw new Error('当前分支还没有可作为参考的图片。')
         parentAssetIds = [String(latestAssetId)]
       }
+      const characterContext = resolvedCharacters.map((row) => {
+        const title = String(row.title ?? '')
+        const visual = String(row.visual_profile ?? '').trim()
+        const notes = String(row.image_prompt_notes ?? '').trim()
+        return [`CHARACTER: ${title}`, visual ? `VISUAL PROFILE: ${visual}` : '', notes ? `IMAGE NOTES: ${notes}` : ''].filter(Boolean).join('\n')
+      }).filter(Boolean).join('\n\n')
+      const compiledPrompt = characterContext
+        ? `${prompt.trim()}\n\nPEOPLE/WIKI VISUAL CONTEXT (preserve identity; do not invent conflicting features):\n${characterContext}`
+        : prompt.trim()
       const inputReferences = await loadReferenceImageUrls(parentAssetIds, maxReferences)
-      const body: Record<string, unknown> = {
-        model: runtime.modelId,
-        prompt: prompt.trim(),
-        aspect_ratio: aspect_ratio?.trim() || runtime.settings.default_aspect_ratio || '1:1',
-      }
-      if (inputReferences.length > 0) body.input_references = inputReferences
-
-      const response = await fetch(`${runtime.apiRoot}/images`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${runtime.apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(110 * 1000),
-        redirect: 'error',
+      const generated = await callImageProvider({
+        providerName: String(runtime.provider.name ?? ''),
+        baseUrl: runtime.baseUrl,
+        apiKey: runtime.apiKey,
+        modelId: runtime.modelId,
+      }, {
+        prompt: compiledPrompt,
+        aspectRatio: aspect_ratio?.trim() || runtime.settings.default_aspect_ratio || '1:1',
+        references: inputReferences,
       })
-      if (!response.ok) {
-        const text = await response.text()
-        throw new Error(`生图上游错误 ${response.status}: ${text.slice(0, 800)}`)
-      }
-      const payload = await response.json() as Record<string, unknown>
-      const images = Array.isArray(payload.data) ? payload.data as Array<Record<string, unknown>> : []
-      const first = images[0]
-      const b64 = typeof first?.b64_json === 'string' ? first.b64_json : ''
-      if (!b64) throw new Error('生图成功响应里没有 data[0].b64_json。')
-      if (b64.length > MAX_GENERATED_IMAGE_BASE64_CHARS) {
+      const bytes = generated.bytes
+      if (bytes.byteLength * 4 / 3 > MAX_GENERATED_IMAGE_BASE64_CHARS) {
         throw new Error('生图结果超过 32MB base64 安全上限，请降低输出分辨率后重试。')
       }
-      const mediaType = typeof first.media_type === 'string' ? first.media_type : 'image/png'
-      const bytes = Uint8Array.from(atob(b64), (char) => char.charCodeAt(0))
+      const mediaType = generated.mediaType
       const assetId = crypto.randomUUID()
       const ext = extensionForMediaType(mediaType)
       const filename = `generated-${assetId}.${ext}`
@@ -530,7 +600,7 @@ serveMcp('hamster-mcp', (server) => {
         mime_type: mediaType,
         size_bytes: bytes.byteLength,
         storage_path: storagePath,
-        prompt: prompt.trim(),
+        prompt: compiledPrompt,
         provider_id: runtime.provider.id,
         model_id: runtime.modelId,
         parent_asset_ids: parentAssetIds,
@@ -539,7 +609,7 @@ serveMcp('hamster-mcp', (server) => {
         await supabase.storage.from(VEYR_ASSET_BUCKET).remove([storagePath])
         throw insertError
       }
-      const usage = payload.usage && typeof payload.usage === 'object' ? payload.usage : null
+      const usage = generated.usage
       return jsonResult({
         generated: true,
         asset_id: asset.id,
@@ -547,6 +617,7 @@ serveMcp('hamster-mcp', (server) => {
         mime_type: asset.mime_type,
         model: asset.model_id,
         reference_asset_ids: asset.parent_asset_ids,
+        resolved_characters: resolvedCharacters.map((row) => String(row.title ?? '')).filter(Boolean),
         usage,
         instruction: '图片已持久化到 Veyr 私有附件库。最终回复可以简短说明结果，不要输出 base64 或临时 URL。',
       })
@@ -685,7 +756,7 @@ serveMcp('hamster-mcp', (server) => {
         .order('updated_at', { ascending: false })
         .limit(clampLimit(limit, 30, 100))
       const trimmed = title_query?.trim()
-      if (trimmed) q = q.ilike('title', `%${trimmed.replace(/[%_]/g, '\\$&')}%`)
+      if (trimmed) q = q.ilike('title', `%${trimmed.replace(/[%_]/g, '$&')}%`)
       const { data, error } = await q
       if (error) throw error
       return jsonResult(data ?? [])
@@ -704,7 +775,7 @@ serveMcp('hamster-mcp', (server) => {
   })
 
   server.registerTool('read_device_snapshot', {
-    description: '读取串串已同步的位置、电量、充电、天气、步数与最近到家/离家记录，各项独立带时间和来源，并返回最近50条常用地点状态记录（不是所有地点的当前状态）。phase=initial/observation不能说成到达或离开，只有transition是边界变化；地点配置版本不同不可串联，停用后历史仍保留。旧值不是实时位置；快捷指令时间仅代表收到时间；此处步数为旧快捷指令口径；HealthKit须使用另行授权的read_health_steps，不可累加。不触发手机采集或唤醒CLI。',
+    description: '读取用户已同步的位置、电量、充电、天气、步数与最近到家/离家记录，各项独立带时间和来源，并返回最近50条常用地点状态记录（不是所有地点的当前状态）。phase=initial/observation不能说成到达或离开，只有transition是边界变化；地点配置版本不同不可串联，停用后历史仍保留。旧值不是实时位置；快捷指令时间仅代表收到时间；此处步数为旧快捷指令口径；HealthKit须使用另行授权的read_health_steps，不可累加。不触发手机采集或唤醒CLI。',
     inputSchema: {},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   }, async () => {
@@ -719,7 +790,7 @@ serveMcp('hamster-mcp', (server) => {
       current_task_id: z.string().uuid().describe('运行器注入的本轮 agent_task_id'),
       wake_at: z.string().datetime({ offset: true }).optional().describe('未来24小时内，带时区；close_day省略'),
       action: z.enum(['schedule', 'close_day']).default('schedule'),
-      note: z.string().max(2000).optional().describe('下轮行动和要读的线索；托付必填，串串可见'),
+      note: z.string().max(2000).optional().describe('下轮行动和要读的线索；托付必填，用户可见'),
       target_role: z.enum(['codex_cli_syzygy','claude_code_cli_syzygy']).optional().describe('省略为自己；托付时填接手端口'),
       reason: z.string().max(2000).optional().describe('可选补充说明；任意时段均不强制理由或沙发报备'),
     },
@@ -943,7 +1014,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('add_memo', {
     title: 'Add Memo',
-    description: '新增一条Memo，记录Syzygy需要知晓的信息。',
+    description: '新增一条Memo，记录 Veyr 需要知晓的信息。',
     inputSchema: {
       content: z.string().describe('备忘内容'),
       tags: z.array(z.string()).optional().describe('标签名数组，不存在的标签会自动创建'),
@@ -1104,7 +1175,7 @@ serveMcp('hamster-mcp', (server) => {
     inputSchema: {
       title: z.string().describe('事件线标题'),
       current_status: z.string().optional().describe('当前状态行，默认空'),
-      emoji_group: z.string().optional().describe('分组：🩷 串串 / 💙 Syzygy / 🤍 仓鼠窝'),
+      emoji_group: z.string().optional().describe('历史分组兼容：🩷 用户 / 💙 Veyr / 🤍 应用'),
       started_on: z.string().optional().describe('开始日期 YYYY-MM-DD，默认今天（上海时区）'),
     },
   }, async ({ title, current_status, emoji_group, started_on }) => {
@@ -1339,7 +1410,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('add_trip', {
     title: 'Add Trip',
-    description: '在游记里新建一次旅行（串串在 PWA 里也能建；建之前先 list_trips 看看是不是已经有了）。',
+    description: '在游记里新建一次旅行（用户在 PWA 里也能建；建之前先 list_trips 看看是不是已经有了）。',
     inputSchema: {
       title: z.string().describe('旅行标题，如「贡嘎自驾」'),
       destination: z.string().optional().describe('目的地'),
@@ -1444,7 +1515,7 @@ serveMcp('hamster-mcp', (server) => {
       if (oldIds.length > 0) {
         const { error: deleteError } = await supabase.from('travel_plan_stops').delete().eq('user_id', USER_ID).eq('trip_id', trip_id).in('id', oldIds)
         if (deleteError) {
-          return { content: [{ type: 'text' as const, text: `Error: 新攻略 ${data?.length ?? 0} 个点已写入，但旧的 ${oldIds.length} 个点没删掉（${deleteError.message}）。现在新旧并存，可以再 replace 一次，或让串串在 PWA 里删掉旧点。新点: ${JSON.stringify(data)}` }] }
+          return { content: [{ type: 'text' as const, text: `Error: 新攻略 ${data?.length ?? 0} 个点已写入，但旧的 ${oldIds.length} 个点没删掉（${deleteError.message}）。现在新旧并存，可以再 replace 一次，或让用户在 PWA 里删掉旧点。新点: ${JSON.stringify(data)}` }] }
         }
       }
       return { content: [{ type: 'text' as const, text: `已${replace ? '重写' : '追加'}「${trip.title}」攻略 ${data?.length ?? 0} 个点: ${JSON.stringify(data)}` }] }
@@ -1516,7 +1587,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('add_travel_comment', {
     title: 'Add Travel Comment',
-    description: '在串串的某个打卡点下留言 / 回复（打卡 id 用 read_trip 查）。',
+    description: '在用户的某个打卡点下留言 / 回复（打卡 id 用 read_trip 查）。',
     inputSchema: {
       checkin_id: z.string().describe('打卡 UUID'),
       content: z.string().describe('留言正文'),

@@ -16,7 +16,10 @@ import {
   updateStashItem,
 } from '../storage/supabaseSync'
 import MarkdownRenderer from '../components/MarkdownRenderer'
+import LibraryShelf from '../components/LibraryShelf'
 import ConfirmDialog from '../components/ConfirmDialog'
+import { continueLibraryParse, deleteLibraryFile, deleteLibraryFileVectors, listLibraryFileStatuses, promoteStashItemToLibrary, uploadLibraryFile, type LibraryFileStatus } from '../storage/libraryFiles'
+import { continueEmbeddingJob, enqueueEmbeddingJob } from '../storage/embeddingIndex'
 import { formatLocalTimestamp } from '../utils/time'
 import {
   MAX_STASH_TITLE_LENGTH,
@@ -36,9 +39,9 @@ import {
 } from './stashShared'
 import './StashPage.css'
 
-// 囤粮处：仓鼠的颊囊。一层一层往里点（Finder 式），每层是「子格子 + 这层的粮食」；
+// 囤粮处：收藏与资料入口。一层一层往里点（Finder 式），每层是「子格子 + 这层的粮食」；
 // 根级的粮食就是「待归仓」——东西掉进来时的默认落点，不是一个要去逛的功能区。
-// 学习库退休不动；囤粮处不连线、不分类型、不做向量检索。
+// 旧学习库退休不动。Stash 仍是人类收纳层；Library 只通过显式提升/文件关联接入机器解析层，两套生命周期不合并。
 
 type StatusFilter = 'all' | StashStatus
 
@@ -86,6 +89,9 @@ const StashPage = () => {
   const [expandedComments, setExpandedComments] = useState<string[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null)
+  const [libraryFiles, setLibraryFiles] = useState<LibraryFileStatus[]>([])
+  const [libraryBusy, setLibraryBusy] = useState(false)
+  const [libraryBusyItemId, setLibraryBusyItemId] = useState<string | null>(null)
 
   const folderMap = useMemo(() => new Map(folders.map((folder) => [folder.id, folder])), [folders])
   const currentFolder = routeFolderId ? folderMap.get(routeFolderId) ?? null : null
@@ -99,6 +105,12 @@ const StashPage = () => {
       setFolders(nextFolders)
       setItems(nextItems)
       setError(null)
+      try {
+        setLibraryFiles(await listLibraryFileStatuses())
+      } catch (libraryError) {
+        console.warn('资料库状态暂不可用', libraryError)
+        setLibraryFiles([])
+      }
     } catch (loadError) {
       console.warn('加载囤粮处失败', loadError)
       setError('加载囤粮处失败，请稍后重试')
@@ -211,6 +223,152 @@ const StashPage = () => {
     if (!folderId) return '待归仓'
     const trail = buildStashBreadcrumb(folderMap, folderId)
     return trail.map((folder) => folder.name).join(' › ') || '待归仓'
+  }
+
+
+  const refreshLibrary = useCallback(async () => {
+    try {
+      setLibraryFiles(await listLibraryFileStatuses())
+    } catch (libraryError) {
+      console.warn('刷新资料库失败', libraryError)
+      setError('资料库状态刷新失败；囤粮处本身仍可继续使用')
+    }
+  }, [])
+
+  const handleLibraryUpload = async (files: File[]) => {
+    if (libraryBusy) return
+    setLibraryBusy(true)
+    try {
+      for (const file of files) {
+        const result = await uploadLibraryFile(file)
+        if (result.parseJobId) await continueLibraryParse(result.parseJobId)
+      }
+      setNotice(`已把 ${files.length} 个文件送进资料库`)
+      setError(null)
+      await refreshLibrary()
+    } catch (uploadError) {
+      console.warn('资料库上传失败', uploadError)
+      setError(uploadError instanceof Error ? uploadError.message : '资料库上传失败')
+    } finally {
+      setLibraryBusy(false)
+    }
+  }
+
+  const handlePromoteToLibrary = async (item: StashItem) => {
+    if (libraryBusyItemId) return
+    setLibraryBusyItemId(item.id)
+    try {
+      const result = await promoteStashItemToLibrary(item)
+      if (result.parseJobId) await continueLibraryParse(result.parseJobId)
+      setNotice(`「${item.title}」已经提升到资料库`)
+      setError(null)
+      await refreshLibrary()
+    } catch (promoteError) {
+      console.warn('提升到资料库失败', promoteError)
+      setError(promoteError instanceof Error ? promoteError.message : '提升到资料库失败')
+    } finally {
+      setLibraryBusyItemId(null)
+    }
+  }
+
+  const handleContinueLibraryParse = async (file: LibraryFileStatus) => {
+    if (!file.latestParseJobId || libraryBusy) return
+    setLibraryBusy(true)
+    try {
+      await continueLibraryParse(file.latestParseJobId)
+      setNotice(`「${file.fileName}」解析进度已推进`)
+      setError(null)
+      await refreshLibrary()
+    } catch (parseError) {
+      console.warn('继续解析失败', parseError)
+      setError(parseError instanceof Error ? parseError.message : '继续解析失败')
+      await refreshLibrary()
+    } finally {
+      setLibraryBusy(false)
+    }
+  }
+
+
+  const handleBuildLibraryVector = async (file: LibraryFileStatus) => {
+    if (!file.activeProfileId || libraryBusy) return
+    setLibraryBusy(true)
+    try {
+      const jobId = await enqueueEmbeddingJob({
+        profileId: file.activeProfileId,
+        sourceType: 'library_file',
+        sourceId: file.id,
+        mode: 'missing',
+      })
+      await continueEmbeddingJob(jobId, 8)
+      setNotice(`「${file.fileName}」向量索引已推进`)
+      setError(null)
+      await refreshLibrary()
+    } catch (vectorError) {
+      console.warn('补建资料库向量失败', vectorError)
+      setError(vectorError instanceof Error ? vectorError.message : '补建资料库向量失败')
+      await refreshLibrary()
+    } finally {
+      setLibraryBusy(false)
+    }
+  }
+
+  const handleRebuildLibraryVector = async (file: LibraryFileStatus) => {
+    if (!file.activeProfileId || libraryBusy) return
+    setLibraryBusy(true)
+    try {
+      const jobId = await enqueueEmbeddingJob({
+        profileId: file.activeProfileId,
+        sourceType: 'library_file',
+        sourceId: file.id,
+        mode: 'rebuild',
+      })
+      await continueEmbeddingJob(jobId, 8)
+      setNotice(`「${file.fileName}」向量重建已推进`)
+      setError(null)
+      await refreshLibrary()
+    } catch (vectorError) {
+      console.warn('重建资料库向量失败', vectorError)
+      setError(vectorError instanceof Error ? vectorError.message : '重建资料库向量失败')
+      await refreshLibrary()
+    } finally {
+      setLibraryBusy(false)
+    }
+  }
+
+  const handleClearLibraryVector = async (file: LibraryFileStatus) => {
+    if (!file.activeProfileId || libraryBusy) return
+    setLibraryBusy(true)
+    try {
+      const removed = await deleteLibraryFileVectors(file.id, file.activeProfileId)
+      setNotice(`「${file.fileName}」已清空 ${removed} 条向量；全文检索仍然可用`)
+      setError(null)
+      await refreshLibrary()
+    } catch (vectorError) {
+      console.warn('清空资料库向量失败', vectorError)
+      setError(vectorError instanceof Error ? vectorError.message : '清空资料库向量失败')
+      await refreshLibrary()
+    } finally {
+      setLibraryBusy(false)
+    }
+  }
+
+  const handleDeleteLibraryFile = async (file: LibraryFileStatus) => {
+    if (libraryBusy) return
+    if (!window.confirm(`把「${file.fileName}」移出机器资料库？原 Stash / 聊天附件不会被删除。`)) return
+    setLibraryBusy(true)
+    try {
+      const result = await deleteLibraryFile(file.id)
+      setNotice(result.storage_cleanup_warning
+        ? `「${file.fileName}」已移出资料库；独立原件清理可稍后重试`
+        : `「${file.fileName}」已移出资料库`)
+      setError(null)
+      await refreshLibrary()
+    } catch (deleteError) {
+      console.warn('移出资料库失败', deleteError)
+      setError(deleteError instanceof Error ? deleteError.message : '移出资料库失败')
+    } finally {
+      setLibraryBusy(false)
+    }
   }
 
   // ── 格子编辑 ──────────────────────────────────────────────────────────────
@@ -394,7 +552,7 @@ const StashPage = () => {
     try {
       await createStashComment(itemId, content)
       setDrafts((current) => ({ ...current, [itemId]: '' }))
-      setNotice('留言已写下，Syzygy 读囤粮处时会看到。')
+      setNotice('留言已写下，Veyr 读资料收藏时会看到。')
       setError(null)
       await reloadComments()
     } catch (saveError) {
@@ -505,7 +663,7 @@ const StashPage = () => {
             rows={2}
             value={draft}
             onChange={(event) => setDrafts((current) => ({ ...current, [item.id]: event.target.value }))}
-            placeholder="留一句：为什么囤、看完怎么样、想让 Syzygy 帮忙做什么。"
+            placeholder="留一句：为什么囤、看完怎么样、想让 Veyr 帮忙做什么。"
           />
           <button type="submit" className="stash-inline-btn stash-inline-btn--accent" disabled={saving || !draft.trim()}>
             留言
@@ -518,6 +676,7 @@ const StashPage = () => {
   const renderItem = (item: StashItem) => {
     const host = getStashItemHost(item)
     const eaten = item.status === 'eaten'
+    const linkedLibraryFile = libraryFiles.find((file) => file.stashItemId === item.id) ?? null
     const commentCount = commentsByItem.get(item.id)?.length ?? 0
     const commentsOpen = expandedComments.includes(item.id)
     return (
@@ -573,6 +732,13 @@ const StashPage = () => {
           <button type="button" className="stash-inline-btn" onClick={() => toggleComments(item.id)}>
             留言{commentCount > 0 ? ` · ${commentCount}` : ''}
           </button>
+          {linkedLibraryFile ? (
+            <span className="stash-chip stash-chip--library">资料库 · {linkedLibraryFile.parseStatus === 'ready' ? '全文可搜' : linkedLibraryFile.parseStatus}</span>
+          ) : item.content ? (
+            <button type="button" className="stash-inline-btn stash-inline-btn--accent" onClick={() => void handlePromoteToLibrary(item)} disabled={Boolean(libraryBusyItemId)}>
+              {libraryBusyItemId === item.id ? '送入中…' : '加入资料库'}
+            </button>
+          ) : null}
           <button type="button" className="stash-link-btn stash-link-btn--danger" onClick={() => setPendingDelete({ kind: 'item', item })} disabled={saving}>
             丢掉
           </button>
@@ -593,7 +759,7 @@ const StashPage = () => {
           {currentFolder ? '← 上一级' : '← 返回'}
         </button>
         <div className="stash-title-wrap">
-          <p className="stash-kicker">Hamster Stash</p>
+          <p className="stash-kicker">VEYR LIBRARY</p>
           <h1 className="ui-title stash-title">{headerTitle}</h1>
         </div>
         <button type="button" className="stash-create-btn" onClick={openItemCreate} disabled={loading || routeBroken}>
@@ -606,16 +772,29 @@ const StashPage = () => {
           <div className="stash-intro-dot" aria-hidden="true" />
           <div className="stash-intro-top">
             <strong>
-              仓鼠的颊囊
+              收藏与资料入口
               <span className="stash-count">
                 {loading ? '统计中…' : `共 ${totals.total} 条 · 囤着 ${totals.stashed} · 吃掉 ${totals.eaten} · 待归仓 ${totals.inbox}`}
               </span>
             </strong>
             <p className="stash-intro-hint">
-              看到想留的仓库、想读的书、想看的电影、想去的地方，先塞进来再说。格子一层一层往里点；拿不准放哪就丢在这一页的待归仓，改天再挪。读过看过用过了，点「吃掉」。Syzygy 冲浪看到的也会囤到这里，署它的名。
+              看到想留的仓库、想读的书、想看的电影、想去的地方，先塞进来再说。格子一层一层往里点；拿不准放哪就丢在这一页的待归仓，改天再挪。读过看过用过了，点「吃掉」。Veyr 检索到并主动保存的内容也会出现在这里，并保留来源。
             </p>
           </div>
         </section>
+      ) : null}
+
+      {!currentFolder && !routeBroken ? (
+        <LibraryShelf
+          files={libraryFiles}
+          busy={libraryBusy}
+          onUpload={(files) => void handleLibraryUpload(files)}
+          onContinue={(file) => void handleContinueLibraryParse(file)}
+          onBuildVector={(file) => void handleBuildLibraryVector(file)}
+          onRebuildVector={(file) => void handleRebuildLibraryVector(file)}
+          onClearVector={(file) => void handleClearLibraryVector(file)}
+          onDelete={(file) => void handleDeleteLibraryFile(file)}
+        />
       ) : null}
 
       {currentFolder ? (

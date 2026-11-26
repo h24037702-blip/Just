@@ -3658,6 +3658,7 @@ export type Database = {
           title: string
           updated_at: string
           user_id: string
+          skill_prompt_names: string[]
         }
         Insert: {
           archived_at?: string | null
@@ -3680,6 +3681,7 @@ export type Database = {
           title?: string
           updated_at?: string
           user_id?: string
+          skill_prompt_names?: string[]
         }
         Update: {
           archived_at?: string | null
@@ -3702,6 +3704,7 @@ export type Database = {
           title?: string
           updated_at?: string
           user_id?: string
+          skill_prompt_names?: string[]
         }
         Relationships: []
       }
@@ -4705,39 +4708,75 @@ export type Database = {
       }
       wiki_entries: {
         Row: {
+          aliases: string[]
           category: string
           content: string
           created_at: string | null
+          entry_type: string
           id: string
+          image_prompt_notes: string
+          machine_keys: string[]
+          primary_asset_id: string | null
+          secondary_asset_id: string | null
           status: string
           tags: string[] | null
           title: string
           updated_at: string | null
           user_id: string | null
+          visual_profile: string
         }
         Insert: {
+          aliases?: string[]
           category?: string
           content?: string
           created_at?: string | null
+          entry_type?: string
           id?: string
+          image_prompt_notes?: string
+          machine_keys?: string[]
+          primary_asset_id?: string | null
+          secondary_asset_id?: string | null
           status?: string
           tags?: string[] | null
           title: string
           updated_at?: string | null
           user_id?: string | null
+          visual_profile?: string
         }
         Update: {
+          aliases?: string[]
           category?: string
           content?: string
           created_at?: string | null
+          entry_type?: string
           id?: string
+          image_prompt_notes?: string
+          machine_keys?: string[]
+          primary_asset_id?: string | null
+          secondary_asset_id?: string | null
           status?: string
           tags?: string[] | null
           title?: string
           updated_at?: string | null
           user_id?: string | null
+          visual_profile?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "wiki_entries_primary_asset_id_fkey"
+            columns: ["primary_asset_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_chat_assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wiki_entries_secondary_asset_id_fkey"
+            columns: ["secondary_asset_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_chat_assets"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {

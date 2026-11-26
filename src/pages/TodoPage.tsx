@@ -37,8 +37,8 @@ type CalendarTodoMeta = {
 }
 
 const CREATED_BY_META: Record<TodoCreatedBy, { emoji: string; label: string }> = {
-  串串: { emoji: '🐹', label: '串串' },
-  syzygy: { emoji: '💙', label: 'syzygy' },
+  串串: { emoji: '●', label: '你' },
+  syzygy: { emoji: '✦', label: 'Veyr' },
 }
 
 // 点击状态按钮时的循环顺序：未完成 → 进行中 → 已完成 → 未完成。
@@ -433,7 +433,7 @@ const TodoPage = () => {
         </button>
         <div className="timeline-title-wrap">
           <p className="timeline-kicker">To do</p>
-          <h1 className="ui-title">待办小窝</h1>
+          <h1 className="ui-title">待办</h1>
         </div>
         {view === 'calendar' ? (
           <button type="button" className="timeline-create-btn" onClick={() => setShowCategoryForm(true)}>
@@ -699,7 +699,7 @@ const TodoPage = () => {
                 value={editor.createdBy}
                 onChange={(event) => setEditor({ ...editor, createdBy: event.target.value as TodoCreatedBy })}
               >
-                <option value="串串">🐹 串串</option>
+                <option value="串串">● 你</option>
                 <option value="syzygy">💙 syzygy</option>
               </select>
             </label>

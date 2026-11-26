@@ -193,6 +193,42 @@ export const headLibraryObject = async (args: {
   }
 }
 
+
+export type LibraryObjectFetchDescriptor = {
+  url: string
+  headers?: Record<string, string>
+}
+
+export const getLibraryObjectFetchDescriptor = async (args: {
+  userId: string
+  key: string
+  provider?: LibraryStorageProvider
+  bucket?: string
+  expiresInSeconds?: number
+}): Promise<LibraryObjectFetchDescriptor> => {
+  const provider = args.provider || getDefaultLibraryStorageProvider()
+  const owner = requireUserId(args.userId)
+  const key = normalizeLibraryObjectKey(owner, args.key)
+
+  if (provider === 'r2') {
+    const config = r2Config()
+    if (!config.configured) throw new Error('R2 library bridge is not configured')
+    return {
+      url: `${config.url}/v1/object?key=${encodeURIComponent(key)}`,
+      headers: {
+        authorization: `Bearer ${config.secret}`,
+        'x-veyr-owner': owner,
+      },
+    }
+  }
+
+  const client = supabaseAdmin()
+  const expiresIn = Math.min(Math.max(args.expiresInSeconds || 600, 60), 3600)
+  const { data, error } = await client.storage.from(args.bucket || DEFAULT_BUCKET).createSignedUrl(key, expiresIn)
+  if (error || !data?.signedUrl) throw error || new Error('failed to sign library object')
+  return { url: data.signedUrl }
+}
+
 export const readLibraryObject = async (args: {
   userId: string
   key: string

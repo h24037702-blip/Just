@@ -332,6 +332,18 @@
   word-break: break-all;
 }
 
+.model-selected-meta {
+  display: grid;
+  gap: 6px;
+}
+
+.model-capability-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .settings-page button {
   border: 1px solid transparent;
   border-radius: 999px;
@@ -618,4 +630,130 @@
 .settings-helper-text {
   margin: 0;
   line-height: 1.4;
+}
+
+/* Veyr embedding index management */
+.embedding-panel {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(17, 24, 39, 0.08);
+}
+
+.embedding-create-grid {
+  margin-top: 12px;
+}
+
+.embedding-error {
+  margin: 10px 0;
+}
+
+.embedding-profile-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.embedding-profile-card {
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(17, 24, 39, 0.08);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.embedding-profile-card.active {
+  border-color: rgba(244, 114, 182, 0.32);
+  box-shadow: 0 8px 24px rgba(244, 114, 182, 0.08);
+}
+
+.embedding-profile-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.embedding-profile-head > div:first-child {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.embedding-profile-head strong,
+.embedding-status-card strong,
+.embedding-job-row strong {
+  color: #5c5c5c;
+}
+
+.embedding-profile-status {
+  flex-shrink: 0;
+}
+
+.embedding-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.embedding-status-card {
+  display: grid;
+  gap: 3px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(249, 250, 251, 0.9);
+  font-size: 12px;
+  color: #7c7c7c;
+}
+
+.embedding-actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.embedding-jobs {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(17, 24, 39, 0.1);
+}
+
+.embedding-job-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+}
+
+.embedding-job-row > div:first-child {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: #7c7c7c;
+}
+
+.embedding-job-actions {
+  flex-shrink: 0;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+@media (max-width: 520px) {
+  .embedding-status-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .embedding-profile-head,
+  .embedding-job-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .embedding-job-actions {
+    justify-content: flex-start;
+  }
 }

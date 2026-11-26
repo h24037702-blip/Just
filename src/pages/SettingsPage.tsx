@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
+import EmbeddingSettingsPanel from '../components/EmbeddingSettingsPanel'
+import WebSearchSettingsPanel from '../components/WebSearchSettingsPanel'
 import type { UserSettings } from '../types'
 import { supabase } from '../supabase/client'
 import {
@@ -37,6 +39,8 @@ import {
   type LlmProvider,
   setActiveProvider,
   setDefaultModelForProvider,
+  updateModelMetadataForProvider,
+  type EnabledModelRecord,
 } from '../storage/llmProviders'
 import {
   fetchImageGenerationSettings,
@@ -47,6 +51,7 @@ type OpenRouterModel = {
   id: string
   name?: string
   context_length?: number | null
+  capabilities?: Record<string, boolean>
 }
 
 type AutoLetterMode = 'off' | 'fixed' | 'random'
@@ -145,6 +150,7 @@ const SettingsPage = ({
   const [compressionSectionExpanded, setCompressionSectionExpanded] = useState(false)
   const [systemPromptSectionExpanded, setSystemPromptSectionExpanded] = useState(false)
   const [draftEnabledModels, setDraftEnabledModels] = useState<string[]>([])
+  const [enabledModelRecords, setEnabledModelRecords] = useState<EnabledModelRecord[]>([])
   const [draftDefaultModel, setDraftDefaultModel] = useState(defaultModelId)
   const [draftChatReasoning, setDraftChatReasoning] = useState(true)
   const [draftRpReasoning, setDraftRpReasoning] = useState(false)
@@ -552,6 +558,7 @@ const SettingsPage = ({
           setCatalogStatus('idle')
         }
         setDraftEnabledModels(enabledRows.map((row) => row.modelId))
+        setEnabledModelRecords(enabledRows)
         setDraftDefaultModel(enabledRows.find((row) => row.isDefault)?.modelId ?? enabledRows[0]?.modelId ?? defaultModelId)
       } catch (error) {
         if (!active) {
@@ -695,6 +702,7 @@ const SettingsPage = ({
       const nextEnabled = draftEnabledModels.filter((id) => id !== modelId)
       const nextDefault = draftDefaultModel === modelId ? nextEnabled[0] ?? defaultModelId : draftDefaultModel
       setDraftEnabledModels(nextEnabled)
+      setEnabledModelRecords((rows) => rows.filter((row) => row.modelId !== modelId))
       setDraftDefaultModel(nextDefault)
       if (nextDefault) {
         await setDefaultModelForProvider(user.id, activeProvider.id, nextDefault)
@@ -716,15 +724,19 @@ const SettingsPage = ({
     setModelStatus('saving')
     setModelError(null)
     try {
-      await enableModelForProvider(user.id, activeProvider.id, modelId, modelName || modelId)
-      const alreadyEnabled = draftEnabledModels.includes(modelId)
-      const nextEnabled = alreadyEnabled ? draftEnabledModels : [...draftEnabledModels, modelId]
+      const catalogModel = catalog.find((item) => item.id === modelId)
+      await enableModelForProvider(user.id, activeProvider.id, modelId, modelName || modelId, {
+        capabilities: catalogModel?.capabilities,
+        contextLength: catalogModel?.context_length ?? null,
+      })
       const nextDefault = setDefault ? modelId : draftDefaultModel || modelId
-      setDraftEnabledModels(nextEnabled)
-      setDraftDefaultModel(nextDefault)
       if (setDefault || !draftDefaultModel) {
         await setDefaultModelForProvider(user.id, activeProvider.id, nextDefault)
       }
+      const enabledRows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
+      setDraftEnabledModels(enabledRows.map((row) => row.modelId))
+      setEnabledModelRecords(enabledRows)
+      setDraftDefaultModel(enabledRows.find((row) => row.isDefault)?.modelId ?? enabledRows[0]?.modelId ?? nextDefault)
       setModelStatus('saved')
     } catch (error) {
       console.warn('启用模型失败', error)
@@ -737,15 +749,20 @@ const SettingsPage = ({
     if (!user || !activeProvider) {
       return
     }
-    const nextEnabled = draftEnabledModels.includes(modelId) ? draftEnabledModels : [...draftEnabledModels, modelId]
     setModelStatus('saving')
     setModelError(null)
     try {
       if (!draftEnabledModels.includes(modelId)) {
-        await enableModelForProvider(user.id, activeProvider.id, modelId, modelId)
+        const catalogModel = catalog.find((item) => item.id === modelId)
+        await enableModelForProvider(user.id, activeProvider.id, modelId, catalogModel?.name ?? modelId, {
+          capabilities: catalogModel?.capabilities,
+          contextLength: catalogModel?.context_length ?? null,
+        })
       }
       await setDefaultModelForProvider(user.id, activeProvider.id, modelId)
-      setDraftEnabledModels(nextEnabled)
+      const enabledRows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
+      setDraftEnabledModels(enabledRows.map((row) => row.modelId))
+      setEnabledModelRecords(enabledRows)
       setDraftDefaultModel(modelId)
       setModelStatus('saved')
     } catch (error) {
@@ -764,6 +781,7 @@ const SettingsPage = ({
     try {
       const enabledRows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
       setDraftEnabledModels(enabledRows.map((row) => row.modelId))
+      setEnabledModelRecords(enabledRows)
       setDraftDefaultModel(enabledRows.find((row) => row.isDefault)?.modelId ?? enabledRows[0]?.modelId ?? defaultModelId)
       setModelStatus('saved')
     } catch (error) {
@@ -1106,7 +1124,7 @@ const SettingsPage = ({
       await onSaveSyzygyPostPrompt(nextPrompt)
       setSyzygyPostStatus('saved')
     } catch (error) {
-      console.warn('保存 Syzygy 发帖提示词失败', error)
+      console.warn('保存 Veyr 动态提示词失败', error)
       setSyzygyPostStatus('error')
     }
   }
@@ -1122,7 +1140,7 @@ const SettingsPage = ({
       await onSaveSyzygyReplyPrompt(nextPrompt)
       setSyzygyReplyStatus('saved')
     } catch (error) {
-      console.warn('保存 Syzygy 回复提示词失败', error)
+      console.warn('保存 Veyr 回复提示词失败', error)
       setSyzygyReplyStatus('error')
     }
   }
@@ -1278,6 +1296,36 @@ const SettingsPage = ({
     : draftEnabledModels.includes(defaultModelId)
       ? defaultModelId
       : draftEnabledModels[0] ?? draftDefaultModel ?? defaultModelId
+
+  const selectedModelRecord = enabledModelRecords.find((row) => row.modelId === selectedModelId) ?? null
+  const selectedVisionEnabled = Boolean(
+    selectedModelRecord?.capabilities.vision ||
+    selectedModelRecord?.capabilities.image_input ||
+    selectedModelRecord?.capabilities.multimodal,
+  )
+
+  const handleToggleSelectedVision = async () => {
+    if (!user || !activeProvider || !selectedModelRecord) return
+    setModelStatus('saving')
+    setModelError(null)
+    try {
+      const capabilities = {
+        ...selectedModelRecord.capabilities,
+        text: true,
+        vision: !selectedVisionEnabled,
+        image_input: !selectedVisionEnabled,
+      }
+      await updateModelMetadataForProvider(user.id, activeProvider.id, selectedModelRecord.modelId, { capabilities })
+      setEnabledModelRecords((rows) => rows.map((row) =>
+        row.modelId === selectedModelRecord.modelId ? { ...row, capabilities } : row,
+      ))
+      setModelStatus('saved')
+    } catch (error) {
+      console.warn('更新模型视觉能力失败', error)
+      setModelStatus('error')
+      setModelError('视觉能力更新失败。')
+    }
+  }
 
   const permissionLabel = (permission: NotificationPermissionState) => {
     switch (permission) {
@@ -2032,6 +2080,10 @@ const SettingsPage = ({
               </div>
             </div>
 
+
+            <EmbeddingSettingsPanel userId={user?.id ?? null} providers={providers} />
+            <WebSearchSettingsPanel userId={user?.id ?? null} />
+
             {draftEnabledModels.length === 0 ? (
               <div className="empty-state">暂无启用模型，请从下方模型库启用。</div>
             ) : (
@@ -2060,6 +2112,19 @@ const SettingsPage = ({
                 <div className="model-selected-meta">
                   <strong>{catalogMap.get(selectedModelId) ?? selectedModelId}</strong>
                   <span className="model-id">{selectedModelId}</span>
+                  <div className="model-capability-actions">
+                    <span className={`badge ${selectedVisionEnabled ? '' : 'subtle'}`}>
+                      {selectedVisionEnabled ? '视觉输入已启用' : '视觉输入未启用'}
+                    </span>
+                    <button
+                      type="button"
+                      className="ghost small"
+                      onClick={() => void handleToggleSelectedVision()}
+                      disabled={!selectedModelRecord || modelStatus === 'saving'}
+                    >
+                      {selectedVisionEnabled ? '关闭视觉' : '启用视觉'}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -2099,6 +2164,9 @@ const SettingsPage = ({
                           <span className="model-id">{model.id}</span>
                           {model.context_length ? (
                             <span className="context-length">上下文 {model.context_length}</span>
+                          ) : null}
+                          {model.capabilities?.vision || model.capabilities?.image_input ? (
+                            <span className="badge subtle">可看图</span>
                           ) : null}
                         </div>
                         <div className="catalog-actions">
@@ -2581,7 +2649,7 @@ const SettingsPage = ({
         >
           <span className="section-title">
             <span className="section-icon" aria-hidden="true">📓</span>
-            <h2 className="ui-title">仓鼠观察日志</h2>
+            <h2 className="ui-title">观察日志</h2>
             <p>控制发帖与回复时的提示词行为。</p>
           </span>
           <span className="collapse-indicator" aria-hidden="true">›</span>
@@ -2589,7 +2657,7 @@ const SettingsPage = ({
         {syzygySectionExpanded ? (
           <div className="accordion-content">
             <div className="section-title">
-              <h2 className="ui-title">发帖风格（Syzygy Post Prompt）</h2>
+              <h2 className="ui-title">发帖风格（Veyr Post Prompt）</h2>
               <p>控制 🤖 发帖按钮的文风与输出约束。</p>
             </div>
             <textarea
@@ -2613,7 +2681,7 @@ const SettingsPage = ({
             </div>
 
             <div className="section-title nested-prompt-title">
-              <h2 className="ui-title">回复风格（Syzygy Reply Prompt）</h2>
+              <h2 className="ui-title">回复风格（Veyr Reply Prompt）</h2>
               <p>控制 🤖 AI 回复的语气与长度。</p>
             </div>
             <textarea
@@ -2718,7 +2786,7 @@ const SettingsPage = ({
 
             <div className="section-title nested-prompt-title">
               <h2 className="ui-title">气泡聊天提示词</h2>
-              <p>控制气泡聊天中 Syzygy 的语气与风格，独立于完整聊天的系统提示词。</p>
+              <p>控制气泡聊天中 Veyr 的语气与风格，独立于完整聊天的系统提示词。</p>
             </div>
             <textarea
               className="system-prompt"
@@ -2791,7 +2859,7 @@ const SettingsPage = ({
       <ConfirmDialog
         open={pendingDisable !== null}
         title="停用这个模型？"
-        description="停用后模型会从仓鼠模型库移除，并不会删除云端数据。"
+        description="停用后模型会从 Veyr 模型库移除，并不会删除云端数据。"
         confirmLabel="停用"
         onCancel={() => setPendingDisable(null)}
         onConfirm={handleDisableModel}

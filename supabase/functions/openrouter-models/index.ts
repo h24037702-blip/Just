@@ -11,6 +11,46 @@ const corsHeaders = {
   'Access-Control-Max-Age': '86400',
 }
 
+type UpstreamModel = {
+  id: string
+  name?: string
+  context_length?: number | null
+  capabilities?: Record<string, unknown> | null
+  input_modalities?: unknown
+  architecture?: {
+    modality?: unknown
+    input_modalities?: unknown
+    output_modalities?: unknown
+  } | null
+}
+
+const stringList = (value: unknown): string[] => Array.isArray(value)
+  ? value.filter((item): item is string => typeof item === 'string').map((item) => item.toLowerCase())
+  : []
+
+const inferModelCapabilities = (model: UpstreamModel): Record<string, boolean> => {
+  const result: Record<string, boolean> = { text: true }
+  if (model.capabilities && typeof model.capabilities === 'object') {
+    for (const [key, value] of Object.entries(model.capabilities)) {
+      if (typeof value === 'boolean') result[key] = value
+    }
+  }
+  const inputs = new Set([
+    ...stringList(model.input_modalities),
+    ...stringList(model.architecture?.input_modalities),
+  ])
+  const modality = typeof model.architecture?.modality === 'string'
+    ? model.architecture.modality.toLowerCase()
+    : ''
+  if (inputs.has('image') || modality.includes('image')) {
+    result.vision = true
+    result.image_input = true
+  }
+  if (inputs.has('audio') || modality.includes('audio')) result.audio_input = true
+  if (inputs.has('video') || modality.includes('video')) result.video_input = true
+  return result
+}
+
 type ProviderConfig = {
   id: string
   name: string | null
@@ -186,10 +226,11 @@ serve(async (req) => {
 
     const payload = await upstream.json()
     const models = Array.isArray(payload?.data)
-      ? payload.data.map((model: { id: string; name?: string; context_length?: number }) => ({
+      ? payload.data.map((model: UpstreamModel) => ({
           id: model.id,
           name: model.name,
           context_length: model.context_length ?? null,
+          capabilities: inferModelCapabilities(model),
         }))
       : []
 
