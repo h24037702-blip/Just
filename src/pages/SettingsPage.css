@@ -757,3 +757,149 @@
     justify-content: flex-start;
   }
 }
+
+/* Veyr V6: high-contrast settings skin. Keep legacy variables from leaking pink/white panels. */
+.settings-shell,
+.settings-shell.app-shell,
+.settings-page {
+  background: #242624;
+  color: #d7d4cb;
+}
+.settings-header {
+  background: #1f211f;
+  border-bottom-color: #494d46;
+}
+.settings-header h1,
+.settings-header .ghost,
+.section-title h2,
+.settings-page .ui-title,
+.model-select-row label,
+.field-group label,
+.toggle-control,
+.display-mode-option,
+.embedding-profile-head strong,
+.embedding-status-card strong,
+.embedding-job-row strong {
+  color: #d7d4cb;
+}
+.section-title p,
+.settings-helper-text,
+.field-hint,
+.system-prompt-status,
+.catalog-hint,
+.catalog-empty,
+.catalog-status,
+.context-length,
+.settings-loading,
+.settings-loading-inline,
+.collapse-summary,
+.model-id,
+.embedding-status-card,
+.embedding-job-row > div:first-child {
+  color: #aaa89f;
+}
+.settings-page .settings-group,
+.accordion-content,
+.model-select-card,
+.catalog-result-item,
+.catalog-dropdown,
+.auto-letter-card,
+.special-date-card,
+.push-notification-card,
+.embedding-profile-card,
+.embedding-status-card,
+.settings-page .empty-state,
+.model-role-card,
+.provider-edit-panel,
+.provider-simple-form {
+  background: #2e302c;
+  border-color: #494d46;
+  box-shadow: none;
+}
+.settings-page .settings-section + .settings-section .collapse-header,
+.embedding-panel,
+.embedding-jobs {
+  border-color: #494d46;
+}
+.settings-page .collapse-header[aria-expanded='false']:hover {
+  background: #353833;
+}
+.section-icon,
+.badge.subtle,
+.push-notification-stat {
+  background: #353833;
+  color: #d7d4cb;
+}
+.model-select-row select,
+.field-group input,
+.field-group select,
+.system-prompt,
+.search-input,
+.compression-fields input,
+.compression-fields select,
+.provider-edit-panel input {
+  background: #292c28;
+  color: #d7d4cb;
+  border-color: #494d46;
+  caret-color: #d7d4cb;
+}
+.settings-page input::placeholder,
+.settings-page textarea::placeholder {
+  color: #858981;
+  opacity: 1;
+}
+.settings-page button,
+.system-prompt-actions .primary {
+  background: #3c494c;
+  color: #f0eee7;
+  border-color: #5e6c70;
+}
+.settings-page button.ghost {
+  background: #353833;
+  color: #d7d4cb;
+  border-color: #75878d;
+}
+.settings-page button.danger,
+.field-error,
+.catalog-status.error {
+  color: #e2a7a3;
+}
+.settings-page button.danger {
+  border-color: #896563;
+}
+.catalog-status.error,
+.field-error {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.provider-card .catalog-meta,
+.catalog-result-item .catalog-meta {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.provider-card .catalog-meta > *,
+.catalog-result-item .catalog-meta > * {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.provider-card .catalog-actions,
+.catalog-actions,
+.provider-key-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.provider-key-row > input {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+@media (max-width: 560px) {
+  .settings-page .settings-group { margin-inline: 10px; }
+  .accordion-content { padding-inline: 12px; }
+  .provider-card .catalog-actions > button,
+  .catalog-actions > button { flex: 1 1 auto; }
+}

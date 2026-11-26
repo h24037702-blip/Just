@@ -5,6 +5,7 @@ import {
   type WebSearchProvider,
 } from '../storage/webSearchSettings'
 import { invalidateMcpToolsCache } from '../lib/mcpTools'
+import { describeError } from '../utils/errorDetails'
 
 type Props = {
   userId: string | null
@@ -33,10 +34,10 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
         setApiKey(settings.apiKey)
         setStatus('idle')
       })
-      .catch((cause) => {
+      .catch(async (cause) => {
         if (!active) return
         setStatus('error')
-        setError(cause instanceof Error ? cause.message : '读取 Web Search 设置失败')
+        setError(await describeError(cause, '读取 Web Search 设置失败'))
       })
     return () => { active = false }
   }, [userId])
@@ -56,7 +57,7 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
       setStatus('saved')
     } catch (cause) {
       setStatus('error')
-      setError(cause instanceof Error ? cause.message : '保存 Web Search 设置失败')
+      setError(await describeError(cause, '保存 Web Search 设置失败'))
     }
   }
 

@@ -2196,8 +2196,14 @@ serve(async (req) => {
     if (isForumModule) {
       console.error('[openrouter-chat][forum] request failed', error)
     }
-    return new Response(JSON.stringify({ error: '请求失败' }), {
-      status: 500,
+    const message = error instanceof Error ? error.message : String(error)
+    const status = error instanceof ProviderConfigurationError ? error.status : 500
+    return new Response(JSON.stringify({
+      error: '聊天请求失败',
+      details: message,
+      error_type: error instanceof Error ? error.name : typeof error,
+    }), {
+      status,
       headers: {
         ...buildCorsHeaders(origin),
         'Content-Type': 'application/json',

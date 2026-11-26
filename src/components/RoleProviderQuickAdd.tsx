@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { createLlmProvider, isValidProviderBaseUrl, type LlmProvider } from '../storage/llmProviders'
+import { describeError } from '../utils/errorDetails'
 
 type Props = {
   userId: string | null
@@ -37,7 +38,7 @@ const RoleProviderQuickAdd = ({ userId, roleLabel, onCreated }: Props) => {
       setDisplayName(''); setBaseUrl(''); setApiKey(''); setOpen(false); setStatus('idle')
     } catch (cause) {
       setStatus('error')
-      setError(cause instanceof Error ? cause.message : `保存 ${roleLabel} Provider 失败。`)
+      setError(await describeError(cause, `保存 ${roleLabel} Provider 失败`))
     }
   }
 

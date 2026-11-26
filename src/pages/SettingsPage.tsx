@@ -48,6 +48,7 @@ import {
   saveImageGenerationSettings,
 } from '../storage/imageGenerationSettings'
 import { fetchModelRoleSetting, saveModelRoleSetting } from '../storage/modelRoleSettings'
+import { describeError } from '../utils/errorDetails'
 
 type OpenRouterModel = {
   id: string
@@ -608,32 +609,43 @@ const SettingsPage = ({
     }, 0)
 
     const loadCatalogAndEnabled = async () => {
-      try {
-        const [{ data, error }, enabledRows] = await Promise.all([
-          client.functions.invoke('openrouter-models', { body: { provider_id: activeProvider.id } }),
-          fetchEnabledModelsForProvider(user.id, activeProvider.id),
-        ])
-        if (!active) {
-          return
-        }
+      const [catalogResult, enabledResult] = await Promise.allSettled([
+        client.functions.invoke('openrouter-models', { body: { provider_id: activeProvider.id } }),
+        fetchEnabledModelsForProvider(user.id, activeProvider.id),
+      ])
+      if (!active) return
+
+      if (catalogResult.status === 'fulfilled') {
+        const { data, error } = catalogResult.value
         if (error) {
+          console.warn('加载模型目录失败', error)
+          setCatalog([])
           setCatalogStatus('error')
-          setCatalogError('无法加载模型库')
+          setCatalogError(await describeError(error, '模型目录加载失败'))
         } else {
           const models = (data?.models ?? []) as OpenRouterModel[]
           setCatalog(models)
           setCatalogStatus('idle')
+          setCatalogError(null)
         }
+      } else {
+        console.warn('加载模型目录失败', catalogResult.reason)
+        setCatalog([])
+        setCatalogStatus('error')
+        setCatalogError(await describeError(catalogResult.reason, '模型目录加载失败'))
+      }
+
+      if (enabledResult.status === 'fulfilled') {
+        const enabledRows = enabledResult.value
         setDraftEnabledModels(enabledRows.map((row) => row.modelId))
         setEnabledModelRecords(enabledRows)
         setDraftDefaultModel(enabledRows.find((row) => row.isDefault)?.modelId ?? enabledRows[0]?.modelId ?? defaultModelId)
-      } catch (error) {
-        if (!active) {
-          return
-        }
-        console.warn('加载模型库失败', error)
-        setCatalogStatus('error')
-        setCatalogError('无法加载模型库')
+      } else {
+        console.warn('读取已启用模型失败', enabledResult.reason)
+        setDraftEnabledModels([])
+        setEnabledModelRecords([])
+        setModelStatus('error')
+        setModelError(await describeError(enabledResult.reason, '已启用模型状态读取失败'))
       }
     }
 
@@ -775,7 +787,7 @@ const SettingsPage = ({
     } catch (error) {
       console.warn('停用模型失败', error)
       setModelStatus('error')
-      setModelError('停用失败，请稍后重试。')
+      setModelError(await describeError(error, '停用模型失败'))
     } finally {
       setPendingDisable(null)
     }
@@ -805,7 +817,7 @@ const SettingsPage = ({
     } catch (error) {
       console.warn('启用模型失败', error)
       setModelStatus('error')
-      setModelError('启用失败，请稍后重试。')
+      setModelError(await describeError(error, '启用模型失败'))
     }
   }
 
@@ -832,7 +844,7 @@ const SettingsPage = ({
     } catch (error) {
       console.warn('设置默认模型失败', error)
       setModelStatus('error')
-      setModelError('设置默认失败，请稍后重试。')
+      setModelError(await describeError(error, '设置默认模型失败'))
     }
   }
 
@@ -851,7 +863,7 @@ const SettingsPage = ({
       setModelStatus('saved')
     } catch (error) {
       setModelStatus('error')
-      setModelError(error instanceof Error ? error.message : '手动启用模型失败。')
+      setModelError(await describeError(error, '手动启用模型失败'))
     }
   }
 
@@ -870,7 +882,7 @@ const SettingsPage = ({
     } catch (error) {
       console.warn('刷新模型库失败', error)
       setModelStatus('error')
-      setModelError('刷新失败，请稍后重试。')
+      setModelError(await describeError(error, '刷新已启用模型失败'))
     }
   }
 
@@ -906,7 +918,7 @@ const SettingsPage = ({
     } catch (error) {
       console.warn('新建 Provider 失败', error)
       setProviderStatus('error')
-      setProviderError(error instanceof Error ? error.message : '新建 Provider 失败，请稍后重试。')
+      setProviderError(await describeError(error, '新建 Provider 失败'))
     }
   }
 
@@ -935,7 +947,7 @@ const SettingsPage = ({
       setProviderStatus('saved')
     } catch (error) {
       setProviderStatus('error')
-      setProviderError(error instanceof Error ? error.message : '保存 Provider 失败。')
+      setProviderError(await describeError(error, '保存 Provider 失败'))
     }
   }
 
@@ -952,7 +964,7 @@ const SettingsPage = ({
     } catch (error) {
       console.warn('切换 Provider 失败', error)
       setProviderStatus('error')
-      setProviderError('切换 Provider 失败，请稍后重试。')
+      setProviderError(await describeError(error, '切换 Provider 失败'))
     }
   }
 
@@ -970,7 +982,7 @@ const SettingsPage = ({
     } catch (error) {
       console.warn('删除 Provider 失败', error)
       setProviderStatus('error')
-      setProviderError('删除 Provider 失败，请稍后重试。')
+      setProviderError(await describeError(error, '删除 Provider 失败'))
     }
   }
 
@@ -996,7 +1008,7 @@ const SettingsPage = ({
     } catch (error) {
       console.warn('保存生图设置失败', error)
       setImageSettingsStatus('error')
-      setImageSettingsError('保存生图设置失败。')
+      setImageSettingsError(await describeError(error, '保存生图设置失败'))
     }
   }
 
@@ -2427,7 +2439,7 @@ const SettingsPage = ({
 
             <div className="section-title nested-prompt-title">
               <h2 className="ui-title">{activeProvider ? `${activeProvider.displayName} · 模型` : '模型目录'}</h2>
-              <p>{activeProvider ? `已自动读取 ${catalog.length} 个模型；搜索或直接从下面选择。` : '先添加并选择一个模型服务。'}</p>
+              <p>{activeProvider ? `实时接口当前返回 ${catalog.length} 个模型；不会因为能力元数据缺失而隐藏。` : '先添加并选择一个模型服务。'}</p>
             </div>
             <input
               className="search-input"
@@ -2447,7 +2459,7 @@ const SettingsPage = ({
             ) : null}
             <div className="catalog-dropdown">
                 {visibleCatalog.length === 0 && catalogStatus !== 'loading' ? (
-                  <div className="catalog-empty">未找到匹配模型。</div>
+                  <div className="catalog-empty">{catalogStatus === 'error' ? '模型目录请求失败，具体原因见上方错误。' : '未找到匹配模型。'}</div>
                 ) : null}
                 <ul className="catalog-results">
                   {visibleCatalog.map((model) => {

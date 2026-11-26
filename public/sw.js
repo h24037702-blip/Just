@@ -1,5 +1,5 @@
-const APP_SHELL_CACHE = 'veyr-app-shell-v4'
-const RUNTIME_CACHE = 'veyr-runtime-v4'
+const APP_SHELL_CACHE = 'veyr-app-shell-v6'
+const RUNTIME_CACHE = 'veyr-runtime-v6'
 const LETTERS_HASH = '#/letters'
 const DEFAULT_NOTIFICATION_TITLE = 'Veyr'
 const DEFAULT_NOTIFICATION_BODY = '你收到了一条新的提醒。'

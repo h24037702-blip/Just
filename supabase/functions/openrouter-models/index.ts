@@ -247,8 +247,13 @@ serve(async (req) => {
         'Content-Type': 'application/json',
       },
     })
-  } catch {
-    return new Response(JSON.stringify({ error: '请求失败' }), {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return new Response(JSON.stringify({
+      error: '模型目录请求失败',
+      details: message,
+      provider: customProvider?.name ?? 'openrouter',
+    }), {
       status: 500,
       headers: {
         ...corsHeaders,

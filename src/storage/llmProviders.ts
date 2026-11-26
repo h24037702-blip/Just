@@ -271,6 +271,23 @@ export const enableModelForProvider = async (
   metadata: { capabilities?: ModelCapabilities; contextLength?: number | null } = {},
 ) => {
   if (!supabase) throw new Error('Supabase client unavailable')
+  // Prefer the owner-checked RPC so stale RLS policies cannot make manual model
+  // enablement fail silently. Older deployments fall back to direct upsert.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any
+  const rpcResult = await client.rpc('veyr_enable_model_v2', {
+    p_provider_id: providerId,
+    p_model_id: modelId,
+    p_display_name: displayName,
+    p_capabilities: metadata.capabilities ?? { text: true },
+    p_context_length: metadata.contextLength ?? null,
+  })
+  if (!rpcResult.error) return
+  const rpcMessage = String(rpcResult.error?.message ?? '')
+  const rpcCode = String(rpcResult.error?.code ?? '')
+  const functionMissing = rpcCode === 'PGRST202' || /veyr_enable_model_v2|function.*not found|schema cache/i.test(rpcMessage)
+  if (!functionMissing) throw rpcResult.error
+
   const { error } = await supabase
     .from('enabled_models')
     .upsert({

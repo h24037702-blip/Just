@@ -16,6 +16,7 @@ import {
   type EmbeddingProfile,
 } from '../storage/embeddingIndex'
 
+import { describeError } from '../utils/errorDetails'
 type EmbeddingSettingsPanelProps = {
   userId: string | null
   providers: LlmProvider[]
@@ -101,7 +102,7 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
     } catch (cause) {
       console.warn('加载 Embedding 索引状态失败', cause)
       setPanelStatus('error')
-      setError(cause instanceof Error ? cause.message : '加载 Embedding 索引状态失败')
+      setError(await describeError(cause, '加载 Embedding 索引状态失败'))
     }
   }, [userId])
 
@@ -137,7 +138,7 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
       await refresh()
     } catch (cause) {
       setPanelStatus('error')
-      setError(cause instanceof Error ? cause.message : '创建 Embedding Profile 失败')
+      setError(await describeError(cause, '创建 Embedding Profile 失败'))
     }
   }
 
@@ -155,7 +156,7 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
       await refresh()
     } catch (cause) {
       setPanelStatus('error')
-      setError(cause instanceof Error ? cause.message : 'Embedding 任务失败')
+      setError(await describeError(cause, 'Embedding 任务失败'))
       await refresh().catch(() => undefined)
     } finally {
       setWorkingId(null)
@@ -173,7 +174,7 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
       await refresh()
     } catch (cause) {
       setPanelStatus('error')
-      setError(cause instanceof Error ? cause.message : '继续 Embedding 任务失败')
+      setError(await describeError(cause, '继续 Embedding 任务失败'))
       await refresh().catch(() => undefined)
     } finally {
       setWorkingId(null)
@@ -187,7 +188,7 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
       await setEmbeddingJobAction(job.id, action)
       await refresh()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '更新 Embedding 任务失败')
+      setError(await describeError(cause, '更新 Embedding 任务失败'))
     } finally {
       setWorkingId(null)
     }
@@ -200,7 +201,7 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
       await activateEmbeddingProfile(profile.id)
       await refresh()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '切换 Embedding Profile 失败')
+      setError(await describeError(cause, '切换 Embedding Profile 失败'))
     } finally {
       setWorkingId(null)
     }
@@ -213,7 +214,7 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
       await deleteEmbeddingProfile(profile.id)
       await refresh()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '删除 Embedding Profile 失败')
+      setError(await describeError(cause, '删除 Embedding Profile 失败'))
     } finally {
       setWorkingId(null)
     }
