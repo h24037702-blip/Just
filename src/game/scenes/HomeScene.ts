@@ -109,7 +109,7 @@ export class HomeScene extends Phaser.Scene {
 
     this.syzygySprite.setInteractive({ useHandCursor: true })
     this.syzygySprite.on('pointerover', () => {
-      this.syzygySprite?.setTint(0xdbeafe)
+      this.syzygySprite?.setTint(0x75878d)
     })
     this.syzygySprite.on('pointerout', () => {
       this.syzygySprite?.clearTint()

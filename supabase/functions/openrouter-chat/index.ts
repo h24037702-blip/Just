@@ -23,7 +23,7 @@ import {
   type ChatImageUrlPart,
   type ProviderProtocol,
 } from '../_shared/provider-protocol.ts'
-import { assertProviderCredentialBinding, resolveProviderApiKey } from '../_shared/provider-security.ts'
+import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
 
 const DAILY_QUOTA = 1000
 
@@ -194,6 +194,7 @@ type ActiveProviderRow = {
   name: string | null
   base_url: string | null
   secret_name: string | null
+  api_key: string | null
 }
 
 type ActiveEnabledModelRow = {
@@ -776,40 +777,25 @@ const attachVisionAssetsToMessages = async (
   return next
 }
 
-const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProviderConfig | null> => {
+const buildRuntimeProviderFromRow = async (
+  userId: string,
+  data: ActiveProviderRow,
+): Promise<RuntimeProviderConfig> => {
   const supabase = buildSupabaseServiceRoleClient()
-  const { data, error } = await supabase
-    .from('llm_providers')
-    .select('id,name,base_url,secret_name')
-    .eq('user_id', userId)
-    .eq('active', true)
-    .order('priority', { ascending: true })
-    .limit(1)
-    .maybeSingle<ActiveProviderRow>()
-  if (error) {
-    throw new ProviderConfigurationError(`读取 Provider 配置失败：${error.message}`, 500)
-  }
-  if (!data) {
-    const { count, error: countError } = await supabase
-      .from('llm_providers')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId)
-    if (countError) throw new ProviderConfigurationError(`读取 Provider 状态失败：${countError.message}`, 500)
-    if ((count ?? 0) > 0) {
-      throw new ProviderConfigurationError('已配置 Provider，但当前没有 active Provider。请在设置中重新选择。')
-    }
-    return null
-  }
   const rawBaseUrl = data.base_url?.trim() ?? ''
   const secretName = data.secret_name?.trim() ?? ''
+  const visibleApiKey = data.api_key?.trim() ?? ''
   let baseUrl = ''
   try {
-    baseUrl = assertProviderCredentialBinding(rawBaseUrl, secretName)
+    baseUrl = visibleApiKey
+      ? assertSafeProviderBaseUrl(rawBaseUrl)
+      : assertProviderCredentialBinding(rawBaseUrl, secretName)
   } catch (providerError) {
     throw new ProviderConfigurationError(providerError instanceof Error ? providerError.message : 'Provider 配置无效')
   }
-  if (!baseUrl || !secretName) {
-    throw new ProviderConfigurationError('Provider base_url 或 secret_name 为空。')
+  const apiKey = visibleApiKey || resolveProviderApiKey(secretName)
+  if (!baseUrl || !apiKey) {
+    throw new ProviderConfigurationError('Provider API 地址或 Key 为空。')
   }
 
   const { data: enabledData, error: enabledError } = await supabase
@@ -824,12 +810,8 @@ const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProvi
     throw new ProviderConfigurationError(`读取启用模型失败：${enabledError.message}`, 500)
   }
   const enabledRows = (enabledData ?? []) as ActiveEnabledModelRow[]
-  const enabledModelIds = enabledRows
-    .map((row) => row.model_id?.trim() ?? '')
-    .filter(Boolean)
-  const defaultModelId = enabledRows
-    .find((row) => row.is_default && row.model_id?.trim())
-    ?.model_id?.trim()
+  const enabledModelIds = enabledRows.map((row) => row.model_id?.trim() ?? '').filter(Boolean)
+  const defaultModelId = enabledRows.find((row) => row.is_default && row.model_id?.trim())?.model_id?.trim()
     ?? enabledModelIds[0]
     ?? null
   const contextLengthByModel = Object.fromEntries(
@@ -846,7 +828,6 @@ const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProvi
       .filter(([modelId]) => Boolean(modelId)),
   ) as Record<string, Record<string, boolean>>
 
-  const apiKey = resolveProviderApiKey(secretName)
   return {
     provider: data.name?.trim() || 'custom',
     baseUrl,
@@ -856,6 +837,132 @@ const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProvi
     contextLengthByModel,
     capabilitiesByModel,
     source: 'database',
+  }
+}
+
+const resolveProviderConfigById = async (userId: string, providerId: string): Promise<RuntimeProviderConfig | null> => {
+  const supabase = buildSupabaseServiceRoleClient()
+  const { data, error } = await supabase
+    .from('llm_providers')
+    .select('id,name,base_url,secret_name,api_key')
+    .eq('user_id', userId)
+    .eq('id', providerId)
+    .maybeSingle<ActiveProviderRow>()
+  if (error) throw new ProviderConfigurationError(`读取 Provider 配置失败：${error.message}`, 500)
+  if (!data) return null
+  return await buildRuntimeProviderFromRow(userId, data)
+}
+
+const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProviderConfig | null> => {
+  const supabase = buildSupabaseServiceRoleClient()
+  const { data, error } = await supabase
+    .from('llm_providers')
+    .select('id,name,base_url,secret_name,api_key')
+    .eq('user_id', userId)
+    .eq('active', true)
+    .order('priority', { ascending: true })
+    .limit(1)
+    .maybeSingle<ActiveProviderRow>()
+  if (error) throw new ProviderConfigurationError(`读取 Provider 配置失败：${error.message}`, 500)
+  if (!data) {
+    const { count, error: countError } = await supabase
+      .from('llm_providers')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+    if (countError) throw new ProviderConfigurationError(`读取 Provider 状态失败：${countError.message}`, 500)
+    if ((count ?? 0) > 0) throw new ProviderConfigurationError('已配置 Provider，但当前没有 active Provider。请在设置中重新选择。')
+    return null
+  }
+  return await buildRuntimeProviderFromRow(userId, data)
+}
+
+const resolveVisionRole = async (userId: string): Promise<{ providerId: string; modelId: string } | null> => {
+  const supabase = buildSupabaseServiceRoleClient()
+  const { data, error } = await supabase
+    .from('veyr_model_role_settings')
+    .select('provider_id,model_id')
+    .eq('user_id', userId)
+    .eq('role', 'vision')
+    .maybeSingle()
+  if (error || !data?.provider_id || !data?.model_id?.trim()) return null
+  return { providerId: String(data.provider_id), modelId: String(data.model_id).trim() }
+}
+
+
+const injectVisionObservation = (messages: OpenAiMessage[], observation: string): OpenAiMessage[] => {
+  const note = observation.trim()
+  if (!note) return messages
+  const visualNote: OpenAiMessage = {
+    role: 'system',
+    content: [
+      'VISUAL OBSERVATION FROM CONFIGURED VISION MODEL:',
+      'This is hidden intermediate evidence produced from the images attached to the current user turn.',
+      'Use it to answer the user, but do not present it as the user\'s own words and do not claim details beyond it.',
+      note,
+    ].join('\n'),
+  }
+  const lastUserIndex = [...messages].map((message) => message.role).lastIndexOf('user')
+  if (lastUserIndex < 0) return [...messages, visualNote]
+  return [...messages.slice(0, lastUserIndex), visualNote, ...messages.slice(lastUserIndex)]
+}
+
+const runVisionPrepass = async (input: {
+  sourceMessages: OpenAiMessage[]
+  assetIds: string[]
+  userId: string
+  provider: RuntimeProviderConfig
+  modelId: string
+}): Promise<string | null> => {
+  const { sourceMessages, assetIds, userId, provider, modelId } = input
+  if (!modelSupportsVision(provider, modelId)) return null
+
+  const currentUserText = [...sourceMessages]
+    .reverse()
+    .find((message) => message.role === 'user')
+  const requestText = currentUserText ? chatMessageContentText(currentUserText.content).trim() : ''
+  let visionMessages: OpenAiMessage[] = [
+    {
+      role: 'system',
+      content: [
+        'You are the vision preprocessor for another chat model.',
+        'Inspect the attached image(s) for the current user request.',
+        'Return concise, factual visual observations only.',
+        'Include visible text/OCR when relevant, spatial relationships, colors, objects, UI state, and uncertainty.',
+        'Do not answer the user directly and do not imitate the final assistant voice.',
+      ].join(' '),
+    },
+    {
+      role: 'user',
+      content: requestText || 'Inspect the attached image(s) and report the visible facts needed for the next assistant.',
+    },
+  ]
+  visionMessages = await attachVisionAssetsToMessages(visionMessages, assetIds, userId, modelId, provider)
+  const hasImagePart = visionMessages.some((message) => Array.isArray(message.content)
+    && message.content.some((part) => part.type === 'image_url'))
+  if (!hasImagePart) return null
+
+  try {
+    const result = await requestProvider(provider, {
+      resolvedModelId: modelId,
+      messages: visionMessages,
+      temperature: 0.1,
+      top_p: 1,
+      max_tokens: 1400,
+      reasoning: false,
+      stream: false,
+    })
+    if (!result.response.ok) {
+      const body = await result.response.clone().text()
+      console.warn('[openrouter-chat] vision prepass failed', { status: result.response.status, body: body.slice(0, 500) })
+      return null
+    }
+    const raw = await result.response.json() as Record<string, unknown>
+    const normalized = normalizeProviderPayload(result.protocol, raw, modelId)
+    const observation = extractOpenRouterContent(normalized)
+    return observation || null
+  } catch (error) {
+    console.warn('[openrouter-chat] vision prepass error', error)
+    return null
   }
 }
 
@@ -1870,14 +1977,39 @@ serve(async (req) => {
     compressionCacheWriteErrorMessage = compressionResult.cacheWriteErrorMessage
   }
 
-  if (userId && !internalLounge) {
-    messages = await attachVisionAssetsToMessages(
-      messages,
-      resolvedPayload.visionAssetIds,
-      userId,
-      resolvedModelId,
-      runtimeProvider,
-    )
+  if (userId && !internalLounge && Array.isArray(resolvedPayload.visionAssetIds) && resolvedPayload.visionAssetIds.length > 0) {
+    let visionHandled = false
+    const visionRole = await resolveVisionRole(userId)
+    if (visionRole) {
+      const visionProvider = await resolveProviderConfigById(userId, visionRole.providerId)
+      if (visionProvider?.enabledModelIds.includes(visionRole.modelId)) {
+        const observation = await runVisionPrepass({
+          sourceMessages: messages,
+          assetIds: resolvedPayload.visionAssetIds,
+          userId,
+          provider: visionProvider,
+          modelId: visionRole.modelId,
+        })
+        if (observation) {
+          messages = injectVisionObservation(messages, observation)
+          visionHandled = true
+        }
+      }
+    }
+
+    // Compatibility fallback: when no separate Vision role is configured (or
+    // the prepass fails), a vision-capable chat model may still inspect the
+    // pixels directly. The final response always stays on the original chat
+    // Provider/model selected above.
+    if (!visionHandled) {
+      messages = await attachVisionAssetsToMessages(
+        messages,
+        resolvedPayload.visionAssetIds,
+        userId,
+        resolvedModelId,
+        runtimeProvider,
+      )
+    }
   }
 
   const buildRpCompressionDebugHeaders = (): Record<string, string> => {

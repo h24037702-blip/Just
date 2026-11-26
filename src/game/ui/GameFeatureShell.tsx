@@ -9,7 +9,7 @@ type GameFeatureShellProps = {
 
 const GameFeatureShell = ({ title, subtitle, onBackToGame, children }: GameFeatureShellProps) => {
   return (
-    <div className="game-feature-shell" role="dialog" aria-modal="true" aria-label={`${title} 游戏面板`}>
+    <div className="game-feature-shell" role="dialog" aria-modal="true" aria-label={`${title} 小屋面板`}>
       <div className="game-feature-shell__utility-row">
         <button type="button" className="game-feature-shell__utility-button" onClick={onBackToGame}>
           返回主机

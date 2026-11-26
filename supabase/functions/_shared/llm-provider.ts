@@ -6,7 +6,7 @@ import {
   responsesToChatCompletion,
   shouldFallbackProtocol,
 } from './provider-protocol.ts'
-import { assertProviderCredentialBinding, resolveProviderApiKey } from './provider-security.ts'
+import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from './provider-security.ts'
 
 export type LlmMessage = {
   role: 'system' | 'user' | 'assistant' | 'tool'
@@ -31,6 +31,7 @@ type ProviderRow = {
   display_name: string | null
   base_url: string | null
   secret_name: string | null
+  api_key: string | null
 }
 
 type EnabledModelRow = {
@@ -109,7 +110,7 @@ export const resolveLlmProviderById = async (
 ): Promise<RuntimeLlmProvider | null> => {
   const { data, error } = await supabase
     .from('llm_providers')
-    .select('id,name,display_name,base_url,secret_name')
+    .select('id,name,display_name,base_url,secret_name,api_key')
     .eq('user_id', userId)
     .eq('id', providerId)
     .maybeSingle<ProviderRow>()
@@ -117,9 +118,15 @@ export const resolveLlmProviderById = async (
   if (error || !data) return null
   const rawBaseUrl = data.base_url?.trim() ?? ''
   const secretName = data.secret_name?.trim() ?? ''
+  const visibleApiKey = data.api_key?.trim() ?? ''
   let baseUrl = ''
-  try { baseUrl = assertProviderCredentialBinding(rawBaseUrl, secretName) } catch { return null }
-  if (!baseUrl || !secretName) return null
+  try {
+    baseUrl = visibleApiKey
+      ? assertSafeProviderBaseUrl(rawBaseUrl)
+      : assertProviderCredentialBinding(rawBaseUrl, secretName)
+  } catch { return null }
+  const apiKey = visibleApiKey || resolveProviderApiKey(secretName)
+  if (!baseUrl || !apiKey) return null
   const models = await fetchEnabledModels(supabase, userId, data.id)
   return {
     id: data.id,
@@ -127,7 +134,7 @@ export const resolveLlmProviderById = async (
     displayName: data.display_name?.trim() || data.name?.trim() || 'Custom Provider',
     baseUrl,
     secretName,
-    apiKey: resolveProviderApiKey(secretName),
+    apiKey,
     defaultModelId: models.defaultModelId,
     enabledModelIds: models.enabledModelIds,
     source: 'database',
@@ -140,7 +147,7 @@ export const resolveActiveLlmProvider = async (
 ): Promise<RuntimeLlmProvider | null> => {
   const { data, error } = await supabase
     .from('llm_providers')
-    .select('id,name,display_name,base_url,secret_name')
+    .select('id,name,display_name,base_url,secret_name,api_key')
     .eq('user_id', userId)
     .eq('active', true)
     .order('priority', { ascending: true })
@@ -151,9 +158,15 @@ export const resolveActiveLlmProvider = async (
   if (data) {
     const rawBaseUrl = data.base_url?.trim() ?? ''
     const secretName = data.secret_name?.trim() ?? ''
+    const visibleApiKey = data.api_key?.trim() ?? ''
     let baseUrl = ''
-    try { baseUrl = assertProviderCredentialBinding(rawBaseUrl, secretName) } catch { return null }
-    if (!baseUrl || !secretName) return null
+    try {
+      baseUrl = visibleApiKey
+        ? assertSafeProviderBaseUrl(rawBaseUrl)
+        : assertProviderCredentialBinding(rawBaseUrl, secretName)
+    } catch { return null }
+    const apiKey = visibleApiKey || resolveProviderApiKey(secretName)
+    if (!baseUrl || !apiKey) return null
     const models = await fetchEnabledModels(supabase, userId, data.id)
     return {
       id: data.id,
@@ -161,7 +174,7 @@ export const resolveActiveLlmProvider = async (
       displayName: data.display_name?.trim() || data.name?.trim() || 'Custom Provider',
       baseUrl,
       secretName,
-      apiKey: resolveProviderApiKey(secretName),
+      apiKey,
       defaultModelId: models.defaultModelId,
       enabledModelIds: models.enabledModelIds,
       source: 'database',

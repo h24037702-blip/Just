@@ -2,7 +2,7 @@ import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 import { getProviderApiRoot } from '../_shared/provider-protocol.ts'
-import { assertProviderCredentialBinding, resolveProviderApiKey } from '../_shared/provider-security.ts'
+import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -48,6 +48,8 @@ const inferModelCapabilities = (model: UpstreamModel): Record<string, boolean> =
   }
   if (inputs.has('audio') || modality.includes('audio')) result.audio_input = true
   if (inputs.has('video') || modality.includes('video')) result.video_input = true
+  const outputs = new Set(stringList(model.architecture?.output_modalities))
+  if (outputs.has('image')) result.image_output = true
   return result
 }
 
@@ -56,6 +58,7 @@ type ProviderConfig = {
   name: string | null
   base_url: string | null
   secret_name: string | null
+  api_key: string | null
   active?: boolean | null
 }
 
@@ -65,13 +68,16 @@ const resolveProvider = (value: ProviderConfig | null) => {
   }
   const rawBaseUrl = value.base_url?.trim() ?? ''
   const secretName = value.secret_name?.trim() ?? ''
+  const visibleApiKey = value.api_key?.trim() ?? ''
   let baseUrl = ''
-  try { baseUrl = assertProviderCredentialBinding(rawBaseUrl, secretName) } catch { return null }
-  if (!baseUrl || !secretName) {
-    return null
-  }
+  try {
+    baseUrl = visibleApiKey
+      ? assertSafeProviderBaseUrl(rawBaseUrl)
+      : assertProviderCredentialBinding(rawBaseUrl, secretName)
+  } catch { return null }
   const modelsUrl = `${getProviderApiRoot(baseUrl)}/models`
-  const apiKey = resolveProviderApiKey(secretName)
+  const apiKey = visibleApiKey || resolveProviderApiKey(secretName)
+  if (!apiKey) return null
   return {
     name: value.name?.trim() || 'custom',
     modelsUrl,
@@ -154,7 +160,7 @@ serve(async (req) => {
 
       let query = admin
         .from('llm_providers')
-        .select('id,name,base_url,secret_name,active')
+        .select('id,name,base_url,secret_name,api_key,active')
         .eq('user_id', userId)
       if (providerId) {
         query = query.eq('id', providerId)
@@ -187,7 +193,7 @@ serve(async (req) => {
 
   const customProvider = resolveProvider(providerRow)
   if (providerRow && !customProvider) {
-    return new Response(JSON.stringify({ error: 'Provider base_url / secret_name 配置无效' }), {
+    return new Response(JSON.stringify({ error: 'Provider API 地址或 Key 配置无效' }), {
       status: 409,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })

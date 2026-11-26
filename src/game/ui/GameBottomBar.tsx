@@ -19,16 +19,12 @@ const SettingsIcon = () => (
   </svg>
 )
 
-const PawIcon = () => (
-  <svg viewBox="0 0 24 24" className="game-button-icon game-button-icon--paw" aria-hidden="true" focusable="false">
-    <ellipse cx="7.5" cy="8" rx="1.8" ry="2.6" fill="currentColor" />
-    <ellipse cx="11" cy="5.6" rx="1.8" ry="2.6" fill="currentColor" />
-    <ellipse cx="14.9" cy="5.6" rx="1.8" ry="2.6" fill="currentColor" />
-    <ellipse cx="18.4" cy="8" rx="1.8" ry="2.6" fill="currentColor" />
-    <path
-      d="M12.8 11.2c-1.9 0-4.6 1.6-4.6 4.1c0 1.8 1.3 3.2 3.1 3.2c.8 0 1.3-.3 1.9-.8c.6.5 1.1.8 1.9.8c1.8 0 3.1-1.4 3.1-3.2c0-2.5-2.7-4.1-4.6-4.1c-.4 0-.6.1-.8.3c-.2-.2-.4-.3-.8-.3Z"
-      fill="currentColor"
-    />
+const MenuIcon = () => (
+  <svg viewBox="0 0 24 24" className="game-button-icon game-button-icon--menu" aria-hidden="true" focusable="false">
+    <rect x="5" y="5" width="5" height="5" rx="1.2" fill="currentColor" />
+    <rect x="14" y="5" width="5" height="5" rx="1.2" fill="currentColor" />
+    <rect x="5" y="14" width="5" height="5" rx="1.2" fill="currentColor" />
+    <rect x="14" y="14" width="5" height="5" rx="1.2" fill="currentColor" />
   </svg>
 )
 
@@ -43,7 +39,7 @@ type GameBottomBarProps = {
 
 const GameBottomBar = ({ onOpenPawMenu, onOpenSettings, onBubbleSend, onOpenBubbleHistory, bubbleSending, hasUnreadLetters }: GameBottomBarProps) => {
   return (
-    <footer className="game-bottom-bar" aria-label="游戏操作栏">
+    <footer className="game-bottom-bar" aria-label="小屋操作栏">
       <div className="game-direction-pad" aria-label="方向控制（占位）">
         <button type="button" className="game-dpad-button game-dpad-button--up" aria-label="向上移动" disabled>
           <span className="game-dpad-button__arrow game-dpad-button__arrow--up" aria-hidden="true" />
@@ -63,13 +59,13 @@ const GameBottomBar = ({ onOpenPawMenu, onOpenSettings, onBubbleSend, onOpenBubb
       <GameBubbleInputBar onSend={onBubbleSend} onOpenHistory={onOpenBubbleHistory} disabled={bubbleSending} />
 
       <div className="game-bottom-controls" aria-label="功能控制区">
-        <button type="button" className="game-control-button game-control-button--icon" onClick={onOpenSettings} aria-label="打开游戏设置">
+        <button type="button" className="game-control-button game-control-button--icon" onClick={onOpenSettings} aria-label="打开小屋设置">
           <SettingsIcon />
         </button>
 
-        <button type="button" className="game-control-button game-control-button--paw" onClick={onOpenPawMenu} aria-label={hasUnreadLetters ? '打开互动菜单（有新来信）' : '打开互动菜单'}>
+        <button type="button" className="game-control-button game-control-button--paw" onClick={onOpenPawMenu} aria-label={hasUnreadLetters ? '打开小屋菜单（有新来信）' : '打开小屋菜单'}>
           {hasUnreadLetters ? <span className="game-notification-dot" aria-hidden="true" /> : null}
-          <PawIcon />
+          <MenuIcon />
         </button>
       </div>
     </footer>

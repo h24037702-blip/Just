@@ -6,12 +6,13 @@ type WebSearchSettingsRow = {
   enabled: boolean
   provider: WebSearchProvider
   max_results: number
+  api_key: string
 }
 
 const loadSettings = async (): Promise<WebSearchSettingsRow> => {
   const { data, error } = await supabase
     .from('veyr_web_search_settings')
-    .select('enabled,provider,max_results')
+    .select('enabled,provider,max_results,api_key')
     .eq('user_id', USER_ID)
     .maybeSingle()
   if (error) throw error
@@ -19,6 +20,7 @@ const loadSettings = async (): Promise<WebSearchSettingsRow> => {
     enabled: data?.enabled === true,
     provider: data?.provider === 'tavily' ? 'tavily' : 'brave',
     max_results: Math.min(Math.max(Number(data?.max_results ?? 5), 1), 10),
+    api_key: typeof data?.api_key === 'string' ? data.api_key : '',
   }
 }
 
@@ -48,6 +50,7 @@ serveMcp('veyr-web-search-mcp', async (server) => {
         count: count ?? settings.max_results,
         freshness,
         searchLang: search_lang,
+        apiKey: settings.api_key,
       })
       return jsonResult({
         provider: settings.provider,

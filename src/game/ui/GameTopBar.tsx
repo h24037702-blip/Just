@@ -44,7 +44,7 @@ const GameTopBar = ({ stamina, maxStamina, level, exp, maxExp }: GameTopBarProps
   }, [exp, maxExp])
 
   return (
-    <header className="game-top-bar" aria-label="游戏 HUD 状态栏">
+    <header className="game-top-bar" aria-label="小屋状态栏">
       <div className="game-top-bar__main-grid">
         <div className="game-avatar-chip" aria-label="玩家头像占位">
           <span className="game-avatar-chip__emoji" aria-hidden="true">

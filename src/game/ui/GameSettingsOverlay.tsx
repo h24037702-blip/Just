@@ -6,50 +6,39 @@ type GameSettingsOverlayProps = {
   onOpenSharedSettings: () => void
 }
 
-const GameSettingsOverlay = ({ onClose, onSwitchToPhoneMode, onOpenSharedSettings }: GameSettingsOverlayProps) => {
-  const placeholderSettings = ['HUD 显示偏好（占位）', '操作方式偏好（占位）', '游戏音效开关（占位）']
+const GameSettingsOverlay = ({ onClose, onSwitchToPhoneMode, onOpenSharedSettings }: GameSettingsOverlayProps) => (
+  <GameSystemModal
+    title="小屋设置"
+    ariaLabel="小屋设置"
+    subtitle="小屋沿用 Veyr 的视觉与模型配置，不再维护另一套旧主题设置。"
+    onClose={onClose}
+    contentClassName="game-system-modal__content--settings"
+    footer={
+      <>
+        <button type="button" className="game-settings-action game-settings-action--secondary" onClick={onClose}>
+          返回小屋
+        </button>
+        <button type="button" className="game-settings-action game-settings-action--primary" onClick={onSwitchToPhoneMode}>
+          返回标准界面
+        </button>
+      </>
+    }
+  >
+    <div className="game-system-modal__content-shell game-settings-layout">
+      <section className="game-settings-section" aria-label="小屋显示说明">
+        <p className="game-settings-section__title">小屋界面</p>
+        <p className="game-shared-settings-entry__text">当前使用 Veyr 深灰绿 / 钢蓝色板；Veyr 与橡父的像素角色保留在场景中。</p>
+      </section>
 
-  return (
-    <GameSystemModal
-      title="游戏设置"
-      ariaLabel="游戏设置"
-      subtitle="这里仅包含游戏侧显示与操作偏好，不包含 AI / 模型 / Prompt 配置。"
-      onClose={onClose}
-      contentClassName="game-system-modal__content--settings"
-      footer={
-        <>
-          <button type="button" className="game-settings-action game-settings-action--secondary" onClick={onClose}>
-            关闭面板
-          </button>
-          <button type="button" className="game-settings-action game-settings-action--primary" onClick={onSwitchToPhoneMode}>
-            返回手机模式
-          </button>
-        </>
-      }
-    >
-      <div className="game-system-modal__content-shell game-settings-layout">
-        <section className="game-settings-section" aria-label="游戏侧设置">
-          <p className="game-settings-section__title">游戏侧设置（占位）</p>
-          <div className="game-settings-placeholder-list">
-            {placeholderSettings.map((setting) => (
-              <div key={setting} className="game-settings-placeholder-item" role="presentation">
-                <span>{setting}</span>
-                <span className="game-settings-placeholder-item__badge">未开放</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="game-settings-section game-settings-section--shared" aria-label="通用设置说明">
-          <p className="game-settings-section__title">通用设置说明</p>
-          <p className="game-shared-settings-entry__text">AI、模型与 Prompt 相关配置继续维护在「通用设置」，本面板不做重复实现。</p>
-          <button type="button" className="game-settings-action game-settings-action--secondary" onClick={onOpenSharedSettings}>
-            前往通用设置
-          </button>
-        </section>
-      </div>
-    </GameSystemModal>
-  )
-}
+      <section className="game-settings-section game-settings-section--shared" aria-label="模型与通用设置">
+        <p className="game-settings-section__title">模型与通用设置</p>
+        <p className="game-shared-settings-entry__text">聊天、识图、生图、摘要、记忆和 Provider Key 都在统一设置页维护，小屋直接复用这些配置。</p>
+        <button type="button" className="game-settings-action game-settings-action--secondary" onClick={onOpenSharedSettings}>
+          打开统一设置
+        </button>
+      </section>
+    </div>
+  </GameSystemModal>
+)
 
 export default GameSettingsOverlay

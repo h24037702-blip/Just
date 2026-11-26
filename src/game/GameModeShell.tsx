@@ -63,10 +63,10 @@ const GAME_FEATURE_META: Record<
   GameFeatureId,
   { title: string; subtitle: string }
 > = {
-  snacks: { title: "留言板", subtitle: "游戏模式面板 · 留言与回复" },
-  syzygy: { title: "观察日志", subtitle: "游戏模式面板 · 观察记录" },
-  checkin: { title: "打卡", subtitle: "游戏模式面板 · 每日陪伴打卡" },
-  export: { title: "数据导出", subtitle: "游戏模式面板 · 导出数据包" },
+  snacks: { title: "留言板", subtitle: "小屋面板 · 留言与回复" },
+  syzygy: { title: "观察日志", subtitle: "小屋面板 · 观察记录" },
+  checkin: { title: "打卡", subtitle: "小屋面板 · 每日陪伴记录" },
+  export: { title: "数据导出", subtitle: "小屋面板 · 导出数据包" },
 };
 
 const clamp = (value: number, min: number, max: number) =>

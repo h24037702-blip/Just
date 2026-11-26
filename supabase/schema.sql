@@ -13538,3 +13538,17 @@ comment on column public.wiki_entries.machine_keys is 'Hidden model-facing looku
 comment on column public.wiki_entries.primary_asset_id is 'One primary visual reference for a person card.';
 comment on column public.wiki_entries.secondary_asset_id is 'Optional one secondary/turnaround visual reference for a person card.';
 
+
+-- Veyr V4: visible Provider/Web Search keys and explicit model roles.
+alter table public.llm_providers add column if not exists api_key text not null default '';
+create table if not exists public.veyr_model_role_settings (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  role text not null check (role in ('vision')),
+  provider_id uuid references public.llm_providers(id) on delete set null,
+  model_id text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, role)
+);
+alter table public.veyr_model_role_settings enable row level security;
+alter table public.veyr_web_search_settings add column if not exists api_key text not null default '';

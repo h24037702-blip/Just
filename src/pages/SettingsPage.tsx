@@ -32,20 +32,21 @@ import {
   disableModelForProvider,
   enableModelForProvider,
   fetchEnabledModelsForProvider,
+  fetchEnabledModelsWithProviders,
   fetchLlmProviders,
   isValidProviderBaseUrl,
-  isValidProviderSecretName,
-  isValidProviderCredentialBinding,
   type LlmProvider,
   setActiveProvider,
   setDefaultModelForProvider,
   updateModelMetadataForProvider,
+  updateLlmProvider,
   type EnabledModelRecord,
 } from '../storage/llmProviders'
 import {
   fetchImageGenerationSettings,
   saveImageGenerationSettings,
 } from '../storage/imageGenerationSettings'
+import { fetchModelRoleSetting, saveModelRoleSetting } from '../storage/modelRoleSettings'
 
 type OpenRouterModel = {
   id: string
@@ -206,7 +207,18 @@ const SettingsPage = ({
   const [newProviderName, setNewProviderName] = useState('')
   const [newProviderDisplayName, setNewProviderDisplayName] = useState('')
   const [newProviderBaseUrl, setNewProviderBaseUrl] = useState('')
-  const [newProviderSecretName, setNewProviderSecretName] = useState('')
+  const [newProviderApiKey, setNewProviderApiKey] = useState('')
+  const [showNewProviderApiKey, setShowNewProviderApiKey] = useState(false)
+  const [editingProviderId, setEditingProviderId] = useState<string | null>(null)
+  const [editProviderDisplayName, setEditProviderDisplayName] = useState('')
+  const [editProviderBaseUrl, setEditProviderBaseUrl] = useState('')
+  const [editProviderApiKey, setEditProviderApiKey] = useState('')
+  const [showEditProviderApiKey, setShowEditProviderApiKey] = useState(false)
+  const [allEnabledModels, setAllEnabledModels] = useState<EnabledModelRecord[]>([])
+  const [visionProviderId, setVisionProviderId] = useState('')
+  const [visionModelId, setVisionModelId] = useState('')
+  const [visionStatus, setVisionStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [visionError, setVisionError] = useState<string | null>(null)
   const [imageSettingsLoaded, setImageSettingsLoaded] = useState(false)
   const [imageEnabled, setImageEnabled] = useState(false)
   const [imageProviderId, setImageProviderId] = useState('')
@@ -487,6 +499,32 @@ const SettingsPage = ({
   }, [user])
 
   useEffect(() => {
+    if (!user) return
+    let active = true
+    const loadRoleModels = async () => {
+      try {
+        const [models, vision] = await Promise.all([
+          fetchEnabledModelsWithProviders(user.id),
+          fetchModelRoleSetting(user.id, 'vision'),
+        ])
+        if (!active) return
+        setAllEnabledModels(models)
+        setVisionProviderId(vision.providerId ?? '')
+        setVisionModelId(vision.modelId)
+        setVisionStatus('idle')
+        setVisionError(null)
+      } catch (error) {
+        if (!active) return
+        console.warn('加载模型角色设置失败', error)
+        setVisionStatus('error')
+        setVisionError('加载识图模型设置失败。')
+      }
+    }
+    void loadRoleModels()
+    return () => { active = false }
+  }, [user, providers])
+
+  useEffect(() => {
     if (!user) {
       setImageSettingsLoaded(false)
       return
@@ -522,11 +560,20 @@ const SettingsPage = ({
     [providers],
   )
 
-  const imageProviders = useMemo(
-    () => providers.filter((provider) =>
-      provider.name.trim().toLowerCase() === 'openrouter' || provider.baseUrl.includes('openrouter.ai'),
+  const imageProviders = providers
+
+  const visionProviderModels = useMemo(
+    () => allEnabledModels.filter((model) =>
+      model.providerId === visionProviderId && (model.capabilities.vision || model.capabilities.image_input),
     ),
-    [providers],
+    [allEnabledModels, visionProviderId],
+  )
+
+  const imageProviderModels = useMemo(
+    () => allEnabledModels.filter((model) =>
+      model.providerId === imageProviderId && (model.capabilities.image_output || model.capabilities.image_generation),
+    ),
+    [allEnabledModels, imageProviderId],
   )
 
   useEffect(() => {
@@ -789,48 +836,67 @@ const SettingsPage = ({
   }
 
   const handleCreateProvider = async () => {
-    if (!user) {
-      return
-    }
+    if (!user) return
     const displayName = newProviderDisplayName.trim()
     const baseUrl = newProviderBaseUrl.trim()
+    const apiKey = newProviderApiKey.trim()
     const derivedName = displayName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'provider'
     const name = newProviderName.trim() || derivedName
-    const secretName = newProviderSecretName.trim() || `VEYR_PROVIDER_${derivedName.toUpperCase()}_API_KEY`
-    if (!displayName || !baseUrl) {
+    if (!displayName || !baseUrl || !apiKey) {
       setProviderStatus('error')
-      setProviderError('请填写服务名称和 API 地址。')
+      setProviderError('请填写服务名称、API 地址和 API Key。')
       return
     }
     if (!isValidProviderBaseUrl(baseUrl)) {
       setProviderStatus('error')
-      setProviderError('base_url 必须是公开可访问的 HTTPS 地址，不能使用本机或内网地址。')
-      return
-    }
-    if (!isValidProviderSecretName(secretName)) {
-      setProviderStatus('error')
-      setProviderError('secret_name 请使用常见 LLM API Key 名，或 VEYR_PROVIDER_*_API_KEY。')
-      return
-    }
-    if (!isValidProviderCredentialBinding(baseUrl, secretName)) {
-      setProviderStatus('error')
-      setProviderError('内置 Provider Secret 只能连接对应官方域名；自定义网关请单独配置 VEYR_PROVIDER_*_API_KEY。')
+      setProviderError('API 地址必须是公开可访问的 HTTPS 地址。')
       return
     }
     setProviderStatus('saving')
     setProviderError(null)
     try {
-      const created = await createLlmProvider(user.id, { name, displayName, baseUrl, secretName })
+      const created = await createLlmProvider(user.id, { name, displayName, baseUrl, apiKey })
       setProviders((current) => [...current, created])
       setNewProviderName('')
       setNewProviderDisplayName('')
       setNewProviderBaseUrl('')
-      setNewProviderSecretName('')
+      setNewProviderApiKey('')
       setProviderStatus('saved')
+      const rows = await fetchEnabledModelsWithProviders(user.id)
+      setAllEnabledModels(rows)
     } catch (error) {
       console.warn('新建 Provider 失败', error)
       setProviderStatus('error')
-      setProviderError('新建 Provider 失败，请稍后重试。')
+      setProviderError(error instanceof Error ? error.message : '新建 Provider 失败，请稍后重试。')
+    }
+  }
+
+  const beginEditProvider = (provider: LlmProvider) => {
+    setEditingProviderId(provider.id)
+    setEditProviderDisplayName(provider.displayName)
+    setEditProviderBaseUrl(provider.baseUrl)
+    setEditProviderApiKey(provider.apiKey)
+    setShowEditProviderApiKey(false)
+    setProviderStatus('idle')
+    setProviderError(null)
+  }
+
+  const handleSaveProviderEdit = async () => {
+    if (!user || !editingProviderId) return
+    setProviderStatus('saving')
+    setProviderError(null)
+    try {
+      const updated = await updateLlmProvider(user.id, editingProviderId, {
+        displayName: editProviderDisplayName,
+        baseUrl: editProviderBaseUrl,
+        apiKey: editProviderApiKey,
+      })
+      setProviders((current) => current.map((item) => item.id === updated.id ? updated : item))
+      setEditingProviderId(null)
+      setProviderStatus('saved')
+    } catch (error) {
+      setProviderStatus('error')
+      setProviderError(error instanceof Error ? error.message : '保存 Provider 失败。')
     }
   }
 
@@ -1007,6 +1073,24 @@ const SettingsPage = ({
       console.warn('保存记忆抽取模型失败', error)
       setExtractModelStatus('error')
       setExtractModelError('保存失败，请稍后重试。')
+    }
+  }
+
+  const handleSaveVisionModel = async () => {
+    if (!user) return
+    if (!visionProviderId || !visionModelId) {
+      setVisionStatus('error')
+      setVisionError('请选择识图 Provider 和模型。')
+      return
+    }
+    setVisionStatus('saving')
+    setVisionError(null)
+    try {
+      await saveModelRoleSetting(user.id, { role: 'vision', providerId: visionProviderId, modelId: visionModelId })
+      setVisionStatus('saved')
+    } catch (error) {
+      setVisionStatus('error')
+      setVisionError(error instanceof Error ? error.message : '保存识图模型失败。')
     }
   }
 
@@ -2037,50 +2121,175 @@ const SettingsPage = ({
               <h2 className="ui-title">模型服务</h2>
               <p>一个服务可以对应很多模型。连接后 Veyr 会自动读取模型列表，再由你勾选要启用的模型。</p>
             </div>
-            <div className="catalog-dropdown">
-              {providers.length === 0 ? <div className="catalog-empty">暂无 Provider 记录。</div> : null}
+            <div className="catalog-dropdown provider-cards">
+              {providers.length === 0 ? <div className="catalog-empty">还没有模型服务。先在下面添加一个。</div> : null}
               <ul className="catalog-results">
                 {providers.map((provider) => (
-                  <li key={provider.id} className="catalog-result-item">
-                    <div className="catalog-meta">
-                      <strong>{provider.displayName}</strong>
-                      <span className="model-id">{provider.baseUrl}</span>
-                      <span className="model-id">密钥状态：由后端 Secret 安全保存</span>
-                      <span className="context-length">{provider.active ? 'active' : 'inactive'}</span>
-                    </div>
-                    <div className="catalog-actions">
-                      <button type="button" className="ghost" onClick={() => void handleToggleProviderActive(provider.id)}>
-                        设为当前服务
-                      </button>
-                      <button type="button" className="ghost danger" onClick={() => void handleDeleteProvider(provider.id)}>
-                        删除
-                      </button>
-                    </div>
+                  <li key={provider.id} className="catalog-result-item provider-card">
+                    {editingProviderId === provider.id ? (
+                      <div className="provider-edit-panel">
+                        <label>服务名称</label>
+                        <input value={editProviderDisplayName} onChange={(event) => setEditProviderDisplayName(event.target.value)} />
+                        <label>API 地址</label>
+                        <input value={editProviderBaseUrl} onChange={(event) => setEditProviderBaseUrl(event.target.value)} />
+                        <label>API Key</label>
+                        <div className="provider-key-row">
+                          <input
+                            type={showEditProviderApiKey ? 'text' : 'password'}
+                            value={editProviderApiKey}
+                            onChange={(event) => setEditProviderApiKey(event.target.value)}
+                            autoComplete="off"
+                          />
+                          <button type="button" className="ghost small" onClick={() => setShowEditProviderApiKey((value) => !value)}>
+                            {showEditProviderApiKey ? '隐藏' : '显示'}
+                          </button>
+                        </div>
+                        <div className="catalog-actions">
+                          <button type="button" className="primary small" onClick={() => void handleSaveProviderEdit()}>保存</button>
+                          <button type="button" className="ghost small" onClick={() => setEditingProviderId(null)}>取消</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="catalog-meta">
+                          <strong>{provider.displayName}</strong>
+                          <span className="model-id">{provider.baseUrl}</span>
+                          <span className="model-id">API Key：{provider.apiKey ? `${provider.apiKey.slice(0, 4)}••••${provider.apiKey.slice(-4)}` : '未填写'}</span>
+                          <span className="context-length">{provider.active ? '当前聊天服务' : '可用服务'}</span>
+                        </div>
+                        <div className="catalog-actions">
+                          {!provider.active ? (
+                            <button type="button" className="ghost" onClick={() => void handleToggleProviderActive(provider.id)}>设为聊天服务</button>
+                          ) : null}
+                          <button type="button" className="ghost" onClick={() => beginEditProvider(provider)}>编辑 / 查看 Key</button>
+                          <button type="button" className="ghost danger" onClick={() => void handleDeleteProvider(provider.id)}>删除</button>
+                        </div>
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>
             </div>
             <div className="field-group provider-simple-form">
               <label>添加模型服务</label>
-              <input value={newProviderDisplayName} onChange={(event) => setNewProviderDisplayName(event.target.value)} placeholder="服务名称，例如 OpenRouter / AIHubMix" />
-              <input value={newProviderBaseUrl} onChange={(event) => setNewProviderBaseUrl(event.target.value)} placeholder="API 地址，例如 https://openrouter.ai/api/v1" />
+              <input value={newProviderDisplayName} onChange={(event) => setNewProviderDisplayName(event.target.value)} placeholder="服务名称，例如 中转 / OpenRouter" />
+              <input value={newProviderBaseUrl} onChange={(event) => setNewProviderBaseUrl(event.target.value)} placeholder="API 地址，例如 https://example.com/v1" />
+              <label>API Key</label>
+              <div className="provider-key-row">
+                <input
+                  type={showNewProviderApiKey ? 'text' : 'password'}
+                  value={newProviderApiKey}
+                  onChange={(event) => setNewProviderApiKey(event.target.value)}
+                  placeholder="粘贴 API Key"
+                  autoComplete="off"
+                />
+                <button type="button" className="ghost small" onClick={() => setShowNewProviderApiKey((value) => !value)}>
+                  {showNewProviderApiKey ? '隐藏' : '显示'}
+                </button>
+              </div>
               <details className="provider-advanced">
-                <summary>高级设置（通常可以留空）</summary>
-                <input value={newProviderName} onChange={(event) => setNewProviderName(event.target.value)} placeholder="内部标识：留空会按服务名称自动生成" />
-                <input value={newProviderSecretName} onChange={(event) => setNewProviderSecretName(event.target.value)} placeholder="后端 Secret 名：留空会自动生成" />
+                <summary>高级设置</summary>
+                <input value={newProviderName} onChange={(event) => setNewProviderName(event.target.value)} placeholder="内部标识，通常不用填" />
               </details>
               <p className="settings-helper-text">
-                连接后会自动请求这个服务的模型目录。只有服务没有模型列表接口时，才需要手动填写模型 ID。API Key 仍保存在 Supabase Edge Secrets 中，前端不保存明文。
+                Key 会保存在你自己的 Provider 记录里，点“编辑 / 查看 Key”可以看到完整原值并直接修改。这个 Key 供该 Provider 下的聊天、识图、生图与 Embedding 共用；连接后会自动读取模型目录。
               </p>
               <div className="system-prompt-actions">
                 <button type="button" className="primary" onClick={() => void handleCreateProvider()} disabled={providerStatus === 'saving'}>
                   {providerStatus === 'saving' ? '连接中…' : '添加并读取模型'}
                 </button>
-                {providerStatus === 'saved' ? <span className="system-prompt-status">已添加，模型目录会自动读取</span> : null}
+                {providerStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}
                 {providerStatus === 'error' && providerError ? <span className="field-error">{providerError}</span> : null}
               </div>
             </div>
 
+            <div className="model-role-card">
+              <div className="section-title nested-prompt-title">
+                <h2 className="ui-title">识图 / Vision</h2>
+                <p>有图片附件时使用这里的模型；普通文字聊天仍使用聊天默认模型。</p>
+              </div>
+              <div className="field-group">
+                <label>Vision Provider</label>
+                <select value={visionProviderId} onChange={(event) => { setVisionProviderId(event.target.value); setVisionModelId(''); setVisionStatus('idle') }}>
+                  <option value="">选择 Provider</option>
+                  {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
+                </select>
+              </div>
+              <div className="field-group">
+                <label>Vision Model</label>
+                <select value={visionModelId} onChange={(event) => { setVisionModelId(event.target.value); setVisionStatus('idle') }}>
+                  <option value="">选择可看图模型</option>
+                  {visionProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
+                </select>
+                {visionProviderId && visionProviderModels.length === 0 ? <p className="field-hint">这个 Provider 暂无已启用且标记为可看图的模型；先从下面模型目录启用。</p> : null}
+              </div>
+              <div className="system-prompt-actions">
+                <button type="button" className="primary" onClick={() => void handleSaveVisionModel()} disabled={visionStatus === 'saving'}>
+                  {visionStatus === 'saving' ? '保存中…' : '保存识图模型'}
+                </button>
+                {visionStatus === 'saved' ? <span className="system-prompt-status">识图模型已更新</span> : null}
+                {visionStatus === 'error' && visionError ? <span className="field-error">{visionError}</span> : null}
+              </div>
+            </div>
+
+
+            <div className="model-role-card">
+              <div className="section-title nested-prompt-title">
+                <h2 className="ui-title">生图 / Image</h2>
+                <p>这个模型只负责生成图片；最终文字仍由当前聊天模型回复。Provider Key 直接复用上面的可见 Key。</p>
+              </div>
+              <div className="field-group">
+                <label className="toggle-control" htmlFor="imageGenerationEnabledQuick">
+                  <input
+                    id="imageGenerationEnabledQuick"
+                    type="checkbox"
+                    checked={imageEnabled}
+                    disabled={!imageSettingsLoaded}
+                    onChange={(event) => { setImageEnabled(event.target.checked); setImageSettingsStatus('idle') }}
+                  />
+                  <span>{imageEnabled ? '生图已开启' : '生图已关闭'}</span>
+                </label>
+              </div>
+              <div className="field-group">
+                <label htmlFor="imageProviderQuick">Image Provider</label>
+                <select
+                  id="imageProviderQuick"
+                  value={imageProviderId}
+                  onChange={(event) => { setImageProviderId(event.target.value); setImageModelId(''); setImageSettingsStatus('idle') }}
+                >
+                  <option value="">选择 Provider</option>
+                  {imageProviders.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
+                </select>
+              </div>
+              <div className="field-group">
+                <label htmlFor="imageModelQuick">Image Model</label>
+                <select
+                  id="imageModelQuick"
+                  value={imageModelId}
+                  onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
+                >
+                  <option value="">选择已启用的生图模型</option>
+                  {imageProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
+                  {imageModelId && !imageProviderModels.some((model) => model.modelId === imageModelId) ? (
+                    <option value={imageModelId}>{imageModelId}（旧配置 / 手动）</option>
+                  ) : null}
+                </select>
+                {imageProviderId && imageProviderModels.length === 0 ? (
+                  <input
+                    value={imageModelId}
+                    placeholder="模型目录未标记 image_output 时，可手动填写模型 ID"
+                    onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
+                  />
+                ) : null}
+              </div>
+              <div className="system-prompt-actions">
+                <button type="button" className="primary" onClick={() => void handleSaveImageSettings()} disabled={imageSettingsStatus === 'saving'}>
+                  {imageSettingsStatus === 'saving' ? '保存中…' : '保存生图模型'}
+                </button>
+                {imageSettingsStatus === 'saved' ? <span className="system-prompt-status">生图模型已更新</span> : null}
+                {imageSettingsStatus === 'error' && imageSettingsError ? <span className="field-error">{imageSettingsError}</span> : null}
+              </div>
+            </div>
 
             <EmbeddingSettingsPanel userId={user?.id ?? null} providers={providers} />
             <WebSearchSettingsPanel userId={user?.id ?? null} />
@@ -2277,7 +2486,7 @@ const SettingsPage = ({
               <p className="field-hint">关闭时普通聊天完全不附带生图工具；开启后仅增加一个轻量 generate_image 工具。</p>
             </div>
             <div className="field-group">
-              <label htmlFor="imageProvider">Image Provider</label>
+              <label htmlFor="imageProvider">生图 Provider</label>
               <select
                 id="imageProvider"
                 value={imageProviderId}
@@ -2288,17 +2497,33 @@ const SettingsPage = ({
                   <option key={provider.id} value={provider.id}>{provider.displayName}</option>
                 ))}
               </select>
-              <p className="field-hint">当前生图后端使用 OpenRouter Images API；这里只列 OpenRouter Provider，普通聊天 Provider 不受影响。</p>
+              <p className="field-hint">生图使用这个 Provider 自己的 API Key。OpenRouter 与 OpenAI-compatible Images API 都可用；参考图编辑能力取决于 Provider。</p>
             </div>
             <div className="field-group">
-              <label htmlFor="imageModelId">Image Model ID</label>
-              <input
+              <label htmlFor="imageModelId">生图模型</label>
+              <select
                 id="imageModelId"
                 value={imageModelId}
-                placeholder="例如 google/gemini-3.1-flash-image"
                 onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
-              />
-              <p className="field-hint">填写 OpenRouter Images API 中支持图像输出的模型 slug。参考图能力由具体模型决定。</p>
+              >
+                <option value="">选择已启用的生图模型</option>
+                {imageProviderModels.map((model) => (
+                  <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>
+                ))}
+                {imageModelId && !imageProviderModels.some((model) => model.modelId === imageModelId) ? (
+                  <option value={imageModelId}>{imageModelId}（手动/旧配置）</option>
+                ) : null}
+              </select>
+              {imageProviderId && imageProviderModels.length === 0 ? (
+                <>
+                  <p className="field-hint">模型目录暂时没标出 image_output。可以在下面手动填模型 ID 作为兼容兜底。</p>
+                  <input
+                    value={imageModelId}
+                    placeholder="手动填写生图模型 ID"
+                    onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
+                  />
+                </>
+              ) : null}
             </div>
             <div className="field-group">
               <label htmlFor="imageAspectRatio">默认画幅</label>

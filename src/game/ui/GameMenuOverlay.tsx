@@ -23,17 +23,17 @@ const GAME_MENU_ENTRIES: MenuEntry[] = [
 const GameMenuOverlay = ({ onClose, onOpenFeature, hasUnreadLetters }: GameMenuOverlayProps) => {
   return (
     <GameSystemModal
-      title="游戏菜单"
-      ariaLabel="游戏菜单"
-      subtitle="以下入口延续“共享能力 + 游戏模式外壳”的体验。"
+      title="小屋菜单"
+      ariaLabel="小屋菜单"
+      subtitle="从小屋直接进入常用功能。"
       onClose={onClose}
       contentClassName="game-system-modal__content--menu"
     >
       <div className="game-system-modal__content-shell">
-        <section className="game-settings-section" aria-label="游戏菜单入口">
-          <p className="game-menu-section__title">系统功能入口</p>
+        <section className="game-settings-section" aria-label="小屋菜单入口">
+          <p className="game-menu-section__title">小屋快捷入口</p>
           <p className="game-menu-section__hint">
-            与游戏设置共享同一系统弹窗外壳，保留稳定尺寸，并在内容较多时于内部滚动。
+            常用功能留在同一个小屋面板里，内容较多时在面板内部滚动。
             {hasUnreadLetters ? <span className="game-menu-section__badge">新来信</span> : null}
           </p>
         </section>

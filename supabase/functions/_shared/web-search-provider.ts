@@ -10,6 +10,7 @@ export type WebSearchNormalizedResult = {
 
 export type WebSearchOptions = {
   count: number
+  apiKey?: string
   freshness?: 'day' | 'week' | 'month' | 'year'
   searchLang?: string
 }
@@ -55,7 +56,9 @@ const braveFreshness = (freshness?: WebSearchOptions['freshness']) => {
   return null
 }
 
-const requireSecret = (provider: WebSearchProvider) => {
+const requireSecret = (provider: WebSearchProvider, visibleApiKey?: string) => {
+  const direct = visibleApiKey?.trim() ?? ''
+  if (direct) return direct
   const name = PROVIDER_SECRETS[provider]
   const value = Deno.env.get(name)?.trim() ?? ''
   if (!value) throw new Error(`${name} 未配置`)
@@ -77,7 +80,7 @@ const searchBrave = async (
     method: 'GET',
     headers: {
       Accept: 'application/json',
-      'X-Subscription-Token': requireSecret('brave'),
+      'X-Subscription-Token': requireSecret('brave', options.apiKey),
     },
     redirect: 'error',
     signal: timeoutSignal(),
@@ -110,7 +113,7 @@ const searchTavily = async (
   const response = await fetch(PROVIDER_ENDPOINTS.tavily, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${requireSecret('tavily')}`,
+      Authorization: `Bearer ${requireSecret('tavily', options.apiKey)}`,
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },

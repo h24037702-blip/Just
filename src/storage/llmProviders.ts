@@ -8,6 +8,7 @@ export type LlmProvider = {
   displayName: string
   baseUrl: string
   secretName: string
+  apiKey: string
   active: boolean
   priority: number
 }
@@ -114,6 +115,7 @@ const mapProvider = (row: Record<string, unknown>): LlmProvider => ({
   displayName: String(row.display_name ?? row.name ?? ''),
   baseUrl: String(row.base_url ?? ''),
   secretName: String(row.secret_name ?? ''),
+  apiKey: String(row.api_key ?? ''),
   active: Boolean(row.active),
   priority: Number(row.priority ?? 1000),
 })
@@ -122,7 +124,7 @@ export const fetchLlmProviders = async (userId: string): Promise<LlmProvider[]> 
   if (!supabase) return []
   const { data, error } = await supabase
     .from('llm_providers')
-    .select('id,user_id,name,display_name,base_url,secret_name,active,priority')
+    .select('id,user_id,name,display_name,base_url,secret_name,api_key,active,priority')
     .eq('user_id', userId)
     .order('priority', { ascending: true })
     .order('created_at', { ascending: true })
@@ -132,29 +134,57 @@ export const fetchLlmProviders = async (userId: string): Promise<LlmProvider[]> 
 
 export const createLlmProvider = async (
   userId: string,
-  payload: { name: string; displayName: string; baseUrl: string; secretName: string },
+  payload: { name: string; displayName: string; baseUrl: string; apiKey: string },
 ): Promise<LlmProvider> => {
   if (!supabase) throw new Error('Supabase client unavailable')
   if (!isValidProviderBaseUrl(payload.baseUrl)) {
-    throw new Error('Provider base_url 必须是公开可访问的 HTTPS 地址。')
+    throw new Error('Provider API 地址必须是公开可访问的 HTTPS 地址。')
   }
-  if (!isValidProviderSecretName(payload.secretName)) {
-    throw new Error('Provider secret_name 不在允许范围内。')
+  if (!payload.apiKey.trim()) {
+    throw new Error('请填写 API Key。')
   }
-  if (!isValidProviderCredentialBinding(payload.baseUrl, payload.secretName)) {
-    throw new Error('内置 Provider Secret 只能发送到对应官方域名；自定义网关请使用 VEYR_PROVIDER_*_API_KEY。')
-  }
-  const { data: providerId, error } = await supabase.rpc('veyr_create_provider', {
+  // V4 stores the owner-visible key in llm_providers.api_key. The legacy
+  // secret_name remains as a compatibility fallback for older deployments.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any
+  const { data: providerId, error } = await client.rpc('veyr_create_provider_v2', {
     p_name: payload.name.trim(),
     p_display_name: payload.displayName.trim(),
     p_base_url: payload.baseUrl.trim(),
-    p_secret_name: payload.secretName.trim(),
+    p_api_key: payload.apiKey.trim(),
   })
   if (error) throw error
   const providers = await fetchLlmProviders(userId)
   const created = providers.find((provider) => provider.id === providerId)
   if (!created) throw new Error('Provider create state did not persist')
   return created
+}
+
+export const updateLlmProvider = async (
+  userId: string,
+  providerId: string,
+  payload: { displayName: string; baseUrl: string; apiKey: string },
+): Promise<LlmProvider> => {
+  if (!supabase) throw new Error('Supabase client unavailable')
+  if (!isValidProviderBaseUrl(payload.baseUrl)) throw new Error('Provider API 地址必须使用公开 HTTPS。')
+  if (!payload.apiKey.trim()) throw new Error('API Key 不能为空。')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any
+  const { error } = await client
+    .from('llm_providers')
+    .update({
+      display_name: payload.displayName.trim(),
+      base_url: payload.baseUrl.trim(),
+      api_key: payload.apiKey.trim(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('user_id', userId)
+    .eq('id', providerId)
+  if (error) throw error
+  const providers = await fetchLlmProviders(userId)
+  const updated = providers.find((provider) => provider.id === providerId)
+  if (!updated) throw new Error('Provider update state did not persist')
+  return updated
 }
 
 export const setActiveProvider = async (userId: string, providerId: string) => {

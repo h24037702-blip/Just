@@ -6,12 +6,14 @@ export type WebSearchSettings = {
   enabled: boolean
   provider: WebSearchProvider
   maxResults: number
+  apiKey: string
 }
 
 const DEFAULT_SETTINGS: WebSearchSettings = {
   enabled: false,
   provider: 'brave',
   maxResults: 5,
+  apiKey: '',
 }
 
 // The release schema is ahead of the generated Database type snapshot; keep this compatibility cast isolated here.
@@ -22,7 +24,7 @@ export const fetchWebSearchSettings = async (userId: string): Promise<WebSearchS
   if (!supabase) return DEFAULT_SETTINGS
   const { data, error } = await db()
     .from('veyr_web_search_settings')
-    .select('enabled,provider,max_results')
+    .select('enabled,provider,max_results,api_key')
     .eq('user_id', userId)
     .maybeSingle()
   if (error) throw error
@@ -31,6 +33,7 @@ export const fetchWebSearchSettings = async (userId: string): Promise<WebSearchS
     enabled: data.enabled === true,
     provider: data.provider === 'tavily' ? 'tavily' : 'brave',
     maxResults: Math.min(Math.max(Number(data.max_results ?? 5), 1), 10),
+    apiKey: typeof data.api_key === 'string' ? data.api_key : '',
   }
 }
 
@@ -45,18 +48,20 @@ export const saveWebSearchSettings = async (
     enabled: settings.enabled,
     provider: settings.provider,
     max_results: maxResults,
+    api_key: settings.apiKey.trim(),
     updated_at: new Date().toISOString(),
   }
   const { data, error } = await db()
     .from('veyr_web_search_settings')
     .upsert(payload, { onConflict: 'user_id' })
-    .select('enabled,provider,max_results')
+    .select('enabled,provider,max_results,api_key')
     .single()
   if (error) throw error
   return {
     enabled: data.enabled === true,
     provider: data.provider === 'tavily' ? 'tavily' : 'brave',
     maxResults: Math.min(Math.max(Number(data.max_results ?? maxResults), 1), 10),
+    apiKey: typeof data.api_key === 'string' ? data.api_key : settings.apiKey.trim(),
   }
 }
 

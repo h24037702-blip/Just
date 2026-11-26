@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   fetchWebSearchSettings,
   saveWebSearchSettings,
-  webSearchSecretName,
   type WebSearchProvider,
 } from '../storage/webSearchSettings'
 import { invalidateMcpToolsCache } from '../lib/mcpTools'
@@ -15,6 +14,8 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
   const [enabled, setEnabled] = useState(false)
   const [provider, setProvider] = useState<WebSearchProvider>('brave')
   const [maxResults, setMaxResults] = useState(5)
+  const [apiKey, setApiKey] = useState('')
+  const [showApiKey, setShowApiKey] = useState(false)
   const [status, setStatus] = useState<'idle' | 'loading' | 'saving' | 'saved' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
 
@@ -29,6 +30,7 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
         setEnabled(settings.enabled)
         setProvider(settings.provider)
         setMaxResults(settings.maxResults)
+        setApiKey(settings.apiKey)
         setStatus('idle')
       })
       .catch((cause) => {
@@ -39,17 +41,17 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
     return () => { active = false }
   }, [userId])
 
-  const secretName = useMemo(() => webSearchSecretName(provider), [provider])
 
   const handleSave = async () => {
     if (!userId) return
     setStatus('saving')
     setError(null)
     try {
-      const saved = await saveWebSearchSettings(userId, { enabled, provider, maxResults })
+      const saved = await saveWebSearchSettings(userId, { enabled, provider, maxResults, apiKey })
       setEnabled(saved.enabled)
       setProvider(saved.provider)
       setMaxResults(saved.maxResults)
+      setApiKey(saved.apiKey)
       invalidateMcpToolsCache()
       setStatus('saved')
     } catch (cause) {
@@ -62,7 +64,7 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
     <div className="web-search-settings-panel">
       <div className="section-title nested-prompt-title">
         <h2 className="ui-title">Web Search</h2>
-        <p>搜索是独立只读工具，不参与 LLM Provider active 选择。密钥只存在 Edge Secrets，关闭后普通聊天不会加载搜索工具。</p>
+        <p>搜索是独立只读工具。Key 直接在这里查看和修改；关闭后普通聊天不会加载搜索工具。</p>
       </div>
 
       <div className="field-group">
@@ -78,7 +80,24 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
           <option value="brave">Brave Search</option>
           <option value="tavily">Tavily</option>
         </select>
-        <p className="field-hint">Edge Secret：<code>{secretName}</code>。Endpoint 固定为官方地址，前端不能填写任意 URL 或 Secret 名。</p>
+        <p className="field-hint">Endpoint 使用对应服务的官方地址。</p>
+      </div>
+
+      <div className="field-group">
+        <label htmlFor="web-search-api-key">API Key</label>
+        <div className="provider-key-row">
+          <input
+            id="web-search-api-key"
+            type={showApiKey ? 'text' : 'password'}
+            value={apiKey}
+            onChange={(event) => { setApiKey(event.target.value); setStatus('idle') }}
+            placeholder="粘贴搜索服务 API Key"
+            autoComplete="off"
+          />
+          <button type="button" className="ghost small" onClick={() => setShowApiKey((value) => !value)}>
+            {showApiKey ? '隐藏' : '显示'}
+          </button>
+        </div>
       </div>
 
       <div className="field-group">

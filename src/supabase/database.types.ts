@@ -2276,6 +2276,7 @@ export type Database = {
       llm_providers: {
         Row: {
           active: boolean
+          api_key: string
           base_url: string
           created_at: string
           display_name: string
@@ -2288,6 +2289,7 @@ export type Database = {
         }
         Insert: {
           active?: boolean
+          api_key?: string
           base_url: string
           created_at?: string
           display_name: string
@@ -2300,6 +2302,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          api_key?: string
           base_url?: string
           created_at?: string
           display_name?: string

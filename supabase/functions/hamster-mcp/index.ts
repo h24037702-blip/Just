@@ -2,7 +2,7 @@ import { readDeviceSnapshot, type Client } from '../_shared/device-sync.ts'
 import { z } from 'npm:zod@^4.1.13'
 import { clampLimit, errorResult, jsonResult, serveMcp, supabase, USER_ID } from '../_shared/mcp_common.ts'
 import { callImageProvider } from '../_shared/image-provider.ts'
-import { assertProviderCredentialBinding, resolveProviderApiKey } from '../_shared/provider-security.ts'
+import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
 import {
   MAX_TRAVEL_COMMENT_LENGTH,
   MAX_TRAVEL_STOPS_PER_WRITE,
@@ -278,22 +278,25 @@ const resolveImageRuntime = async () => {
 
   const { data: provider, error: providerError } = await supabase
     .from('llm_providers')
-    .select('id,name,display_name,base_url,secret_name')
+    .select('id,name,display_name,base_url,secret_name,api_key')
     .eq('user_id', USER_ID)
     .eq('id', settings.provider_id)
     .maybeSingle()
   if (providerError) throw providerError
   if (!provider) throw new Error('找不到已配置的生图 Provider。')
   const secretName = String(provider.secret_name ?? '').trim()
-  const apiKey = resolveProviderApiKey(secretName)
-  if (!apiKey) throw new Error(`生图 Provider 缺少 Secret：${secretName || '(未设置)'}`)
+  const visibleApiKey = String(provider.api_key ?? '').trim()
+  const apiKey = visibleApiKey || resolveProviderApiKey(secretName)
+  if (!apiKey) throw new Error('生图 Provider 没有可用的 API Key。')
   const rawBaseUrl = String(provider.base_url ?? '')
   return {
     settings,
     provider,
     apiKey,
     modelId: String(settings.model_id).trim(),
-    baseUrl: assertProviderCredentialBinding(rawBaseUrl, secretName),
+    baseUrl: visibleApiKey
+      ? assertSafeProviderBaseUrl(rawBaseUrl)
+      : assertProviderCredentialBinding(rawBaseUrl, secretName),
   }
 }
 
