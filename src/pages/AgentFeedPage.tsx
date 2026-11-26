@@ -62,7 +62,6 @@ const getVisibleFeedSource = (value: string | null | undefined) => {
   const label = value?.trim() ?? ''
 
   if (!label) return 'Veyr'
-
   if (/^(voss|syzygy)$/i.test(label)) return '橡父'
   if (label === '串串' || /^chuanchuan$/i.test(label)) return '咪咪'
   if (/^veyr$/i.test(label)) return 'Veyr'

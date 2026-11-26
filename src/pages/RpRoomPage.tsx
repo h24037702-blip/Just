@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ReasoningPanel from '../components/ReasoningPanel'
+import FileArtifactDialog from '../components/FileArtifactDialog'
 import { useEnabledModels } from '../hooks/useEnabledModels'
 import { stripSpeakerPrefix } from '../utils/rpMessage'
 import { isGpt5Auto } from '../utils/modelResolver'
@@ -55,7 +56,7 @@ const RP_ROOM_CONTEXT_TOKEN_LIMIT_DEFAULT = 32000
 const RP_ROOM_CONTEXT_TOKEN_LIMIT_MIN = 8000
 const RP_ROOM_CONTEXT_TOKEN_LIMIT_MAX = 128000
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
-const MESSAGE_ACTIONS_MENU_HEIGHT = 132
+const MESSAGE_ACTIONS_MENU_HEIGHT = 184
 const POPOVER_GAP = 6
 const VIEWPORT_MARGIN = 8
 
@@ -109,6 +110,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
   const [pendingDelete, setPendingDelete] = useState<RpMessage | null>(null)
   const [deletingMessageId, setDeletingMessageId] = useState<string | null>(null)
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
+  const [fileArtifact, setFileArtifact] = useState<{ name: string; content: string } | null>(null)
   const [actionsMenuPosition, setActionsMenuPosition] = useState<{ top: number; left: number } | null>(null)
   const [playerDisplayNameInput, setPlayerDisplayNameInput] = useState('玩家')
   const [playerAvatarUrlInput, setPlayerAvatarUrlInput] = useState('')
@@ -143,6 +145,19 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
   const actionsMenuRef = useRef<HTMLDivElement | null>(null)
   const actionTriggerRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const messagesRef = useRef<RpMessage[]>([])
+
+  useEffect(() => {
+    if (!sessionId) return
+    const saved = localStorage.getItem(`veyr.rp.draft.${sessionId}`)
+    if (saved) setDraft((current) => current.trim() ? current : saved)
+  }, [sessionId])
+
+  useEffect(() => {
+    if (!sessionId) return
+    const key = `veyr.rp.draft.${sessionId}`
+    if (draft.trim()) localStorage.setItem(key, draft)
+    else localStorage.removeItem(key)
+  }, [draft, sessionId])
 
   useEffect(() => {
     messagesRef.current = messages
@@ -1798,6 +1813,16 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
                     <button
                       type="button"
                       role="menuitem"
+                      onClick={() => {
+                        setFileArtifact({ name: `${room.title || 'RP'}-${message.role}`, content: stripSpeakerPrefix(message.content).trim() })
+                        setOpenActionsId(null)
+                      }}
+                    >
+                      保存为文件
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
                       className="danger"
                       onClick={() => {
                         setPendingDelete(message)
@@ -1813,6 +1838,8 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
             document.body,
           )
         : null}
+
+      <FileArtifactDialog open={fileArtifact !== null} initialName={fileArtifact?.name ?? 'RP-片段'} initialContent={fileArtifact?.content ?? ''} title="保存 RP 片段为文件" onClose={() => setFileArtifact(null)} />
 
       <ConfirmDialog
         open={pendingDelete !== null}

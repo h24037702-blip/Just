@@ -35,7 +35,7 @@ test('new UI/storage routes use Veyr names with explicit legacy compatibility al
   assert.match(home, /veyr\.home\.settings\.v2/u)
   assert.match(home, /veyr\.home\.assets\.fallback\.v1/u)
   assert.match(home, /LEGACY_HOME_SETTINGS_STORAGE_KEYS/u)
-  assert.match(home, /iconOrder: \['search', 'prompts', 'memo', 'wiki', 'novels', 'council', 'console', 'export'\]/u)
+  assert.match(home, /iconOrder: \['search', 'memo', 'timeline', 'todo', 'wiki', 'novels', 'council', 'console'\]/u)
   assert.match(homePage, /id: "console"[\s\S]*?route: "\/console"/u)
   assert.match(homePage, /id: "wallet"[\s\S]*?route: "\/wallet"/u)
   assert.doesNotMatch(homePage, /id: "hamster-wallet"/u)

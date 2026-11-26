@@ -54,3 +54,30 @@ test('Veyr skin is loaded after App and uses the approved low-saturation palette
   assert.match(skin, /--veyr-blue:\s*#75878d/)
   assert.match(skin, /--veyr-green:\s*#78867a/)
 })
+
+
+test('chat and RP can turn useful output into reusable files and batch-link chat into RP', () => {
+  const chat = read('src/pages/ChatPage.tsx')
+  const rp = read('src/pages/RpRoomPage.tsx')
+  const improvement = read('src/pages/ImprovementRoomPage.tsx')
+  const artifact = read('src/components/FileArtifactDialog.tsx')
+  assert.match(chat, /整理到 RP/)
+  assert.match(chat, /rpCollectIds/)
+  assert.match(chat, /保存为文件/)
+  assert.match(chat, /当前会话存成文件/)
+  assert.match(rp, /保存为文件/)
+  assert.match(improvement, /文件工作台/)
+  assert.match(improvement, /让 Veyr 起草这个文件/)
+  assert.match(artifact, /保存到资料库/)
+  assert.match(artifact, /下载文件/)
+})
+
+
+test('long mobile drafts survive reload independently in Chat and RP', () => {
+  const chat = read('src/pages/ChatPage.tsx')
+  const rp = read('src/pages/RpRoomPage.tsx')
+  assert.match(chat, /veyr\.chat\.draft\.\$\{session\.id\}/)
+  assert.match(chat, /localStorage\.setItem\(key, draft\)/)
+  assert.match(rp, /veyr\.rp\.draft\.\$\{sessionId\}/)
+  assert.match(rp, /localStorage\.setItem\(key, draft\)/)
+})
