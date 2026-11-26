@@ -56,7 +56,7 @@
   position: absolute;
   top: 14px;
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   background: #fff;
   color: #7d5d70;
   padding: 7px 12px;
@@ -191,7 +191,7 @@
 .memo-active-badge {
   padding: 3px 8px;
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   background: #fff3f9;
   color: #9a4b72;
   font-weight: 600;
@@ -359,7 +359,7 @@
 .memo-save-btn,
 .memo-editor__actions .ghost {
   border-radius: 10px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   padding: 7px 12px;
 }
 

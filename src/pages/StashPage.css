@@ -74,7 +74,7 @@
   position: absolute;
   top: 14px;
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   background: #fff;
   color: #7d5d70;
   padding: 7px 12px;
@@ -531,7 +531,7 @@ a.stash-item__title:hover {
 
 .stash-item__content blockquote {
   padding: 4px 10px;
-  border-left: 3px solid #ffd6e7;
+  border-left: 3px solid #75878d;
   color: #7c5a70;
   background: #fff8fb;
   border-radius: 0 10px 10px 0;
@@ -868,7 +868,7 @@ a.stash-item__title:hover {
 
 .stash-editor__actions button {
   border-radius: 10px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   padding: 7px 12px;
   cursor: pointer;
 }

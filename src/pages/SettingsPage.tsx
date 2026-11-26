@@ -595,10 +595,7 @@ const SettingsPage = ({
 
   const visibleCatalog = useMemo(() => {
     const term = searchTerm.trim()
-    if (!term) {
-      return []
-    }
-    return filteredCatalog.slice(0, 20)
+    return filteredCatalog.slice(0, term ? 30 : 24)
   }, [filteredCatalog, searchTerm])
 
   const buildNextSettings = useCallback((overrides: Partial<UserSettings> = {}) => {
@@ -795,13 +792,14 @@ const SettingsPage = ({
     if (!user) {
       return
     }
-    const name = newProviderName.trim()
     const displayName = newProviderDisplayName.trim()
     const baseUrl = newProviderBaseUrl.trim()
-    const secretName = newProviderSecretName.trim()
-    if (!name || !displayName || !baseUrl || !secretName) {
+    const derivedName = displayName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'provider'
+    const name = newProviderName.trim() || derivedName
+    const secretName = newProviderSecretName.trim() || `VEYR_PROVIDER_${derivedName.toUpperCase()}_API_KEY`
+    if (!displayName || !baseUrl) {
       setProviderStatus('error')
-      setProviderError('请完整填写 provider 信息。')
+      setProviderError('请填写服务名称和 API 地址。')
       return
     }
     if (!isValidProviderBaseUrl(baseUrl)) {
@@ -2036,8 +2034,8 @@ const SettingsPage = ({
         {modelSectionExpanded ? (
           <div className="accordion-content">
             <div className="section-title nested-prompt-title">
-              <h2 className="ui-title">API Provider</h2>
-              <p>管理 Provider。API Key 请在 Supabase Dashboard → Edge Functions → Secrets 中配置。</p>
+              <h2 className="ui-title">模型服务</h2>
+              <p>一个服务可以对应很多模型。连接后 Veyr 会自动读取模型列表，再由你勾选要启用的模型。</p>
             </div>
             <div className="catalog-dropdown">
               {providers.length === 0 ? <div className="catalog-empty">暂无 Provider 记录。</div> : null}
@@ -2047,12 +2045,12 @@ const SettingsPage = ({
                     <div className="catalog-meta">
                       <strong>{provider.displayName}</strong>
                       <span className="model-id">{provider.baseUrl}</span>
-                      <span className="model-id">Secret: {provider.secretName}</span>
+                      <span className="model-id">密钥状态：由后端 Secret 安全保存</span>
                       <span className="context-length">{provider.active ? 'active' : 'inactive'}</span>
                     </div>
                     <div className="catalog-actions">
                       <button type="button" className="ghost" onClick={() => void handleToggleProviderActive(provider.id)}>
-                        设为 active
+                        设为当前服务
                       </button>
                       <button type="button" className="ghost danger" onClick={() => void handleDeleteProvider(provider.id)}>
                         删除
@@ -2062,20 +2060,23 @@ const SettingsPage = ({
                 ))}
               </ul>
             </div>
-            <div className="field-group">
-              <label>新增 Provider（name / display_name / base_url / secret_name）</label>
-              <input value={newProviderName} onChange={(event) => setNewProviderName(event.target.value)} placeholder="name (如 aihubmix)" />
-              <input value={newProviderDisplayName} onChange={(event) => setNewProviderDisplayName(event.target.value)} placeholder="display_name" />
-              <input value={newProviderBaseUrl} onChange={(event) => setNewProviderBaseUrl(event.target.value)} placeholder="base_url（推荐填到 /v1；也支持完整 /responses 或 /chat/completions）" />
-              <input value={newProviderSecretName} onChange={(event) => setNewProviderSecretName(event.target.value)} placeholder="secret_name (如 AIHUBMIX_API_KEY)" />
+            <div className="field-group provider-simple-form">
+              <label>添加模型服务</label>
+              <input value={newProviderDisplayName} onChange={(event) => setNewProviderDisplayName(event.target.value)} placeholder="服务名称，例如 OpenRouter / AIHubMix" />
+              <input value={newProviderBaseUrl} onChange={(event) => setNewProviderBaseUrl(event.target.value)} placeholder="API 地址，例如 https://openrouter.ai/api/v1" />
+              <details className="provider-advanced">
+                <summary>高级设置（通常可以留空）</summary>
+                <input value={newProviderName} onChange={(event) => setNewProviderName(event.target.value)} placeholder="内部标识：留空会按服务名称自动生成" />
+                <input value={newProviderSecretName} onChange={(event) => setNewProviderSecretName(event.target.value)} placeholder="后端 Secret 名：留空会自动生成" />
+              </details>
               <p className="settings-helper-text">
-                Base URL 可填普通 /v1，也可直接填完整 /responses 或 /chat/completions；渠道名含 codex / responses 时会优先尝试 Responses API。新建后请在 Supabase Dashboard → Edge Functions → Secrets 中添加同名 secret：{newProviderSecretName || '{secret_name}'}。自定义名称请使用 VEYR_PROVIDER_*_API_KEY；这样 Edge Function 不会误读取其他系统密钥。
+                连接后会自动请求这个服务的模型目录。只有服务没有模型列表接口时，才需要手动填写模型 ID。API Key 仍保存在 Supabase Edge Secrets 中，前端不保存明文。
               </p>
               <div className="system-prompt-actions">
                 <button type="button" className="primary" onClick={() => void handleCreateProvider()} disabled={providerStatus === 'saving'}>
-                  {providerStatus === 'saving' ? '处理中…' : '新建 Provider'}
+                  {providerStatus === 'saving' ? '连接中…' : '添加并读取模型'}
                 </button>
-                {providerStatus === 'saved' ? <span className="system-prompt-status">已更新</span> : null}
+                {providerStatus === 'saved' ? <span className="system-prompt-status">已添加，模型目录会自动读取</span> : null}
                 {providerStatus === 'error' && providerError ? <span className="field-error">{providerError}</span> : null}
               </div>
             </div>
@@ -2130,8 +2131,8 @@ const SettingsPage = ({
             )}
 
             <div className="section-title nested-prompt-title">
-              <h2 className="ui-title">{activeProvider ? `${activeProvider.displayName} 模型库` : '模型库'}</h2>
-              <p>搜索并启用你想使用的模型。</p>
+              <h2 className="ui-title">{activeProvider ? `${activeProvider.displayName} · 模型` : '模型目录'}</h2>
+              <p>{activeProvider ? `已自动读取 ${catalog.length} 个模型；搜索或直接从下面选择。` : '先添加并选择一个模型服务。'}</p>
             </div>
             <input
               className="search-input"
@@ -2146,11 +2147,10 @@ const SettingsPage = ({
             {catalogStatus === 'error' ? (
               <div className="catalog-status error">{catalogError}</div>
             ) : null}
-            {searchTerm.trim().length === 0 ? (
-              <div className="catalog-hint">继续输入以缩小范围。</div>
+            {searchTerm.trim().length === 0 && catalog.length > 24 ? (
+              <div className="catalog-hint">先显示前 24 个模型；输入名称或 ID 可以快速筛选。</div>
             ) : null}
-            {searchTerm.trim().length > 0 ? (
-              <div className="catalog-dropdown">
+            <div className="catalog-dropdown">
                 {visibleCatalog.length === 0 && catalogStatus !== 'loading' ? (
                   <div className="catalog-empty">未找到匹配模型。</div>
                 ) : null}
@@ -2186,7 +2186,6 @@ const SettingsPage = ({
                   <div className="catalog-hint">结果较多，请继续输入以缩小范围。</div>
                 ) : null}
               </div>
-            ) : null}
 
             <div className="system-prompt-actions">
               <button
@@ -2357,7 +2356,7 @@ const SettingsPage = ({
           <span className="section-title">
             <span className="section-icon" aria-hidden="true">🔮</span>
             <h2 className="ui-title">思考链</h2>
-            <p>分别控制日常聊天与跑跑滚轮是否请求思考链。</p>
+            <p>分别控制日常聊天与 RP是否请求思考链。</p>
           </span>
           <span className="collapse-indicator" aria-hidden="true">›</span>
         </button>
@@ -2376,7 +2375,7 @@ const SettingsPage = ({
               </label>
             </div>
             <div className="field-group">
-              <label htmlFor="rpReasoningEnabled">跑跑滚轮思考链</label>
+              <label htmlFor="rpReasoningEnabled">RP 思考链</label>
               <label className="toggle-control">
                 <input
                   id="rpReasoningEnabled"
@@ -2400,7 +2399,7 @@ const SettingsPage = ({
               </label>
             </div>
             <div className="field-group">
-              <label htmlFor="rpHighThinkingEnabled">跑跑滚轮区/RP：高触发 Thinking（仅 GPT-5.1/5.2）</label>
+              <label htmlFor="rpHighThinkingEnabled">RP：高触发 Thinking（仅 GPT-5.1/5.2）</label>
               <label className="toggle-control">
                 <input
                   id="rpHighThinkingEnabled"
@@ -2426,7 +2425,7 @@ const SettingsPage = ({
           <span className="section-title">
             <span className="section-icon" aria-hidden="true">🗂️</span>
             <h2 className="ui-title">记忆相关</h2>
-            <p>配置记忆抽取模型；自动提取与归并可在囤囤库中设置。</p>
+            <p>配置记忆抽取模型；自动提取与归并可在记忆库中设置。</p>
           </span>
           <span className="collapse-indicator" aria-hidden="true">›</span>
         </button>
@@ -2608,8 +2607,8 @@ const SettingsPage = ({
         >
           <span className="section-title">
             <span className="section-icon" aria-hidden="true">🍪</span>
-            <h2 className="ui-title">Snack Feed</h2>
-            <p>仅用于零食罐罐区；基础系统提示词保持不变。</p>
+            <h2 className="ui-title">留言板</h2>
+            <p>仅用于留言板；基础系统提示词保持不变。</p>
           </span>
           <span className="collapse-indicator" aria-hidden="true">›</span>
         </button>

@@ -69,7 +69,7 @@
   position: absolute;
   top: 14px;
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   background: #fff;
   color: #7d5d70;
   padding: 7px 12px;
@@ -199,7 +199,7 @@
 
 .diary-calendar__top .ghost {
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   background: rgba(255, 255, 255, 0.95);
   color: #7d5d70;
   padding: 5px 12px;
@@ -442,7 +442,7 @@
   font-weight: 700;
   color: #76556c;
   padding: 2px 0 2px 4px;
-  border-left: 3px solid #ffd6e7;
+  border-left: 3px solid #75878d;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -594,7 +594,7 @@
 
 .diary-card__content blockquote {
   padding: 4px 10px;
-  border-left: 3px solid #ffd6e7;
+  border-left: 3px solid #75878d;
   color: #7c5a70;
   background: #fff8fb;
   border-radius: 0 10px 10px 0;

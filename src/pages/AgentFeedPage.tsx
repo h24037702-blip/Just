@@ -57,6 +57,21 @@ const getMonthRange = (anchor: Date) => {
   }
 }
 
+
+const getVisibleFeedSource = (value: string | null | undefined) => {
+  const label = value?.trim() ?? ''
+
+  if (!label) return 'Veyr'
+
+  if (/^(voss|syzygy)$/i.test(label)) return '橡父'
+  if (label === '串串' || /^chuanchuan$/i.test(label)) return '咪咪'
+  if (/^veyr$/i.test(label)) return 'Veyr'
+  if (/^system$/i.test(label)) return '系统'
+  if (/^manual$/i.test(label)) return '手动'
+
+  return label
+}
+
 const AgentFeedPage = ({ user }: AgentFeedPageProps) => {
   const navigate = useNavigate()
   const today = useMemo(() => getTodayKey(), [])
@@ -90,7 +105,7 @@ const AgentFeedPage = ({ user }: AgentFeedPageProps) => {
       setItems(data.filter((item) => !isPageLevelFeedType(item.type)))
     } catch (loadError) {
       console.warn('加载 Syzygy Feed 失败', loadError)
-      setError('暂时读不到 Syzygy Feed，请检查登录状态后重试。')
+      setError('暂时读不到动态，请稍后重试。')
     } finally {
       setLoading(false)
     }
@@ -226,15 +241,15 @@ const AgentFeedPage = ({ user }: AgentFeedPageProps) => {
           ← 返回首页
         </button>
         <div className="feed-page__title-wrap">
-          <p className="feed-page__kicker">SYZYGY FEED</p>
-          <h1 className="ui-title">Syzygy Feed</h1>
+          <p className="feed-page__kicker">VEYR FEED</p>
+          <h1 className="ui-title">Veyr 动态</h1>
         </div>
         <button type="button" className="feed-page__today" onClick={goToToday}>
           今天
         </button>
       </header>
 
-      <section className="feed-hero" aria-label="Syzygy Feed 概览">
+      <section className="feed-hero" aria-label="Veyr 动态概览">
         <div className="feed-hero__glow" aria-hidden="true" />
         <p className="feed-hero__subtitle">晨间分享、状态卡、小纸条和周回顾都会放在这里。</p>
         <div className="feed-hero__stats">
@@ -411,7 +426,7 @@ const AgentFeedPage = ({ user }: AgentFeedPageProps) => {
                           </div>
                           <div className="feed-card__footer">
                             <span className="feed-card__source">
-                              {item.created_by ?? item.source ?? 'Syzygy'}
+                              {getVisibleFeedSource(item.created_by ?? item.source)}
                             </span>
                             <div className="feed-card__actions">
                               {status === 'unread' && !expired ? (

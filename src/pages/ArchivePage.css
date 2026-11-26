@@ -1,6 +1,6 @@
 .archive-page {
   /* default (chuanchuan / pink) theme tokens */
-  --arc-accent: #ffd6e7;
+  --arc-accent: #75878d;
   --arc-accent-strong: #f5b3d2;
   --arc-soft: rgba(255, 214, 231, 0.85);
   --arc-soft-faint: rgba(255, 214, 231, 0.22);
@@ -546,7 +546,7 @@
 
 .archive-importance--low {
   color: #6b7280;
-  background: #f3f4f6;
+  background: #1f211f;
   border-color: #e5e7eb;
 }
 

@@ -33,6 +33,7 @@ import "./HomePage.css";
 type HomePageProps = {
   user: User | null;
   onOpenChat: () => void;
+  onOpenCottage?: () => void;
   hasUnreadLetters?: boolean;
   mode?: "default" | "settings";
 };
@@ -63,9 +64,9 @@ const DEFAULT_PAGE3_ICON_ORDER = DEFAULT_PAGE_LAYOUTS.page3.iconOrder;
 const PAGE_IDS: HomeLayoutPageId[] = ["page1", "page2", "page3"];
 const CORE_WIDGET_ID = "widget-checkin";
 const MAX_WIDGETS = 6;
-const DEFAULT_ICON_TILE_BG_COLOR = "#ffffff";
+const DEFAULT_ICON_TILE_BG_COLOR = "#32362f";
 const DEFAULT_ICON_TILE_BG_OPACITY = 0.65;
-const DEFAULT_PAGE_OVERLAY_COLOR = "#ffffff";
+const DEFAULT_PAGE_OVERLAY_COLOR = "#242624";
 const DEFAULT_PAGE_OVERLAY_OPACITY = 0.2;
 const IMAGE_WIDGET_MAX_DIMENSION = 1800;
 const IMAGE_WIDGET_QUALITY = 0.84;
@@ -172,7 +173,7 @@ const computeStreak = (dates: string[], todayKey: string) => {
   return streak;
 };
 
-const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default" }: HomePageProps) => {
+const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, mode = "default" }: HomePageProps) => {
   const isSettingsPage = mode === "settings";
   const navigate = useNavigate();
   const [now, setNow] = useState(() => new Date());
@@ -231,14 +232,16 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
   const appIcons = useMemo<AppIcon[]>(
     () => [
       { id: "chat", defaultEmoji: "💬", label: "聊天", action: onOpenChat },
+      { id: "rp", defaultEmoji: "🎭", label: "RP", route: "/rp" },
+      { id: "draw", defaultEmoji: "✦", label: "绘图", route: "/draw" },
       { id: "library", defaultEmoji: "📚", label: "资料库", route: "/stash" },
       { id: "memory", defaultEmoji: "🧠", label: "记忆", route: "/memory-vault" },
-      { id: "images", defaultEmoji: "🖼️", label: "图像", route: "/images" },
-      { id: "rp", defaultEmoji: "🎭", label: "RP", route: "/rp" },
-      { id: "today", defaultEmoji: "☀️", label: "今天", route: "/checkin" },
+      { id: "images", defaultEmoji: "🖼️", label: "图库", route: "/images" },
+      { id: "cottage", defaultEmoji: "⌂", label: "小屋", action: onOpenCottage },
+      { id: "improve", defaultEmoji: "🛠️", label: "改进室", route: "/improve" },
       { id: "search", defaultEmoji: "🔎", label: "搜索", route: "/search" },
-      { id: "checkin", defaultEmoji: "✅", label: "打卡", route: "/checkin" },
-      { id: "snacks", defaultEmoji: "🍪", label: "零食罐罐", route: "/snacks" },
+      { id: "prompts", defaultEmoji: "✎", label: "提示词库", route: "/prompts" },
+      { id: "snacks", defaultEmoji: "✉️", label: "留言板", route: "/snacks" },
       { id: "syzygy", defaultEmoji: "📘", label: "观察日志", route: "/syzygy" },
       { id: "settings", defaultEmoji: "⚙️", label: "设置", route: "/settings" },
       { id: "export", defaultEmoji: "📦", label: "导出", route: "/export" },
@@ -247,7 +250,6 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
       { id: "memo", defaultEmoji: "📝", label: "备忘录", route: "/memo" },
       { id: "timeline", defaultEmoji: "🗓️", label: "时间轴", route: "/timeline" },
       { id: "todo", defaultEmoji: "🌷", label: "To do", route: "/todo" },
-      { id: "knowledge", defaultEmoji: "🪺", label: "学习库", route: "/knowledge" },
       { id: "wiki", defaultEmoji: "📚", label: "Wiki", route: "/wiki" },
       { id: "novels", defaultEmoji: "📖", label: "小说", route: "/novels" },
       { id: "council", defaultEmoji: "🏛️", label: "议事厅", route: "/council" },
@@ -258,7 +260,7 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
       { id: "archive", defaultEmoji: "🗂️", label: "系统档案", route: "/archive" },
       { id: "events", defaultEmoji: "🧵", label: "事件集", route: "/events" },
       { id: "diary", defaultEmoji: "📔", label: "日记本", route: "/diary" },
-      { id: "stash", defaultEmoji: "🌰", label: "资料收藏", route: "/stash" },
+      { id: "stash", defaultEmoji: "📥", label: "资料收藏", route: "/stash" },
       { id: "travel", defaultEmoji: "🧭", label: "游记", route: "/travel" },
       {
         id: "voss-advice",
@@ -268,7 +270,7 @@ const HomePage = ({ user, onOpenChat, hasUnreadLetters = false, mode = "default"
         route: "/voss-advice",
       },
     ],
-    [onOpenChat],
+    [onOpenChat, onOpenCottage],
   );
 
   const iconMap = useMemo(

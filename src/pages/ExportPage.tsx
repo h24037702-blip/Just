@@ -228,7 +228,7 @@ const renderMarkdown = (
   }
 
   if (modules.snacks) {
-    lines.push('## 零食罐罐')
+    lines.push('## 留言板')
     const repliesByPost = new Map<string, SnackReplyRow[]>()
     data.snackReplies.forEach((reply) => {
       const list = repliesByPost.get(reply.post_id) ?? []
@@ -248,7 +248,7 @@ const renderMarkdown = (
       lines.push('')
     })
     if (data.snackPosts.length === 0) {
-      lines.push('暂无零食记录', '')
+      lines.push('暂无留言记录', '')
     }
   }
 
@@ -278,7 +278,7 @@ const renderMarkdown = (
   }
 
   if (modules.memory) {
-    lines.push('## 囤囤库')
+    lines.push('## 记忆库')
     const confirmed = data.memoryEntries.filter((entry) => entry.status === 'confirmed')
     const pending = data.memoryEntries.filter((entry) => entry.status === 'pending')
     lines.push('### Confirmed')
@@ -737,7 +737,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
           </label>
           <label>
             <input type="checkbox" checked={modules.snacks} onChange={() => toggleModule('snacks')} />
-            零食罐罐（snack_posts + snack_replies）
+            留言板（snack_posts + snack_replies）
           </label>
           <label>
             <input type="checkbox" checked={modules.syzygy} onChange={() => toggleModule('syzygy')} />
@@ -745,7 +745,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
           </label>
           <label>
             <input type="checkbox" checked={modules.memory} onChange={() => toggleModule('memory')} />
-            囤囤库（memory_entries）
+            记忆库（memory_entries）
           </label>
           <label>
             <input type="checkbox" checked={modules.checkins} onChange={() => toggleModule('checkins')} />

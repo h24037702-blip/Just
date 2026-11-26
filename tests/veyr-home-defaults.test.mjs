@@ -4,10 +4,11 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('Veyr home defaults prioritize the two agreed high-frequency pages and retire old entries from defaults', () => {
+test('Veyr home defaults prioritize the current high-frequency workspaces and retire old entries from defaults', () => {
   const storage = read('src/storage/homeLayout.ts')
-  assert.match(storage, /iconOrder: \['chat', 'library', 'memory', 'images', 'rp', 'today', 'settings', 'export'\]/u)
-  assert.match(storage, /iconOrder: \['search', 'memo', 'timeline', 'todo', 'wiki', 'novels', 'council', 'console'\]/u)
+  assert.match(storage, /iconOrder: \['chat', 'rp', 'draw', 'library', 'memory', 'cottage', 'improve', 'settings'\]/u)
+  assert.match(storage, /iconOrder: \['search', 'prompts', 'memo', 'wiki', 'novels', 'council', 'console', 'export'\]/u)
+  assert.match(storage, /iconOrder: \['archive', 'events', 'diary', 'travel', 'voss-advice'\]/u)
   const currentDefaults = storage.slice(storage.indexOf('export const createDefaultHomePageLayouts'), storage.indexOf('const DEFAULT_PAGE_LAYOUTS'))
   for (const retired of ['forum', 'letters', 'lounge', 'hamster-wallet', 'syzygy-feed', 'snacks', 'knowledge']) {
     assert.doesNotMatch(currentDefaults, new RegExp(`['\"]${retired}['\"]`), `${retired} should not be a new default home icon`)
@@ -23,14 +24,18 @@ test('legacy homepage migration only replaces iconOrder and preserves widgets/ic
   assert.doesNotMatch(storage.slice(storage.indexOf('const migrateLegacyPageOrders'), storage.indexOf('let schemaUpgradeLogged')), /widgets:\s*\[\]/u)
 })
 
-test('new Search and Image routes are real pages, while retired routes remain available', () => {
+test('new Search/Image/Draw/Prompt routes are real pages, while the retired Learning Library redirects to Library', () => {
   const app = read('src/App.tsx')
   const home = read('src/pages/HomePage.tsx')
   assert.match(app, /path="\/search"/u)
   assert.match(app, /path="\/images"/u)
+  assert.match(app, /path="\/draw"/u)
+  assert.match(app, /path="\/prompts"/u)
   assert.match(home, /id: "search"[^\n]+route: "\/search"/u)
   assert.match(home, /id: "images"[^\n]+route: "\/images"/u)
-  for (const route of ['/forum', '/letters', '/lounge', '/wallet', '/knowledge']) assert.match(app, new RegExp(`path="${route.replace('/', '\\/')}"`))
+  assert.match(home, /id: "draw"[^\n]+route: "\/draw"/u)
+  for (const route of ['/forum', '/letters', '/lounge', '/wallet']) assert.match(app, new RegExp(`path="${route.replace('/', '\\/')}"`))
+  assert.ok(app.includes('<Route path="/knowledge" element={<Navigate to="/stash" replace />} />'))
 })
 
 test('Search page is tool-only and aggregates chat archive, Library and optional Web Search', () => {

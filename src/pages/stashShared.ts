@@ -1,16 +1,16 @@
 import type { StashFolder, StashItem } from '../types'
 import { getRecordSourceLabel } from '../constants/recordSources'
 
-// 囤粮处共用：标签、树工具、链接展示。链接归一化规则在 stash_contract.ts（与 MCP 共用）。
+// 收着共用：标签、树工具、链接展示。链接归一化规则在 stash_contract.ts（与 MCP 共用）。
 
 export const STASH_STATUS_LABELS: Record<string, string> = {
-  stashed: '囤着',
-  eaten: '吃掉了',
+  stashed: '待处理',
+  eaten: '已处理',
 }
 
 export const getStashStatusLabel = (status: string) => STASH_STATUS_LABELS[status] ?? status
 
-// 谁囤的 / 谁留言：串串是 🐹，各端口是 🩵 + 端口名。
+// 作者 / 留言者：保留旧 author id，界面显示当前称呼。
 export const getStashAuthorLabel = (author: string) =>
   author === 'chuanchuan' ? '● 你' : `🩵 ${getRecordSourceLabel(author)}`
 

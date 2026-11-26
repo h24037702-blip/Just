@@ -4,6 +4,7 @@ import { HashRouter } from 'react-router-dom'
 import './index.css'
 import './styles/ui.css'
 import App from './App.tsx'
+import './styles/veyrSkin.css'
 import { initializeAppServiceWorker } from './lib/serviceWorker'
 
 const noFxEnabled =

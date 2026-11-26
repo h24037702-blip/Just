@@ -39,8 +39,8 @@ import {
 } from './stashShared'
 import './StashPage.css'
 
-// 囤粮处：收藏与资料入口。一层一层往里点（Finder 式），每层是「子格子 + 这层的粮食」；
-// 根级的粮食就是「待归仓」——东西掉进来时的默认落点，不是一个要去逛的功能区。
+// 收着：收藏与资料入口。一层一层往里点（Finder 式），每层是「子格子 + 这层的粮食」；
+// 根级的粮食就是「待归类」——东西掉进来时的默认落点，不是一个要去逛的功能区。
 // 旧学习库退休不动。Stash 仍是人类收纳层；Library 只通过显式提升/文件关联接入机器解析层，两套生命周期不合并。
 
 type StatusFilter = 'all' | StashStatus
@@ -112,8 +112,8 @@ const StashPage = () => {
         setLibraryFiles([])
       }
     } catch (loadError) {
-      console.warn('加载囤粮处失败', loadError)
-      setError('加载囤粮处失败，请稍后重试')
+      console.warn('加载收着失败', loadError)
+      setError('加载收着失败，请稍后重试')
     } finally {
       setLoading(false)
     }
@@ -136,7 +136,7 @@ const StashPage = () => {
     [folders, currentFolderId],
   )
 
-  // 每个格子的粮食数（不含子格子）：格子卡片上显示「N 条 · 囤着 M」。
+  // 每个格子的粮食数（不含子格子）：格子卡片上显示「N 条 · 待处理 M」。
   const countsByFolder = useMemo(() => {
     const counts = new Map<string, { total: number; stashed: number }>()
     items.forEach((item) => {
@@ -220,9 +220,9 @@ const StashPage = () => {
   const folderOptions = useMemo(() => flattenStashFolderTree(folders), [folders])
 
   const folderPathLabel = (folderId: string | null) => {
-    if (!folderId) return '待归仓'
+    if (!folderId) return '待归类'
     const trail = buildStashBreadcrumb(folderMap, folderId)
-    return trail.map((folder) => folder.name).join(' › ') || '待归仓'
+    return trail.map((folder) => folder.name).join(' › ') || '待归类'
   }
 
 
@@ -231,7 +231,7 @@ const StashPage = () => {
       setLibraryFiles(await listLibraryFileStatuses())
     } catch (libraryError) {
       console.warn('刷新资料库失败', libraryError)
-      setError('资料库状态刷新失败；囤粮处本身仍可继续使用')
+      setError('资料库状态刷新失败；收着本身仍可继续使用')
     }
   }, [])
 
@@ -489,7 +489,7 @@ const StashPage = () => {
       }
       if (itemEditor.mode === 'create') {
         await createStashItem({ folderId: itemEditor.folderId, title, url, urlKey, content, tags })
-        setNotice(itemEditor.folderId ? `「${title}」囤进格子了` : `「${title}」先放待归仓`)
+        setNotice(itemEditor.folderId ? `「${title}」囤进格子了` : `「${title}」先放待归类`)
       } else if (itemEditor.itemId) {
         await updateStashItem(itemEditor.itemId, { folderId: itemEditor.folderId, title, url, urlKey, content, tags })
         setNotice(`「${title}」已更新`)
@@ -511,7 +511,7 @@ const StashPage = () => {
     try {
       const nextStatus: StashStatus = item.status === 'eaten' ? 'stashed' : 'eaten'
       await updateStashItem(item.id, { status: nextStatus })
-      setNotice(nextStatus === 'eaten' ? `「${item.title}」吃掉了` : `「${item.title}」囤回去了`)
+      setNotice(nextStatus === 'eaten' ? `「${item.title}」已处理` : `「${item.title}」放回待处理了`)
       setError(null)
       await refresh()
     } catch (toggleError) {
@@ -627,7 +627,7 @@ const StashPage = () => {
     if (excludeSubtreeOf) excluded.add(excludeSubtreeOf)
     return (
       <select value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}>
-        <option value="">📥 待归仓（根级）</option>
+        <option value="">📥 待归类（根级）</option>
         {folderOptions
           .filter(({ folder }) => !excluded.has(folder.id))
           .map(({ folder, depth }) => (
@@ -720,7 +720,7 @@ const StashPage = () => {
         ) : null}
         <footer className="stash-item__foot">
           <button type="button" className="stash-inline-btn" onClick={() => void toggleEaten(item)} disabled={saving}>
-            {eaten ? '囤回去' : '吃掉'}
+            {eaten ? '放回待处理' : '标为已处理'}
           </button>
           <label className="stash-move">
             <span>挪到</span>
@@ -748,9 +748,9 @@ const StashPage = () => {
     )
   }
 
-  const headerTitle = currentFolder ? `${getFolderIcon(currentFolder)} ${currentFolder.name}` : '囤粮处'
+  const headerTitle = currentFolder ? `${getFolderIcon(currentFolder)} ${currentFolder.name}` : '收着'
   const backTarget = currentFolder ? (currentFolder.parentId ? `/stash/${currentFolder.parentId}` : '/stash') : '/'
-  const itemsSectionTitle = searching ? '搜索结果' : currentFolder ? '这格里的粮食' : '待归仓'
+  const itemsSectionTitle = searching ? '搜索结果' : currentFolder ? '这格里的粮食' : '待归类'
 
   return (
     <div className="stash-page">
@@ -768,17 +768,17 @@ const StashPage = () => {
       </header>
 
       {!currentFolder && !routeBroken ? (
-        <section className="stash-intro-card" aria-label="囤粮处说明">
+        <section className="stash-intro-card" aria-label="收着说明">
           <div className="stash-intro-dot" aria-hidden="true" />
           <div className="stash-intro-top">
             <strong>
               收藏与资料入口
               <span className="stash-count">
-                {loading ? '统计中…' : `共 ${totals.total} 条 · 囤着 ${totals.stashed} · 吃掉 ${totals.eaten} · 待归仓 ${totals.inbox}`}
+                {loading ? '统计中…' : `共 ${totals.total} 条 · 待处理 ${totals.stashed} · 标为已处理 ${totals.eaten} · 待归类 ${totals.inbox}`}
               </span>
             </strong>
             <p className="stash-intro-hint">
-              看到想留的仓库、想读的书、想看的电影、想去的地方，先塞进来再说。格子一层一层往里点；拿不准放哪就丢在这一页的待归仓，改天再挪。读过看过用过了，点「吃掉」。Veyr 检索到并主动保存的内容也会出现在这里，并保留来源。
+              看到想留的仓库、想读的书、想看的电影、想去的地方，都可以先收在这里。格子一层一层往里点；拿不准放哪就丢在这一页的待归类，改天再挪。读过看过用过了，点「标为已处理」。Veyr 检索到并主动保存的内容也会出现在这里，并保留来源。
             </p>
           </div>
         </section>
@@ -800,7 +800,7 @@ const StashPage = () => {
       {currentFolder ? (
         <nav className="stash-breadcrumb" aria-label="路径">
           <button type="button" className="stash-breadcrumb__link" onClick={() => navigate('/stash')}>
-            🐹 囤粮处
+            收着
           </button>
           {breadcrumb.map((folder, index) => {
             const last = index === breadcrumb.length - 1
@@ -829,7 +829,7 @@ const StashPage = () => {
       {notice ? <p className="stash-notice">{notice}</p> : null}
       {error ? <p className="stash-error">{error}</p> : null}
       {loading ? <p className="tips">加载中…</p> : null}
-      {routeBroken ? <p className="stash-empty">这个格子不存在（可能已经拆掉了），回囤粮处首页重新找。</p> : null}
+      {routeBroken ? <p className="stash-empty">这个格子不存在（可能已经拆掉了），回收着首页重新找。</p> : null}
 
       {!loading && !routeBroken ? (
         <>
@@ -847,8 +847,8 @@ const StashPage = () => {
               {(
                 [
                   ['all', '全部'],
-                  ['stashed', '囤着'],
-                  ['eaten', '吃掉了'],
+                  ['stashed', '待处理'],
+                  ['eaten', '已处理'],
                 ] as Array<[StatusFilter, string]>
               ).map(([value, label]) => (
                 <button
@@ -888,7 +888,7 @@ const StashPage = () => {
                           </span>
                           <span className="stash-folder-card__name">{folder.name}</span>
                           <span className="stash-folder-card__count">
-                            {own.total} 条{deep !== own.total ? `（连子格子 ${deep}）` : ''} · 囤着 {own.stashed}
+                            {own.total} 条{deep !== own.total ? `（连子格子 ${deep}）` : ''} · 待处理 {own.stashed}
                           </span>
                         </button>
                         <button type="button" className="stash-folder-card__edit" onClick={() => openFolderEdit(folder)} aria-label={`编辑格子 ${folder.name}`}>
@@ -911,7 +911,7 @@ const StashPage = () => {
             </div>
             {visibleItems.length === 0 ? (
               <p className="stash-section__empty">
-                {searching ? '没搜到。' : statusFilter !== 'all' ? '这个状态下没有粮食。' : currentFolder ? '这格里还是空的，点右上角「囤一条」。' : '待归仓是空的，很好。'}
+                {searching ? '没搜到。' : statusFilter !== 'all' ? '这个状态下没有粮食。' : currentFolder ? '这格里还是空的，点右上角「囤一条」。' : '待归类是空的，很好。'}
               </p>
             ) : (
               <div className="stash-item-list">{visibleItems.map(renderItem)}</div>

@@ -9,7 +9,7 @@
 .novel-title-wrap .ui-title{margin:0;font-size:18px;line-height:1.3;color:#5c4152;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .novel-kicker{margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#b27f98}
 .novel-header-spacer{width:56px;height:1px}
-.novel-pill-btn,.novel-ai-btn,.novel-characters__header button,.novel-character-card button{border-radius:999px;border:1px solid #ffd6e7;background:#fff;color:#7d5d70;padding:7px 12px;font-size:13px;cursor:pointer}
+.novel-pill-btn,.novel-ai-btn,.novel-characters__header button,.novel-character-card button{border-radius:999px;border:1px solid #75878d;background:#fff;color:#7d5d70;padding:7px 12px;font-size:13px;cursor:pointer}
 .novel-pill-btn--primary{background:linear-gradient(180deg,#ffeef6 0%,#ffe1ef 100%);font-weight:600}
 .novel-pill-btn:disabled{opacity:.55;cursor:not-allowed}
 .novel-create-btn{justify-self:start;min-width:112px;padding:9px 18px;box-shadow:0 3px 7px rgba(255,185,216,.38)}

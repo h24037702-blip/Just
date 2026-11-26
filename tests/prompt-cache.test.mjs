@@ -28,7 +28,7 @@ const conversation = () => [
   { role: 'user', content: '[2026-10-08 18:01:00] 第二句' },
   { role: 'assistant', content: '[2026-10-08 18:01:05] 回二' },
   { role: 'user', content: '[2026-10-08 18:02:00] 第三句' },
-  { role: 'user', content: '（运行时附注，不是串串的发言）当前上海时间：2026-10-08 18:02:01（Asia/Shanghai）' },
+  { role: 'user', content: '（运行时附注，不是用户的发言）当前上海时间：2026-10-08 18:02:01（Asia/Shanghai）' },
 ]
 
 test('history breakpoint lands on the user turn before the newest reply', () => {
@@ -63,7 +63,7 @@ test('next turn reuses the previous turn prefix byte for byte', () => {
       ...conversation().slice(0, 6),
       { role: 'assistant', content: '[2026-10-08 18:02:06] 回三' },
       { role: 'user', content: '[2026-10-08 18:03:00] 第四句' },
-      { role: 'user', content: '（运行时附注，不是串串的发言）当前上海时间：2026-10-08 18:03:02（Asia/Shanghai）' },
+      { role: 'user', content: '（运行时附注，不是用户的发言）当前上海时间：2026-10-08 18:03:02（Asia/Shanghai）' },
     ],
   }
   applyAnthropicPromptCaching(turnTwo)
@@ -84,7 +84,7 @@ test('top-level system (Anthropic-native hoist) is still wrapped', () => {
 test('current time rides at the end as a user-role note, not in the system prompt', async () => {
   assert.equal(
     buildCurrentShanghaiTimeNote(new Date('2026-08-04T00:01:02.000Z')),
-    '（运行时附注，不是串串的发言）当前上海时间：2026-08-04 08:01:02（Asia/Shanghai）',
+    '（运行时附注，不是用户的发言）当前上海时间：2026-08-04 08:01:02（Asia/Shanghai）',
   )
   const messages = buildConversationModelMessages('固定身份', [
     { role: 'user', content: '原消息', created_at: '2026-08-04T00:00:00Z' },

@@ -1,22 +1,26 @@
-:root {
-  --font-sans: 'Nunito', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI',
-    Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', Arial,
-    sans-serif;
+ :root {
+  --font-sans: 'Nunito', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', Arial, sans-serif;
   --font-rounded: 'Nunito', 'Quicksand', 'Comfortaa', 'Avenir Next Rounded', 'Arial Rounded MT Bold', var(--font-sans);
-  --font-display: 'Rounded Mplus 1c', 'Nunito', system-ui, -apple-system, 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-  --accent: #ffd6e7;
-  --accent-strong: #f8bad4;
-  --text-main: #111827;
-  --text-subtle: #6b7280;
-  --glass-bg: rgba(255, 255, 255, 0.22);
-  --glass-border: rgba(255, 255, 255, 0.35);
-  --shadow-soft: 0 12px 30px rgba(0, 0, 0, 0.08);
-  --radius-card: 28px;
-  --radius-tile: 20px;
-  --radius-btn: 16px;
-  --blur: 16px;
-  --page-bg: linear-gradient(180deg, #fdf2f8 0%, #f8fafc 52%, #f3f4f6 100%);
+  --font-display: 'Rounded Mplus 1c', 'Nunito', system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --accent: #75878d;
+  --accent-strong: #8ea0a5;
+  --accent-green: #78867a;
+  --accent-clay: #907a6b;
+  --accent-gold: #94846c;
+  --text-main: #d7d4cb;
+  --text-subtle: #aaa89f;
+  --text-muted: #858981;
+  --surface: #2e302c;
+  --surface-2: #353833;
+  --surface-deep: #1f211f;
+  --glass-bg: rgba(46, 48, 44, 0.90);
+  --glass-border: rgba(117, 135, 141, 0.28);
+  --shadow-soft: 0 12px 30px rgba(0, 0, 0, 0.18);
+  --radius-card: 18px;
+  --radius-tile: 14px;
+  --radius-btn: 12px;
+  --blur: 14px;
+  --page-bg: linear-gradient(180deg, #242624 0%, #222522 52%, #1f211f 100%);
 }
 
 .ui-title {
@@ -69,7 +73,7 @@
 .btn-primary {
   background: var(--accent);
   color: var(--text-main);
-  box-shadow: 0 6px 14px rgba(249, 168, 212, 0.34);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.18);
 }
 
 .btn-primary:hover {
@@ -82,7 +86,7 @@
 }
 
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--surface-2);
   color: var(--text-main);
   border: 1px solid rgba(209, 213, 219, 0.9);
 }
@@ -95,7 +99,7 @@
 .input-glass,
 .textarea-glass {
   border: 1px solid color-mix(in srgb, var(--glass-border) 72%, #d1d5db 28%);
-  background: rgba(255, 255, 255, 0.72);
+  background: var(--surface-2);
   color: var(--text-main);
   border-radius: var(--radius-tile);
   padding: 10px 14px;
@@ -106,8 +110,8 @@
 
 .input-glass:focus,
 .textarea-glass:focus {
-  border-color: color-mix(in srgb, var(--accent) 62%, #fda4af 38%);
-  box-shadow: 0 0 0 3px rgba(255, 214, 231, 0.36);
+  border-color: color-mix(in srgb, var(--accent) 62%, #78867a 38%);
+  box-shadow: 0 0 0 3px rgba(117, 135, 141, 0.25);
 }
 
 .top-nav {
@@ -173,7 +177,7 @@
   .glass-panel {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    background: rgba(255, 255, 255, 0.76);
+    background: var(--surface);
   }
 
   .top-nav {

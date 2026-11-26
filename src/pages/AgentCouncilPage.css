@@ -10,7 +10,7 @@
 .council-header { display:grid; grid-template-columns:auto 1fr auto; gap:10px; align-items:center; padding:10px; border:1px solid rgba(255,214,231,.85); border-radius:18px; background:rgba(255,255,255,.9); box-shadow:0 8px 18px rgba(255,214,231,.24); }
 .council-title-wrap { text-align:center; }
 .council-kicker { margin:0; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:#b27f98; }
-.council-back-btn,.council-refresh-btn { border-radius:999px; border:1px solid #ffd6e7; background:#fff; color:#7d5d70; padding:7px 12px; font-size:13px; }
+.council-back-btn,.council-refresh-btn { border-radius:999px; border:1px solid #75878d; background:#fff; color:#7d5d70; padding:7px 12px; font-size:13px; }
 .council-refresh-btn { background: linear-gradient(180deg, #ffeef6 0%, #ffe1ef 100%); }
 .council-panel { border:1px solid rgba(255,214,231,.88); border-radius:18px; background:#fff; padding:14px; box-shadow:0 10px 20px rgba(255,214,231,.16); display:grid; gap:10px; }
 .council-panel h2 { margin:0; font-size:15px; color:#68485e; }
@@ -27,7 +27,7 @@
 .topic-item__delete { align-self:center; flex-shrink:0; border-radius:999px; border:1px solid rgba(255,181,192,.7); background:#fff; color:#b13f4d; padding:5px 11px; font-size:12px; cursor:pointer; }
 .topic-item__delete:hover { background:#ffe8ec; }
 .topic-item__delete:disabled { opacity:.6; cursor:default; }
-.council-form input,.council-form textarea { width:100%; border:1px solid #ffd6e7; border-radius:12px; padding:9px 10px; font:inherit; background:#fff; color:#1f2937; }
+.council-form input,.council-form textarea { width:100%; border:1px solid #75878d; border-radius:12px; padding:9px 10px; font:inherit; background:#fff; color:#1f2937; }
 .council-form button { justify-self:end; border-radius:999px; border:1px solid #f3b8d4; background:linear-gradient(180deg,#ffeef6 0%,#ffe1ef 100%); color:#7d5d70; padding:7px 14px; }
 .message-item { border:1px solid rgba(255,214,231,.65); border-radius:12px; padding:10px; background:#fff8fb; }
 .message-meta { display:flex; align-items:center; gap:8px; justify-content:space-between; font-size:12px; color:#8a6b7d; margin-bottom:6px; }
@@ -44,7 +44,7 @@
 /* 表单字段 */
 .council-field { display:grid; gap:4px; font-size:12px; color:#7d5d70; }
 .council-field span { font-size:12px; color:#8a6b7d; }
-.council-field select { border:1px solid #ffd6e7; border-radius:12px; padding:8px 10px; font:inherit; background:#fff; color:#1f2937; }
+.council-field select { border:1px solid #75878d; border-radius:12px; padding:8px 10px; font:inherit; background:#fff; color:#1f2937; }
 .council-field-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
 .council-form select { width:100%; }
 
@@ -150,7 +150,7 @@
 
 /* 拍板 */
 .decision-box { display:grid; gap:8px; border:1px solid rgba(255,214,231,.7); border-radius:14px; padding:10px; background:#fff; }
-.decision-box textarea { width:100%; border:1px solid #ffd6e7; border-radius:12px; padding:9px 10px; font:inherit; background:#fff; color:#1f2937; }
+.decision-box textarea { width:100%; border:1px solid #75878d; border-radius:12px; padding:9px 10px; font:inherit; background:#fff; color:#1f2937; }
 .decision-hint { margin:0; font-size:11px; color:#9a7f8d; line-height:1.5; }
 .decision-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .decision-btn { border-radius:999px; border:1px solid transparent; padding:7px 16px; font-size:13px; font-weight:600; cursor:pointer; }
@@ -161,7 +161,7 @@
 
 /* 历史消息 */
 .legacy-header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.legacy-toggle { border-radius:999px; border:1px solid #ffd6e7; background:#fff; color:#7d5d70; padding:5px 12px; font-size:12px; cursor:pointer; }
+.legacy-toggle { border-radius:999px; border:1px solid #75878d; background:#fff; color:#7d5d70; padding:5px 12px; font-size:12px; cursor:pointer; }
 .legacy-list { display:grid; gap:12px; }
 .legacy-topic { display:grid; gap:8px; border:1px solid rgba(255,214,231,.6); border-radius:12px; padding:10px; background:rgba(255,250,253,.9); }
 .legacy-topic__head { display:flex; align-items:center; justify-content:space-between; gap:8px; }

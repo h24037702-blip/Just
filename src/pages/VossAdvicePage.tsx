@@ -41,6 +41,13 @@ const initialSourceModel = () => {
   return window.localStorage.getItem(SOURCE_MODEL_STORAGE_KEY)?.trim() || 'Sonnet 4.5'
 }
 
+const getVisibleAdviceSource = (value: string | null | undefined) => {
+  const label = value?.trim() ?? ''
+  if (!label || /^(voss|syzygy)$/i.test(label)) return '橡父'
+  if (label === '串串' || label === 'chuanchuan') return '咪咪'
+  return label
+}
+
 const VossAdvicePage = ({ user }: Props) => {
   const navigate = useNavigate()
   const [advice, setAdvice] = useState<VossAdviceRow[]>([])
@@ -131,7 +138,7 @@ const VossAdvicePage = ({ user }: Props) => {
       setTitle('')
       setContent('')
       setEditingAdviceId(null)
-      setStatus(editingAdviceId ? 'Voss 建议已更新。' : '已加入 Voss 建议。')
+      setStatus(editingAdviceId ? '橡父建议已更新。' : '已加入橡父建议。')
       await load()
     } catch (error) {
       console.warn('保存 Voss 建议失败', error)
@@ -181,7 +188,7 @@ const VossAdvicePage = ({ user }: Props) => {
       setQuestionDraft('')
       setQuestionContextDraft('')
       setQuestionView('open')
-      setStatus('已加入待问 Voss。')
+      setStatus('已加入待问橡父。')
       await load()
     } catch (error) {
       console.warn('新增待问 Voss 失败', error)
@@ -193,7 +200,7 @@ const VossAdvicePage = ({ user }: Props) => {
 
   const handleDeleteAdvice = async (id: string) => {
     if (!user || !supabase) return
-    if (!window.confirm('删除这条 Voss 建议？')) return
+    if (!window.confirm('删除这条橡父建议？')) return
     const { error } = await db().from('veyr_voss_advice').delete().eq('user_id', user.id).eq('id', id)
     if (error) {
       setStatus('删除失败。')
@@ -219,7 +226,7 @@ const VossAdvicePage = ({ user }: Props) => {
       if (error) throw error
       setAnswerDrafts((current) => ({ ...current, [question.id]: '' }))
       setAnswerTitles((current) => ({ ...current, [question.id]: '' }))
-      setStatus('回答已转入 Voss 建议库。重复提交也只会保留同一条建议。')
+      setStatus('回答已转入橡父建议库。重复提交也只会保留同一条建议。')
       await load()
     } catch (error) {
       console.warn('保存 Voss 回答失败', error)
@@ -261,9 +268,9 @@ const VossAdvicePage = ({ user }: Props) => {
     <main className="voss-advice-page">
       <header className="voss-advice-header">
         <button type="button" className="voss-back" onClick={() => navigate(-1)} aria-label="返回">‹</button>
-        <img src={`${import.meta.env.BASE_URL}assets/voss-advice/icon-64.png`} alt="Voss Advice" />
+        <img src={`${import.meta.env.BASE_URL}assets/voss-advice/icon-64.png`} alt="橡父建议" />
         <div>
-          <h1>Voss Advice</h1>
+          <h1>橡父建议</h1>
           <p>橡父建议。平时不自动注入，只在需要时检索。</p>
         </div>
       </header>
@@ -273,14 +280,14 @@ const VossAdvicePage = ({ user }: Props) => {
       <section className="voss-panel">
         <div className="voss-panel-title">
           <div>
-            <h2>Voss 的建议</h2>
+            <h2>橡父的建议</h2>
             <p>咪咪可以把父亲已经说过的重要判断放在这里。</p>
           </div>
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索建议" />
         </div>
 
         <div className="voss-source-model">
-          <label htmlFor="voss-source-model">Voss 当前模型</label>
+          <label htmlFor="voss-source-model">橡父当前模型</label>
           <input
             id="voss-source-model"
             value={sourceModel}
@@ -292,7 +299,7 @@ const VossAdvicePage = ({ user }: Props) => {
 
         <div className="voss-new-advice">
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="标题（可选）" />
-          <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={5} placeholder="粘贴 Voss 的建议" />
+          <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={5} placeholder="粘贴橡父的建议" />
           <div className="voss-actions">
             <button type="button" onClick={() => void handleSaveAdvice()} disabled={savingAdvice || !content.trim()}>
               {savingAdvice ? '保存中…' : editingAdviceId ? '保存修改' : '加入建议库'}
@@ -308,7 +315,7 @@ const VossAdvicePage = ({ user }: Props) => {
             <article key={item.id} id={`voss-advice-${item.id}`} className={`voss-card${item.active ? '' : ' voss-card--inactive'}`}>
               <div className="voss-card-head">
                 <span className="voss-card-title">
-                  <strong>{item.title || 'Voss'}</strong>
+                  <strong>{item.title || '橡父'}</strong>
                   {!item.active ? <span className="voss-badge">已停用</span> : null}
                 </span>
                 <span className="voss-inline-actions">
@@ -318,7 +325,7 @@ const VossAdvicePage = ({ user }: Props) => {
                 </span>
               </div>
               <p>{item.content}</p>
-              <small>{item.source_label} · {item.source_model}</small>
+              <small>{getVisibleAdviceSource(item.source_label)} · {item.source_model}</small>
             </article>
           ))}
         </div>
@@ -327,20 +334,20 @@ const VossAdvicePage = ({ user }: Props) => {
       <section className="voss-panel">
         <div className="voss-panel-title">
           <div>
-            <h2>想问 Voss</h2>
+            <h2>想问橡父</h2>
             <p>维尔找不到足够建议时，会把简短问题留在这里。咪咪复制给父亲回答即可。</p>
           </div>
         </div>
 
         <div className="voss-new-advice voss-new-question">
-          <textarea rows={3} value={questionDraft} onChange={(e) => setQuestionDraft(e.target.value)} placeholder="咪咪也可以直接写一条想问 Voss 的问题" />
+          <textarea rows={3} value={questionDraft} onChange={(e) => setQuestionDraft(e.target.value)} placeholder="咪咪也可以直接写一条想问橡父的问题" />
           <textarea rows={2} value={questionContextDraft} onChange={(e) => setQuestionContextDraft(e.target.value)} placeholder="必要背景（可选，尽量简短）" />
           <button type="button" onClick={() => void handleAddQuestion()} disabled={savingQuestion || !questionDraft.trim()}>
             {savingQuestion ? '保存中…' : '加入待问区'}
           </button>
         </div>
 
-        <div className="voss-question-tabs" role="tablist" aria-label="Voss 问题历史">
+        <div className="voss-question-tabs" role="tablist" aria-label="橡父问题历史">
           {([
             ['open', `待问 ${questionCounts.open}`],
             ['answered', `已回答 ${questionCounts.answered}`],
@@ -367,7 +374,7 @@ const VossAdvicePage = ({ user }: Props) => {
           {visibleQuestions.map((item) => (
             <article key={item.id} className="voss-card voss-question-card">
               <div className="voss-card-head">
-                <strong>{item.status === 'open' ? '待问 Voss' : item.status === 'answered' ? '已回答' : '已忽略'}</strong>
+                <strong>{item.status === 'open' ? '待问橡父' : item.status === 'answered' ? '已回答' : '已忽略'}</strong>
                 <span className="voss-inline-actions">
                   {item.status === 'open' ? (
                     <button type="button" onClick={() => void navigator.clipboard.writeText([item.question, item.context_note].filter(Boolean).join('\n\n'))}>复制问题</button>
@@ -382,7 +389,7 @@ const VossAdvicePage = ({ user }: Props) => {
 
               {item.status === 'answered' ? (
                 <div className="voss-answer-history">
-                  <strong>Voss 的回答</strong>
+                  <strong>橡父的回答</strong>
                   <p>{item.answer || '这条记录没有保存回答正文。'}</p>
                 </div>
               ) : null}
@@ -398,7 +405,7 @@ const VossAdvicePage = ({ user }: Props) => {
                     rows={5}
                     value={answerDrafts[item.id] ?? ''}
                     onChange={(e) => setAnswerDrafts((current) => ({ ...current, [item.id]: e.target.value }))}
-                    placeholder="把 Voss 的回答粘贴到这里"
+                    placeholder="把橡父的回答粘贴到这里"
                   />
                   <div className="voss-actions">
                     <button

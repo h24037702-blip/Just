@@ -320,7 +320,7 @@ const RpRoomsPage = ({ user }: RpRoomsPageProps) => {
           <header className="rp-rooms-header">
             <div className="rp-rooms-heading">
               <p className="rp-kicker">ROLEPLAY · 滚轮放映厅</p>
-              <h1 className="ui-title">跑跑滚轮区 🎡🐹</h1>
+              <h1 className="ui-title">RP 房间</h1>
               <p className="rp-rooms-subtitle">管理 RP 房间，给每段剧情留好场记与分镜。</p>
             </div>
             <div className="rp-header-actions">

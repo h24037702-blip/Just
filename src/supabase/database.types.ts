@@ -3649,6 +3649,7 @@ export type Database = {
           imported_at: string | null
           current_message_id: string | null
           root_message_id: string | null
+          skill_prompt_names: string[]
           source_metadata: Json
           is_archived: boolean
           override_model: string | null
@@ -3658,7 +3659,6 @@ export type Database = {
           title: string
           updated_at: string
           user_id: string
-          skill_prompt_names: string[]
         }
         Insert: {
           archived_at?: string | null
@@ -3672,6 +3672,7 @@ export type Database = {
           imported_at?: string | null
           current_message_id?: string | null
           root_message_id?: string | null
+          skill_prompt_names?: string[]
           source_metadata?: Json
           is_archived?: boolean
           override_model?: string | null
@@ -3681,7 +3682,6 @@ export type Database = {
           title?: string
           updated_at?: string
           user_id?: string
-          skill_prompt_names?: string[]
         }
         Update: {
           archived_at?: string | null
@@ -3695,6 +3695,7 @@ export type Database = {
           imported_at?: string | null
           current_message_id?: string | null
           root_message_id?: string | null
+          skill_prompt_names?: string[]
           source_metadata?: Json
           is_archived?: boolean
           override_model?: string | null
@@ -3704,7 +3705,6 @@ export type Database = {
           title?: string
           updated_at?: string
           user_id?: string
-          skill_prompt_names?: string[]
         }
         Relationships: []
       }

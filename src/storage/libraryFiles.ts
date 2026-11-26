@@ -196,7 +196,7 @@ export const uploadLibraryFile = async (file: File) => {
 }
 
 export const promoteStashItemToLibrary = async (item: StashItem) => {
-  if (!item.content?.trim()) throw new Error('这条囤粮没有正文；网页抓取会在 Web Search/网页摄取阶段接入。')
+  if (!item.content?.trim()) throw new Error('这条收藏没有正文；网页抓取会在 Web Search/网页摄取阶段接入。')
   const sourceLine = item.url ? `\n\n来源：${item.url}` : ''
   const markdown = `# ${item.title}${sourceLine}\n\n${item.content.trim()}\n`
   const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })

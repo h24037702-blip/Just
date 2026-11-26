@@ -53,7 +53,7 @@ const LibraryShelf = ({ files, busy, onUpload, onContinue, onBuildVector, onRebu
         Stash 负责人类整理；这里负责文件、解析、全文检索和向量状态。当前支持 TXT / Markdown / PDF / DOCX / EPUB。PDF 保留页码定位；扫描 PDF 会复用当前视觉模型做 OCR，并支持暂停后续建。
       </p>
       {files.length === 0 ? (
-        <p className="stash-section__empty">机器资料库还是空的。可以上传 TXT / Markdown / PDF / DOCX / EPUB，或把有正文的囤粮提升进来。</p>
+        <p className="stash-section__empty">机器资料库还是空的。可以上传 TXT / Markdown / PDF / DOCX / EPUB，或把有正文的收藏提升进来。</p>
       ) : (
         <div className="stash-library__list">
           {files.map((file) => {

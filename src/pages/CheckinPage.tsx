@@ -77,8 +77,8 @@ const CheckinPage = ({ user, entryMode = 'phone' }: CheckinPageProps) => {
   const navTabs = useMemo(
     () => [
       { label: '聊天', path: '/' },
-      { label: '囤囤库', path: '/memory-vault' },
-      { label: '零食罐罐', path: '/snacks' },
+      { label: '记忆库', path: '/memory-vault' },
+      { label: '留言板', path: '/snacks' },
       { label: 'Veyr 观察日志', path: '/syzygy' },
       { label: '打卡', path: '/checkin' },
       { label: '设置', path: '/settings' },

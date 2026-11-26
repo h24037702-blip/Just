@@ -121,7 +121,7 @@
 }
 
 .header-menu button:hover {
-  background: #f3f4f6;
+  background: #1f211f;
 }
 
 .chat-messages {
@@ -190,7 +190,7 @@
 }
 
 .message.out .bubble a {
-  color: #f8fafc;
+  color: #2a2d29;
   text-decoration: underline;
 }
 
@@ -496,7 +496,7 @@
 }
 
 .actions-menu button:hover {
-  background: #f3f4f6;
+  background: #1f211f;
 }
 
 .actions-menu .danger {
@@ -745,7 +745,7 @@
 }
 
 .injection-menu__item:hover {
-  background: #f3f4f6;
+  background: #1f211f;
 }
 
 .injection-menu__item--active {
@@ -1656,3 +1656,11 @@
     resize: none;
   }
 }
+
+/* Chat ↔ RP context bridge */
+.rp-bridge-backdrop{position:fixed;inset:0;z-index:120;background:#111613cc;display:grid;place-items:center;padding:18px}
+.rp-bridge-dialog{width:min(560px,100%);max-height:min(720px,88dvh);overflow:auto;background:var(--surface,#2e302c);border:1px solid var(--border,#494d46);border-radius:16px;padding:16px;color:var(--text,#d7d4cb)}
+.rp-bridge-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.rp-bridge-header h3{margin:0 0 5px}.rp-bridge-header p{margin:0;color:var(--sub,#aaa89f);line-height:1.55}
+.rp-bridge-preview{margin:14px 0;padding:12px;border-left:3px solid var(--accent,#75878d);background:#262a26;border-radius:8px;color:var(--sub,#aaa89f);white-space:pre-wrap;word-break:break-word}
+.rp-bridge-room-list{display:grid;gap:8px}.rp-bridge-room-list>button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:12px;border:1px solid var(--border,#494d46);border-radius:11px;background:#343833;color:var(--text,#d7d4cb)}
+.rp-bridge-room-list>button span{font-size:12px;color:var(--sub,#aaa89f)}.rp-bridge-room-list>button.is-linked{opacity:.68}

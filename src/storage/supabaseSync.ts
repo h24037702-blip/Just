@@ -1241,6 +1241,30 @@ export const fetchRemoteMessages = async (
   return (data ?? []).map(mapMessageRow)
 }
 
+export const fetchRemoteMessagesByIds = async (
+  userId: string,
+  messageIds: string[],
+): Promise<ChatMessage[]> => {
+  if (!supabase || messageIds.length === 0) {
+    return []
+  }
+  const ids = [...new Set(messageIds.filter(Boolean))].slice(0, 64)
+  const { data, error } = await supabase
+    .from('messages')
+    .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta,parent_message_id,branch_position,import_source,external_message_id')
+    .eq('user_id', userId)
+    .in('id', ids)
+    .order('created_at', { ascending: true })
+  if (error) {
+    throw error
+  }
+  const byId = new Map((data ?? []).map((row) => {
+    const mapped = mapMessageRow(row as MessageRow)
+    return [mapped.id, mapped] as const
+  }))
+  return ids.map((id) => byId.get(id)).filter((message): message is ChatMessage => Boolean(message))
+}
+
 export const createRemoteSession = async (
   userId: string,
   title: string,
@@ -3495,7 +3519,7 @@ export const createStashItem = async (payload: {
     .select(STASH_ITEM_COLUMNS)
     .single()
   if (error || !data) {
-    throw error ?? new Error('囤粮失败')
+    throw error ?? new Error('收藏失败')
   }
   return mapStashItemRow(data as StashItemRow)
 }

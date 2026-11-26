@@ -65,7 +65,7 @@
   position: absolute;
   top: 14px;
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   background: #fff;
   color: #7d5d70;
   padding: 7px 12px;
@@ -147,7 +147,7 @@
 }
 
 .feed-hero__stat.is-high {
-  background: linear-gradient(180deg, #fff0f5 0%, #ffe1ec 100%);
+  background: linear-gradient(180deg, #30342f 0%, #ffe1ec 100%);
   border-color: #f7bcd6;
 }
 
@@ -386,7 +386,7 @@
 
 .feed-calendar__top .ghost {
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   background: rgba(255, 255, 255, 0.95);
   color: #7d5d70;
   padding: 5px 12px;
@@ -561,7 +561,7 @@
   font-weight: 700;
   color: #76556c;
   padding: 2px 0 2px 8px;
-  border-left: 3px solid #ffd6e7;
+  border-left: 3px solid #75878d;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -704,7 +704,7 @@
 }
 
 .feed-pill.priority.high {
-  background: #fff0f5;
+  background: #30342f;
   color: #c0507d;
   border-color: #f7bcd6;
 }
@@ -767,7 +767,7 @@
 
 .feed-action {
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   padding: 6px 14px;
   font-size: 12px;
   cursor: pointer;

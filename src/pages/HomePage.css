@@ -108,7 +108,7 @@
 }
 
 .home-mode-toggle button.active {
-  background: #ffd6e7;
+  background: #75878d;
   color: #0f172a;
 }
 
@@ -168,7 +168,7 @@
 }
 
 .home-page-switch button.active {
-  background: #ffd6e7;
+  background: #75878d;
   color: #0f172a;
 }
 
@@ -353,7 +353,7 @@
 .checkin-streak-hero strong {
   font-size: 2rem;
   line-height: 0.95;
-  color: #ffd6e7;
+  color: #75878d;
   font-family: var(--font-rounded);
 }
 
@@ -388,18 +388,18 @@
   font-weight: 800;
   letter-spacing: 0.01em;
   color: #5c5c5c;
-  background: linear-gradient(to right, #fff0f5, #ffd6e7);
+  background: linear-gradient(to right, #30342f, #75878d);
   box-shadow: 0 4px 12px rgba(255, 214, 231, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.52);
 }
 
 .checkin-stamp-button.unchecked {
-  background: linear-gradient(to right, #fff0f5, #ffd6e7);
+  background: linear-gradient(to right, #30342f, #75878d);
   color: #5c5c5c;
 }
 
 .checkin-stamp-button.checked {
   color: #5c5c5c;
-  background: linear-gradient(to right, #fff4f8, #ffe0eb);
+  background: linear-gradient(to right, #353833, #303630);
 }
 
 .checkin-stamp-button:disabled {
@@ -438,14 +438,14 @@
 }
 
 .weekly-dot.unchecked {
-  border: 1px dashed #ffd6e7;
+  border: 1px dashed #75878d;
   color: transparent;
   background: transparent;
 }
 
 .weekly-dot.checked {
-  border: 1px solid #ffd6e7;
-  background: #ffd6e7;
+  border: 1px solid #75878d;
+  background: #75878d;
   color: #ffffff;
 }
 

@@ -72,10 +72,11 @@ const IMAGE_FALLBACK_STORAGE_KEY = 'veyr.home.assets.fallback.v1'
 const LEGACY_IMAGE_FALLBACK_STORAGE_KEY = 'hamster_home_assets_fallback_v1'
 const DATA_URL_PREFIX = 'data:image/'
 
-export const VEYR_HOME_LAYOUT_VERSION = 3
+export const VEYR_HOME_LAYOUT_VERSION = 4
 
 const LEGACY_PAGE1_ORDERS = [
   ['chat', 'checkin', 'memory', 'snacks', 'syzygy', 'rp', 'settings', 'export'],
+  ['chat', 'library', 'memory', 'images', 'rp', 'today', 'settings', 'export'],
 ]
 const LEGACY_PAGE2_ORDERS = [
   ['search', 'memo', 'timeline', 'todo', 'wiki', 'novels', 'council', 'hamster-console'],
@@ -88,15 +89,15 @@ const LEGACY_PAGE3_ORDERS = [
 
 export const createDefaultHomePageLayouts = (): Record<HomeLayoutPageId, HomePageLayoutState> => ({
   page1: {
-    iconOrder: ['chat', 'library', 'memory', 'images', 'rp', 'today', 'settings', 'export'],
-    widgetOrder: ['widget-checkin'],
+    iconOrder: ['chat', 'rp', 'draw', 'library', 'memory', 'cottage', 'improve', 'settings'],
+    widgetOrder: [],
     widgets: [],
     checkinSize: '1x1',
     showEmptySlots: false,
     appIconConfigs: {},
   },
   page2: {
-    iconOrder: ['search', 'memo', 'timeline', 'todo', 'wiki', 'novels', 'council', 'console'],
+    iconOrder: ['search', 'prompts', 'memo', 'wiki', 'novels', 'council', 'console', 'export'],
     widgetOrder: [],
     widgets: [],
     checkinSize: '1x1',
@@ -378,12 +379,19 @@ const parseHomeSettings = (raw: string | null): HomeSettingsState | null => {
       ? migrateLegacyPageOrders(normalizedPageLayouts)
       : normalizedPageLayouts
 
+    const needsVeyrVisualMigration = (parsed.layoutVersion ?? 0) < VEYR_HOME_LAYOUT_VERSION
     return {
       ...parsed,
       layoutVersion: VEYR_HOME_LAYOUT_VERSION,
       widgetOrder: Array.isArray(parsed.widgetOrder) ? parsed.widgetOrder : [],
       widgets: normalizedWidgets,
       checkinSize: parsed.checkinSize ?? '1x1',
+      iconTileBgColor: needsVeyrVisualMigration && (!parsed.iconTileBgColor || parsed.iconTileBgColor.toLowerCase() === '#ffffff')
+        ? '#32362f'
+        : parsed.iconTileBgColor,
+      pageOverlayColor: needsVeyrVisualMigration && (!parsed.pageOverlayColor || parsed.pageOverlayColor.toLowerCase() === '#ffffff')
+        ? '#242624'
+        : parsed.pageOverlayColor,
       pageLayouts,
     }
   } catch (error) {

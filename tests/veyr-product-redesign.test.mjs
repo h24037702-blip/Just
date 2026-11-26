@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(path, 'utf8')
+
+test('home defaults to the user high-frequency Veyr surfaces', () => {
+  const source = read('src/storage/homeLayout.ts')
+  assert.match(source, /\['chat', 'rp', 'draw', 'library', 'memory', 'cottage', 'improve', 'settings'\]/)
+  assert.doesNotMatch(source, /page1:\s*\{[\s\S]*?iconOrder:\s*\[[^\]]*'checkin'/)
+})
+
+test('chat exposes documents separately from image upload and can link a message into RP', () => {
+  const source = read('src/pages/ChatPage.tsx')
+  assert.match(source, /accept="\.txt,\.md,\.pdf,\.doc,\.docx,\.epub/)
+  assert.match(source, /accept="image\/\*"/)
+  assert.match(source, /加入 RP 上下文/)
+  assert.match(source, /chat_context_message_ids/)
+})
+
+test('RP reuses Skill Library, MCP tools, and linked chat context', () => {
+  const source = read('src/pages/RpRoomPage.tsx')
+  assert.match(source, /导入文风 \/ Skill 文件/)
+  assert.match(source, /listMcpTools/)
+  assert.match(source, /来自普通聊天的引用上下文/)
+  assert.match(source, /去聊天讨论/)
+})
+
+test('drawing studio keeps image assets separate from ephemeral rendering turns', () => {
+  const source = read('src/pages/DrawingStudioPage.tsx')
+  assert.match(source, /MAX_RENDERED_TURNS = 6/)
+  assert.match(source, /只留最后一轮/)
+  assert.match(source, /清空画布/)
+  assert.match(source, /reference_asset_ids: pinnedAssetIds/)
+})
+
+test('provider UI automatically exposes the catalog instead of requiring manual model IDs', () => {
+  const source = read('src/pages/SettingsPage.tsx')
+  assert.match(source, /已自动读取 \$\{catalog\.length\} 个模型/)
+  assert.match(source, /openrouter-models/)
+  assert.match(source, /添加并读取模型/)
+})
+
+test('old retired learning-library route redirects to the active library surface', () => {
+  const source = read('src/App.tsx')
+  assert.match(source, /path="\/knowledge" element=\{<Navigate to="\/stash" replace \/>\}/)
+})
+
+test('Veyr skin is loaded after App and uses the approved low-saturation palette', () => {
+  const main = read('src/main.tsx')
+  const skin = read('src/styles/veyrSkin.css')
+  assert.ok(main.indexOf("import App from './App.tsx'") < main.indexOf("import './styles/veyrSkin.css'"))
+  assert.match(skin, /--veyr-bg:\s*#242624/)
+  assert.match(skin, /--veyr-blue:\s*#75878d/)
+  assert.match(skin, /--veyr-green:\s*#78867a/)
+})

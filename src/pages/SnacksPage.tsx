@@ -593,7 +593,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
         ) : (
           <span className="snacks-header-spacer" aria-hidden="true" />
         )}
-        <h1 className="ui-title">{showTrash ? '零食回收站' : '零食罐罐区'}</h1>
+        <h1 className="ui-title">{showTrash ? '留言回收站' : '留言板'}</h1>
         <button
           type="button"
           className="ghost compact-action"
@@ -679,15 +679,15 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
                 <span className="profile-avatar-accent">🐾</span>
               </div>
               <div className="profile-meta">
-                <h2 className="profile-title">你的零食罐罐</h2>
-                <p className="profile-bio">个人加餐记录</p>
+                <h2 className="profile-title">你的留言板</h2>
+                <p className="profile-bio">短句、想法与往来回复</p>
               </div>
             </section>
           ) : (
-            <section className="profile-header-card" aria-label="零食罐罐功能说明">
+            <section className="profile-header-card" aria-label="留言板功能说明">
               <div className="profile-meta">
-                <h2 className="profile-title">零食管理站</h2>
-                <p className="profile-bio">在这里记录投喂、回复互动，并在需要时切换到回收站。</p>
+                <h2 className="profile-title">留言板</h2>
+                <p className="profile-bio">在这里随手留话、回复互动，需要时可以去回收站找回内容。</p>
               </div>
             </section>
           )}
@@ -695,7 +695,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
           <section className="snacks-composer">
             <textarea
               rows={2}
-              placeholder="写点今天的零食…"
+              placeholder="写下一句想留下的话…"
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               maxLength={maxLength + 10}

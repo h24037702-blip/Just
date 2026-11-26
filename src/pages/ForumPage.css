@@ -485,7 +485,7 @@
 .forum-thread-page .forum-header {
   border-radius: 0;
   border: 3px solid #5c5c5c;
-  box-shadow: 4px 4px 0 0 #ffd6e7;
+  box-shadow: 4px 4px 0 0 #75878d;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   background: #fff;
@@ -498,7 +498,7 @@
   gap: 0.6rem;
   background: #5c5c5c;
   border: 3px solid #5c5c5c;
-  box-shadow: 6px 6px 0 0 #ffd6e7;
+  box-shadow: 6px 6px 0 0 #75878d;
   padding: 0.6rem 0.75rem;
 }
 
@@ -514,7 +514,7 @@
 .forum-thread-page .forum-header__back-btn {
   border-radius: 0;
   border: 3px solid #5c5c5c;
-  background: #ffd6e7;
+  background: #75878d;
   box-shadow: 4px 4px 0 0 #5c5c5c;
   color: #5c5c5c;
   font-family: 'VT323', 'DotGothic16', monospace;
@@ -548,7 +548,7 @@
 
 .forum-thread-page .forum-reply-item {
   border: 2px solid #5c5c5c;
-  box-shadow: 3px 3px 0 0 #ffd6e7;
+  box-shadow: 3px 3px 0 0 #75878d;
   border-radius: 0;
   background: #ffffff;
 }
@@ -590,7 +590,7 @@
 
 .forum-op-badge {
   display: inline-block;
-  background: #ffd6e7;
+  background: #75878d;
   color: #ffffff;
   border: 2px solid #5c5c5c;
   padding: 0.05rem 0.45rem;
@@ -748,7 +748,7 @@
 .forum-thread-page .btn-secondary {
   border-radius: 0;
   border: 2px solid #5c5c5c;
-  background: #ffd6e7;
+  background: #75878d;
   box-shadow: 3px 3px 0 0 #5c5c5c;
   color: #5c5c5c;
 }

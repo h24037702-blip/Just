@@ -91,6 +91,9 @@ import VossAdvicePage from './pages/VossAdvicePage'
 import SearchPage from './pages/SearchPage'
 import LibraryReaderPage from './pages/LibraryReaderPage'
 import ImageLibraryPage from './pages/ImageLibraryPage'
+import DrawingStudioPage from './pages/DrawingStudioPage'
+import ImprovementRoomPage from './pages/ImprovementRoomPage'
+import PromptLibraryPage from './pages/PromptLibraryPage'
 import NovelPage from './pages/NovelPage'
 import LoungePage from './pages/LoungePage'
 import LoungeRoomPage, { type LoungeAiConfig } from './pages/LoungeRoomPage'
@@ -208,7 +211,6 @@ type ChatBranchSendOptions = {
 
 const GameModeShell = lazy(() => import('./game/GameModeShell'))
 // 知识图谱页携带 react-force-graph-2d（d3 系），按需加载避免进主包。
-const KnowledgeLibraryPage = lazy(() => import('./pages/KnowledgeLibraryPage'))
 
 const updateMessage = (messages: ChatMessage[], next: ChatMessage) =>
   sortMessages(
@@ -2493,6 +2495,10 @@ const App = () => {
               <HomePage
                 user={user}
                 hasUnreadLetters={hasUnreadLetters}
+                onOpenCottage={() => {
+                  setIsChatOpenedFromGameMode(false)
+                  setDisplayMode('game')
+                }}
                 onOpenChat={() => {
                   const latest = selectMostRecentSession(sessions)
                   if (latest) {
@@ -2652,6 +2658,30 @@ const App = () => {
           element={
             <RequireAuth ready={authReady} user={user}>
               <ImageLibraryPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/draw"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <DrawingStudioPage user={user} />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/improve"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <ImprovementRoomPage user={user} />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/prompts"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <PromptLibraryPage />
             </RequireAuth>
           }
         />
@@ -2937,16 +2967,7 @@ const App = () => {
             </RequireAuth>
           }
         />
-        <Route
-          path="/knowledge"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <Suspense fallback={null}>
-                <KnowledgeLibraryPage />
-              </Suspense>
-            </RequireAuth>
-          }
-        />
+        <Route path="/knowledge" element={<Navigate to="/stash" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       {letterToast ? (

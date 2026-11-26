@@ -3,13 +3,13 @@ import { createPortal } from 'react-dom'
 import type { FormEvent } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
-import type { ChatMessage, ChatSession, ChatTimelineItem, LetterEntry } from '../types'
+import type { ChatMessage, ChatSession, ChatTimelineItem, LetterEntry, RpSession } from '../types'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ChatAssetGallery from '../components/ChatAssetGallery'
 import { fetchChatAssets, uploadChatAsset, type ChatAsset } from '../storage/chatAssets'
 import ReasoningPanel from '../components/ReasoningPanel'
-import { fetchLettersByConversation } from '../storage/supabaseSync'
+import { fetchLettersByConversation, fetchRpSessions, updateRpSessionDashboard } from '../storage/supabaseSync'
 import { useTtsPlayback } from '../hooks/useTtsPlayback'
 import type { ContextInspectorResult } from '../storage/contextInspector'
 import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
@@ -69,7 +69,7 @@ const buildLetterPreview = (content: string) => {
 }
 
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
-const MESSAGE_ACTIONS_MENU_HEIGHT = 300
+const MESSAGE_ACTIONS_MENU_HEIGHT = 340
 const VIEWPORT_MARGIN = 12
 const POPOVER_GAP = 6
 
@@ -124,6 +124,10 @@ const ChatPage = ({
   onReturnToGame,
 }: ChatPageProps) => {
   const [draft, setDraft] = useState('')
+  const [rpBridgeMessage, setRpBridgeMessage] = useState<ChatMessage | null>(null)
+  const [rpBridgeRooms, setRpBridgeRooms] = useState<RpSession[]>([])
+  const [rpBridgeLoading, setRpBridgeLoading] = useState(false)
+  const [rpBridgeNotice, setRpBridgeNotice] = useState<string | null>(null)
   const [pendingAssets, setPendingAssets] = useState<ChatAsset[]>([])
   const [referenceAssets, setReferenceAssets] = useState<ChatAsset[]>([])
   useEffect(() => {
@@ -150,6 +154,7 @@ const ChatPage = ({
   }, [session.id])
   const [assetUploading, setAssetUploading] = useState(false)
   const assetInputRef = useRef<HTMLInputElement | null>(null)
+  const imageAssetInputRef = useRef<HTMLInputElement | null>(null)
   const [memoToggle, setMemoToggle] = useState(false)
   const [timelineToggle, setTimelineToggle] = useState(false)
   const [toolsToggle, setToolsToggle] = useState(false)
@@ -191,6 +196,13 @@ const ChatPage = ({
   const { handleTtsClick, ttsStates, ttsTextLimit } = useTtsPlayback()
   const navigate = useNavigate()
 
+  useEffect(() => {
+    const pending = sessionStorage.getItem('veyr.chat.pending-draft.v1')
+    if (!pending) return
+    sessionStorage.removeItem('veyr.chat.pending-draft.v1')
+    setDraft((current) => current.trim() ? `${current}\n\n${pending}` : pending)
+  }, [session.id])
+
   const submitDraft = async () => {
     const trimmed = draft.trim()
     if (!trimmed && pendingAssets.length === 0 && referenceAssets.length === 0) {
@@ -227,6 +239,7 @@ const ChatPage = ({
     } finally {
       setAssetUploading(false)
       if (assetInputRef.current) assetInputRef.current.value = ''
+      if (imageAssetInputRef.current) imageAssetInputRef.current.value = ''
     }
   }
 
@@ -246,6 +259,45 @@ const ChatPage = ({
       console.warn('Unable to copy message', error)
     } finally {
       setOpenActionsId(null)
+    }
+  }
+
+  const openRpBridge = async (message: ChatMessage) => {
+    if (!user) return
+    setOpenActionsId(null)
+    setActionsMenuPosition(null)
+    setRpBridgeMessage(message)
+    setRpBridgeLoading(true)
+    setRpBridgeNotice(null)
+    try {
+      setRpBridgeRooms(await fetchRpSessions(user.id, false))
+    } catch (error) {
+      console.warn('读取 RP 房间失败', error)
+      setRpBridgeNotice('暂时读取不到 RP 房间。')
+    } finally {
+      setRpBridgeLoading(false)
+    }
+  }
+
+  const addMessageToRpRoom = async (room: RpSession) => {
+    if (!rpBridgeMessage) return
+    setRpBridgeLoading(true)
+    setRpBridgeNotice(null)
+    try {
+      const current = Array.isArray(room.settings?.chat_context_message_ids)
+        ? room.settings.chat_context_message_ids.filter((value): value is string => typeof value === 'string')
+        : []
+      const next = [...new Set([...current, rpBridgeMessage.id])].slice(-64)
+      const updated = await updateRpSessionDashboard(room.id, {
+        settings: JSON.parse(JSON.stringify({ ...(room.settings ?? {}), chat_context_message_ids: next })),
+      })
+      setRpBridgeRooms((rooms) => rooms.map((item) => item.id === updated.id ? updated : item))
+      setRpBridgeNotice(`已把这条消息作为引用上下文加入「${room.title || 'RP 房间'}」。`)
+    } catch (error) {
+      console.warn('加入 RP 上下文失败', error)
+      setRpBridgeNotice('加入 RP 上下文失败，请稍后重试。')
+    } finally {
+      setRpBridgeLoading(false)
     }
   }
 
@@ -756,7 +808,7 @@ const ChatPage = ({
                       navigate('/snacks')
                     }}
                   >
-                    零食罐罐
+                    留言板
                   </button>
 
                   <button
@@ -775,16 +827,7 @@ const ChatPage = ({
                       navigate('/memory-vault')
                     }}
                   >
-                    囤囤库
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenHeaderMenu(false)
-                      navigate('/checkin')
-                    }}
-                  >
-                    打卡
+                    记忆库
                   </button>
                   <button
                     type="button"
@@ -793,7 +836,7 @@ const ChatPage = ({
                       navigate('/rp')
                     }}
                   >
-                    跑跑滚轮
+                    RP
                   </button>
                   <button
                     type="button"
@@ -1104,6 +1147,17 @@ const ChatPage = ({
               <button
                 type="button"
                 role="menuitem"
+                disabled={isStreaming}
+                onClick={() => {
+                  const targetMessage = messages.find((message) => message.id === openActionsId)
+                  if (targetMessage) void openRpBridge(targetMessage)
+                }}
+              >
+                加入 RP 上下文
+              </button>
+              <button
+                type="button"
+                role="menuitem"
                 className="danger"
                 onClick={() => {
                   const targetMessage = messages.find((message) => message.id === openActionsId)
@@ -1184,18 +1238,37 @@ const ChatPage = ({
             ref={assetInputRef}
             type="file"
             multiple
+            accept=".txt,.md,.pdf,.doc,.docx,.epub,text/plain,text/markdown,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip"
+            className="chat-asset-input"
+            onChange={(event) => void handleAssetFiles(event.target.files)}
+          />
+          <input
+            ref={imageAssetInputRef}
+            type="file"
+            multiple
+            accept="image/*"
             className="chat-asset-input"
             onChange={(event) => void handleAssetFiles(event.target.files)}
           />
           <button
             type="button"
             className="attachment-trigger"
-            aria-label="添加图片或文件"
-            title="添加图片或文件"
+            aria-label="添加文件"
+            title="添加 TXT / MD / PDF / DOCX / EPUB"
             disabled={assetUploading}
             onClick={() => assetInputRef.current?.click()}
           >
             {assetUploading ? '…' : '📎'}
+          </button>
+          <button
+            type="button"
+            className="attachment-trigger"
+            aria-label="添加图片"
+            title="添加图片"
+            disabled={assetUploading}
+            onClick={() => imageAssetInputRef.current?.click()}
+          >
+            🖼️
           </button>
           <button
             ref={injectionButtonRef}
@@ -1414,6 +1487,28 @@ const ChatPage = ({
             document.body,
           )
         : null}
+      {rpBridgeMessage ? (
+        <div className="rp-bridge-backdrop" role="presentation" onClick={() => setRpBridgeMessage(null)}>
+          <section className="rp-bridge-dialog glass-card" role="dialog" aria-modal="true" aria-label="加入 RP 上下文" onClick={(event) => event.stopPropagation()}>
+            <div className="rp-bridge-header">
+              <div><h3>加入 RP 上下文</h3><p>保存原聊天消息 ID。RP 会在需要回复时读取原消息，不要求你复制粘贴。</p></div>
+              <button type="button" className="ghost" onClick={() => setRpBridgeMessage(null)}>关闭</button>
+            </div>
+            <blockquote className="rp-bridge-preview">{rpBridgeMessage.content.slice(0, 500)}{rpBridgeMessage.content.length > 500 ? '…' : ''}</blockquote>
+            {rpBridgeLoading ? <p className="tips">读取房间中…</p> : null}
+            <div className="rp-bridge-room-list">
+              {rpBridgeRooms.map((room) => {
+                const ids = Array.isArray(room.settings?.chat_context_message_ids) ? room.settings.chat_context_message_ids : []
+                const linked = ids.includes(rpBridgeMessage.id)
+                return <button key={room.id} type="button" className={linked ? 'is-linked' : ''} disabled={rpBridgeLoading || linked} onClick={() => void addMessageToRpRoom(room)}><strong>{room.title || '未命名 RP 房间'}</strong><span>{linked ? '已引用' : '加入这个房间'}</span></button>
+              })}
+            </div>
+            {!rpBridgeLoading && rpBridgeRooms.length === 0 ? <p className="tips">还没有可用的 RP 房间。</p> : null}
+            {rpBridgeNotice ? <p className="tips">{rpBridgeNotice}</p> : null}
+          </section>
+        </div>
+      ) : null}
+
       {contextInspectorOpen
         ? createPortal(
             <div className="context-inspector-backdrop" role="presentation">

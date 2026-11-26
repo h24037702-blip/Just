@@ -217,19 +217,19 @@ const MemoryVaultPage = ({
         <button type="button" className="ghost" onClick={() => navigate(-1)}>
           返回
         </button>
-        <h1 className="ui-title">囤囤库</h1>
+        <h1 className="ui-title">记忆库</h1>
         <button type="button" className="ghost" onClick={() => navigate('/')}>
           聊天
         </button>
       </header>
 
       <section className="memory-section memory-section--archive">
-        <h2 className="ui-title">我们的珍藏 (Archived Memories)</h2>
+        <h2 className="ui-title">已确认记忆</h2>
         <div className="memory-memo-pad">
           <textarea
             value={newMemory}
             onChange={(event) => setNewMemory(event.target.value)}
-            placeholder="写下一条值得收藏的记忆碎片..."
+            placeholder="写下一条需要长期保留的记忆…"
             rows={3}
           />
           <button
@@ -296,13 +296,13 @@ const MemoryVaultPage = ({
 
       <div className="memory-divider" aria-hidden="true">
         <span className="memory-divider-line" />
-        <span className="memory-divider-bow">🎀</span>
+        <span className="memory-divider-bow">·</span>
         <span className="memory-divider-line" />
       </div>
 
       <section className="memory-section memory-section--pending">
         <div className="memory-section-heading">
-          <h2 className="ui-title">Veyr 提取碎片 (Veyr Suggestions)</h2>
+          <h2 className="ui-title">候选记忆</h2>
         </div>
         <div className="memory-control-bar">
           <div className="memory-toggle-group">

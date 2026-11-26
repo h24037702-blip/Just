@@ -250,8 +250,8 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: linear-gradient(180deg, #ffb7d4, #ff9dc4);
-  box-shadow: 0 0 0 3px rgba(255, 214, 231, 0.45);
+  background: linear-gradient(180deg, #75878d, #586a70);
+  box-shadow: 0 0 0 3px rgba(117, 135, 141, 0.35);
   flex-shrink: 0;
 }
 
@@ -284,7 +284,7 @@
 .rp-dashboard-section textarea:focus,
 .rp-dashboard-section select:focus {
   outline: none;
-  border-color: #f8bad4;
+  border-color: #667a80;
   box-shadow: 0 0 0 3px rgba(255, 214, 231, 0.4);
 }
 
@@ -490,3 +490,10 @@
     background-image: none;
   }
 }
+
+
+/* Veyr RP context shelf */
+.rp-section-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.rp-section-actions{display:flex;gap:8px;flex-wrap:wrap}.rp-hidden-input{display:none!important}.rp-skill-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:10px}.rp-skill-chip{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--glass-border);border-radius:12px;background:var(--surface-2);color:var(--text-main);text-align:left}.rp-skill-chip.is-active{border-color:var(--accent-strong);background:color-mix(in srgb,var(--accent) 22%,var(--surface) 78%)}.rp-skill-chip small{opacity:.62}.rp-tool-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:10px}.rp-tool-item{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--glass-border);border-radius:12px;background:var(--surface-2)}.rp-tool-item.is-active{border-color:var(--accent-strong)}.rp-tool-item input{margin-top:3px}.rp-tool-item span{display:grid;gap:3px;min-width:0}.rp-tool-item small{font-size:11px;line-height:1.4;opacity:.62;overflow-wrap:anywhere}@media(max-width:640px){.rp-section-heading>.primary,.rp-section-actions,.rp-section-actions .primary{width:100%}.rp-tool-grid{grid-template-columns:1fr}}
+
+/* Normal chat ↔ RP reference shelf */
+.rp-linked-chat-list{display:grid;gap:9px;margin-top:10px}.rp-linked-chat-item{padding:11px 12px;border:1px solid var(--border,#494d46);border-radius:11px;background:#2a2e29}.rp-linked-chat-item>div{display:flex;align-items:center;justify-content:space-between;gap:8px}.rp-linked-chat-item small{color:var(--sub,#aaa89f)}.rp-linked-chat-item p{margin:8px 0;color:var(--text,#d7d4cb);white-space:pre-wrap;word-break:break-word;line-height:1.6}.rp-linked-chat-item .ghost{font-size:12px}

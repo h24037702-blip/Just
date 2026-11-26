@@ -63,7 +63,7 @@ const GAME_FEATURE_META: Record<
   GameFeatureId,
   { title: string; subtitle: string }
 > = {
-  snacks: { title: "零食罐罐区", subtitle: "游戏模式面板 · 零食管理与投喂" },
+  snacks: { title: "留言板", subtitle: "游戏模式面板 · 留言与回复" },
   syzygy: { title: "观察日志", subtitle: "游戏模式面板 · 观察记录" },
   checkin: { title: "打卡", subtitle: "游戏模式面板 · 每日陪伴打卡" },
   export: { title: "数据导出", subtitle: "游戏模式面板 · 导出数据包" },

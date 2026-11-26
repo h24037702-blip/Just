@@ -75,7 +75,7 @@
   position: absolute;
   top: 14px;
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   background: #fff;
   color: #7d5d70;
   padding: 7px 12px;
@@ -219,7 +219,7 @@
   font-weight: 700;
   color: #76556c;
   padding-left: 6px;
-  border-left: 3px solid #ffd6e7;
+  border-left: 3px solid #75878d;
 }
 
 .event-archive-toggle {
@@ -541,7 +541,7 @@
 }
 
 .event-rail__date--muted .event-rail__dot {
-  background: #ffd6e7;
+  background: #75878d;
 }
 
 .event-entry-card {
@@ -686,7 +686,7 @@
 
 .event-editor__actions button {
   border-radius: 10px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   padding: 7px 12px;
   cursor: pointer;
 }

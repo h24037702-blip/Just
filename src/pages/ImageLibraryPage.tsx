@@ -11,10 +11,12 @@ const ImageLibraryPage = () => {
   const [source, setSource] = useState<SourceFilter>('all')
   const [assets, setAssets] = useState<ChatAsset[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [errorDetail, setErrorDetail] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
     setStatus('loading')
+    setErrorDetail(null)
     void listChatImageAssets({ source, limit: 180 })
       .then((rows) => {
         if (!active) return
@@ -23,7 +25,11 @@ const ImageLibraryPage = () => {
       })
       .catch((error) => {
         console.warn('加载图像库失败', error)
-        if (active) setStatus('error')
+        if (active) {
+          const message = error instanceof Error ? error.message : String(error)
+          setErrorDetail(message)
+          setStatus('error')
+        }
       })
     return () => { active = false }
   }, [source])
@@ -40,9 +46,10 @@ const ImageLibraryPage = () => {
       <header className="image-library-header">
         <button type="button" className="ghost" onClick={() => navigate('/')}>← 首页</button>
         <div>
-          <h1 className="ui-title">图像</h1>
-          <p>聊天上传与生成图片的私有资产视图。消息仍只保存稳定 asset id，打开原图时才签临时 URL。</p>
+          <h1 className="ui-title">图库</h1>
+          <p>统一浏览上传图和生成图。原图保持私有，只在打开时读取临时地址。</p>
         </div>
+        <button type="button" className="primary" onClick={() => navigate('/draw')}>去绘图</button>
       </header>
 
       <div className="image-library-toolbar" role="group" aria-label="图像来源">
@@ -57,7 +64,15 @@ const ImageLibraryPage = () => {
       </div>
 
       {status === 'loading' ? <div className="empty-state">正在读取图像资产…</div> : null}
-      {status === 'error' ? <div className="field-error">图像资产读取失败。</div> : null}
+      {status === 'error' ? (
+        <div className="image-library-error">
+          <strong>图库暂时读不到资产。</strong>
+          <p>{errorDetail && /veyr_chat_assets|relation|permission|policy|row-level|schema/i.test(errorDetail)
+            ? '前端已经接好资产表，当前更像是线上数据库迁移或权限还没有与这版代码对齐。图片不会因为这个提示被删除。'
+            : '资产查询失败。可以稍后重试；这不会删除已有图片。'}</p>
+          {errorDetail ? <details><summary>查看技术详情</summary><code>{errorDetail}</code></details> : null}
+        </div>
+      ) : null}
       {status === 'ready' && assetIds.length === 0 ? <div className="empty-state">这里还没有图片。</div> : null}
       {assetIds.length > 0 ? <ChatAssetGallery assetIds={assetIds} onReference={handleReference} /> : null}
     </main>

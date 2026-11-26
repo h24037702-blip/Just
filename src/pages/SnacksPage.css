@@ -43,7 +43,7 @@
   position: relative;
   margin-top: 4px;
   border-radius: 18px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   background: #fff;
   padding: 0 16px 16px;
   box-shadow: 0 10px 24px rgba(255, 214, 231, 0.25);
@@ -64,7 +64,7 @@
   height: 120px;
   border-radius: 16px 16px 12px 12px;
   background-color: #fff;
-  background-image: radial-gradient(circle at 2px 2px, #ffd6e7 2px, transparent 2px);
+  background-image: radial-gradient(circle at 2px 2px, #75878d 2px, transparent 2px);
   background-size: 14px 14px;
 }
 
@@ -117,7 +117,7 @@
   background: #fff;
   border-radius: 12px;
   padding: 10px 12px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   margin-top: 6px;
 }
 
@@ -154,7 +154,7 @@
 
 .snacks-composer textarea:focus,
 .reply-composer textarea:focus {
-  border-color: #ffd6e7;
+  border-color: #75878d;
   outline: none;
   box-shadow: 0 0 0 2px rgba(255, 214, 231, 0.25);
 }
@@ -176,7 +176,7 @@
   border-radius: 16px;
   background-color: #fcfcfc;
   background-image:
-    radial-gradient(circle at 1px 1px, #ffd6e7 1.5px, transparent 1.5px),
+    radial-gradient(circle at 1px 1px, #75878d 1.5px, transparent 1.5px),
     radial-gradient(circle at 1px 1px, #ffffff 1px, transparent 1px);
   background-size: 20px 20px, 10px 10px;
 }
@@ -225,7 +225,7 @@
   background: #fff;
   border-radius: 12px;
   padding: 12px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   position: relative;
 }
 
@@ -279,7 +279,7 @@
 }
 
 .snacks-page .ghost:hover {
-  color: #ffd6e7;
+  color: #75878d;
 }
 
 .snacks-page .ghost.danger {
@@ -347,7 +347,7 @@
 .reply-bubble {
   background: #ffffff;
   border: 1px solid #ebebeb;
-  border-left: 2px solid #ffd6e7;
+  border-left: 2px solid #75878d;
   border-radius: 10px;
   padding: 8px 10px;
   display: flex;
@@ -379,7 +379,7 @@
   display: inline-block;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #ffd6e7;
+  background: #75878d;
   color: #5c5c5c;
   font-size: 11px;
   line-height: 1.4;
@@ -419,7 +419,7 @@
   height: 28px;
   border: 1px solid #e5e7eb;
   border-radius: 999px;
-  background: #f8fafc;
+  background: #2a2d29;
   color: #9ca3af;
   display: inline-flex;
   align-items: center;
@@ -433,7 +433,7 @@
 
 .tts-button:hover:not(:disabled) {
   background: #fff7fb;
-  border-color: #ffd6e7;
+  border-color: #75878d;
   color: #ec4899;
   transform: translateY(-1px);
 }
@@ -534,11 +534,11 @@
   gap: 4px;
   padding: 3px 10px;
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   color: #5c5c5c;
   font-size: 11px;
   line-height: 1.4;
-  background: #ffd6e7;
+  background: #75878d;
 }
 
 .feed-badge::before {
@@ -552,13 +552,13 @@
 }
 
 .post-actions .ghost:hover {
-  color: #ffd6e7;
+  color: #75878d;
 }
 
 .post-actions .primary {
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
-  background: #ffd6e7;
+  border: 1px solid #75878d;
+  background: #75878d;
   color: #5c5c5c;
   transition: transform 0.15s ease, filter 0.15s ease;
 }

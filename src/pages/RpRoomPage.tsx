@@ -9,6 +9,9 @@ import { useEnabledModels } from '../hooks/useEnabledModels'
 import { stripSpeakerPrefix } from '../utils/rpMessage'
 import { isGpt5Auto } from '../utils/modelResolver'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
+import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
+import { readSkillImportFile } from '../lib/skillImport'
+import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
 import { supabase } from '../supabase/client'
 import {
   createRpMessage,
@@ -17,11 +20,12 @@ import {
   deleteRpNpcCard,
   fetchRpMessages,
   fetchRpNpcCards,
+  fetchRemoteMessagesByIds,
   fetchRpSessionById,
   updateRpNpcCard,
   updateRpSessionDashboard,
 } from '../storage/supabaseSync'
-import type { RpMessage, RpNpcCard, RpSession } from '../types'
+import type { ChatMessage, RpMessage, RpNpcCard, RpSession } from '../types'
 import './ChatPage.css'
 import './RpRoomPage.css'
 
@@ -51,7 +55,7 @@ const RP_ROOM_CONTEXT_TOKEN_LIMIT_DEFAULT = 32000
 const RP_ROOM_CONTEXT_TOKEN_LIMIT_MIN = 8000
 const RP_ROOM_CONTEXT_TOKEN_LIMIT_MAX = 128000
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
-const MESSAGE_ACTIONS_MENU_HEIGHT = 92
+const MESSAGE_ACTIONS_MENU_HEIGHT = 132
 const POPOVER_GAP = 6
 const VIEWPORT_MARGIN = 8
 
@@ -122,6 +126,15 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
   const [pendingDeleteNpc, setPendingDeleteNpc] = useState<RpNpcCard | null>(null)
   const [deletingNpcId, setDeletingNpcId] = useState<string | null>(null)
   const [selectedNpcId, setSelectedNpcId] = useState('')
+  const [skillTemplates, setSkillTemplates] = useState<SkillTemplate[]>([])
+  const [skillLoading, setSkillLoading] = useState(false)
+  const [skillSaving, setSkillSaving] = useState(false)
+  const [skillNotice, setSkillNotice] = useState<string | null>(null)
+  const skillImportRef = useRef<HTMLInputElement | null>(null)
+  const [availableTools, setAvailableTools] = useState<McpToolDefinition[]>([])
+  const [toolLoading, setToolLoading] = useState(false)
+  const [linkedChatMessages, setLinkedChatMessages] = useState<ChatMessage[]>([])
+  const [linkedChatLoading, setLinkedChatLoading] = useState(false)
   const { enabledModelIds, enabledModelOptions } = useEnabledModels(user)
   const playerName = room?.playerDisplayName?.trim() ? room.playerDisplayName.trim() : '玩家'
   const isDashboardPage = mode === 'dashboard'
@@ -141,6 +154,22 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
     () => enabledNpcCards.find((card) => card.id === selectedNpcId) ?? null,
     [enabledNpcCards, selectedNpcId],
   )
+
+  const selectedSkillNames = useMemo(() => {
+    const value = room?.settings?.rp_skill_names
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  }, [room?.settings])
+
+  const rpToolsEnabled = room?.settings?.rp_tools_enabled === true
+  const selectedToolNames = useMemo(() => {
+    const value = room?.settings?.rp_tool_names
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  }, [room?.settings])
+
+  const linkedChatMessageIds = useMemo(() => {
+    const value = room?.settings?.chat_context_message_ids
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  }, [room?.settings])
 
   const readReasoningText = (meta?: Record<string, unknown>) => {
     if (!meta) {
@@ -246,6 +275,52 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
   }, [room, user])
 
   useEffect(() => {
+    if (!user || !room) return
+    let active = true
+    setSkillLoading(true)
+    void listSkillTemplates()
+      .then((rows) => { if (active) setSkillTemplates(rows) })
+      .catch((loadError) => { console.warn('加载 RP Skills 失败', loadError) })
+      .finally(() => { if (active) setSkillLoading(false) })
+    return () => { active = false }
+  }, [room, user])
+
+  useEffect(() => {
+    if (!user || !room || !supabase) return
+    let active = true
+    setToolLoading(true)
+    void (async () => {
+      try {
+        const { data } = await supabase.auth.getSession()
+        const accessToken = data.session?.access_token
+        const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+        if (!accessToken || !anonKey) return
+        const rows = await listMcpTools({ accessToken, anonKey })
+        if (active) setAvailableTools(rows)
+      } catch (loadError) {
+        console.warn('加载 RP 工具列表失败', loadError)
+      } finally {
+        if (active) setToolLoading(false)
+      }
+    })()
+    return () => { active = false }
+  }, [room, user])
+
+  useEffect(() => {
+    if (!user || linkedChatMessageIds.length === 0) {
+      setLinkedChatMessages([])
+      return
+    }
+    let active = true
+    setLinkedChatLoading(true)
+    void fetchRemoteMessagesByIds(user.id, linkedChatMessageIds)
+      .then((rows) => { if (active) setLinkedChatMessages(rows) })
+      .catch((loadError) => { console.warn('读取 RP 引用聊天消息失败', loadError) })
+      .finally(() => { if (active) setLinkedChatLoading(false) })
+    return () => { active = false }
+  }, [linkedChatMessageIds, user])
+
+  useEffect(() => {
     resizeComposer()
   }, [draft])
 
@@ -313,6 +388,103 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
     }
   }, [enabledNpcCards, selectedNpcId])
 
+  const persistRoomSettingsPatch = async (patch: Record<string, unknown>) => {
+    if (!room) return
+    const nextSettings = { ...(room.settings ?? {}), ...patch }
+    const updated = await updateRpSessionDashboard(room.id, {
+      settings: JSON.parse(JSON.stringify(nextSettings)),
+    })
+    setRoom(updated)
+  }
+
+  const handleToggleRpSkill = async (skillName: string) => {
+    if (!room || skillSaving) return
+    const next = selectedSkillNames.includes(skillName)
+      ? selectedSkillNames.filter((name) => name !== skillName)
+      : [...selectedSkillNames, skillName]
+    setSkillSaving(true)
+    setSkillNotice(null)
+    try {
+      await persistRoomSettingsPatch({ rp_skill_names: next })
+      setSkillNotice('房间 Skills 已更新。')
+    } catch (saveError) {
+      console.warn('保存 RP Skills 失败', saveError)
+      setError('保存 RP Skills 失败，请稍后重试。')
+    } finally {
+      setSkillSaving(false)
+    }
+  }
+
+  const handleImportRpSkill = async (file: File | null) => {
+    if (!file || skillSaving) return
+    setSkillSaving(true)
+    setSkillNotice(null)
+    try {
+      const draft = await readSkillImportFile(file)
+      const saved = await publishSkillTemplate({ name: draft.suggestedName, content: draft.content })
+      setSkillTemplates((current) => [...current.filter((item) => item.name !== saved.name), saved].sort((a, b) => a.name.localeCompare(b.name)))
+      const next = selectedSkillNames.includes(saved.name) ? selectedSkillNames : [...selectedSkillNames, saved.name]
+      await persistRoomSettingsPatch({ rp_skill_names: next })
+      setSkillNotice(`已导入并启用 ${saved.name}。`)
+    } catch (importError) {
+      console.warn('导入 RP Skill 失败', importError)
+      setError(importError instanceof Error ? importError.message : '导入 RP Skill 失败')
+    } finally {
+      setSkillSaving(false)
+      if (skillImportRef.current) skillImportRef.current.value = ''
+    }
+  }
+
+  const handleToggleRpTools = async () => {
+    if (!room) return
+    try {
+      await persistRoomSettingsPatch({ rp_tools_enabled: !rpToolsEnabled })
+      setNotice(!rpToolsEnabled ? 'RP 工具调用已启用。' : 'RP 工具调用已关闭。')
+    } catch (saveError) {
+      console.warn('保存 RP 工具开关失败', saveError)
+      setError('保存 RP 工具开关失败。')
+    }
+  }
+
+  const handleToggleRpToolName = async (toolName: string) => {
+    if (!room) return
+    const next = selectedToolNames.includes(toolName)
+      ? selectedToolNames.filter((name) => name !== toolName)
+      : [...selectedToolNames, toolName]
+    try {
+      await persistRoomSettingsPatch({ rp_tool_names: next })
+    } catch (saveError) {
+      console.warn('保存 RP 工具选择失败', saveError)
+      setError('保存 RP 工具选择失败。')
+    }
+  }
+
+  const handleRemoveLinkedChatMessage = async (messageId: string) => {
+    if (!room) return
+    const next = linkedChatMessageIds.filter((id) => id !== messageId)
+    try {
+      await persistRoomSettingsPatch({ chat_context_message_ids: next })
+      setNotice('已从这个 RP 房间移除聊天引用。')
+    } catch (saveError) {
+      console.warn('移除 RP 聊天引用失败', saveError)
+      setError('移除聊天引用失败。')
+    }
+  }
+
+  const discussRpMessageInChat = (message: RpMessage) => {
+    const excerpt = stripSpeakerPrefix(message.content).trim()
+    const prompt = [
+      `我想讨论 RP 房间「${room?.title || '未命名房间'}」里的这一段：`,
+      '',
+      `【${message.role}】${excerpt}`,
+      '',
+      '请把它作为引用材料继续和我讨论，不要自动续写 RP，除非我明确要求。',
+    ].join('\n')
+    sessionStorage.setItem('veyr.chat.pending-draft.v1', prompt)
+    setOpenActionsId(null)
+    navigate('/chat')
+  }
+
   const handleSend = async (mode: 'player' | 'narration' = 'player') => {
     if (!room || !user || sending || triggeringNpcReply) {
       return
@@ -341,17 +513,18 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
   }
 
   const requestNpcReply = async (payload: {
-    conversationId: string
+    conversationId?: string
     modelId: string
     temperature?: number
     topP?: number
-    messagesPayload: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
+    messagesPayload: Array<Record<string, unknown>>
     onDelta?: (delta: { content?: string; reasoning?: string }) => void
     stream?: boolean
     reasoning?: boolean
     rpKeepRecentMessages?: number
     bypassReasoning?: boolean
     highThinking?: boolean
+    tools?: McpToolDefinition[]
   }) => {
     if (!supabase) {
       throw new Error('Supabase 客户端未配置')
@@ -364,7 +537,6 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
     }
 
     const requestBody: Record<string, unknown> = {
-      conversationId: payload.conversationId,
       model: payload.modelId,
       modelId: payload.modelId,
       module: 'rp-room',
@@ -372,6 +544,8 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
       messages: payload.messagesPayload,
       stream: payload.stream ?? true,
     }
+    if (payload.conversationId) requestBody.conversationId = payload.conversationId
+    if (payload.tools?.length) requestBody.tools = payload.tools
     if (typeof payload.temperature === 'number') {
       requestBody.temperature = payload.temperature
     }
@@ -466,10 +640,26 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
       const reasoning = [collectReasoning(message), collectReasoning(choice), collectReasoning(openRouterPayload)]
         .filter(Boolean)
         .join('')
+      const toolCalls = Array.isArray(message.tool_calls)
+        ? message.tool_calls.flatMap((item, index) => {
+            if (!item || typeof item !== 'object') return []
+            const candidate = item as { id?: unknown; function?: { name?: unknown; arguments?: unknown } }
+            const name = typeof candidate.function?.name === 'string' ? candidate.function.name : ''
+            if (!name) return []
+            return [{
+              id: typeof candidate.id === 'string' && candidate.id ? candidate.id : `rp_tool_${index}`,
+              name,
+              argumentsText: typeof candidate.function?.arguments === 'string'
+                ? candidate.function.arguments
+                : JSON.stringify(candidate.function?.arguments ?? {}),
+            }]
+          })
+        : []
       return {
-        content: content || '（空回复）',
+        content: content || (toolCalls.length ? '' : '（空回复）'),
         reasoning,
         model: typeof openRouterPayload.model === 'string' ? openRouterPayload.model : payload.modelId,
+        toolCalls,
       }
     }
 
@@ -548,6 +738,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
       content: finalContent || '（空回复）',
       reasoning: finalReasoning,
       model: actualModel,
+      toolCalls: [] as Array<{ id: string; name: string; argumentsText: string }>,
     }
   }
 
@@ -584,6 +775,22 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
     modelMessages.push({ role: 'system', content: selectedNpcCard.systemPrompt?.trim() ?? '' })
     if (normalizedWorldbook) {
       modelMessages.push({ role: 'system', content: `世界书：${normalizedWorldbook}` })
+    }
+    for (const skillName of selectedSkillNames) {
+      const skill = skillTemplates.find((item) => item.name === skillName)
+      if (skill?.content.trim()) {
+        modelMessages.push({ role: 'system', content: `【Skill: ${skill.name}】\n${skill.content.trim()}` })
+      }
+    }
+    if (linkedChatMessages.length) {
+      const linkedContext = linkedChatMessages
+        .slice(-24)
+        .map((message) => `【${message.role === 'assistant' ? '普通聊天中的 Veyr' : '普通聊天中的用户'}】${message.content}`)
+        .join('\n\n')
+      modelMessages.push({
+        role: 'system',
+        content: `【来自普通聊天的引用上下文】\n以下内容通过原消息 ID 关联到本 RP 房间，用于延续此前讨论；它们不是本房间已经发生的剧情。\n${linkedContext}`,
+      })
     }
     const latestUserLikeMessage = [...messages].reverse().find((item) => {
       const isNarration = item.role === '旁白' || item.meta?.kind === 'narration'
@@ -626,55 +833,121 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
 
     try {
       let result: Awaited<ReturnType<typeof requestNpcReply>>
-      try {
-        result = await requestNpcReply({
-          conversationId: room.id,
-          modelId: modelId.trim(),
-          temperature,
-          topP,
-          messagesPayload: modelMessages,
-          reasoning: reasoningEnabled,
-          highThinking: rpHighThinkingEnabled,
-          rpKeepRecentMessages: readRoomKeepRecentMessages(room.settings),
-          stream: true,
-          onDelta: (delta) => {
+      const selectedTools = rpToolsEnabled
+        ? availableTools.filter((tool) => selectedToolNames.includes(tool.function.name))
+        : []
+      const toolLoopMessages: Array<Record<string, unknown>> = [...modelMessages]
+      const { data: authData } = await supabase!.auth.getSession()
+      const accessToken = authData.session?.access_token
+      const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+      if (selectedTools.length && (!accessToken || !anonKey)) throw new Error('工具调用认证信息缺失')
+
+      if (selectedTools.length) {
+        let roundConversationId: string | undefined = room.id
+        let finalResult: Awaited<ReturnType<typeof requestNpcReply>> | null = null
+        for (let round = 0; round < 4; round += 1) {
+          const roundResult = await requestNpcReply({
+            conversationId: roundConversationId,
+            modelId: modelId.trim(),
+            temperature,
+            topP,
+            messagesPayload: toolLoopMessages,
+            reasoning: reasoningEnabled,
+            highThinking: rpHighThinkingEnabled,
+            rpKeepRecentMessages: readRoomKeepRecentMessages(room.settings),
+            stream: false,
+            tools: selectedTools,
+          })
+          finalResult = roundResult
+          if (!roundResult.toolCalls.length) break
+          const normalizedCalls = roundResult.toolCalls
+          toolLoopMessages.push({
+            role: 'assistant',
+            content: roundResult.content,
+            tool_calls: normalizedCalls.map((call) => ({
+              id: call.id,
+              type: 'function',
+              function: { name: call.name, arguments: call.argumentsText },
+            })),
+          })
+          for (const call of normalizedCalls) {
+            const toolResult = await callMcpTool(
+              { accessToken: accessToken!, anonKey: anonKey! },
+              call.name,
+              call.argumentsText || '{}',
+            )
+            toolLoopMessages.push({
+              role: 'tool',
+              tool_call_id: call.id,
+              content: toolResult.text,
+            })
+          }
+          roundConversationId = undefined
+        }
+        if (!finalResult) throw new Error('工具调用未返回结果')
+        if (finalResult.toolCalls.length) {
+          finalResult = await requestNpcReply({
+            modelId: modelId.trim(),
+            temperature,
+            topP,
+            messagesPayload: toolLoopMessages,
+            reasoning: reasoningEnabled,
+            highThinking: rpHighThinkingEnabled,
+            rpKeepRecentMessages: readRoomKeepRecentMessages(room.settings),
+            stream: false,
+          })
+        }
+        result = finalResult
+        setMessages((current) => current.map((item) => item.id === tempId ? { ...item, content: result.content || '（工具调用完成）' } : item))
+      } else {
+        try {
+          result = await requestNpcReply({
+            conversationId: room.id,
+            modelId: modelId.trim(),
+            temperature,
+            topP,
+            messagesPayload: modelMessages,
+            reasoning: reasoningEnabled,
+            highThinking: rpHighThinkingEnabled,
+            rpKeepRecentMessages: readRoomKeepRecentMessages(room.settings),
+            stream: true,
+            onDelta: (delta) => {
+              setMessages((current) =>
+                current.map((item) => {
+                  if (item.id !== tempId) return item
+                  const nextContent = `${item.content}${delta.content ?? ''}`
+                  const currentReasoning = readReasoningText(item.meta)
+                  const nextReasoning = `${currentReasoning}${delta.reasoning ?? ''}`
+                  return {
+                    ...item,
+                    content: nextContent,
+                    meta: {
+                      ...(item.meta ?? {}),
+                      reasoning: nextReasoning || undefined,
+                      reasoning_text: nextReasoning || undefined,
+                    },
+                  }
+                }),
+              )
+            },
+          })
+        } catch (streamError) {
+          console.warn('RP 流式回复失败，回退非流式请求', streamError)
+          result = await requestNpcReply({
+            conversationId: room.id,
+            modelId: modelId.trim(),
+            temperature,
+            topP,
+            messagesPayload: modelMessages,
+            reasoning: reasoningEnabled,
+            highThinking: rpHighThinkingEnabled,
+            rpKeepRecentMessages: readRoomKeepRecentMessages(room.settings),
+            stream: false,
+          })
           setMessages((current) =>
-            current.map((item) => {
-              if (item.id !== tempId) {
-                return item
-              }
-              const nextContent = `${item.content}${delta.content ?? ''}`
-              const currentReasoning = readReasoningText(item.meta)
-              const nextReasoning = `${currentReasoning}${delta.reasoning ?? ''}`
-              return {
-                ...item,
-                content: nextContent,
-                meta: {
-                  ...(item.meta ?? {}),
-                  reasoning: nextReasoning || undefined,
-                  reasoning_text: nextReasoning || undefined,
-                },
-              }
-            }),
+            current.map((item) => (item.id === tempId ? { ...item, content: result.content || '（空回复）' } : item)),
           )
-        },
-        })
-      } catch (streamError) {
-        console.warn('RP 流式回复失败，回退非流式请求', streamError)
-        result = await requestNpcReply({
-          conversationId: room.id,
-          modelId: modelId.trim(),
-          temperature,
-          topP,
-          messagesPayload: modelMessages,
-          reasoning: reasoningEnabled,
-          highThinking: rpHighThinkingEnabled,
-          rpKeepRecentMessages: readRoomKeepRecentMessages(room.settings),
-          stream: false,
-        })
-        setMessages((current) =>
-          current.map((item) => (item.id === tempId ? { ...item, content: result.content || '（空回复）' } : item)),
-        )
+        }
       }
 
       const persistedContent = stripSpeakerPrefix(result.content || '（空回复）')
@@ -1215,8 +1488,98 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
         ) : null}
       </section>
 
+      <section className="rp-dashboard-section rp-context-section">
+        <div className="rp-section-heading">
+          <div>
+            <h3 className="ui-title">来自聊天的上下文</h3>
+            <p className="rp-dashboard-helper">普通聊天可以把关键消息引用到这个房间。这里保存原消息 ID，RP 回复时读取原内容，不要求重复复制。</p>
+          </div>
+        </div>
+        {linkedChatLoading ? <p className="tips">正在读取引用消息…</p> : null}
+        {!linkedChatLoading && linkedChatMessages.length === 0 ? <p className="tips">还没有聊天引用。在普通聊天消息的「•••」里选择「加入 RP 上下文」。</p> : null}
+        <div className="rp-linked-chat-list">
+          {linkedChatMessages.map((message) => (
+            <article key={message.id} className="rp-linked-chat-item">
+              <div><strong>{message.role === 'assistant' ? 'Veyr' : '咪咪'}</strong><small>{formatTime(message.createdAt)}</small></div>
+              <p>{message.content.length > 500 ? `${message.content.slice(0, 500)}…` : message.content}</p>
+              <button type="button" className="ghost" onClick={() => void handleRemoveLinkedChatMessage(message.id)}>移出本房间</button>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="rp-dashboard-section rp-context-section">
+        <div className="rp-section-heading">
+          <div>
+            <h3 className="ui-title">文风与 Skills</h3>
+            <p className="rp-dashboard-helper">从同一套 Skill Library 复用文风、写作规则和 RP 约束。导入后会直接启用到这个房间。</p>
+          </div>
+          <div className="rp-section-actions">
+            <input
+              ref={skillImportRef}
+              type="file"
+              accept=".txt,.md,.json,text/plain,text/markdown,application/json"
+              className="rp-hidden-input"
+              onChange={(event) => void handleImportRpSkill(event.target.files?.[0] ?? null)}
+            />
+            <button type="button" className="primary" disabled={skillSaving} onClick={() => skillImportRef.current?.click()}>
+              {skillSaving ? '导入中…' : '导入文风 / Skill 文件'}
+            </button>
+          </div>
+        </div>
+        {skillNotice ? <p className="tips">{skillNotice}</p> : null}
+        {skillLoading ? <p className="tips">正在读取 Skill Library…</p> : null}
+        {!skillLoading && skillTemplates.length === 0 ? <p className="tips">还没有 Skill。可以直接导入 .txt / .md / .json。</p> : null}
+        <div className="rp-skill-grid">
+          {skillTemplates.map((skill) => {
+            const enabled = selectedSkillNames.includes(skill.name)
+            return (
+              <button
+                key={skill.id}
+                type="button"
+                className={`rp-skill-chip${enabled ? ' is-active' : ''}`}
+                disabled={skillSaving}
+                onClick={() => void handleToggleRpSkill(skill.name)}
+              >
+                <span>{enabled ? '✓ ' : ''}{skill.name.replace(/^skill_/, '')}</span>
+                <small>v{skill.version}</small>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="rp-dashboard-section rp-context-section">
+        <div className="rp-section-heading">
+          <div>
+            <h3 className="ui-title">工具</h3>
+            <p className="rp-dashboard-helper">RP 可以复用聊天已经接好的 MCP 工具。只把勾选的工具暴露给角色模型；不支持 tools 的模型仍可继续普通 RP。</p>
+          </div>
+          <button type="button" className={rpToolsEnabled ? 'primary' : 'ghost'} onClick={() => void handleToggleRpTools()}>
+            {rpToolsEnabled ? '工具已开启' : '开启工具调用'}
+          </button>
+        </div>
+        {toolLoading ? <p className="tips">正在读取工具列表…</p> : null}
+        {!toolLoading && availableTools.length === 0 ? <p className="tips">暂时没有发现可用工具；房间仍可正常 RP。</p> : null}
+        <div className="rp-tool-grid">
+          {availableTools.map((tool) => {
+            const selected = selectedToolNames.includes(tool.function.name)
+            return (
+              <label key={tool.function.name} className={`rp-tool-item${selected ? ' is-active' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={selected}
+                  onChange={() => void handleToggleRpToolName(tool.function.name)}
+                />
+                <span><strong>{tool.function.name}</strong><small>{tool.function.description || '工具'}</small></span>
+              </label>
+            )
+          })}
+        </div>
+      </section>
+
       <section className="rp-dashboard-section">
-        <h3 className="ui-title">世界书（基础版）</h3>
+        <h3 className="ui-title">世界书</h3>
         <p className="rp-dashboard-helper">房间级全量注入文本</p>
         <textarea
           value={worldbookTextInput}
@@ -1424,6 +1787,13 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
                       }}
                     >
                       复制
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => discussRpMessageInChat(message)}
+                    >
+                      去聊天讨论
                     </button>
                     <button
                       type="button"

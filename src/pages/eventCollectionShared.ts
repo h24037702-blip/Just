@@ -1,9 +1,9 @@
 import type { EventThread } from '../types'
 
-// 事件集分组 emoji，沿用 Memo 约定：🩷 串串相关 / 💙 Syzygy 相关 / 🤍 Veyr 相关。
+// 事件集分组 emoji 保留旧 value 以兼容已有数据；可见名称使用当前称呼。
 export const EVENT_GROUP_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: '🩷', label: '🩷 串串' },
-  { value: '💙', label: '💙 Syzygy' },
+  { value: '🩷', label: '🩷 咪咪' },
+  { value: '💙', label: '💙 橡父' },
   { value: '🤍', label: '🤍 Veyr' },
 ]
 

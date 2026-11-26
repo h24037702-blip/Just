@@ -1,0 +1,132 @@
+/* Veyr product skin: loaded after feature/page styles so recovered legacy pink surfaces
+   cannot leak back into the primary experience. Keep Game HUD visuals separate. */
+:root {
+  color-scheme: dark;
+  --veyr-bg: #242624;
+  --veyr-deep: #1f211f;
+  --veyr-surface: #2e302c;
+  --veyr-surface-2: #353833;
+  --veyr-input: #292c28;
+  --veyr-border: #494d46;
+  --veyr-text: #d7d4cb;
+  --veyr-sub: #aaa89f;
+  --veyr-muted: #858981;
+  --veyr-blue: #75878d;
+  --veyr-green: #78867a;
+  --veyr-clay: #907a6b;
+  --veyr-gold: #94846c;
+}
+
+html, body, #root { background: var(--veyr-deep); color: var(--veyr-text); }
+
+/* Shared recovered controls */
+#root input:not([type='checkbox']):not([type='radio']):not([type='color']),
+#root textarea,
+#root select {
+  background: var(--veyr-input) !important;
+  color: var(--veyr-text) !important;
+  border-color: var(--veyr-border) !important;
+  box-shadow: none !important;
+}
+#root input::placeholder, #root textarea::placeholder { color: var(--veyr-muted) !important; }
+#root .ghost { color: var(--veyr-text); }
+#root .primary, #root .btn-primary { background: #405157 !important; color: var(--veyr-text) !important; border-color: #566a6f !important; }
+#root .field-error { background: #3a302e !important; color: #c6a5a0 !important; border-color: #674f4c !important; }
+
+/* Home */
+.home-page { background: var(--page-bg) !important; color: var(--veyr-text); }
+.home-page .phone-shell__mask { border-color: var(--veyr-border) !important; }
+.home-page .home-header h1, .home-page .app-name, .home-page .home-edit-title { color: var(--veyr-text) !important; }
+.home-page .home-header p, .home-page .home-page-indicator, .home-page .widget-sub { color: var(--veyr-sub) !important; }
+.home-page .edit-button, .home-page .home-mode-toggle, .home-page .home-edit-panel, .home-page .widget-card {
+  background: color-mix(in srgb, var(--veyr-surface) 92%, transparent) !important;
+  border-color: var(--veyr-border) !important;
+  color: var(--veyr-text) !important;
+  box-shadow: none !important;
+}
+.home-page .home-mode-toggle button { color: var(--veyr-sub) !important; }
+.home-page .home-mode-toggle button.active { background: #39433e !important; color: var(--veyr-text) !important; }
+.home-page .app-tile { border-color: #3f443c !important; box-shadow: none !important; }
+
+/* Chat */
+.chat-page .app-shell__header { background: #303a3c !important; border-color: var(--veyr-border) !important; }
+.chat-page .header-menu, .chat-page .actions-menu, .chat-page .injection-menu {
+  background: var(--veyr-surface-2) !important; border-color: var(--veyr-border) !important; color: var(--veyr-text) !important;
+}
+.chat-page .header-menu button:hover, .chat-page .actions-menu button:hover, .chat-page .injection-menu__item:hover { background: #3b413b !important; }
+.chat-page .bubble, .chat-page .reasoning-panel, .chat-page .chat-composer { border-color: var(--veyr-border) !important; }
+
+/* Settings / providers */
+.settings-shell, .settings-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
+.settings-header { background: #272a27f2 !important; border-color: var(--veyr-border) !important; }
+.settings-header h1, .settings-header .ghost, .settings-page h2, .settings-page h3, .settings-page strong { color: var(--veyr-text) !important; }
+.settings-page .settings-group, .settings-page .settings-panel, .settings-page .setting-row, .settings-page .catalog-dropdown,
+.settings-page .catalog-result-item, .settings-page .model-detail, .settings-page .empty-state {
+  background: var(--veyr-surface) !important; border-color: var(--veyr-border) !important; color: var(--veyr-text) !important; box-shadow: none !important;
+}
+.settings-page .setting-row + .setting-row, .settings-page .settings-section + .settings-section { border-color: #3d423c !important; }
+.settings-page .section-title p, .settings-page .field-hint, .settings-page .catalog-hint, .settings-page .catalog-meta small,
+.settings-page .settings-loading { color: var(--veyr-sub) !important; }
+.settings-page .section-icon { background: #343a35 !important; color: var(--veyr-blue) !important; }
+.settings-ribbon-line { border-color: #59665d !important; }
+
+/* RP list/dashboard/chat */
+.rp-rooms-page, .rp-room-dashboard-page, .rp-room-chat-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
+.rp-room-dashboard-page::before, .rp-rooms-page::before, .rp-rooms-page::after { background-image: none !important; opacity: 0 !important; }
+.rp-room-header-dashboard, .rp-rooms-top { background: #272a27f2 !important; border-color: var(--veyr-border) !important; box-shadow: none !important; }
+.rp-room-header-dashboard h1, .rp-room-header-dashboard .ghost, .rp-rooms-page h1, .rp-rooms-page h2, .rp-rooms-page h3 { color: var(--veyr-text) !important; }
+.rp-dashboard-section, .rp-room-card, .rp-room-create-card, .rp-context-section {
+  background: var(--veyr-surface) !important; border-color: var(--veyr-border) !important; box-shadow: none !important; color: var(--veyr-text) !important;
+}
+.rp-dashboard-helper, .rp-room-subtitle, .rp-room-meta, .rp-room-card p, .rp-dashboard-section .tips { color: var(--veyr-sub) !important; }
+.rp-skill-chip, .rp-tool-item { background: var(--veyr-surface-2) !important; border-color: var(--veyr-border) !important; color: var(--veyr-text) !important; }
+.rp-skill-chip.is-active, .rp-tool-item.is-active { background: #39443e !important; border-color: #596b61 !important; }
+
+/* Memory */
+.memory-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
+.memory-page::before { background: none !important; }
+.memory-section, .memory-card, .memory-memo-pad, .memory-control-bar {
+  background: var(--veyr-surface) !important; border-color: var(--veyr-border) !important; box-shadow: none !important; color: var(--veyr-text) !important;
+}
+.memory-page h1, .memory-page h2, .memory-page p { color: var(--veyr-text); }
+.memory-page .tips, .memory-page .ios-toggle-label { color: var(--veyr-sub) !important; }
+.memory-divider-line { border-color: var(--veyr-border) !important; }
+
+/* Image library / drawing */
+.image-library-page, .drawing-studio-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
+.image-library-toolbar button { background: var(--veyr-surface-2) !important; border: 1px solid var(--veyr-border) !important; color: var(--veyr-text) !important; }
+.image-library-toolbar button.active { background: #39443e !important; border-color: #596b61 !important; box-shadow: none !important; }
+.image-library-page .chat-image-frame { background: var(--veyr-surface) !important; }
+
+/* Stash / Library entry */
+.stash-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
+.stash-page::before, .stash-intro-dot { background-image: none !important; }
+.stash-header, .stash-intro-card, .stash-grid-card, .stash-item, .stash-editor, .stash-empty, .stash-library-card {
+  background: var(--veyr-surface) !important; border-color: var(--veyr-border) !important; box-shadow: none !important; color: var(--veyr-text) !important;
+}
+.stash-header .ui-title, .stash-title, .stash-item__title, .stash-intro-top strong { color: var(--veyr-text) !important; }
+.stash-kicker, .stash-count, .stash-item__meta, .stash-intro-hint { color: var(--veyr-sub) !important; }
+.stash-header-btn, .stash-create-btn, .stash-inline-btn, .stash-link-btn { background: var(--veyr-surface-2) !important; border-color: var(--veyr-border) !important; color: var(--veyr-text) !important; box-shadow: none !important; }
+
+/* Lightweight message board */
+.snacks-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
+.snacks-page .profile-header-card, .snacks-page .snacks-composer, .snacks-page .snacks-feed, .snacks-page .snack-card, .snacks-page .reply-card {
+  background: var(--veyr-surface) !important; border-color: var(--veyr-border) !important; box-shadow: none !important; color: var(--veyr-text) !important;
+}
+.snacks-page .profile-cover-banner { background: #303630 !important; background-image: none !important; }
+.snacks-page .profile-avatar-surrogate { background: #38433d !important; border-color: #465149 !important; box-shadow: none !important; }
+.snacks-page .profile-title, .snacks-page h1, .snacks-page h2, .snacks-page h3 { color: var(--veyr-text) !important; }
+.snacks-page .profile-bio { color: var(--veyr-sub) !important; }
+
+/* Event Chronicle */
+.event-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
+.event-page::before, .event-intro-dot { background-image: none !important; }
+.event-header, .event-intro-card, .event-thread-card, .event-editor, .event-empty {
+  background: var(--veyr-surface) !important; border-color: var(--veyr-border) !important; box-shadow: none !important; color: var(--veyr-text) !important;
+}
+.event-header .ui-title, .event-thread-card__title, .event-section-title, .event-intro-top strong { color: var(--veyr-text) !important; }
+.event-kicker, .event-count, .event-intro-hint, .event-thread-card__meta { color: var(--veyr-sub) !important; }
+.event-chip, .event-create-btn, .event-header-btn, .event-inline-btn, .event-archive-toggle { background: var(--veyr-surface-2) !important; border-color: var(--veyr-border) !important; color: var(--veyr-text) !important; box-shadow: none !important; }
+
+/* Prompt library / improvement room */
+.prompt-library-page, .improvement-room-page { background: var(--page-bg) !important; }

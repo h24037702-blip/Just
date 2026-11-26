@@ -52,7 +52,7 @@
 .todo-soft-btn,
 .todo-inline-form button {
   border-radius: 999px;
-  border: 1px solid #ffd6e7;
+  border: 1px solid #75878d;
   background: linear-gradient(180deg, #fff7fb 0%, #ffe8f3 100%);
   color: #7d4f68;
   padding: 7px 12px;
@@ -68,7 +68,7 @@
   padding: 10px;
   border: 1px dashed rgba(245, 179, 210, 0.8);
   border-radius: 16px;
-  background: #fff8fc;
+  background: #343833;
 }
 
 .todo-inline-form input {
@@ -113,14 +113,14 @@
   gap: 10px;
   border: 1px solid rgba(255, 214, 231, 0.82);
   border-radius: 18px;
-  background: linear-gradient(180deg, #fff 0%, #fff8fc 100%);
+  background: linear-gradient(180deg, #fff 0%, #343833 100%);
   padding: 12px;
   box-shadow: 0 5px 14px rgba(255, 214, 231, 0.18);
 }
 
 .todo-category-card h3 {
   padding-left: 8px;
-  border-left: 3px solid #ffd6e7;
+  border-left: 3px solid #75878d;
   font-size: 15px;
 }
 
@@ -427,7 +427,7 @@
   align-content: start;
   border: 1px solid rgba(255, 214, 231, 0.82);
   border-radius: 18px;
-  background: linear-gradient(180deg, #fff 0%, #fff8fc 100%);
+  background: linear-gradient(180deg, #fff 0%, #343833 100%);
   padding: 12px;
   box-shadow: 0 5px 14px rgba(255, 214, 231, 0.18);
   min-height: 120px;
@@ -445,7 +445,7 @@
   font-size: 14px;
   color: #68485e;
   padding-left: 8px;
-  border-left: 3px solid #ffd6e7;
+  border-left: 3px solid #75878d;
 }
 
 .todo-dashboard__count {
