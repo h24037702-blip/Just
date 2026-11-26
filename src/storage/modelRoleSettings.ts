@@ -1,6 +1,6 @@
 import { supabase } from '../supabase/client'
 
-export type ModelRole = 'vision'
+export type ModelRole = 'vision' | 'summarizer' | 'memory_extract'
 
 export type ModelRoleSetting = {
   role: ModelRole

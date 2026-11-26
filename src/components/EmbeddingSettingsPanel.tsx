@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { fetchEnabledModelsForProvider, type EnabledModelRecord, type LlmProvider } from '../storage/llmProviders'
+import RoleProviderQuickAdd from './RoleProviderQuickAdd'
 import {
   activateEmbeddingProfile,
   continueEmbeddingJob,
@@ -18,6 +19,7 @@ import {
 type EmbeddingSettingsPanelProps = {
   userId: string | null
   providers: LlmProvider[]
+  onProviderCreated?: (provider: LlmProvider) => void
 }
 
 type PanelStatus = 'idle' | 'loading' | 'working' | 'error'
@@ -39,7 +41,7 @@ const sourceLabel = (sourceType: string) => {
   }
 }
 
-const EmbeddingSettingsPanel = ({ userId, providers }: EmbeddingSettingsPanelProps) => {
+const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: EmbeddingSettingsPanelProps) => {
   const [profiles, setProfiles] = useState<EmbeddingProfile[]>([])
   const [jobs, setJobs] = useState<EmbeddingJob[]>([])
   const [statusByProfile, setStatusByProfile] = useState<Record<string, EmbeddingIndexStatus[]>>({})
@@ -50,7 +52,6 @@ const EmbeddingSettingsPanel = ({ userId, providers }: EmbeddingSettingsPanelPro
   const [newModelId, setNewModelId] = useState('')
   const [newDimensions, setNewDimensions] = useState('')
   const [providerModels, setProviderModels] = useState<EnabledModelRecord[]>([])
-  const [manualModelMode, setManualModelMode] = useState(false)
   const [workingId, setWorkingId] = useState<string | null>(null)
 
   const providerMap = useMemo(() => new Map(providers.map((provider) => [provider.id, provider])), [providers])
@@ -227,27 +228,24 @@ const EmbeddingSettingsPanel = ({ userId, providers }: EmbeddingSettingsPanelPro
 
       <div className="field-group embedding-create-grid">
         <label htmlFor="embedding-profile-name">新建 Embedding Profile</label>
+        <RoleProviderQuickAdd
+          userId={userId}
+          roleLabel="Embedding"
+          onCreated={(provider) => { onProviderCreated?.(provider); setNewProviderId(provider.id); setNewModelId('') }}
+        />
         <input id="embedding-profile-name" value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="Profile 名称" />
-        <select value={newProviderId} onChange={(event) => { setNewProviderId(event.target.value); setNewModelId(''); setManualModelMode(false) }}>
+        <select value={newProviderId} onChange={(event) => { setNewProviderId(event.target.value); setNewModelId('') }}>
           <option value="">选择 Provider</option>
           {providers.map((provider) => (
             <option key={provider.id} value={provider.id}>{provider.displayName}</option>
           ))}
         </select>
-        {!manualModelMode ? (
-          <>
-            <select value={newModelId} onChange={(event) => setNewModelId(event.target.value)}>
-              <option value="">选择 Embedding 模型</option>
-              {embeddingModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
-            </select>
-            <button type="button" className="ghost small" onClick={() => setManualModelMode(true)}>模型列表没有？手动填写</button>
-          </>
-        ) : (
-          <>
-            <input value={newModelId} onChange={(event) => setNewModelId(event.target.value)} placeholder="手动填写 Embedding 模型 ID" />
-            <button type="button" className="ghost small" onClick={() => { setManualModelMode(false); setNewModelId('') }}>返回模型列表</button>
-          </>
-        )}
+        <select value={embeddingModels.some((model) => model.modelId === newModelId) ? newModelId : ''} onChange={(event) => setNewModelId(event.target.value)}>
+          <option value="">从已读取/已启用模型选择（可选）</option>
+          {embeddingModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
+        </select>
+        <input value={newModelId} onChange={(event) => setNewModelId(event.target.value)} placeholder="或直接手动填写 Embedding 模型 ID" />
+        <p className="field-hint">自动读取失败也能直接手填；Provider、Key 与模型 ID 正确即可创建 Profile。</p>
         <input inputMode="numeric" value={newDimensions} onChange={(event) => setNewDimensions(event.target.value)} placeholder="维度（可留空自动识别）" />
         <div className="system-prompt-actions">
           <button type="button" className="primary" onClick={() => void handleCreate()} disabled={panelStatus === 'working' || !userId}>

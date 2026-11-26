@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EmbeddingSettingsPanel from '../components/EmbeddingSettingsPanel'
 import WebSearchSettingsPanel from '../components/WebSearchSettingsPanel'
+import RoleProviderQuickAdd from '../components/RoleProviderQuickAdd'
 import type { UserSettings } from '../types'
 import { supabase } from '../supabase/client'
 import {
@@ -215,10 +216,13 @@ const SettingsPage = ({
   const [editProviderApiKey, setEditProviderApiKey] = useState('')
   const [showEditProviderApiKey, setShowEditProviderApiKey] = useState(false)
   const [allEnabledModels, setAllEnabledModels] = useState<EnabledModelRecord[]>([])
+  const [manualModelId, setManualModelId] = useState('')
   const [visionProviderId, setVisionProviderId] = useState('')
   const [visionModelId, setVisionModelId] = useState('')
   const [visionStatus, setVisionStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [visionError, setVisionError] = useState<string | null>(null)
+  const [summarizerProviderId, setSummarizerProviderId] = useState('')
+  const [memoryExtractProviderId, setMemoryExtractProviderId] = useState('')
   const [imageSettingsLoaded, setImageSettingsLoaded] = useState(false)
   const [imageEnabled, setImageEnabled] = useState(false)
   const [imageProviderId, setImageProviderId] = useState('')
@@ -503,14 +507,20 @@ const SettingsPage = ({
     let active = true
     const loadRoleModels = async () => {
       try {
-        const [models, vision] = await Promise.all([
+        const [models, vision, summarizer, memoryExtract] = await Promise.all([
           fetchEnabledModelsWithProviders(user.id),
           fetchModelRoleSetting(user.id, 'vision'),
+          fetchModelRoleSetting(user.id, 'summarizer'),
+          fetchModelRoleSetting(user.id, 'memory_extract'),
         ])
         if (!active) return
         setAllEnabledModels(models)
         setVisionProviderId(vision.providerId ?? '')
         setVisionModelId(vision.modelId)
+        setSummarizerProviderId(summarizer.providerId ?? '')
+        if (summarizer.modelId) setDraftSummarizerModel(summarizer.modelId)
+        setMemoryExtractProviderId(memoryExtract.providerId ?? '')
+        if (memoryExtract.modelId) setDraftMemoryExtractModel(memoryExtract.modelId)
         setVisionStatus('idle')
         setVisionError(null)
       } catch (error) {
@@ -567,6 +577,16 @@ const SettingsPage = ({
       model.providerId === visionProviderId && (model.capabilities.vision || model.capabilities.image_input),
     ),
     [allEnabledModels, visionProviderId],
+  )
+
+  const summarizerProviderModels = useMemo(
+    () => allEnabledModels.filter((model) => model.providerId === summarizerProviderId && model.capabilities.text !== false),
+    [allEnabledModels, summarizerProviderId],
+  )
+
+  const memoryExtractProviderModels = useMemo(
+    () => allEnabledModels.filter((model) => model.providerId === memoryExtractProviderId && model.capabilities.text !== false),
+    [allEnabledModels, memoryExtractProviderId],
   )
 
   const imageProviderModels = useMemo(
@@ -816,6 +836,25 @@ const SettingsPage = ({
     }
   }
 
+  const handleEnableManualModel = async () => {
+    if (!user || !activeProvider) return
+    const modelId = manualModelId.trim()
+    if (!modelId) { setModelStatus('error'); setModelError('请填写模型 ID。'); return }
+    setModelStatus('saving'); setModelError(null)
+    try {
+      await enableModelForProvider(user.id, activeProvider.id, modelId, modelId, { capabilities: { text: true } })
+      const rows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
+      setDraftEnabledModels(rows.map((row) => row.modelId))
+      setEnabledModelRecords(rows)
+      if (!draftDefaultModel) { await setDefaultModelForProvider(user.id, activeProvider.id, modelId); setDraftDefaultModel(modelId) }
+      setManualModelId('')
+      setModelStatus('saved')
+    } catch (error) {
+      setModelStatus('error')
+      setModelError(error instanceof Error ? error.message : '手动启用模型失败。')
+    }
+  }
+
   const handleSaveModelSettings = async () => {
     if (!user || !activeProvider) {
       return
@@ -1056,41 +1095,78 @@ const SettingsPage = ({
     setGenerationStatus('idle')
   }
 
-  const resolvedExtractModel = draftMemoryExtractModel?.trim()
-    ? draftMemoryExtractModel
-    : draftDefaultModel
-  const extractModelValid = draftEnabledModels.includes(resolvedExtractModel)
+  const ensureRoleModelEnabled = async (providerId: string, modelId: string, capabilities: Record<string, boolean>) => {
+    if (!user) return
+    const normalized = modelId.trim()
+    if (!normalized) return
+    const existing = allEnabledModels.some((row) => row.providerId === providerId && row.modelId === normalized)
+    if (!existing) {
+      await enableModelForProvider(user.id, providerId, normalized, normalized, { capabilities })
+      setAllEnabledModels(await fetchEnabledModelsWithProviders(user.id))
+    }
+  }
+
   const handleSaveExtractModel = async () => {
-    if (!hasUnsavedExtractModel || !extractModelValid) {
+    if (!user || !memoryExtractProviderId || !draftMemoryExtractModel?.trim()) {
+      setExtractModelStatus('error')
+      setExtractModelError('请选择记忆抽取 Provider，并选择或手动填写模型 ID。')
       return
     }
     setExtractModelStatus('saving')
     setExtractModelError(null)
     try {
-      await onSaveMemoryExtractModel(draftMemoryExtractModel)
+      const modelId = draftMemoryExtractModel.trim()
+      await ensureRoleModelEnabled(memoryExtractProviderId, modelId, { text: true })
+      await saveModelRoleSetting(user.id, { role: 'memory_extract', providerId: memoryExtractProviderId, modelId })
+      await onSaveMemoryExtractModel(modelId)
       setExtractModelStatus('saved')
     } catch (error) {
       console.warn('保存记忆抽取模型失败', error)
       setExtractModelStatus('error')
-      setExtractModelError('保存失败，请稍后重试。')
+      setExtractModelError(error instanceof Error ? error.message : '保存失败，请稍后重试。')
     }
   }
 
   const handleSaveVisionModel = async () => {
     if (!user) return
-    if (!visionProviderId || !visionModelId) {
+    if (!visionProviderId || !visionModelId.trim()) {
       setVisionStatus('error')
-      setVisionError('请选择识图 Provider 和模型。')
+      setVisionError('请选择识图 Provider，并选择或手动填写模型 ID。')
       return
     }
     setVisionStatus('saving')
     setVisionError(null)
     try {
-      await saveModelRoleSetting(user.id, { role: 'vision', providerId: visionProviderId, modelId: visionModelId })
+      const modelId = visionModelId.trim()
+      await ensureRoleModelEnabled(visionProviderId, modelId, { text: true, vision: true, image_input: true })
+      await saveModelRoleSetting(user.id, { role: 'vision', providerId: visionProviderId, modelId })
       setVisionStatus('saved')
     } catch (error) {
       setVisionStatus('error')
       setVisionError(error instanceof Error ? error.message : '保存识图模型失败。')
+    }
+  }
+
+  const handleSaveSummarizerModel = async () => {
+    if (!user || !summarizerProviderId || !draftSummarizerModel?.trim()) {
+      setGenerationStatus('error')
+      setGenerationError('请选择摘要 Provider，并选择或手动填写模型 ID。')
+      return
+    }
+    setGenerationStatus('saving')
+    setGenerationError(null)
+    try {
+      const modelId = draftSummarizerModel.trim()
+      await ensureRoleModelEnabled(summarizerProviderId, modelId, { text: true })
+      await saveModelRoleSetting(user.id, { role: 'summarizer', providerId: summarizerProviderId, modelId })
+      if (settings) {
+        const nextSettings = buildNextSettings({ summarizerModel: modelId })
+        if (nextSettings) await onSaveSettings(nextSettings)
+      }
+      setGenerationStatus('saved')
+    } catch (error) {
+      setGenerationStatus('error')
+      setGenerationError(error instanceof Error ? error.message : '保存摘要模型失败。')
     }
   }
 
@@ -2192,11 +2268,11 @@ const SettingsPage = ({
                 <input value={newProviderName} onChange={(event) => setNewProviderName(event.target.value)} placeholder="内部标识，通常不用填" />
               </details>
               <p className="settings-helper-text">
-                Key 会保存在你自己的 Provider 记录里，点“编辑 / 查看 Key”可以看到完整原值并直接修改。这个 Key 供该 Provider 下的聊天、识图、生图与 Embedding 共用；连接后会自动读取模型目录。
+                Key 会保存在你自己的 Provider 记录里，点“编辑 / 查看 Key”可以看到完整原值并直接修改。这个 Key 只属于当前 Provider。Chat、Vision、Image、Embedding 可以分别使用不同 Provider，也可以复用。模型目录能读取时会自动展示；读取失败时仍可手动填写模型 ID。
               </p>
               <div className="system-prompt-actions">
                 <button type="button" className="primary" onClick={() => void handleCreateProvider()} disabled={providerStatus === 'saving'}>
-                  {providerStatus === 'saving' ? '连接中…' : '添加并读取模型'}
+                  {providerStatus === 'saving' ? '保存中…' : '保存 Provider'}
                 </button>
                 {providerStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}
                 {providerStatus === 'error' && providerError ? <span className="field-error">{providerError}</span> : null}
@@ -2206,8 +2282,13 @@ const SettingsPage = ({
             <div className="model-role-card">
               <div className="section-title nested-prompt-title">
                 <h2 className="ui-title">识图 / Vision</h2>
-                <p>有图片附件时使用这里的模型；普通文字聊天仍使用聊天默认模型。</p>
+                <p>识图模型只负责看图并产生隐藏观察，最终仍由聊天模型回复。可单独使用另一家中转。</p>
               </div>
+              <RoleProviderQuickAdd
+                userId={user?.id ?? null}
+                roleLabel="识图"
+                onCreated={(provider) => { setProviders((current) => [...current, provider]); setVisionProviderId(provider.id); setVisionModelId(''); }}
+              />
               <div className="field-group">
                 <label>Vision Provider</label>
                 <select value={visionProviderId} onChange={(event) => { setVisionProviderId(event.target.value); setVisionModelId(''); setVisionStatus('idle') }}>
@@ -2217,11 +2298,12 @@ const SettingsPage = ({
               </div>
               <div className="field-group">
                 <label>Vision Model</label>
-                <select value={visionModelId} onChange={(event) => { setVisionModelId(event.target.value); setVisionStatus('idle') }}>
-                  <option value="">选择可看图模型</option>
+                <select value={visionProviderModels.some((m) => m.modelId === visionModelId) ? visionModelId : ''} onChange={(event) => { setVisionModelId(event.target.value); setVisionStatus('idle') }}>
+                  <option value="">从已读取/已启用模型选择（可选）</option>
                   {visionProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
                 </select>
-                {visionProviderId && visionProviderModels.length === 0 ? <p className="field-hint">这个 Provider 暂无已启用且标记为可看图的模型；先从下面模型目录启用。</p> : null}
+                <input value={visionModelId} onChange={(event) => { setVisionModelId(event.target.value); setVisionStatus('idle') }} placeholder="或直接手动填写 Vision 模型 ID，例如 gemini-2.5-flash-lite" />
+                <p className="field-hint">模型列表读取失败也能用：只要 Provider 的 URL、Key 与模型 ID 正确即可。</p>
               </div>
               <div className="system-prompt-actions">
                 <button type="button" className="primary" onClick={() => void handleSaveVisionModel()} disabled={visionStatus === 'saving'}>
@@ -2250,6 +2332,11 @@ const SettingsPage = ({
                   <span>{imageEnabled ? '生图已开启' : '生图已关闭'}</span>
                 </label>
               </div>
+              <RoleProviderQuickAdd
+                userId={user?.id ?? null}
+                roleLabel="生图"
+                onCreated={(provider) => { setProviders((current) => [...current, provider]); setImageProviderId(provider.id); setImageModelId(''); }}
+              />
               <div className="field-group">
                 <label htmlFor="imageProviderQuick">Image Provider</label>
                 <select
@@ -2274,13 +2361,12 @@ const SettingsPage = ({
                     <option value={imageModelId}>{imageModelId}（旧配置 / 手动）</option>
                   ) : null}
                 </select>
-                {imageProviderId && imageProviderModels.length === 0 ? (
-                  <input
-                    value={imageModelId}
-                    placeholder="模型目录未标记 image_output 时，可手动填写模型 ID"
-                    onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
-                  />
-                ) : null}
+                <input
+                  value={imageModelId}
+                  placeholder="或直接手动填写 Image 模型 ID"
+                  onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
+                />
+                <p className="field-hint">生图站没有模型列表接口也能使用，手动填写模型 ID 即可。</p>
               </div>
               <div className="system-prompt-actions">
                 <button type="button" className="primary" onClick={() => void handleSaveImageSettings()} disabled={imageSettingsStatus === 'saving'}>
@@ -2291,7 +2377,7 @@ const SettingsPage = ({
               </div>
             </div>
 
-            <EmbeddingSettingsPanel userId={user?.id ?? null} providers={providers} />
+            <EmbeddingSettingsPanel userId={user?.id ?? null} providers={providers} onProviderCreated={(provider) => setProviders((current) => [...current, provider])} />
             <WebSearchSettingsPanel userId={user?.id ?? null} />
 
             {draftEnabledModels.length === 0 ? (
@@ -2395,6 +2481,15 @@ const SettingsPage = ({
                   <div className="catalog-hint">结果较多，请继续输入以缩小范围。</div>
                 ) : null}
               </div>
+
+            <div className="field-group manual-model-entry">
+              <label>手动添加模型 ID</label>
+              <div className="provider-key-row">
+                <input value={manualModelId} onChange={(event) => setManualModelId(event.target.value)} placeholder="模型列表读不到也可以直接填，例如 gpt-5.6-codex" />
+                <button type="button" className="ghost small" onClick={() => void handleEnableManualModel()} disabled={!activeProvider || modelStatus === 'saving'}>手动启用</button>
+              </div>
+              <p className="field-hint">自动读取失败不会封死 Provider。手填后可继续设为 Chat / Summarizer / Memory 等角色。</p>
+            </div>
 
             <div className="system-prompt-actions">
               <button
@@ -2656,37 +2751,40 @@ const SettingsPage = ({
         </button>
         {memorySectionExpanded ? (
           <div className="accordion-content">
-            <div className="field-group">
-              <label htmlFor="memoryExtractModel">Memory Extract Model</label>
-              <select
-                id="memoryExtractModel"
-                value={draftMemoryExtractModel ?? ''}
-                onChange={(event) => {
-                  const next = event.target.value.trim()
-                  setDraftMemoryExtractModel(next.length > 0 ? next : null)
-                  setExtractModelStatus('idle')
-                }}
-              >
-                <option value="">跟随默认模型（{draftDefaultModel}）</option>
-                {draftEnabledModels.map((modelId) => (
-                  <option key={modelId} value={modelId}>
-                    {catalogMap.get(modelId) ?? modelId}
-                  </option>
-                ))}
-              </select>
-              {!extractModelValid ? (
-                <span className="field-error">所选模型不在 enabled_models 中，请先启用该模型。</span>
-              ) : null}
-              <div className="system-prompt-actions">
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => void handleSaveExtractModel()}
-                  disabled={!hasUnsavedExtractModel || !extractModelValid || extractModelStatus === 'saving'}
+            <div className="model-role-card">
+              <RoleProviderQuickAdd
+                userId={user?.id ?? null}
+                roleLabel="记忆抽取"
+                onCreated={(provider) => { setProviders((current) => [...current, provider]); setMemoryExtractProviderId(provider.id); setDraftMemoryExtractModel(null) }}
+              />
+              <div className="field-group">
+                <label htmlFor="memoryExtractProvider">Memory Extract Provider</label>
+                <select id="memoryExtractProvider" value={memoryExtractProviderId} onChange={(event) => { setMemoryExtractProviderId(event.target.value); setDraftMemoryExtractModel(null); setExtractModelStatus('idle') }}>
+                  <option value="">选择 Provider</option>
+                  {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
+                </select>
+              </div>
+              <div className="field-group">
+                <label htmlFor="memoryExtractModel">Memory Extract Model</label>
+                <select
+                  id="memoryExtractModel"
+                  value={memoryExtractProviderModels.some((model) => model.modelId === (draftMemoryExtractModel ?? '')) ? (draftMemoryExtractModel ?? '') : ''}
+                  onChange={(event) => { setDraftMemoryExtractModel(event.target.value || null); setExtractModelStatus('idle') }}
                 >
-                  {extractModelStatus === 'saving' ? '保存中…' : '保存'}
+                  <option value="">从已读取/已启用模型选择（可选）</option>
+                  {memoryExtractProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
+                </select>
+                <input
+                  value={draftMemoryExtractModel ?? ''}
+                  onChange={(event) => { setDraftMemoryExtractModel(event.target.value || null); setExtractModelStatus('idle') }}
+                  placeholder="或直接手动填写 Memory Extract 模型 ID"
+                />
+                <p className="field-hint">自动模型目录失败也能直接手填；保存时会把这个模型绑定到当前 Provider。</p>
+              </div>
+              <div className="system-prompt-actions">
+                <button type="button" className="primary" onClick={() => void handleSaveExtractModel()} disabled={extractModelStatus === 'saving'}>
+                  {extractModelStatus === 'saving' ? '保存中…' : '保存记忆抽取模型'}
                 </button>
-                {hasUnsavedExtractModel ? <span className="system-prompt-status">有未保存修改</span> : null}
                 {extractModelStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}
                 {extractModelStatus === 'error' ? <span className="field-error">{extractModelError}</span> : null}
               </div>
@@ -2749,23 +2847,36 @@ const SettingsPage = ({
             />
             {errors.compressionKeepRecent ? <span className="field-error">{errors.compressionKeepRecent}</span> : null}
 
-            <label htmlFor="summarizerModel">Summarizer Model</label>
-            <select
-              id="summarizerModel"
-              value={draftSummarizerModel ?? ''}
-              onChange={(event) => {
-                const nextModel = event.target.value.trim()
-                setDraftSummarizerModel(nextModel.length > 0 ? nextModel : null)
-                setGenerationStatus('idle')
-              }}
-            >
-              <option value="">自动（默认模型/经济模型）</option>
-              {draftEnabledModels.map((modelId) => (
-                <option key={modelId} value={modelId}>
-                  {catalogMap.get(modelId) ?? modelId}
-                </option>
-              ))}
-            </select>
+            <div className="model-role-card">
+              <RoleProviderQuickAdd
+                userId={user?.id ?? null}
+                roleLabel="摘要"
+                onCreated={(provider) => { setProviders((current) => [...current, provider]); setSummarizerProviderId(provider.id); setDraftSummarizerModel(null) }}
+              />
+              <label htmlFor="summarizerProvider">Summarizer Provider</label>
+              <select id="summarizerProvider" value={summarizerProviderId} onChange={(event) => { setSummarizerProviderId(event.target.value); setDraftSummarizerModel(null); setGenerationStatus('idle') }}>
+                <option value="">选择 Provider</option>
+                {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
+              </select>
+              <label htmlFor="summarizerModel">Summarizer Model</label>
+              <select
+                id="summarizerModel"
+                value={summarizerProviderModels.some((model) => model.modelId === (draftSummarizerModel ?? '')) ? (draftSummarizerModel ?? '') : ''}
+                onChange={(event) => { setDraftSummarizerModel(event.target.value || null); setGenerationStatus('idle') }}
+              >
+                <option value="">从已读取/已启用模型选择（可选）</option>
+                {summarizerProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
+              </select>
+              <input
+                value={draftSummarizerModel ?? ''}
+                onChange={(event) => { setDraftSummarizerModel(event.target.value || null); setGenerationStatus('idle') }}
+                placeholder="或直接手动填写 Summarizer 模型 ID"
+              />
+              <p className="field-hint">自动读取只是快捷方式。中转没有 /models 接口时，直接填写模型 ID 也能保存和使用。</p>
+              <button type="button" className="ghost small" onClick={() => void handleSaveSummarizerModel()} disabled={generationStatus === 'saving'}>
+                保存摘要模型
+              </button>
+            </div>
             </div>
             <div className="system-prompt-actions">
               <button
@@ -2774,7 +2885,7 @@ const SettingsPage = ({
                 onClick={() => void handleSaveGenerationSettings()}
                 disabled={!hasUnsavedGeneration || !generationDraftValid || generationStatus === 'saving'}
               >
-                {generationStatus === 'saving' ? '保存中…' : '保存'}
+                {generationStatus === 'saving' ? '保存中…' : '保存压缩参数'}
               </button>
               {hasUnsavedGeneration ? <span className="system-prompt-status">有未保存修改</span> : null}
               {generationStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}

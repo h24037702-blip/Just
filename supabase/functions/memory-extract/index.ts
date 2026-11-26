@@ -1,7 +1,7 @@
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
-import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider, type RuntimeLlmProvider } from '../_shared/llm-provider.ts'
+import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider, resolveLlmProviderById, type RuntimeLlmProvider } from '../_shared/llm-provider.ts'
 
 type MessageInput = {
   role: 'user' | 'assistant' | 'system'
@@ -324,13 +324,28 @@ const handleRequest = async (req: Request): Promise<Response> => {
         ? payload.mergeEnabled
         : settings?.memory_merge_enabled ?? true
 
-    const provider = await resolveActiveLlmProvider(supabase, user.id)
+    let provider = await resolveActiveLlmProvider(supabase, user.id)
+    let configuredRoleModel: string | null = null
+    const { data: memoryRole } = await supabase
+      .from('veyr_model_role_settings')
+      .select('provider_id,model_id')
+      .eq('user_id', user.id)
+      .eq('role', 'memory_extract')
+      .maybeSingle()
+    if (memoryRole?.provider_id && memoryRole?.model_id?.trim()) {
+      const roleProvider = await resolveLlmProviderById(supabase, user.id, String(memoryRole.provider_id))
+      if (roleProvider) {
+        provider = roleProvider
+        configuredRoleModel = String(memoryRole.model_id).trim()
+      }
+    }
     if (!provider) {
       return jsonResponse({ error: '请先在设置中配置一个可用的 Provider' }, 400)
     }
 
     const modelId = chooseProviderModel(
       provider,
+      configuredRoleModel,
       settings?.memory_extract_model,
       provider.defaultModelId,
       settings?.default_model,

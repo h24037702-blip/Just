@@ -876,13 +876,13 @@ const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProvi
   return await buildRuntimeProviderFromRow(userId, data)
 }
 
-const resolveVisionRole = async (userId: string): Promise<{ providerId: string; modelId: string } | null> => {
+const resolveModelRole = async (userId: string, role: 'vision' | 'summarizer'): Promise<{ providerId: string; modelId: string } | null> => {
   const supabase = buildSupabaseServiceRoleClient()
   const { data, error } = await supabase
     .from('veyr_model_role_settings')
     .select('provider_id,model_id')
     .eq('user_id', userId)
-    .eq('role', 'vision')
+    .eq('role', role)
     .maybeSingle()
   if (error || !data?.provider_id || !data?.model_id?.trim()) return null
   return { providerId: String(data.provider_id), modelId: String(data.model_id).trim() }
@@ -1289,9 +1289,18 @@ const maybeCompressRuntimeContext = async (
             MAX_RECENT_UNCOMPRESSED_MESSAGES_RP,
           )
         : (rawKeepRecentMessages ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT)
-    const summarizerModel = userSettings?.summarizer_model?.trim()
+    let summarizerProvider = provider
+    let summarizerModel = userSettings?.summarizer_model?.trim()
       || userSettings?.default_model?.trim()
       || DEFAULT_SUMMARIZER_MODEL
+    const summarizerRole = await resolveModelRole(userId, 'summarizer')
+    if (summarizerRole) {
+      const roleProvider = await resolveProviderConfigById(userId, summarizerRole.providerId)
+      if (roleProvider) {
+        summarizerProvider = roleProvider
+        summarizerModel = summarizerRole.modelId
+      }
+    }
 
     const fullHistory =
       compressionModule === 'rp'
@@ -1426,7 +1435,7 @@ const maybeCompressRuntimeContext = async (
       const newCompressibleMessages = fullHistory.slice(newChunkStart, refreshBoundaryIndex + 1)
       if (newCompressibleMessages.length > 0) {
         const refreshedSummary = await summarizeCompressedWindow(
-          provider,
+          summarizerProvider,
           summarizerModel,
           summaryText,
           newCompressibleMessages,
@@ -1979,7 +1988,7 @@ serve(async (req) => {
 
   if (userId && !internalLounge && Array.isArray(resolvedPayload.visionAssetIds) && resolvedPayload.visionAssetIds.length > 0) {
     let visionHandled = false
-    const visionRole = await resolveVisionRole(userId)
+    const visionRole = await resolveModelRole(userId, 'vision')
     if (visionRole) {
       const visionProvider = await resolveProviderConfigById(userId, visionRole.providerId)
       if (visionProvider?.enabledModelIds.includes(visionRole.modelId)) {
