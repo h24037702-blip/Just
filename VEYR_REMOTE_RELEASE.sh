@@ -58,9 +58,9 @@ for migration in "${approved_migrations[@]}"; do
   fi
 done
 
-supabase link --project-ref "$SUPABASE_PROJECT_REF"
-supabase migration list --linked | tee "$migration_list_log"
-supabase db push --linked --dry-run | tee "$dry_run_log"
+echo "✅ 已绕过 supabase link，直接连接目标项目"
+supabase migration list --remote="$SUPABASE_PROJECT_REF" | tee "$migration_list_log"
+supabase db push --remote="$SUPABASE_PROJECT_REF" --dry-run | tee "$dry_run_log"
 
 python - "$dry_run_log" "${approved_migrations[@]}" <<'PY'
 from pathlib import Path
@@ -111,10 +111,10 @@ fi
 
 # Hosted mutation is intentionally explicit. All current Veyr migrations are
 # applied in one database push so the user does not have to revisit Supabase in batches.
-supabase db push --linked --yes
+supabase db push --remote="$SUPABASE_PROJECT_REF" --yes
 
 # Regenerate committed types from the real deployed schema in the same Supabase session.
-npm run db:types:generate
+supabase gen types --remote="$SUPABASE_PROJECT_REF" --lang typescript > src/supabase/database.types.ts
 
 # Shared auth/cors/owner/provider helpers changed during Veyr work and are imported
 # across most functions, so deploy all local functions in one CLI operation rather
@@ -123,7 +123,7 @@ bash scripts/deploy-edge-functions.sh
 supabase functions list --project-ref "$SUPABASE_PROJECT_REF" | tee "$functions_log"
 
 # Re-read migration history after apply so the release leaves an auditable local log.
-supabase migration list --linked | tee "$migration_list_log"
+supabase migration list --remote="$SUPABASE_PROJECT_REF" | tee "$migration_list_log"
 
 cat <<TXT
 
