@@ -382,7 +382,11 @@ const applyChatReasoningPayload = (
 
   // A custom compatible gateway may explicitly advertise a normalized
   // reasoning request field. Unknown gateways do not receive guessed fields.
-  if (capabilities.has('reasoning_request') || capabilities.has('reasoning_param')) {
+  if (
+    capabilities.has('reasoning')
+    || capabilities.has('reasoning_request')
+    || capabilities.has('reasoning_param')
+  ) {
     payload.reasoning = reasoningPayload
   }
 }
