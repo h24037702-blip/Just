@@ -4538,6 +4538,7 @@ export type Database = {
           lounge_scene_prompt: string | null
           max_tokens: number
           memory_auto_extract_enabled: boolean
+          memory_auto_extract_cooldown_minutes: number
           memory_extract_model: string | null
           memory_merge_enabled: boolean
           rp_reasoning_enabled: boolean
@@ -4570,6 +4571,7 @@ export type Database = {
           lounge_scene_prompt?: string | null
           max_tokens?: number
           memory_auto_extract_enabled?: boolean
+          memory_auto_extract_cooldown_minutes?: number
           memory_extract_model?: string | null
           memory_merge_enabled?: boolean
           rp_reasoning_enabled?: boolean
@@ -4602,6 +4604,7 @@ export type Database = {
           lounge_scene_prompt?: string | null
           max_tokens?: number
           memory_auto_extract_enabled?: boolean
+          memory_auto_extract_cooldown_minutes?: number
           memory_extract_model?: string | null
           memory_merge_enabled?: boolean
           rp_reasoning_enabled?: boolean
@@ -4616,6 +4619,44 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      veyr_session_checkpoints: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          session_id: string
+          topic: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          session_id: string
+          topic: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          session_id?: string
+          topic?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_session_checkpoints_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       veyr_branch_compression_cache: {
         Row: {
