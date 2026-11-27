@@ -105,3 +105,14 @@ test('remote release prefers repository-pinned Supabase CLI for direct bash use'
   assert.match(release, /command -v supabase/u)
   assert.match(release, /Run npm install \(or npm ci\)/u)
 })
+
+
+test('remote release isolates approved Veyr migrations from legacy local history gaps', () => {
+  const release = read('scripts/veyr-remote-release.sh')
+  assert.match(release, /staged-project/u)
+  assert.match(release, /remote_versions/u)
+  assert.match(release, /approved Veyr migration set/u)
+  assert.match(release, /db push --linked --dry-run --include-all/u)
+  assert.match(release, /db push --linked --include-all --yes/u)
+  assert.doesNotMatch(release, /supabase db push --linked --yes\n/u)
+})
