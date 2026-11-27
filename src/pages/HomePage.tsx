@@ -466,13 +466,15 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
       fallbackConfigs: AppIconState,
       includeCheckinWidget: boolean,
     ): HomePageLayoutState => {
-      const safeIconOrder = fallbackOrder.filter((id) =>
-        page?.iconOrder?.includes(id),
+      // Once a Veyr layout has been saved, its iconOrder is authoritative.
+      // Legacy/default expansion is handled in homeLayout.ts migrations. Re-adding
+      // "missing" defaults here resurrected apps the user had intentionally removed.
+      const savedIconOrder = page?.iconOrder ?? fallbackOrder;
+      const safeIconOrder = Array.from(
+        new Set(savedIconOrder.filter((id) => iconMap.has(id))),
       );
-      const extra = (page?.iconOrder ?? []).filter(
-        (id) => !safeIconOrder.includes(id),
-      );
-      const missing = fallbackOrder.filter((id) => !safeIconOrder.includes(id));
+      const resolvedIconOrder =
+        safeIconOrder.length > 0 ? safeIconOrder : [...fallbackOrder];
 
       const safeWidgets = (page?.widgets ?? []).filter(
         (widget) =>
@@ -488,7 +490,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
       );
 
       return {
-        iconOrder: [...safeIconOrder, ...extra, ...missing],
+        iconOrder: resolvedIconOrder,
         widgetOrder: includeCheckinWidget
           ? Array.from(new Set([CORE_WIDGET_ID, ...restoredOrder]))
           : restoredOrder,
