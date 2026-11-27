@@ -140,6 +140,7 @@ export const addMessage = (
     clientCreatedAt?: string
     createdAt?: string
     pending?: boolean
+    parentMessageId?: string | null
   },
 ): { message: ChatMessage; session: ChatSession } | null => {
   const now = options?.createdAt ?? new Date().toISOString()
@@ -158,10 +159,17 @@ export const addMessage = (
     clientId,
     clientCreatedAt,
     meta,
+    parentMessageId: options?.parentMessageId ?? null,
     pending: options?.pending ?? false,
   }
   const sessions = [...snapshot.sessions]
-  const updatedSession = { ...sessions[sessionIndex], updatedAt: now }
+  const previousSession = sessions[sessionIndex]
+  const updatedSession = {
+    ...previousSession,
+    updatedAt: now,
+    currentMessageId: message.id,
+    rootMessageId: previousSession.rootMessageId ?? (message.parentMessageId ? null : message.id),
+  }
   sessions[sessionIndex] = updatedSession
   snapshot.sessions = sessions
   snapshot.messages = [...snapshot.messages, message]
