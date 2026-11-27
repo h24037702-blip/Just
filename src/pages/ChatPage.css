@@ -99,8 +99,9 @@
 .header-menu {
   position: fixed;
   z-index: 1500;
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid rgba(229, 231, 235, 0.9);
+  background: color-mix(in srgb, var(--page-bg) 92%, var(--text-main) 8%);
+  color: var(--text-main);
+  border: 1px solid var(--glass-border);
   border-radius: 12px;
   box-shadow: var(--shadow-soft);
   padding: 6px;
@@ -121,7 +122,7 @@
 }
 
 .header-menu button:hover {
-  background: #1f211f;
+  background: color-mix(in srgb, var(--text-main) 12%, transparent);
 }
 
 .chat-messages {
@@ -466,8 +467,9 @@
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  background: rgba(255, 255, 255, 0.93);
-  border: 1px solid rgba(229, 231, 235, 0.9);
+  background: color-mix(in srgb, var(--page-bg) 92%, var(--text-main) 8%);
+  color: var(--text-main);
+  border: 1px solid var(--glass-border);
   border-radius: 10px;
   box-shadow: var(--shadow-soft);
   padding: 6px;
@@ -496,7 +498,7 @@
 }
 
 .actions-menu button:hover {
-  background: #1f211f;
+  background: color-mix(in srgb, var(--text-main) 12%, transparent);
 }
 
 .actions-menu .danger {
@@ -722,8 +724,9 @@
   min-width: 132px;
   padding: 6px;
   border-radius: 12px;
-  border: 1px solid rgba(229, 231, 235, 0.9);
-  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--glass-border);
+  background: color-mix(in srgb, var(--page-bg) 92%, var(--text-main) 8%);
+  color: var(--text-main);
   box-shadow: var(--shadow-soft);
   backdrop-filter: blur(12px);
 }
@@ -745,7 +748,7 @@
 }
 
 .injection-menu__item:hover {
-  background: #1f211f;
+  background: color-mix(in srgb, var(--text-main) 12%, transparent);
 }
 
 .injection-menu__item--active {
