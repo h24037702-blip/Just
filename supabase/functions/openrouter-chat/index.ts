@@ -43,6 +43,7 @@ type OpenRouterPayload = {
   branchTipMessageId?: string
   temperature?: number
   top_p?: number
+  frequency_penalty?: number
   max_tokens?: number
   reasoning?: boolean | Record<string, unknown>
   tools?: unknown[]
@@ -219,6 +220,7 @@ type BuildProviderRequestOptions = {
   messages: OpenAiMessage[]
   temperature: number | undefined
   top_p: number | undefined
+  frequency_penalty: number | undefined
   max_tokens: number | undefined
   reasoning: OpenRouterPayload['reasoning']
   tools?: unknown[]
@@ -430,7 +432,7 @@ const buildProviderRequestPayload = (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
 ): Record<string, unknown> => {
-  const { resolvedModelId, messages, temperature, top_p, max_tokens, tools, tool_choice, stream, endpointUrl } = options
+  const { resolvedModelId, messages, temperature, top_p, frequency_penalty, max_tokens, tools, tool_choice, stream, endpointUrl } = options
   const normalizedProviderName = normalizeProviderName(provider.provider)
   const isOpenRouter = normalizedProviderName === 'openrouter'
   const isAiHubMix = normalizedProviderName === 'aihubmix'
@@ -501,6 +503,9 @@ const buildProviderRequestPayload = (
     if (top_p !== undefined) {
       basePayload.top_p = top_p
     }
+    if (frequency_penalty !== undefined) {
+      basePayload.frequency_penalty = frequency_penalty
+    }
     if (max_tokens !== undefined) {
       basePayload.max_tokens = max_tokens
     }
@@ -551,6 +556,7 @@ const buildResponsesRequestPayload = (
   }
   if (options.temperature !== undefined) payload.temperature = options.temperature
   if (options.top_p !== undefined) payload.top_p = options.top_p
+  if (options.frequency_penalty !== undefined) payload.frequency_penalty = options.frequency_penalty
   if (options.max_tokens !== undefined) payload.max_output_tokens = options.max_tokens
   applyResponsesReasoningPayload(payload, provider, options)
   const tools = convertToolsForResponses(options.tools)
@@ -1987,7 +1993,7 @@ serve(async (req) => {
     })
   }
 
-  const { temperature, top_p, max_tokens, reasoning, tools, tool_choice } = payload
+  const { temperature, top_p, frequency_penalty, max_tokens, reasoning, tools, tool_choice } = payload
   const stream = payload.stream ?? true
   const isForumModule = payload.module === 'forum'
   if (isForumModule) {
@@ -2156,6 +2162,7 @@ serve(async (req) => {
       messages,
       temperature,
       top_p,
+      frequency_penalty,
       max_tokens,
       reasoning,
       tools,
