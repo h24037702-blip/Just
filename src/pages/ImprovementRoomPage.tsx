@@ -59,7 +59,7 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
     const chat = diagnostics.chat
     const timeline = diagnostics.timeline
     const memo = diagnostics.memo
-    const lines: string[] = ['【MCP 发现】']
+    const lines: string[] = [\n      '【MCP 发现】',\n      `页面 Origin：${typeof window !== 'undefined' ? window.location.origin : '—'}`,\n      `Supabase：${import.meta.env.VITE_SUPABASE_URL ?? '—'}`,\n    ]
 
     if (!mcp) {
       lines.push('尚无 MCP 探测记录')
