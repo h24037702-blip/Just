@@ -267,7 +267,7 @@ const TodoPage = () => {
       categoryId,
       title: '',
       notes: '',
-      createdBy: 'user',
+      createdBy: '咪咪',
       todoType: 'short_term',
       eventDate: '',
     })
@@ -394,7 +394,7 @@ const TodoPage = () => {
   }
 
   const renderDashboardTodo = (todo: TodoItem) => {
-    const creator = CREATED_BY_META[todo.createdBy] ?? CREATED_BY_META.user
+    const creator = CREATED_BY_META[todo.createdBy] ?? CREATED_BY_META.咪咪
     const completed = todo.status === 'completed'
     const inProgress = todo.status === 'in_progress'
     const meta =
@@ -577,7 +577,7 @@ const TodoPage = () => {
                   ) : (
                     <div className="todo-items">
                       {categoryTodos.map((todo) => {
-                        const creator = CREATED_BY_META[todo.createdBy] ?? CREATED_BY_META.user
+                        const creator = CREATED_BY_META[todo.createdBy] ?? CREATED_BY_META.咪咪
                         const completed = todo.status === 'completed'
                         const inProgress = todo.status === 'in_progress'
                         return (
@@ -699,7 +699,7 @@ const TodoPage = () => {
                 value={editor.createdBy}
                 onChange={(event) => setEditor({ ...editor, createdBy: event.target.value as TodoCreatedBy })}
               >
-                <option value="user">● 你</option>
+                <option value="咪咪">● 咪咪</option>
                 <option value="assistant">✦ Veyr</option>
               </select>
             </label>
