@@ -17,6 +17,7 @@ import {
 } from '../storage/embeddingIndex'
 
 import { describeError } from '../utils/errorDetails'
+import { supabase } from '../supabase/client'
 type EmbeddingSettingsPanelProps = {
   userId: string | null
   providers: LlmProvider[]
@@ -24,6 +25,12 @@ type EmbeddingSettingsPanelProps = {
 }
 
 type PanelStatus = 'idle' | 'loading' | 'working' | 'error'
+
+type ProviderCatalogModel = {
+  id: string
+  name?: string
+  capabilities?: Record<string, boolean>
+}
 
 const progressText = (job: EmbeddingJob) => {
   if (job.totalItems <= 0) return job.status === 'completed' ? '完成' : '0 项'
@@ -53,6 +60,7 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
   const [newModelId, setNewModelId] = useState('')
   const [newDimensions, setNewDimensions] = useState('')
   const [providerModels, setProviderModels] = useState<EnabledModelRecord[]>([])
+  const [providerCatalog, setProviderCatalog] = useState<ProviderCatalogModel[]>([])
   const [workingId, setWorkingId] = useState<string | null>(null)
 
   const providerMap = useMemo(() => new Map(providers.map((provider) => [provider.id, provider])), [providers])
@@ -64,21 +72,55 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
   }, [newProviderId, providers])
 
   useEffect(() => {
+    const client = supabase
     if (!userId || !newProviderId) {
       setProviderModels([])
+      setProviderCatalog([])
       return
     }
     let active = true
-    void fetchEnabledModelsForProvider(userId, newProviderId)
-      .then((rows) => { if (active) setProviderModels(rows) })
-      .catch(() => { if (active) setProviderModels([]) })
+    void Promise.allSettled([
+      fetchEnabledModelsForProvider(userId, newProviderId),
+      client
+        ? client.functions.invoke('openrouter-models', { body: { provider_id: newProviderId } })
+        : Promise.reject(new Error('Supabase client unavailable')),
+    ]).then(([enabledResult, catalogResult]) => {
+      if (!active) return
+      setProviderModels(enabledResult.status === 'fulfilled' ? enabledResult.value : [])
+      if (catalogResult.status === 'fulfilled' && !catalogResult.value.error) {
+        setProviderCatalog((catalogResult.value.data?.models ?? []) as ProviderCatalogModel[])
+      } else {
+        setProviderCatalog([])
+      }
+    })
     return () => { active = false }
   }, [userId, newProviderId])
 
-  const embeddingModels = useMemo(
-    () => providerModels.filter((model) => model.capabilities.embedding || /embedding/i.test(model.modelId)),
-    [providerModels],
-  )
+  const embeddingModels = useMemo(() => {
+    const byId = new Map<string, { id: string; modelId: string; displayName: string; capabilities: Record<string, boolean> }>()
+    for (const model of providerModels) {
+      byId.set(model.modelId, {
+        id: `enabled:${model.id}`,
+        modelId: model.modelId,
+        displayName: model.displayName || model.modelId,
+        capabilities: model.capabilities || {},
+      })
+    }
+    for (const model of providerCatalog) {
+      const existing = byId.get(model.id)
+      byId.set(model.id, {
+        id: existing?.id ?? `catalog:${newProviderId}:${model.id}`,
+        modelId: model.id,
+        displayName: model.name || existing?.displayName || model.id,
+        capabilities: { ...(existing?.capabilities || {}), ...(model.capabilities || {}) },
+      })
+    }
+    const all = Array.from(byId.values())
+    const likely = all.filter((model) =>
+      model.capabilities.embedding || /embed|embedding/i.test(`${model.modelId} ${model.displayName}`),
+    )
+    return likely.length > 0 ? likely : all
+  }, [newProviderId, providerCatalog, providerModels])
 
   const refresh = useCallback(async () => {
     if (!userId) {
@@ -242,7 +284,7 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
           ))}
         </select>
         <select value={embeddingModels.some((model) => model.modelId === newModelId) ? newModelId : ''} onChange={(event) => setNewModelId(event.target.value)}>
-          <option value="">从已读取/已启用模型选择（可选）</option>
+          <option value="">从所选 Provider 模型目录选择（可选）</option>
           {embeddingModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
         </select>
         <input value={newModelId} onChange={(event) => setNewModelId(event.target.value)} placeholder="或直接手动填写 Embedding 模型 ID" />

@@ -58,6 +58,41 @@ type OpenRouterModel = {
   capabilities?: Record<string, boolean>
 }
 
+type ProviderModelOption = {
+  id: string
+  modelId: string
+  displayName: string
+  capabilities: Record<string, boolean>
+}
+
+const mergeProviderModelOptions = (
+  providerId: string,
+  enabled: EnabledModelRecord[],
+  catalog: OpenRouterModel[],
+): ProviderModelOption[] => {
+  if (!providerId) return []
+  const byId = new Map<string, ProviderModelOption>()
+  for (const model of enabled) {
+    if (model.providerId !== providerId) continue
+    byId.set(model.modelId, {
+      id: `enabled:${model.id}`,
+      modelId: model.modelId,
+      displayName: model.displayName || model.modelId,
+      capabilities: model.capabilities || {},
+    })
+  }
+  for (const model of catalog) {
+    const existing = byId.get(model.id)
+    byId.set(model.id, {
+      id: existing?.id ?? `catalog:${providerId}:${model.id}`,
+      modelId: model.id,
+      displayName: model.name || existing?.displayName || model.id,
+      capabilities: { ...(existing?.capabilities || {}), ...(model.capabilities || {}) },
+    })
+  }
+  return Array.from(byId.values())
+}
+
 type AutoLetterMode = 'off' | 'fixed' | 'random'
 
 type AutoLetterConfigRow = {
@@ -253,6 +288,7 @@ const SettingsPage = ({
   const [editProviderApiKey, setEditProviderApiKey] = useState('')
   const [showEditProviderApiKey, setShowEditProviderApiKey] = useState(false)
   const [allEnabledModels, setAllEnabledModels] = useState<EnabledModelRecord[]>([])
+  const [roleProviderCatalogs, setRoleProviderCatalogs] = useState<Record<string, OpenRouterModel[]>>({})
   const [manualModelId, setManualModelId] = useState('')
   const [visionProviderId, setVisionProviderId] = useState('')
   const [visionModelId, setVisionModelId] = useState('')
@@ -603,6 +639,41 @@ const SettingsPage = ({
     return () => { active = false }
   }, [user])
 
+  useEffect(() => {
+    const client = supabase
+    if (!user || !client) {
+      setRoleProviderCatalogs({})
+      return
+    }
+    const providerIds = Array.from(new Set(
+      [visionProviderId, imageProviderId, summarizerProviderId, memoryExtractProviderId].filter(Boolean),
+    ))
+    if (providerIds.length === 0) return
+
+    let active = true
+    void Promise.all(providerIds.map(async (providerId) => {
+      try {
+        const { data, error } = await client.functions.invoke('openrouter-models', { body: { provider_id: providerId } })
+        if (error) throw error
+        return [providerId, (data?.models ?? []) as OpenRouterModel[]] as const
+      } catch (error) {
+        console.warn('读取角色 Provider 模型目录失败', providerId, error)
+        return [providerId, null] as const
+      }
+    })).then((results) => {
+      if (!active) return
+      setRoleProviderCatalogs((current) => {
+        const next = { ...current }
+        for (const [providerId, models] of results) {
+          if (models) next[providerId] = models
+        }
+        return next
+      })
+    })
+
+    return () => { active = false }
+  }, [user, visionProviderId, imageProviderId, summarizerProviderId, memoryExtractProviderId])
+
   const activeProvider = useMemo(
     () => providers.find((item) => item.active) ?? null,
     [providers],
@@ -611,27 +682,39 @@ const SettingsPage = ({
   const imageProviders = providers
 
   const visionProviderModels = useMemo(
-    () => allEnabledModels.filter((model) =>
-      model.providerId === visionProviderId && (model.capabilities.vision || model.capabilities.image_input),
+    () => mergeProviderModelOptions(
+      visionProviderId,
+      allEnabledModels,
+      roleProviderCatalogs[visionProviderId] ?? [],
     ),
-    [allEnabledModels, visionProviderId],
+    [allEnabledModels, roleProviderCatalogs, visionProviderId],
   )
 
   const summarizerProviderModels = useMemo(
-    () => allEnabledModels.filter((model) => model.providerId === summarizerProviderId && model.capabilities.text !== false),
-    [allEnabledModels, summarizerProviderId],
+    () => mergeProviderModelOptions(
+      summarizerProviderId,
+      allEnabledModels,
+      roleProviderCatalogs[summarizerProviderId] ?? [],
+    ),
+    [allEnabledModels, roleProviderCatalogs, summarizerProviderId],
   )
 
   const memoryExtractProviderModels = useMemo(
-    () => allEnabledModels.filter((model) => model.providerId === memoryExtractProviderId && model.capabilities.text !== false),
-    [allEnabledModels, memoryExtractProviderId],
+    () => mergeProviderModelOptions(
+      memoryExtractProviderId,
+      allEnabledModels,
+      roleProviderCatalogs[memoryExtractProviderId] ?? [],
+    ),
+    [allEnabledModels, roleProviderCatalogs, memoryExtractProviderId],
   )
 
   const imageProviderModels = useMemo(
-    () => allEnabledModels.filter((model) =>
-      model.providerId === imageProviderId && (model.capabilities.image_output || model.capabilities.image_generation),
+    () => mergeProviderModelOptions(
+      imageProviderId,
+      allEnabledModels,
+      roleProviderCatalogs[imageProviderId] ?? [],
     ),
-    [allEnabledModels, imageProviderId],
+    [allEnabledModels, roleProviderCatalogs, imageProviderId],
   )
 
   useEffect(() => {
@@ -2448,7 +2531,7 @@ const SettingsPage = ({
               <div className="field-group">
                 <label>Vision Model</label>
                 <select value={visionProviderModels.some((m) => m.modelId === visionModelId) ? visionModelId : ''} onChange={(event) => { setVisionModelId(event.target.value); setVisionStatus('idle') }}>
-                  <option value="">从已读取/已启用模型选择（可选）</option>
+                  <option value="">从所选 Provider 模型目录选择（可选）</option>
                   {visionProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
                 </select>
                 <input value={visionModelId} onChange={(event) => { setVisionModelId(event.target.value); setVisionStatus('idle') }} placeholder="或直接手动填写 Vision 模型 ID，例如 gemini-2.5-flash-lite" />
@@ -2504,7 +2587,7 @@ const SettingsPage = ({
                   value={imageModelId}
                   onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
                 >
-                  <option value="">选择已启用的生图模型</option>
+                  <option value="">从所选 Provider 模型目录选择（可选）</option>
                   {imageProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
                   {imageModelId && !imageProviderModels.some((model) => model.modelId === imageModelId) ? (
                     <option value={imageModelId}>{imageModelId}（旧配置 / 手动）</option>
@@ -3025,7 +3108,7 @@ const SettingsPage = ({
                   value={memoryExtractProviderModels.some((model) => model.modelId === (draftMemoryExtractModel ?? '')) ? (draftMemoryExtractModel ?? '') : ''}
                   onChange={(event) => { setDraftMemoryExtractModel(event.target.value || null); setExtractModelStatus('idle') }}
                 >
-                  <option value="">从已读取/已启用模型选择（可选）</option>
+                  <option value="">从所选 Provider 模型目录选择（可选）</option>
                   {memoryExtractProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
                 </select>
                 <input
@@ -3118,7 +3201,7 @@ const SettingsPage = ({
                 value={summarizerProviderModels.some((model) => model.modelId === (draftSummarizerModel ?? '')) ? (draftSummarizerModel ?? '') : ''}
                 onChange={(event) => { setDraftSummarizerModel(event.target.value || null); setGenerationStatus('idle') }}
               >
-                <option value="">从已读取/已启用模型选择（可选）</option>
+                <option value="">从所选 Provider 模型目录选择（可选）</option>
                 {summarizerProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
               </select>
               <input
