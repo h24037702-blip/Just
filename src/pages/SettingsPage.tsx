@@ -1252,11 +1252,17 @@ const SettingsPage = ({
     if (!user) return
     const normalized = modelId.trim()
     if (!normalized) return
-    const existing = allEnabledModels.some((row) => row.providerId === providerId && row.modelId === normalized)
+    const existing = allEnabledModels.find((row) => row.providerId === providerId && row.modelId === normalized)
     if (!existing) {
       await enableModelForProvider(user.id, providerId, normalized, normalized, { capabilities })
-      setAllEnabledModels(await fetchEnabledModelsWithProviders(user.id))
+    } else {
+      const mergedCapabilities = { ...existing.capabilities, ...capabilities }
+      const changed = Object.entries(capabilities).some(([key, value]) => existing.capabilities[key] !== value)
+      if (changed) {
+        await updateModelMetadataForProvider(user.id, providerId, normalized, { capabilities: mergedCapabilities })
+      }
     }
+    setAllEnabledModels(await fetchEnabledModelsWithProviders(user.id))
   }
 
   const handleSaveExtractModel = async () => {
