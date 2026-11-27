@@ -3128,8 +3128,8 @@ const SettingsPage = ({
         >
           <span className="section-title">
             <span className="section-icon" aria-hidden="true">📝</span>
-            <h2 className="ui-title">系统提示词</h2>
-            <p>用于引导模型的全局指令，仅对当前用户生效。</p>
+            <h2 className="ui-title">兼容回退提示词</h2>
+            <p>仅在版本化 Prompt 管线暂时不可用时接管普通会话；通常无需编辑。</p>
           </span>
           <span className="collapse-indicator" aria-hidden="true">›</span>
         </button>
@@ -3137,7 +3137,7 @@ const SettingsPage = ({
           <div className="accordion-content">
             <textarea
               className="system-prompt"
-              placeholder="例如：你是一个耐心的助手，请用简洁的方式回答。"
+              placeholder="兼容回退用完整系统提示词。正常会话优先使用 Prompt Library 的 CORE / BEHAVIOR / CONSTRAINTS / USER BACKGROUND。"
               value={draftSystemPrompt}
               onChange={(event) => handleSystemPromptChange(event.target.value)}
             />
