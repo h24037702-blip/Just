@@ -182,30 +182,44 @@ approved = set(sys.argv[3:])
 source_dir = Path("supabase/migrations")
 
 text = migration_log.read_text(errors="replace")
+ansi_escape = re.compile(r"\\x1b\\[[0-9;]*[A-Za-z]")
 remote_versions = set()
 
-for line in text.splitlines():
-    if "|" not in line:
+for raw_line in text.splitlines():
+    line = ansi_escape.sub("", raw_line)
+    if "|" not in line and "│" not in line:
         continue
-    parts = [part.strip().strip("`") for part in line.split("|")]
-    if len(parts) < 3:
+    parts = [part.strip().strip("`") for part in re.split(r"[|│]", line)]
+    if len(parts) < 2:
         continue
-    remote = parts[2]
-    if re.fullmatch(r"20\d{12}", remote):
+    # Supabase migration list columns are LOCAL | REMOTE | TIME.
+    # Keep an empty LOCAL field because remote-only history rows are exactly
+    # the entries the isolated staging view must preserve.
+    remote = parts[1]
+    if re.fullmatch(r"20\\d{12}", remote):
         remote_versions.add(remote)
 
-def find_local(version: str) -> Path:
-    matches = sorted(source_dir.glob(f"{version}_*.sql"))
-    if len(matches) != 1:
-        raise SystemExit(
-            f"❌ Expected exactly one local migration for remote version {version}, found {len(matches)}."
-        )
-    return matches[0]
+def local_matches(version: str):
+    return sorted(source_dir.glob(f"{version}_*.sql"))
 
 selected = {}
+remote_placeholders = []
 for version in sorted(remote_versions):
-    path = find_local(version)
-    selected[path.name] = path
+    matches = local_matches(version)
+    if len(matches) > 1:
+        raise SystemExit(
+            f"❌ Expected at most one local migration for remote version {version}, found {len(matches)}."
+        )
+    if matches:
+        path = matches[0]
+        selected[path.name] = path
+    else:
+        placeholder = stage_dir / f"{version}_remote_history_placeholder.sql"
+        placeholder.write_text(
+            "-- Staging-only placeholder for a migration version already applied on remote.\\n",
+            encoding="utf-8",
+        )
+        remote_placeholders.append(version)
 
 for name in sorted(approved):
     path = source_dir / name
@@ -218,7 +232,8 @@ for name, src in sorted(selected.items()):
 
 print(
     f"✅ Built isolated release migration set: {len(remote_versions)} remote-recorded + "
-    f"{len(approved)} approved Veyr migration(s), {len(selected)} unique file(s)."
+    f"{len(approved)} approved Veyr migration(s), "
+    f"{len(remote_placeholders)} remote-history placeholder(s)."
 )
 PY
 
