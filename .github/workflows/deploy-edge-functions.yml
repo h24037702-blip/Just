@@ -29,7 +29,7 @@ jobs:
   validate-and-deploy:
     runs-on: ubuntu-latest
     env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.VEYR_SUPABASE_ACCESS_TOKEN }}
       SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
     steps:
       - uses: actions/checkout@v4
@@ -84,7 +84,7 @@ jobs:
             {
               echo '### Supabase deployment skipped'
               echo
-              echo 'Validation passed, but SUPABASE_ACCESS_TOKEN and/or SUPABASE_PROJECT_REF are not configured in GitHub Secrets.'
+              echo 'Validation passed, but VEYR_SUPABASE_ACCESS_TOKEN and/or SUPABASE_PROJECT_REF are not configured in GitHub Secrets.'
               echo 'No deployment was attempted.'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
