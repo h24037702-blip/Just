@@ -101,3 +101,11 @@ test('retired Letters stays off the app boot path while linked-letter context re
   assert.match(app, /onUnreadStateChange=\{\(\) => \{\}\}/u)
   assert.match(app, /fetchLettersByConversation/u)
 })
+
+
+test('Prompt Library exposes the session Skills entry beside prompt layers', () => {
+  const page = read('src/pages/PromptLibraryPage.tsx')
+  assert.match(page, /CORE、行为原则、稳定约束与用户背景分层版本化/u)
+  assert.match(page, />会话 Skills<\/button>/u)
+  assert.match(page, /navigate\('\/chat'\)/u)
+})
