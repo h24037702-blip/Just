@@ -36,9 +36,9 @@ test('drawing studio keeps image assets separate from ephemeral rendering turns'
 
 test('provider UI automatically exposes the catalog instead of requiring manual model IDs', () => {
   const source = read('src/pages/SettingsPage.tsx')
-  assert.match(source, /已自动读取 \$\{catalog\.length\} 个模型/)
+  assert.match(source, /实时接口当前返回 \$\{catalog\.length\} 个模型/)
   assert.match(source, /openrouter-models/)
-  assert.match(source, /添加并读取模型/)
+  assert.match(source, /连接后 Veyr 会自动读取模型列表/)
 })
 
 test('old retired learning-library route redirects to the active library surface', () => {
