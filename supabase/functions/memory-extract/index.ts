@@ -8,9 +8,15 @@ type MessageInput = {
   content: string
 }
 
+type TaskCheckpoint = {
+  topic: string
+  content: string
+}
+
 type RequestPayload = {
   recentMessages?: MessageInput[]
   mergeEnabled?: boolean
+  sessionId?: string
 }
 
 type UserSettingsRow = {
@@ -27,6 +33,11 @@ const PENDING_CAP = 50
 const CLUSTER_SIMILARITY_THRESHOLD = 0.78
 const EXISTING_DEDUPE_THRESHOLD = 0.85
 const EXISTING_RECENT_LIMIT = 200
+const MAX_CHECKPOINTS = 4
+const MAX_CHECKPOINT_TOPIC_LENGTH = 6
+const MAX_CHECKPOINT_CONTENT_LENGTH = 20
+const MODEL_MERGE_CANDIDATE_THRESHOLD = 6
+const MODEL_MERGE_AMBIGUITY_THRESHOLD = 0.45
 // Access-Control-Allow-Origin 由 serve 包装层按请求来源补上
 const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
@@ -34,14 +45,26 @@ const corsHeaders = {
   Vary: 'Origin',
 }
 
-const EXTRACTION_PROMPT = `You extract long-term memory suggestions from a chat.
-Return ONLY valid JSON (no markdown): {"items":["...", "..."]}
+const EXTRACTION_PROMPT = `You extract long-term memory suggestions and a tiny thread-progress checkpoint from a chat.
+Return ONLY valid JSON (no markdown):
+{"items":["...", "..."],"task_checkpoints":[{"topic":"工程","content":"第二阶段渲染待做"}]}
 
-Rules:
-- Keep only: stable preferences/habits, project progress or technical decisions, important facts, repeated points.
-- Exclude: small talk, temporary chatter, one-off emotional fluctuations.
-- Each item must be concise and 1-2 sentences.
-- If multiple items describe the same memory, merge them into one concise item.`
+Memory rules:
+- Keep only stable preferences/habits, project progress or technical decisions, important facts, repeated points.
+- Exclude small talk, temporary chatter, and one-off emotional fluctuations.
+- Each memory item must be concise and 1-2 sentences.
+- If multiple items clearly describe the same memory, prefer one concise item.
+
+Checkpoint rules:
+- task_checkpoints is for the user's CURRENT real-world work/task progress in this conversation.
+- Record only when the conversation shows an active task, project, study/work item, or concrete creative-organization task.
+- Do NOT record ordinary chatting, roleplay, interactive fiction/gameplay, or story progression.
+- Use a short topic label such as 工程 / 论文 / 足球 / 提示词.
+- topic: at most ${MAX_CHECKPOINT_TOPIC_LENGTH} characters.
+- content: at most ${MAX_CHECKPOINT_CONTENT_LENGTH} characters and should say where the task currently stands.
+- Same topic should be represented once. Return at most ${MAX_CHECKPOINTS} checkpoints.
+- If no suitable task checkpoint exists, return "task_checkpoints":[].
+- No commentary, no markdown, no extra keys.`
 
 const MERGE_PROMPT = `You are given candidate long-term memory items. Many are duplicates or paraphrases.
 Merge items with the same meaning into one concise item.
@@ -176,23 +199,44 @@ const isSimilarToAny = (
   threshold: number,
 ): boolean => targets.some((tokens) => calculateJaccardSimilarity(candidateTokens, tokens) >= threshold)
 
-const parseItems = (output: string): string[] => {
+const parseExtractionOutput = (output: string): { items: string[]; taskCheckpoints: TaskCheckpoint[] } => {
   const start = output.indexOf('{')
   const end = output.lastIndexOf('}')
   if (start < 0 || end < start) {
-    return []
+    return { items: [], taskCheckpoints: [] }
   }
 
   try {
-    const parsed = JSON.parse(output.slice(start, end + 1)) as { items?: unknown }
-    if (!Array.isArray(parsed.items)) {
-      return []
+    const parsed = JSON.parse(output.slice(start, end + 1)) as {
+      items?: unknown
+      task_checkpoints?: unknown
     }
-    return parsed.items
-      .map((item) => (typeof item === 'string' ? normalizeContent(item) : ''))
-      .filter((item) => item.length >= MIN_MEMORY_LENGTH)
+    const items = Array.isArray(parsed.items)
+      ? parsed.items
+          .map((item) => (typeof item === 'string' ? normalizeContent(item) : ''))
+          .filter((item) => item.length >= MIN_MEMORY_LENGTH)
+      : []
+
+    const taskCheckpoints = Array.isArray(parsed.task_checkpoints)
+      ? parsed.task_checkpoints
+          .map((item): TaskCheckpoint | null => {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+            const record = item as Record<string, unknown>
+            const topic = typeof record.topic === 'string'
+              ? normalizeContent(record.topic).replace(/[：:]+$/u, '').slice(0, MAX_CHECKPOINT_TOPIC_LENGTH)
+              : ''
+            const content = typeof record.content === 'string'
+              ? normalizeContent(record.content).slice(0, MAX_CHECKPOINT_CONTENT_LENGTH)
+              : ''
+            return topic && content ? { topic, content } : null
+          })
+          .filter((item): item is TaskCheckpoint => Boolean(item))
+          .slice(0, MAX_CHECKPOINTS)
+      : []
+
+    return { items, taskCheckpoints }
   } catch {
-    return []
+    return { items: [], taskCheckpoints: [] }
   }
 }
 
@@ -221,9 +265,87 @@ const callExtractionModel = async ({
   })
 
   if (result.error) {
-    return { error: result.error, status: result.status, items: [] as string[] }
+    return {
+      error: result.error,
+      status: result.status,
+      items: [] as string[],
+      taskCheckpoints: [] as TaskCheckpoint[],
+    }
   }
-  return { items: parseItems(result.content), error: null, status: result.status }
+  const parsed = parseExtractionOutput(result.content)
+  return {
+    items: parsed.items,
+    taskCheckpoints: parsed.taskCheckpoints,
+    error: null,
+    status: result.status,
+  }
+}
+
+const shouldUseModelMerge = (items: string[], existingTokenSets: Set<string>[]) => {
+  if (items.length >= MODEL_MERGE_CANDIDATE_THRESHOLD) {
+    return true
+  }
+
+  const itemTokenSets = items.map(tokenizeForSimilarity)
+  for (let leftIndex = 0; leftIndex < itemTokenSets.length; leftIndex += 1) {
+    const left = itemTokenSets[leftIndex]
+    for (let rightIndex = leftIndex + 1; rightIndex < itemTokenSets.length; rightIndex += 1) {
+      const score = calculateJaccardSimilarity(left, itemTokenSets[rightIndex])
+      if (score >= MODEL_MERGE_AMBIGUITY_THRESHOLD && score < CLUSTER_SIMILARITY_THRESHOLD) {
+        return true
+      }
+    }
+    for (const existing of existingTokenSets) {
+      const score = calculateJaccardSimilarity(left, existing)
+      if (score >= MODEL_MERGE_AMBIGUITY_THRESHOLD && score < EXISTING_DEDUPE_THRESHOLD) {
+        return true
+      }
+    }
+  }
+
+  return false
+}
+
+const saveTaskCheckpoints = async (
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+  sessionId: string | undefined,
+  checkpoints: TaskCheckpoint[],
+) => {
+  const normalizedSessionId = sessionId?.trim()
+  if (!normalizedSessionId || checkpoints.length === 0) {
+    return
+  }
+
+  const { data: ownedSession, error: sessionError } = await supabase
+    .from('sessions')
+    .select('id')
+    .eq('id', normalizedSessionId)
+    .eq('user_id', userId)
+    .maybeSingle()
+
+  if (sessionError || !ownedSession) {
+    console.warn('[memory-extract] checkpoint session is unavailable', sessionError)
+    return
+  }
+
+  const now = new Date().toISOString()
+  const rows = checkpoints.map((checkpoint) => ({
+    user_id: userId,
+    session_id: normalizedSessionId,
+    topic: checkpoint.topic,
+    content: checkpoint.content,
+    updated_at: now,
+  }))
+
+  const { error } = await supabase
+    .from('veyr_session_checkpoints')
+    .upsert(rows, { onConflict: 'user_id,session_id,topic' })
+
+  if (error) {
+    // Keep memory extraction usable while the additive migration is still rolling out.
+    console.warn('[memory-extract] checkpoint write failed', error)
+  }
 }
 
 const enforcePendingCap = async (supabase: ReturnType<typeof createClient>, userId: string) => {
@@ -371,6 +493,8 @@ const handleRequest = async (req: Request): Promise<Response> => {
     }
 
     const extracted = extractionResult.items
+    const taskCheckpoints = extractionResult.taskCheckpoints
+    await saveTaskCheckpoints(supabase, user.id, payload.sessionId, taskCheckpoints)
 
     const { data: existingRows, error: existingError } = await supabase
       .from('memory_entries')
@@ -390,7 +514,12 @@ const handleRequest = async (req: Request): Promise<Response> => {
       .filter((content) => content.length >= MIN_MEMORY_LENGTH)
       .slice(0, PENDING_CAP)
 
-    const mergedItems = mergeEnabled
+    const existingTokenSets = (existingRows ?? [])
+      .map((row) => (typeof row.content === 'string' ? tokenizeForSimilarity(row.content) : new Set<string>()))
+      .filter((tokens) => tokens.size > 0)
+
+    const modelMergeNeeded = mergeEnabled && shouldUseModelMerge(extracted, existingTokenSets)
+    const mergedItems = modelMergeNeeded
       ? await (async () => {
           const mergeInput = {
             rawItems: extracted,
@@ -419,9 +548,6 @@ ${JSON.stringify(mergeInput)}`,
     }
 
     const clusteredItems = clusterItems(mergedItems.items)
-    const existingTokenSets = (existingRows ?? [])
-      .map((row) => (typeof row.content === 'string' ? tokenizeForSimilarity(row.content) : new Set<string>()))
-      .filter((tokens) => tokens.size > 0)
 
     const acceptedItems: string[] = []
     const acceptedTokenSets: Set<string>[] = []
@@ -490,6 +616,8 @@ ${JSON.stringify(mergeInput)}`,
       inserted: acceptedItems.length,
       skipped,
       items: acceptedItems,
+      task_checkpoints: taskCheckpoints,
+      merge_used: modelMergeNeeded,
     })
   } catch {
     return jsonResponse({ error: '服务内部错误' }, 500)
