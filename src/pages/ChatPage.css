@@ -1743,3 +1743,11 @@
   opacity: 0.6;
   font-size: 0.74rem;
 }
+
+
+/* Keep long histories cheap without virtualizing dynamic-height branch rows. */
+.chat-messages > .message,
+.chat-messages > .timeline-letter-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
