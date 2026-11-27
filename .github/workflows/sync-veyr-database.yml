@@ -2,6 +2,10 @@ name: Sync Veyr Database
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261127*_veyr_*.sql'
 
 permissions:
   contents: read

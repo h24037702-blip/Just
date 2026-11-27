@@ -499,6 +499,10 @@ const App = () => {
       ])
       const nextSessions = sortSessions(remoteSessions)
       setRemoteMessageCounts(counts)
+      if (nextSessions.length === 0 && sessionsRef.current.length > 0) {
+        console.warn('远端会话为空，保留本地非空快照，避免空远端覆盖浏览器数据')
+        return
+      }
       applySnapshot(nextSessions, messagesRef.current)
     } catch (error) {
       console.warn('无法加载 Supabase 会话数据', error)
@@ -638,6 +642,8 @@ const App = () => {
       setSessionsReady(false)
       setSyncing(true)
       try {
+        const localSessionsBeforeRemote = sessionsRef.current
+        const localMessagesBeforeRemote = messagesRef.current
         const [remoteSessions, counts] = await Promise.all([
           fetchRemoteSessions(user.id),
           fetchRemoteMessageCounts(),
@@ -646,8 +652,13 @@ const App = () => {
           return
         }
         const nextSessions = sortSessions(remoteSessions)
-        const pendingLocalMessages = messagesRef.current.filter((message) => message.pending)
         setRemoteMessageCounts(counts)
+        if (nextSessions.length === 0 && localSessionsBeforeRemote.length > 0) {
+          console.warn('启动时远端会话为空，保留启动前的本地快照')
+          applySnapshot(localSessionsBeforeRemote, localMessagesBeforeRemote)
+          return
+        }
+        const pendingLocalMessages = localMessagesBeforeRemote.filter((message) => message.pending)
         applySnapshot(nextSessions, pendingLocalMessages)
       } catch (error) {
         console.warn('无法加载 Supabase 数据', error)

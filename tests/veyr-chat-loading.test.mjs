@@ -20,3 +20,11 @@ test('older chat loading is explicitly bounded', () => {
   assert.match(sync, /Math\.min\(Math\.max\(options\?\.limit \?\? 100, 1\), 200\)/)
   assert.match(app, /fetchRemoteBranchSegment\(sessionId, oldest\.parentMessageId, 100\)/)
 })
+
+
+test('empty remote session results cannot overwrite a non-empty browser snapshot', () => {
+  assert.match(app, /nextSessions\.length === 0 && sessionsRef\.current\.length > 0/)
+  assert.match(app, /localSessionsBeforeRemote = sessionsRef\.current/)
+  assert.match(app, /nextSessions\.length === 0 && localSessionsBeforeRemote\.length > 0/)
+  assert.match(app, /applySnapshot\(localSessionsBeforeRemote, localMessagesBeforeRemote\)/)
+})
