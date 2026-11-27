@@ -155,7 +155,7 @@ fi
 # Always re-link explicitly. This prevents a stale CLI link from another Supabase account/project
 # from silently selecting the wrong project in a multi-account Codespace.
 supabase link --project-ref "$SUPABASE_PROJECT_REF"
-supabase migration list --linked | tee "$migration_list_log"
+supabase migration list --linked 2>&1 | tee "$migration_list_log"
 
 # The original Just repository contains historical local migrations that are absent from
 # this remote project's migration-history table. Running db push against the full
@@ -182,7 +182,7 @@ approved = set(sys.argv[3:])
 source_dir = Path("supabase/migrations")
 
 text = migration_log.read_text(errors="replace")
-ansi_escape = re.compile(r"\\x1b\\[[0-9;]*[A-Za-z]")
+ansi_escape = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 remote_versions = set()
 
 for raw_line in text.splitlines():
@@ -196,7 +196,7 @@ for raw_line in text.splitlines():
     # Keep an empty LOCAL field because remote-only history rows are exactly
     # the entries the isolated staging view must preserve.
     remote = parts[1]
-    if re.fullmatch(r"20\\d{12}", remote):
+    if re.fullmatch(r"20\d{12}", remote):
         remote_versions.add(remote)
 
 def local_matches(version: str):
@@ -241,7 +241,7 @@ PY
   cd "$stage_root"
   supabase link --project-ref "$SUPABASE_PROJECT_REF"
   supabase db push --linked --dry-run --include-all
-) | tee "$dry_run_log"
+) 2>&1 | tee "$dry_run_log"
 
 python - "$dry_run_log" "${approved_migrations[@]}" <<'PY'
 from pathlib import Path
