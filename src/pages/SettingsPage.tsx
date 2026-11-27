@@ -40,6 +40,7 @@ import {
   setActiveProvider,
   setDefaultModelForProvider,
   updateModelMetadataForProvider,
+  updateModelContextStrategy,
   updateLlmProvider,
   type EnabledModelRecord,
 } from '../storage/llmProviders'
@@ -143,6 +144,7 @@ const SettingsPage = ({
   const [topPInput, setTopPInput] = useState('')
   const [frequencyPenaltyInput, setFrequencyPenaltyInput] = useState('')
   const [maxTokensInput, setMaxTokensInput] = useState('')
+  const [contextOverrideInput, setContextOverrideInput] = useState('')
   const [compressionEnabled, setCompressionEnabled] = useState(true)
   const [compressionRatioInput, setCompressionRatioInput] = useState('0.65')
   const [compressionKeepRecentInput, setCompressionKeepRecentInput] = useState('20')
@@ -1496,6 +1498,53 @@ const SettingsPage = ({
       : draftEnabledModels[0] ?? draftDefaultModel ?? defaultModelId
 
   const selectedModelRecord = enabledModelRecords.find((row) => row.modelId === selectedModelId) ?? null
+
+  useEffect(() => {
+    const value = selectedModelRecord?.contextMode === 'max'
+      ? selectedModelRecord.knownMaxContextLength
+      : selectedModelRecord?.contextMode === 'custom'
+        ? selectedModelRecord.customContextLength
+        : selectedModelRecord?.reportedContextLength
+    setContextOverrideInput(value ? String(value) : '')
+  }, [
+    selectedModelRecord?.modelId,
+    selectedModelRecord?.contextMode,
+    selectedModelRecord?.knownMaxContextLength,
+    selectedModelRecord?.customContextLength,
+    selectedModelRecord?.reportedContextLength,
+  ])
+
+  const handleSaveContextStrategy = async (mode: 'auto' | 'max' | 'custom') => {
+    if (!user || !activeProvider || !selectedModelRecord) return
+    const parsed = Number.parseInt(contextOverrideInput, 10)
+    if (mode !== 'auto' && (!Number.isFinite(parsed) || parsed < 1024)) {
+      setModelStatus('error')
+      setModelError('Max / 自定义上下文至少填写 1024 tokens。')
+      return
+    }
+    setModelStatus('saving')
+    setModelError(null)
+    try {
+      await updateModelContextStrategy(user.id, activeProvider.id, selectedModelRecord.modelId, {
+        mode,
+        value: mode === 'auto' ? null : parsed,
+        reportedContextLength: selectedModelRecord.reportedContextLength,
+      })
+      const rows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
+      setEnabledModelRecords(rows)
+      setAllEnabledModels((current) => current.map((row) =>
+        row.providerId !== activeProvider.id
+          ? row
+          : rows.find((next) => next.modelId === row.modelId) ?? row,
+      ))
+      setModelStatus('saved')
+    } catch (error) {
+      console.warn('保存模型上下文策略失败', error)
+      setModelStatus('error')
+      setModelError(await describeError(error, '上下文策略保存失败'))
+    }
+  }
+
   const selectedVisionEnabled = Boolean(
     selectedModelRecord?.capabilities.vision ||
     selectedModelRecord?.capabilities.image_input ||
@@ -2681,6 +2730,61 @@ const SettingsPage = ({
                 实际可生成长度仍受模型/Provider 自身输出上限约束。
               </p>
               {errors.maxTokens ? <span className="field-error">{errors.maxTokens}</span> : null}
+            </div>
+            <div className="field-group">
+              <label>模型上下文窗口</label>
+              <div className="provider-key-row">
+                <button
+                  type="button"
+                  className={selectedModelRecord?.contextMode === 'auto' ? 'primary small' : 'ghost small'}
+                  disabled={!selectedModelRecord || modelStatus === 'saving'}
+                  onClick={() => void handleSaveContextStrategy('auto')}
+                >
+                  自动
+                </button>
+                <button
+                  type="button"
+                  className={selectedModelRecord?.contextMode === 'max' ? 'primary small' : 'ghost small'}
+                  disabled={!selectedModelRecord || modelStatus === 'saving'}
+                  onClick={() => void handleSaveContextStrategy('max')}
+                >
+                  Max
+                </button>
+                <button
+                  type="button"
+                  className={selectedModelRecord?.contextMode === 'custom' ? 'primary small' : 'ghost small'}
+                  disabled={!selectedModelRecord || modelStatus === 'saving'}
+                  onClick={() => void handleSaveContextStrategy('custom')}
+                >
+                  自定义
+                </button>
+              </div>
+              <input
+                type="number"
+                min="1024"
+                step="1024"
+                value={contextOverrideInput}
+                disabled={!selectedModelRecord || selectedModelRecord.contextMode === 'auto'}
+                onChange={(event) => setContextOverrideInput(event.target.value)}
+                placeholder="例如 1000000"
+              />
+              <p className="field-hint">
+                Provider 上报：
+                {selectedModelRecord?.reportedContextLength?.toLocaleString() ?? '未知'}；
+                当前有效预算：
+                {selectedModelRecord?.contextLength?.toLocaleString() ?? '未知'} tokens。
+                自动使用目录值；Max / 自定义允许记录你已知的真实窗口，不会向不认识该参数的 Provider 乱发 context_length。
+              </p>
+              {selectedModelRecord?.contextMode !== 'auto' ? (
+                <button
+                  type="button"
+                  className="ghost small"
+                  disabled={!selectedModelRecord || modelStatus === 'saving'}
+                  onClick={() => void handleSaveContextStrategy(selectedModelRecord?.contextMode ?? 'custom')}
+                >
+                  保存上下文上限
+                </button>
+              ) : null}
             </div>
 
             <div className="section-title nested-prompt-title">
