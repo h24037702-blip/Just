@@ -182,6 +182,7 @@ const IMAGE_GENERATION_TOOL_NAME = 'generate_image'
 const IMAGE_ASSET_SEARCH_TOOL_NAME = 'search_image_assets'
 const PRESENT_ASSET_TOOL_NAME = 'present_asset'
 const CHAT_ASSET_TEXT_TOOL_NAME = 'read_chat_asset_text'
+const WIKI_SEARCH_TOOL_NAME = 'search_wiki'
 const RECENT_IMAGE_REFERENCE_PATTERN = /(上一张图|上一幅图|前一张图|刚才那张图|刚才那幅图|基于上一张|沿用上一张|继续上一张)/u
 
 const requestsChatArchiveRecall = (text: string) =>
@@ -1553,6 +1554,7 @@ const App = () => {
             try {
               const listedTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
               const alwaysOnNames = new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
+              if (socialWikiReminder) alwaysOnNames.add(WIKI_SEARCH_TOOL_NAME)
               alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
               alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
               if (currentTurnHasTextFileAsset) alwaysOnNames.add(CHAT_ASSET_TEXT_TOOL_NAME)
