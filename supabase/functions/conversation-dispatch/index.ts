@@ -472,6 +472,37 @@ const publishApiReplyCompletedEvent = async (
   }
 }
 
+const loadEffectiveModelContextLimit = async (
+  client: UserClient,
+  userId: string,
+  modelId: string,
+): Promise<number | null> => {
+  const providerResult = await client
+    .from('llm_providers')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('active', true)
+    .order('priority', { ascending: true })
+    .limit(1)
+    .maybeSingle<{ id: string }>()
+
+  const providerId = providerResult.data?.id
+  if (!providerId || providerResult.error) return null
+
+  const modelResult = await client
+    .from('enabled_models')
+    .select('context_length')
+    .eq('user_id', userId)
+    .eq('provider_id', providerId)
+    .eq('model_id', modelId)
+    .maybeSingle<{ context_length: number | null }>()
+
+  const value = modelResult.data?.context_length
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : null
+}
+
 const loadConversationRequest = async (
   client: UserClient,
   dispatch: ConversationDispatchPrepareResult,
@@ -519,11 +550,20 @@ const loadConversationRequest = async (
     session.skill_prompt_names ?? [],
   )
   const systemPrompt = generation.systemPrompt
+  const selectedModel = profileKey === 'app_companion'
+    ? (generation.activeModel ?? settings.default_model)
+    : session.override_model?.trim() || generation.activeModel || settings.default_model
+  const effectiveContextLimit = await loadEffectiveModelContextLimit(
+    client,
+    userId,
+    selectedModel,
+  )
   const contextRecipe = parseConversationContextRecipe(profile.context_recipe)
   const tokenBudget = resolveHistoryTokenBudget({
     systemPrompt,
     maxOutputTokens: settings.max_tokens,
     triggerRatio: settings.compression_trigger_ratio,
+    contextLimit: effectiveContextLimit,
   })
   const epochStart = contextRecipe.epoch === 'asia_shanghai_day'
     ? startOfShanghaiDayIso(dispatch.user_message.created_at)
@@ -541,9 +581,7 @@ const loadConversationRequest = async (
 
   return {
     messages,
-    model: profileKey === 'app_companion'
-      ? generation.activeModel
-      : session.override_model?.trim() || generation.activeModel || settings.default_model,
+    model: selectedModel,
     reasoning: session.override_reasoning ?? settings.chat_reasoning_enabled,
     temperature: settings.temperature,
     top_p: settings.top_p,
@@ -558,6 +596,7 @@ const loadConversationRequest = async (
         epoch: contextRecipe.epoch,
         selection: contextRecipe.selection,
         external_sources: contextRecipe.external_sources,
+        context_limit: effectiveContextLimit,
       },
     },
   }
