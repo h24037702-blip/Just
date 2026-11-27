@@ -1679,3 +1679,67 @@
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+
+
+/* Thread checkpoint panel: lightweight, session-scoped progress notes. */
+.checkpoint-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(4px);
+}
+
+.checkpoint-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(72vh, 680px);
+  overflow: auto;
+  padding: 18px;
+}
+
+.checkpoint-dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.checkpoint-dialog__header h3,
+.checkpoint-dialog__header p {
+  margin: 0;
+}
+
+.checkpoint-dialog__header p {
+  margin-top: 6px;
+  opacity: 0.72;
+  font-size: 0.86rem;
+}
+
+.checkpoint-list {
+  display: grid;
+  gap: 10px;
+}
+
+.checkpoint-item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  align-items: baseline;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.checkpoint-item strong {
+  white-space: nowrap;
+}
+
+.checkpoint-item time {
+  grid-column: 2;
+  opacity: 0.6;
+  font-size: 0.74rem;
+}
