@@ -50,10 +50,13 @@ jobs:
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
             {
-              echo "### Frontend deployment skipped"
+              echo "### Frontend deployment blocked"
               echo
               echo "Validation and build succeeded, but CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing."
+              echo "No production frontend was deployed."
             } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Frontend deployment blocked: missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID"
+            exit 1
           fi
 
       - name: Deploy Cloudflare Worker with Static Assets
