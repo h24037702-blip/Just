@@ -87,7 +87,7 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
     } else {
       lines.push(`时间：${chat.at}`)
       lines.push(`模型：${chat.model}`)
-      lines.push(`工具开关：${chat.toolsToggle ? 'ON' : 'OFF'} · Archive 自动召回：${chat.archiveRecallRequested ? 'YES' : 'NO'} · 模型熔断：${chat.fused ? 'YES' : 'NO'}`)
+      lines.push(`搜索：${chat.searchToggle ? 'ON' : 'OFF'} · 工具：${chat.toolsToggle ? 'ON' : 'OFF'} · Archive 自动召回：${chat.archiveRecallRequested ? 'YES' : 'NO'} · 模型熔断：${chat.fused ? 'YES' : 'NO'}`)
       lines.push(`发现：${chat.discoveredToolNames.length} · 可用：${chat.eligibleToolNames.length} · 选择：${chat.selectedToolNames.length} · 实际发送：${chat.sentToolNames.length}`)
       if (chat.sentToolNames.length > 0) lines.push(`发送工具：${chat.sentToolNames.join(', ')}`)
       if (chat.discoveryError) lines.push(`发现错误：${chat.discoveryError}`)
