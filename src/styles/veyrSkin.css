@@ -53,6 +53,43 @@ html, body, #root { background: var(--veyr-deep); color: var(--veyr-text); }
 .home-page .home-mode-toggle button.active { background: #3f3951 !important; color: var(--veyr-text) !important; }
 .home-page .app-tile { border-color: #474256 !important; box-shadow: none !important; }
 
+.home-page .home-page-switch {
+  background: color-mix(in srgb, var(--veyr-surface) 90%, transparent) !important;
+  border-color: var(--veyr-border) !important;
+}
+.home-page .home-page-switch button,
+.home-page .app-icon-button,
+.home-page .icon-label,
+.home-page .text-widget {
+  color: var(--veyr-text) !important;
+}
+.home-page .home-page-switch button.active {
+  background: #3f3951 !important;
+  color: var(--veyr-text) !important;
+}
+.home-page .checkin-streak-hero,
+.home-page .checkin-streak-hero span,
+.home-page .checkin-metrics-mini,
+.home-page .weekly-day-item small {
+  color: var(--veyr-sub) !important;
+}
+.home-page .checkin-streak-hero strong {
+  color: var(--veyr-highlight) !important;
+}
+.home-page .checkin-stamp-button,
+.home-page .checkin-stamp-button.unchecked,
+.home-page .checkin-stamp-button.checked {
+  color: var(--veyr-text) !important;
+  border-color: var(--veyr-border) !important;
+  background: linear-gradient(90deg, #3f3951 0%, #514b63 100%) !important;
+  box-shadow: none !important;
+}
+.home-page .home-notice,
+.home-page .widget-controls label,
+.home-page .background-controls span {
+  color: var(--veyr-sub) !important;
+}
+
 /* Chat */
 .chat-page .app-shell__header { background: #24222f !important; border-color: var(--veyr-border) !important; }
 .chat-page .header-menu, .chat-page .actions-menu, .chat-page .injection-menu,
