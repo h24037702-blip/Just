@@ -5,6 +5,7 @@ import MarkdownRenderer from '../components/MarkdownRenderer'
 import ChatAssetGallery from '../components/ChatAssetGallery'
 import { listChatImageAssets, type ChatAsset } from '../storage/chatAssets'
 import { createWikiEntry, listWikiEntries, updateWikiEntry } from '../storage/supabaseSync'
+import { invalidateWikiPeopleCache, WIKI_RELATIONSHIP_TAGS, type WikiRelationshipColor } from '../storage/wikiSocialContext'
 import './WikiPage.css'
 
 type EditorState = {
@@ -187,6 +188,14 @@ const WikiPage = () => {
     window.scrollTo(0, 0)
   }
 
+  const setRelationshipColor = (color: WikiRelationshipColor | null) => {
+    setEditor((prev) => {
+      const tags = parseTags(prev.tags).filter((tag) => !WIKI_RELATIONSHIP_TAGS.includes(tag as typeof WIKI_RELATIONSHIP_TAGS[number]))
+      if (color) tags.push(`关系:${color}`)
+      return { ...prev, tags: tags.join(', ') }
+    })
+  }
+
   const toggleEditorTag = (tag: string) => {
     setEditor((prev) => {
       const tags = parseTags(prev.tags)
@@ -217,6 +226,7 @@ const WikiPage = () => {
     } else {
       await createWikiEntry(payload)
     }
+    invalidateWikiPeopleCache()
     setEditing(false)
     await refresh()
   }
@@ -355,6 +365,25 @@ const WikiPage = () => {
             </select>
             {editor.entryType === 'person' && (
               <section className="wiki-person-editor">
+                <div className="wiki-relationship-picker">
+                  <strong>我的人际关系</strong>
+                  <span className="tips">红 / 绿 / 蓝只记录你的关系分类，模型会结合当前谈话自行判断态度。</span>
+                  <div className="wiki-relationship-buttons">
+                    {(['红','绿','蓝'] as WikiRelationshipColor[]).map((color) => {
+                      const tag = `关系:${color}`
+                      return (
+                        <button
+                          key={color}
+                          type="button"
+                          className={editorTags.includes(tag) ? `pill active relation-${color}` : `pill relation-${color}`}
+                          onClick={() => setRelationshipColor(editorTags.includes(tag) ? null : color)}
+                        >
+                          {color}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
                 <textarea className="wiki-textarea wiki-visual-profile" placeholder="视觉档案：五官、体态、服装、材质、色彩、固定识别特征……" value={editor.visualProfile} onChange={(e) => setEditor((prev) => ({ ...prev, visualProfile: e.target.value }))} />
                 <textarea className="wiki-textarea wiki-image-notes" placeholder="生图备注：只记录需要稳定传给生图模型的补充约束" value={editor.imagePromptNotes} onChange={(e) => setEditor((prev) => ({ ...prev, imagePromptNotes: e.target.value }))} />
                 <div className="wiki-visual-slots">
