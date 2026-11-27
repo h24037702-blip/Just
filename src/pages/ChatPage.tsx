@@ -160,6 +160,7 @@ const ChatPage = ({
   const [assetUploading, setAssetUploading] = useState(false)
   const assetInputRef = useRef<HTMLInputElement | null>(null)
   const imageAssetInputRef = useRef<HTMLInputElement | null>(null)
+  const reasoningNormalizationRef = useRef<string | null>(null)
   const [memoToggle, setMemoToggle] = useState(false)
   const [timelineToggle, setTimelineToggle] = useState(false)
   const [toolsToggle, setToolsToggle] = useState(false)
@@ -420,6 +421,20 @@ const ChatPage = ({
       : rawSessionOverrideReasoning
   const reasoningEnabled = sessionOverrideReasoning ?? defaultReasoning
   const reasoningHint = sessionOverrideReasoning === null ? '（默认）' : '（会话覆盖）'
+  useEffect(() => {
+    const rawOverride = session.overrideReasoning
+    if (rawOverride === null || rawOverride === undefined || rawOverride !== defaultReasoning) {
+      reasoningNormalizationRef.current = null
+      return
+    }
+    const normalizationKey = `${session.id}:${String(rawOverride)}:${String(defaultReasoning)}`
+    if (reasoningNormalizationRef.current === normalizationKey) {
+      return
+    }
+    reasoningNormalizationRef.current = normalizationKey
+    onSelectReasoning(null)
+  }, [defaultReasoning, onSelectReasoning, session.id, session.overrideReasoning])
+
   const modelOptions = useMemo(() => {
     const unique = new Set<string>()
     enabledModels.forEach((model) => unique.add(model))
