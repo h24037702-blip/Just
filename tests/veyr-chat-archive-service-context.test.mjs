@@ -22,3 +22,10 @@ test('archive context is bounded to small visible windows', () => {
   assert.match(sql, /least\(greatest\(coalesce\(p_before, 4\), 0\), 20\)/)
   assert.match(sql, /least\(greatest\(coalesce\(p_after, 4\), 0\), 20\)/)
 })
+
+
+test('archive context keeps reserved position output quoted', () => {
+  assert.match(sql, /returns table \(\s*"position" integer,/)
+  assert.match(sql, /as "position"/)
+  assert.match(sql, /order by "position"/)
+})
