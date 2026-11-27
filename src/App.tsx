@@ -1594,7 +1594,7 @@ const App = () => {
             })
 
           const forceAssistantUpdate = () => {
-            const streamingUpdate = updateMessage(messagesRef.current, {
+            applyStreamingMessage({
               id: assistantClientId,
               sessionId,
               role: 'assistant',
@@ -1605,7 +1605,6 @@ const App = () => {
               meta: buildAssistantMeta(true),
               pending: true,
             })
-            applySnapshot(sessionsRef.current, streamingUpdate)
           }
 
           const loopMessages: Array<Record<string, unknown>> = [...messagesPayload]
@@ -2045,7 +2044,7 @@ const App = () => {
 
       void persist()
     },
-    [applySnapshot, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, user],
+    [applySnapshot, applyStreamingMessage, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, user],
   )
 
   const editChatMessage = useCallback(
