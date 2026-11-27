@@ -275,7 +275,7 @@ type TodoItemRow = {
   status: TodoStatus
   todo_type: TodoType | null
   event_date: string | null
-  created_by: TodoCreatedBy | 'chuan' | '串串' | 'chuanchuan'
+  created_by: TodoCreatedBy | 'chuan' | '串串' | 'chuanchuan' | 'syzygy'
   sort_order: number | null
   created_at: string
   completed_at: string | null
@@ -759,11 +759,11 @@ const mapTodoCategoryRow = (row: TodoCategoryRow): TodoCategory => ({
 })
 
 const normalizeTodoCreatedBy = (createdBy: TodoItemRow['created_by']): TodoCreatedBy => (
-  createdBy === 'syzygy' ? 'syzygy' : 'user'
+  createdBy === 'syzygy' || createdBy === 'assistant' ? 'assistant' : 'user'
 )
 
 const serializeTodoCreatedBy = (createdBy: TodoCreatedBy): '串串' | 'syzygy' => (
-  createdBy === 'user' ? '串串' : 'syzygy'
+  createdBy === 'assistant' ? 'syzygy' : '串串'
 )
 
 const mapTodoItemRow = (row: TodoItemRow): TodoItem => ({

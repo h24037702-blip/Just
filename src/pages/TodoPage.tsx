@@ -37,8 +37,8 @@ type CalendarTodoMeta = {
 }
 
 const CREATED_BY_META: Record<TodoCreatedBy, { emoji: string; label: string }> = {
-  user: { emoji: '●', label: '你' },
-  syzygy: { emoji: '✦', label: 'Veyr' },
+  user: { emoji: '●', label: '咪咪咪咪' },
+  assistant: { emoji: '✦', label: 'Veyr' },
 }
 
 // 点击状态按钮时的循环顺序：未完成 → 进行中 → 已完成 → 未完成。
@@ -700,7 +700,7 @@ const TodoPage = () => {
                 onChange={(event) => setEditor({ ...editor, createdBy: event.target.value as TodoCreatedBy })}
               >
                 <option value="user">● 你</option>
-                <option value="syzygy">💙 syzygy</option>
+                <option value="assistant">✦ Veyr</option>
               </select>
             </label>
             <label>

@@ -84,6 +84,27 @@ type UserClient = SupabaseClient<any, 'public', 'public', any, any>
 
 const HISTORY_PAGE_SIZE = 100
 
+const resolveConversationOwnerUserId = async (supabaseUrl: string): Promise<string> => {
+  try {
+    return getOwnerUserId()
+  } catch (ownerError) {
+    const ownerMessage = ownerError instanceof Error ? ownerError.message : String(ownerError)
+    const admin = createClient(supabaseUrl, getSupabaseAdminKey(), {
+      auth: { autoRefreshToken: false, persistSession: false },
+    })
+    const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 2 })
+    if (error) throw new Error(`${ownerMessage}; automatic owner recovery failed: ${error.message}`)
+    const users = data?.users ?? []
+    if (users.length === 1 && users[0]?.id) {
+      console.warn('[conversation-dispatch] owner UUID secret invalid; recovered the unique Auth user')
+      return users[0].id
+    }
+    throw new Error(
+      `${ownerMessage}; automatic owner recovery requires exactly one Auth user (found ${users.length})`,
+    )
+  }
+}
+
 const loadActiveConversationProfile = async (
   client: UserClient,
   userId: string,
@@ -648,7 +669,7 @@ Deno.serve(async (request) => {
 
   let ownerId = ''
   try {
-    ownerId = getOwnerUserId()
+    ownerId = await resolveConversationOwnerUserId(supabaseUrl)
   } catch (error) {
     console.error('[conversation-dispatch] owner configuration invalid', error)
     return jsonResponse({ error: '服务未配置' }, 500, corsHeaders)

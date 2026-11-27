@@ -23,12 +23,12 @@ const TIMELINE_SOURCE_SCHEMA = z.enum(['claude', 'gpt', 'user', 'gemini', 'wecha
 const MEMO_SOURCE_SCHEMA = TIMELINE_SOURCE_SCHEMA
 const MEMO_COLUMNS = 'id, content, source, is_pinned, created_at, updated_at'
 const TODO_COLUMNS = 'id, date, title, notes, status, todo_type, event_date, created_by, sort_order, created_at, completed_at'
-const TODO_CREATED_BY_SCHEMA = z.enum(['user', 'syzygy'])
+const TODO_CREATED_BY_SCHEMA = z.enum(['user', 'assistant'])
 const TODO_TYPE_SCHEMA = z.enum(['short_term', 'long_term'])
 const DEFAULT_TODO_CATEGORY_NAME = '🐹今日待办'
-const normalizeTodoCreatorForTool = (value: unknown) => value === 'syzygy' ? 'syzygy' : 'user'
+const normalizeTodoCreatorForTool = (value: unknown) => value === 'syzygy' || value === 'assistant' ? 'assistant' : 'user'
 const normalizeTodoRowForTool = <T extends Record<string, unknown>>(row: T) => ({ ...row, created_by: normalizeTodoCreatorForTool(row.created_by) })
-const serializeTodoCreatorForStorage = (value: 'user' | 'syzygy' | undefined) => (value ?? 'syzygy') === 'user' ? '串串' : 'syzygy'
+const serializeTodoCreatorForStorage = (value: 'user' | 'assistant' | undefined) => (value ?? 'assistant') === 'assistant' ? 'syzygy' : '串串'
 // 事件集（纪事本末体）：event_threads 是大类 / 事件线，event_entries 是大类下按日期排列的条目。
 const EVENT_THREAD_COLUMNS = 'id, title, emoji_group, current_status, status, started_on, ended_on, created_at, updated_at'
 const EVENT_ENTRY_COLUMNS = 'id, thread_id, entry_date, content, source, created_at'
@@ -40,7 +40,7 @@ const HAMSTER_MCP_INSTRUCTIONS = [
   '时间轴：当天值得留痕的事件与心情，一事一条。Memo：Veyr 的外置记忆与备忘区域，记录需要知晓的信息；历史分类 Emoji 仅作为兼容标签。To do：未来规划与生活待办，记录尚未发生、需要惦记或计划去做的事。',
   '分类按内容用途：留痕进时间轴，需要知晓的信息进Memo，迭代状态进事件集，既定事实与约定进档案，未来计划进To do；原创判断进Wiki，外面看到想留的进囤粮处。',
   '事件集：正在进行、会迭代的当前状态，如在读书目、持有物数量、进行中的叙事线。同一事实有变化时更新当前状态，需留过程时追加条目；不自动读取或注入，用户需要时通过 MCP 查看。',
-  '通用约定：日期按 Asia/Shanghai 时区；source / recorder / created_by 等枚举表示写入端身份，默认 claude / syzygy。',
+  '通用约定：日期按 Asia/Shanghai 时区；source / recorder 等字段表示写入端身份。Todo 的 created_by 对外只使用 user / assistant；旧数据库名仅作兼容，不作为用户或 Veyr 的称呼。',
   '写入习惯：timeline / memo 写入前先用 search_timeline / list_memos 查重，同一事实优先 update_memo 维护而非重复新增；时间轴写错或要补细节用 update_timeline 改原条，不另补一条；Memo不强制承担事件进度，也不自动搬迁旧数据。Veyr 可在用户授权范围内按需调用当前 MCP。',
   '游记 travel_*：一次旅行（trip）= 攻略区（Veyr 写的计划停留点，GCJ-02 坐标，可用高德 MCP 查 POI 与路线）+ 路线区（用户在 PWA 按下的打卡，离线补传，时间以按下时刻为准）。read_trip 会把每个打卡标成按计划 / 改道 / 新发现，把计划点标成到过 / 跳过 / 还没到；偏离不算扣分，新发现是惊喜。攻略要路痴友好：每个点写清为什么去、注意事项和导航提示（从上一站怎么过来、认哪个标志物）。改单个攻略点用 update_trip_stop / delete_trip_stop，整份重排才用 write_trip_plan(replace)。旅行结束后可对照两区写复盘（update_trip.summary）。',
   '聊天档案：当用户要求“查以前”“看其他线程”“我们之前怎么说的”“别猜，去翻原话”或其他明确跨线程回查时，优先调用 search_chat_archive；命中后需要上下文就调用 read_chat_context。聊天档案是历史对话来源，不等同于 Memo / Memory，也不要把搜索结果改写成用户长期偏好。',
@@ -910,7 +910,7 @@ serveMcp('hamster-mcp', (server) => {
       notes: z.string().optional().describe('备注（可选）'),
       todo_type: TODO_TYPE_SCHEMA.optional().describe('待办类型，默认 short_term'),
       event_date: z.string().optional().describe('目标日期 YYYY-MM-DD，仅 long_term 生效'),
-      created_by: TODO_CREATED_BY_SCHEMA.optional().describe('创建者，默认 syzygy'),
+      created_by: TODO_CREATED_BY_SCHEMA.optional().describe('创建者角色：user 或 assistant，默认 assistant'),
     },
   }, async ({ title, date, category, notes, todo_type, event_date, created_by }) => {
     try {
