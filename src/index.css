@@ -35,7 +35,7 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background-color: #75878d;
+  background-color: #686183;
   border-radius: 9999px;
 }
 
@@ -51,7 +51,7 @@ body,
 
 html.no-fx,
 html.no-fx body {
-  background: #242624 !important;
+  background: #1d1c26 !important;
 }
 
 html.no-fx,
@@ -67,7 +67,7 @@ html.no-fx *::after {
 
 html.no-fx {
   --blur: 0px;
-  --page-bg: #242624;
+  --page-bg: #1d1c26;
 }
 
 #root {
@@ -114,13 +114,13 @@ html.no-fx {
 
 
 html.no-fx .app-shell {
-  background: #242624 !important;
+  background: #1d1c26 !important;
 }
 
 html.no-fx .chat-page,
 html.no-fx .rp-room-dashboard-page,
 html.no-fx .rp-rooms-page {
-  background: #242624 !important;
+  background: #1d1c26 !important;
 }
 
 html.no-fx .chat-page::before,
