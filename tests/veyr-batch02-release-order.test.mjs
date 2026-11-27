@@ -35,6 +35,12 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261126110000_veyr_library_lifecycle.sql',
   '20261126123000_veyr_voss_advice_hardening.sql',
   '20261126130000_veyr_people_wiki_visual_profiles.sql',
+  '20261127070000_veyr_visible_provider_keys_and_model_roles.sql',
+  '20261127071000_veyr_model_roles_expand.sql',
+  '20261127083500_veyr_model_catalog_error_transparency.sql',
+  '20261127095500_veyr_chat_append_rpc_restore.sql',
+  '20261127102500_veyr_chat_schema_bridge.sql',
+  '20261127103500_veyr_chat_branch_rpc_bridge.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
@@ -43,13 +49,13 @@ test('Edge CI holds deployment whenever a Veyr migration changed', () => {
   assert.match(workflow, /migration_changes\.outputs\.changed != 'true'/u)
   assert.match(workflow, /20261125\*_veyr_\*\.sql/u)
   assert.match(workflow, /20261126\*_veyr_\*\.sql/u)
-  assert.match(workflow, /2026112\(5\|6\)\[0-9\]\{6\}_veyr_/u)
+  assert.match(workflow, /2026112\(5\|6\|7\)\[0-9\]\{6\}_veyr_/u)
 })
 
 test('complete Veyr remote release allowlist matches every current Veyr migration', () => {
   const release = read('scripts/veyr-remote-release.sh')
   const actual = fs.readdirSync('supabase/migrations')
-    .filter((name) => /^2026112[56]\d{6}_veyr_.*\.sql$/u.test(name))
+    .filter((name) => /^2026112[567]\d{6}_veyr_.*\.sql$/u.test(name))
     .sort()
   assert.deepEqual(actual, [...CURRENT_VEYR_MIGRATIONS].sort())
   for (const migration of CURRENT_VEYR_MIGRATIONS) {
