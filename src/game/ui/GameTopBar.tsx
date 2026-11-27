@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 
 type GameTopBarProps = {
+  health: number
+  maxHealth: number
   stamina: number
   maxStamina: number
   level: number
@@ -21,7 +23,7 @@ const formatDate = (value: Date) =>
     weekday: 'short',
   }).format(value)
 
-const GameTopBar = ({ stamina, maxStamina, level, exp, maxExp }: GameTopBarProps) => {
+const GameTopBar = ({ health, maxHealth, stamina, maxStamina, level, exp, maxExp }: GameTopBarProps) => {
   const [time, setTime] = useState(() => new Date())
 
   useEffect(() => {
@@ -46,9 +48,9 @@ const GameTopBar = ({ stamina, maxStamina, level, exp, maxExp }: GameTopBarProps
   return (
     <header className="game-top-bar" aria-label="小屋状态栏">
       <div className="game-top-bar__main-grid">
-        <div className="game-avatar-chip" aria-label="玩家头像占位">
+        <div className="game-avatar-chip" aria-label="玩家头像">
           <span className="game-avatar-chip__emoji" aria-hidden="true">
-            🐹
+            🦌
           </span>
         </div>
 
@@ -68,9 +70,9 @@ const GameTopBar = ({ stamina, maxStamina, level, exp, maxExp }: GameTopBarProps
           </div>
         </div>
 
-        <div className="game-clock-stack" aria-label="时间与资源信息">
-          <p className="game-chip game-chip--coin" aria-label="金币">
-            💰 123456
+        <div className="game-clock-stack" aria-label="时间与状态信息">
+          <p className="game-chip game-chip--health" aria-label="生命值">
+            ❤️ {health}/{maxHealth}
           </p>
           <p className="game-chip game-clock" aria-live="polite" aria-label="当前时间">
             {formatClock(time)}
