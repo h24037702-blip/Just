@@ -37,11 +37,31 @@ const readSecretKeys = (): Record<string, string> => {
 }
 
 export const getSupabaseAdminKey = (): string => {
-  const key = readSecretKeys()[ADMIN_SECRET_KEY_NAME]
-  if (!key || !key.startsWith('sb_secret_')) {
-    throw new Error(`Supabase secret key ${ADMIN_SECRET_KEY_NAME} is not configured`)
+  const keys = readSecretKeys()
+
+  const named = keys[ADMIN_SECRET_KEY_NAME]
+  if (named?.startsWith('sb_secret_')) {
+    return named
   }
-  return key
+
+  const defaultKey = keys.default
+  if (defaultKey?.startsWith('sb_secret_')) {
+    return defaultKey
+  }
+
+  const validSecretEntries = Object.entries(keys)
+    .filter((entry): entry is [string, string] => entry[1].startsWith('sb_secret_'))
+
+  if (validSecretEntries.length === 1) {
+    return validSecretEntries[0][1]
+  }
+
+  const availableNames = validSecretEntries.map(([name]) => name).sort()
+  throw new Error(
+    availableNames.length > 0
+      ? `Supabase admin secret key is ambiguous; configure ${ADMIN_SECRET_KEY_NAME}. Available secret key names: ${availableNames.join(', ')}`
+      : `Supabase secret key ${ADMIN_SECRET_KEY_NAME} is not configured`,
+  )
 }
 
 export const isApprovedSupabaseSecretKey = (candidate: string): boolean => {
