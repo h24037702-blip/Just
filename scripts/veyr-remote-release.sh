@@ -116,9 +116,10 @@ approved_migrations=(
 
 release_dir=".veyr-release"
 receipt_path="$release_dir/last-preflight.receipt"
-migration_list_log="veyr-remote-migration-list.txt"
-dry_run_log="veyr-remote-db-dry-run.txt"
-functions_log="veyr-remote-functions-list.txt"
+migration_list_log="$release_dir/remote-migration-list.txt"
+dry_run_log="$release_dir/remote-db-dry-run.txt"
+functions_log="$release_dir/remote-functions-list.txt"
+stage_root="$release_dir/staged-project"
 head_sha="$(git rev-parse HEAD)"
 
 mkdir -p "$release_dir"
@@ -155,7 +156,77 @@ fi
 # from silently selecting the wrong project in a multi-account Codespace.
 supabase link --project-ref "$SUPABASE_PROJECT_REF"
 supabase migration list --linked | tee "$migration_list_log"
-supabase db push --linked --dry-run | tee "$dry_run_log"
+
+# The original Just repository contains historical local migrations that are absent from
+# this remote project's migration-history table. Running db push against the full
+# supabase/migrations directory would make Supabase treat those old files as migrations
+# that must be inserted before the latest remote migration. Never repair or execute those
+# historical gaps implicitly. Instead build an isolated staging project containing:
+#   1) every migration version already recorded on the remote, and
+#   2) the explicitly approved Veyr migration set.
+# In that staged view, --include-all can safely handle approved Veyr migrations whose
+# timestamps precede a later already-recorded migration, without exposing unrelated legacy SQL.
+rm -rf "$stage_root"
+mkdir -p "$stage_root/supabase/migrations"
+cp supabase/config.toml "$stage_root/supabase/config.toml"
+
+python - "$migration_list_log" "$stage_root/supabase/migrations" "${approved_migrations[@]}" <<'PY'
+from pathlib import Path
+import re
+import shutil
+import sys
+
+migration_log = Path(sys.argv[1])
+stage_dir = Path(sys.argv[2])
+approved = set(sys.argv[3:])
+source_dir = Path("supabase/migrations")
+
+text = migration_log.read_text(errors="replace")
+remote_versions = set()
+
+for line in text.splitlines():
+    if "|" not in line:
+        continue
+    parts = [part.strip().strip("`") for part in line.split("|")]
+    if len(parts) < 3:
+        continue
+    remote = parts[2]
+    if re.fullmatch(r"20\d{12}", remote):
+        remote_versions.add(remote)
+
+def find_local(version: str) -> Path:
+    matches = sorted(source_dir.glob(f"{version}_*.sql"))
+    if len(matches) != 1:
+        raise SystemExit(
+            f"❌ Expected exactly one local migration for remote version {version}, found {len(matches)}."
+        )
+    return matches[0]
+
+selected = {}
+for version in sorted(remote_versions):
+    path = find_local(version)
+    selected[path.name] = path
+
+for name in sorted(approved):
+    path = source_dir / name
+    if not path.is_file():
+        raise SystemExit(f"❌ Approved Veyr migration is missing locally: {name}")
+    selected[name] = path
+
+for name, src in sorted(selected.items()):
+    shutil.copy2(src, stage_dir / name)
+
+print(
+    f"✅ Built isolated release migration set: {len(remote_versions)} remote-recorded + "
+    f"{len(approved)} approved Veyr migration(s), {len(selected)} unique file(s)."
+)
+PY
+
+(
+  cd "$stage_root"
+  supabase link --project-ref "$SUPABASE_PROJECT_REF"
+  supabase db push --linked --dry-run --include-all
+) | tee "$dry_run_log"
 
 python - "$dry_run_log" "${approved_migrations[@]}" <<'PY'
 from pathlib import Path
@@ -220,7 +291,10 @@ if [[ "$receipt_dry_sha" != "$dry_run_sha" ]]; then
   exit 8
 fi
 
-supabase db push --linked --yes
+(
+  cd "$stage_root"
+  supabase db push --linked --include-all --yes
+)
 
 npm run db:types:generate
 
