@@ -126,3 +126,13 @@ test('isolated release parses the Remote column and preserves remote-only histor
   assert.match(release, /remote-history placeholder/u)
   assert.match(release, /already applied on remote/u)
 })
+
+
+test('remote migration parser matches real timestamps and captures Supabase stderr', () => {
+  const release = read('scripts/veyr-remote-release.sh')
+  assert.ok(release.includes('re.fullmatch(r"20\\d{12}", remote)'))
+  assert.ok(!release.includes('re.fullmatch(r"20\\\\d{12}", remote)'))
+  assert.ok(release.includes('ansi_escape = re.compile(r"\\x1b\\[[0-9;]*[A-Za-z]")'))
+  assert.match(release, /migration list --linked 2>&1 \| tee/u)
+  assert.match(release, /\) 2>&1 \| tee "\$dry_run_log"/u)
+})
