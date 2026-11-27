@@ -97,5 +97,7 @@ test('retired Letters stays off the app boot path while linked-letter context re
   assert.doesNotMatch(app, /\bfetchLetters,?\b/u)
   assert.doesNotMatch(app, /showLetterToast/u)
   assert.match(app, /const hasUnreadLetters = false/u)
+  assert.doesNotMatch(app, /setHasUnreadLetters/u)
+  assert.match(app, /onUnreadStateChange=\{\(\) => \{\}\}/u)
   assert.match(app, /fetchLettersByConversation/u)
 })
