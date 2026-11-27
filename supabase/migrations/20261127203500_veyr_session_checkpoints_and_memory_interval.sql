@@ -29,6 +29,11 @@ create index if not exists veyr_session_checkpoints_session_updated_idx
 
 alter table public.veyr_session_checkpoints enable row level security;
 
+revoke all on public.veyr_session_checkpoints from anon, authenticated;
+grant select, insert, update, delete
+  on public.veyr_session_checkpoints
+  to authenticated, service_role;
+
 drop policy if exists "Users can read own Veyr session checkpoints" on public.veyr_session_checkpoints;
 create policy "Users can read own Veyr session checkpoints"
   on public.veyr_session_checkpoints
