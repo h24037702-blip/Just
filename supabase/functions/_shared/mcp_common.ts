@@ -13,15 +13,6 @@ export const MCP_VERSION = '5.18.1'
 
 const startupErrors: string[] = []
 
-const readOwnerUserId = () => {
-  try {
-    return getOwnerUserId()
-  } catch (error) {
-    startupErrors.push(error instanceof Error ? error.message : String(error))
-    return ''
-  }
-}
-
 const readAdminKey = () => {
   try {
     return getSupabaseAdminKey()
@@ -38,12 +29,39 @@ const readSupabaseUrl = () => {
   return 'https://invalid.local'
 }
 
-export const USER_ID = readOwnerUserId()
-
 export const supabase = createClient(
   readSupabaseUrl(),
   readAdminKey(),
 )
+
+const readOwnerUserId = async (): Promise<string> => {
+  try {
+    return getOwnerUserId()
+  } catch (ownerError) {
+    const ownerMessage = ownerError instanceof Error ? ownerError.message : String(ownerError)
+    try {
+      const { data, error } = await supabase.auth.admin.listUsers({ page: 1, perPage: 2 })
+      if (error) throw error
+      const users = data?.users ?? []
+      if (users.length === 1 && users[0]?.id) {
+        console.warn('[Veyr MCP] owner UUID secret invalid; recovered the unique Auth user')
+        return users[0].id
+      }
+      startupErrors.push(
+        `${ownerMessage}; automatic owner recovery requires exactly one Auth user (found ${users.length})`,
+      )
+      return ''
+    } catch (fallbackError) {
+      startupErrors.push(ownerMessage)
+      startupErrors.push(
+        `automatic owner recovery failed: ${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`,
+      )
+      return ''
+    }
+  }
+}
+
+export const USER_ID = await readOwnerUserId()
 
 const startupConfigurationError = () =>
   startupErrors.length > 0

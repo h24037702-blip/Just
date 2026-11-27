@@ -10,6 +10,7 @@ import {
 } from '../lib/runtimeToolDiagnostics'
 import { supabase } from '../supabase/client'
 import { downloadTextArtifact, saveTextArtifactToLibrary, type ArtifactFormat } from '../lib/fileArtifacts'
+import { formatLocalTimestamp } from '../utils/time'
 import './ImprovementRoomPage.css'
 
 const ImprovementRoomPage = ({ user }: { user: User | null }) => {
@@ -68,7 +69,7 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
     if (!mcp) {
       lines.push('尚无 MCP 探测记录')
     } else {
-      lines.push(`时间：${mcp.at}`)
+      lines.push(`时间：${formatLocalTimestamp(mcp.at)}`)
       lines.push(`缓存命中：${mcp.cacheHit ? '是' : '否'} · 部分失败：${mcp.partial ? '是' : '否'} · 总工具：${mcp.toolNames.length}`)
       if (mcp.servers.length === 0) {
         lines.push('server 明细：本次来自缓存；点“重新探测 MCP”获取实时 server 状态')
@@ -85,7 +86,7 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
     if (!chat) {
       lines.push('尚无聊天工具诊断记录')
     } else {
-      lines.push(`时间：${chat.at}`)
+      lines.push(`时间：${formatLocalTimestamp(chat.at)}`)
       lines.push(`模型：${chat.model}`)
       lines.push(`搜索：${chat.searchToggle ? 'ON' : 'OFF'} · 工具：${chat.toolsToggle ? 'ON' : 'OFF'} · Archive 自动召回：${chat.archiveRecallRequested ? 'YES' : 'NO'} · 模型熔断：${chat.fused ? 'YES' : 'NO'}`)
       lines.push(`发现：${chat.discoveredToolNames.length} · 可用：${chat.eligibleToolNames.length} · 选择：${chat.selectedToolNames.length} · 实际发送：${chat.sentToolNames.length}`)
@@ -103,7 +104,7 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
       lines.push('当前没有模型被熔断')
     } else {
       diagnostics.toolFuses.forEach((fuse) => {
-        lines.push(`${fuse.model} · HTTP ${fuse.status} · ${fuse.at}`)
+        lines.push(`${fuse.model} · HTTP ${fuse.status} · ${formatLocalTimestamp(fuse.at)}`)
         lines.push(`  ${fuse.error}`)
       })
     }

@@ -22,3 +22,11 @@ test('MCP shared runtime no longer evaluates owner/admin helpers as throwing top
   assert.doesNotMatch(source, /export const USER_ID = getOwnerUserId\(\)/u)
   assert.doesNotMatch(source, /createClient\([\s\S]*?getSupabaseAdminKey\(\)/u)
 })
+
+
+test('MCP can recover the single Auth owner when the legacy owner UUID secret is invalid', () => {
+  assert.match(source, /supabase\.auth\.admin\.listUsers\(\{ page: 1, perPage: 2 \}\)/u)
+  assert.match(source, /users\.length === 1/u)
+  assert.match(source, /automatic owner recovery requires exactly one Auth user/u)
+  assert.match(source, /export const USER_ID = await readOwnerUserId\(\)/u)
+})
