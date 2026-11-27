@@ -44,6 +44,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261127141000_veyr_generation_parameter_controls.sql',
   '20261127203500_veyr_session_checkpoints_and_memory_interval.sql',
   '20261127204500_veyr_app_chat_behavior_prompt.sql',
+  '20261127210000_veyr_provider_recanonicalization.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
