@@ -16,11 +16,17 @@ import './MemoryVaultPage.css'
 const MemoryVaultPage = ({
   recentMessages,
   autoExtractEnabled,
+  autoExtractCooldownMinutes,
+  sessionId,
   onToggleAutoExtract,
+  onSaveAutoExtractCooldownMinutes,
 }: {
   recentMessages: ExtractMessageInput[]
   autoExtractEnabled: boolean
+  autoExtractCooldownMinutes: number
+  sessionId: string | null
   onToggleAutoExtract: (enabled: boolean) => Promise<void>
+  onSaveAutoExtractCooldownMinutes: (minutes: number) => Promise<void>
 }) => {
   const navigate = useNavigate()
   const [confirmed, setConfirmed] = useState<MemoryEntry[]>([])
@@ -35,6 +41,12 @@ const MemoryVaultPage = ({
   const [mergeEnabled, setMergeEnabled] = useState(true)
   const [mergeSaving, setMergeSaving] = useState(false)
   const [autoExtractSaving, setAutoExtractSaving] = useState(false)
+  const [cooldownInput, setCooldownInput] = useState(String(autoExtractCooldownMinutes))
+  const [cooldownSaving, setCooldownSaving] = useState(false)
+
+  useEffect(() => {
+    setCooldownInput(String(autoExtractCooldownMinutes))
+  }, [autoExtractCooldownMinutes])
 
   const loadMemories = useCallback(async () => {
     try {
@@ -143,6 +155,25 @@ const MemoryVaultPage = ({
     }
   }
 
+  const handleSaveCooldown = async () => {
+    const parsed = Number.parseInt(cooldownInput, 10)
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 1440) {
+      setError('自动抽取最短间隔需在 1 到 1440 分钟之间')
+      return
+    }
+    try {
+      setCooldownSaving(true)
+      setError(null)
+      await onSaveAutoExtractCooldownMinutes(parsed)
+      setCooldownInput(String(parsed))
+    } catch (saveError) {
+      console.warn('保存自动抽取间隔失败', saveError)
+      setError('保存自动抽取间隔失败，请稍后重试')
+    } finally {
+      setCooldownSaving(false)
+    }
+  }
+
   const handleSaveEdit = async (id: string) => {
     const trimmed = editingDraft.trim()
     if (!trimmed) {
@@ -200,8 +231,12 @@ const MemoryVaultPage = ({
     setExtractMessage(null)
     setError(null)
     try {
-      const result = await invokeMemoryExtraction(recentMessages, mergeEnabled)
-      setExtractMessage(`已抽取建议：新增 ${result.inserted} 条，跳过 ${result.skipped} 条。`)
+      const result = await invokeMemoryExtraction(recentMessages, mergeEnabled, sessionId ?? undefined)
+      const checkpointNote = result.taskCheckpoints.length > 0
+        ? `；更新进度 ${result.taskCheckpoints.length} 条`
+        : ''
+      const mergeNote = result.mergeUsed ? '；复杂候选已调用模型归并' : '；普通重复由程序去重'
+      setExtractMessage(`已抽取建议：新增 ${result.inserted} 条，跳过 ${result.skipped} 条${checkpointNote}${mergeNote}。`)
       await loadMemories()
     } catch (extractError) {
       console.warn('抽取建议失败', extractError)
@@ -319,6 +354,29 @@ const MemoryVaultPage = ({
               </span>
               <span className="ios-toggle-label">自动提取候选记忆（会产生费用）</span>
             </button>
+            <div className="field-group">
+              <label htmlFor="memoryAutoExtractCooldown">自动抽取最短间隔（分钟）</label>
+              <div className="memory-inline-setting">
+                <input
+                  id="memoryAutoExtractCooldown"
+                  type="number"
+                  min="1"
+                  max="1440"
+                  step="1"
+                  value={cooldownInput}
+                  onChange={(event) => setCooldownInput(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="ghost small"
+                  onClick={() => void handleSaveCooldown()}
+                  disabled={cooldownSaving}
+                >
+                  {cooldownSaving ? '保存中…' : '保存间隔'}
+                </button>
+              </div>
+              <span className="tips">仍需累计 12 个用户回合；默认 15 分钟，不会按时间单独触发。</span>
+            </div>
             <button
               type="button"
               role="switch"
@@ -330,7 +388,7 @@ const MemoryVaultPage = ({
               <span className="ios-toggle-track" aria-hidden="true">
                 <span className="ios-toggle-thumb" />
               </span>
-              <span className="ios-toggle-label">自动归并同类项（额外模型调用）</span>
+              <span className="ios-toggle-label">智能归并（普通重复本地去重；复杂候选才调用模型）</span>
             </button>
           </div>
           <button
