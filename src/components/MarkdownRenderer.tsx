@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, memo, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
@@ -50,4 +50,4 @@ const MarkdownRenderer = ({ content, onWikiLinkClick }: MarkdownRendererProps) =
   )
 }
 
-export default MarkdownRenderer
+export default memo(MarkdownRenderer)
