@@ -85,18 +85,6 @@ import TravelPage from './pages/TravelPage'
 import TravelTripPage from './pages/TravelTripPage'
 import TodoPage from './pages/TodoPage'
 import VeyrConsolePage from './pages/VeyrConsolePage'
-import AgentCouncilPage from './pages/AgentCouncilPage'
-import ArchivePage from './pages/ArchivePage'
-import WalletPage from './pages/WalletPage'
-import WikiPage from './pages/WikiPage'
-import VossAdvicePage from './pages/VossAdvicePage'
-import SearchPage from './pages/SearchPage'
-import LibraryReaderPage from './pages/LibraryReaderPage'
-import ImageLibraryPage from './pages/ImageLibraryPage'
-import DrawingStudioPage from './pages/DrawingStudioPage'
-import ImprovementRoomPage from './pages/ImprovementRoomPage'
-import PromptLibraryPage from './pages/PromptLibraryPage'
-import NovelPage from './pages/NovelPage'
 import LoungePage from './pages/LoungePage'
 import LoungeRoomPage, { type LoungeAiConfig } from './pages/LoungeRoomPage'
 import ConversationCanaryPage from './pages/ConversationCanaryPage'
@@ -212,7 +200,19 @@ type ChatBranchSendOptions = {
 }
 
 const GameModeShell = lazy(() => import('./game/GameModeShell'))
-// 知识图谱页携带 react-force-graph-2d（d3 系），按需加载避免进主包。
+const AgentCouncilPage = lazy(() => import('./pages/AgentCouncilPage'))
+const ArchivePage = lazy(() => import('./pages/ArchivePage'))
+const WalletPage = lazy(() => import('./pages/WalletPage'))
+const WikiPage = lazy(() => import('./pages/WikiPage'))
+const VossAdvicePage = lazy(() => import('./pages/VossAdvicePage'))
+const SearchPage = lazy(() => import('./pages/SearchPage'))
+const LibraryReaderPage = lazy(() => import('./pages/LibraryReaderPage'))
+const ImageLibraryPage = lazy(() => import('./pages/ImageLibraryPage'))
+const DrawingStudioPage = lazy(() => import('./pages/DrawingStudioPage'))
+const ImprovementRoomPage = lazy(() => import('./pages/ImprovementRoomPage'))
+const PromptLibraryPage = lazy(() => import('./pages/PromptLibraryPage'))
+const NovelPage = lazy(() => import('./pages/NovelPage'))
+// Heavy, low-frequency work surfaces stay out of the main chat bundle.
 
 const updateMessage = (messages: ChatMessage[], next: ChatMessage) =>
   sortMessages(
@@ -2694,6 +2694,7 @@ const App = () => {
       className="app-shell"
       style={{ '--app-background-image': appBackgroundImage ? `url(${appBackgroundImage})` : 'none' } as CSSProperties}
     >
+      <Suspense fallback={<div className="route-loading glass-card">页面加载中…</div>}>
       <Routes>
         <Route path="/auth" element={<AuthPage user={user} />} />
         <Route
@@ -3197,6 +3198,7 @@ const App = () => {
         <Route path="/knowledge" element={<Navigate to="/stash" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
       {letterToast ? (
         <div className="app-toast-stack" aria-live="polite" aria-atomic="true">
           <div key={letterToast.id} className="app-toast app-toast--letter" role="status">
