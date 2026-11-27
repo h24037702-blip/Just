@@ -6,6 +6,9 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/20261127*_veyr_*.sql'
+      - 'scripts/veyr-remote-release.sh'
+      - 'scripts/veyr-batch02-remote-release.sh'
+      - '.github/workflows/sync-veyr-database.yml'
 
 permissions:
   contents: read
