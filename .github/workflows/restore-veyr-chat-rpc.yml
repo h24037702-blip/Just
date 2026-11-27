@@ -1,0 +1,51 @@
+name: Restore Veyr Chat RPC
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/restore-veyr-chat-rpc.yml'
+      - 'supabase/migrations/20261127095500_veyr_chat_append_rpc_restore.sql'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore-chat-rpc:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Supabase deploy secrets
+        shell: bash
+        run: |
+          test -n "$SUPABASE_ACCESS_TOKEN"
+          test -n "$SUPABASE_PROJECT_REF"
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Link production project
+        run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
+
+      - name: Restore chat append RPC only
+        run: |
+          supabase db query \
+            --linked \
+            --yes \
+            --file supabase/migrations/20261127095500_veyr_chat_append_rpc_restore.sql
+
+      - name: Mark one-shot migration applied
+        run: |
+          supabase migration repair \
+            20261127095500 \
+            --status applied \
+            --linked
+
+      - name: Done
+        run: echo "VEYR_CHAT_RPC_RESTORED"
