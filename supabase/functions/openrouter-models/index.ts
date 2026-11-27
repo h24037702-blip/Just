@@ -16,6 +16,7 @@ type UpstreamModel = {
   name?: string
   context_length?: number | null
   capabilities?: Record<string, unknown> | null
+  supported_parameters?: unknown
   input_modalities?: unknown
   architecture?: {
     modality?: unknown
@@ -50,6 +51,19 @@ const inferModelCapabilities = (model: UpstreamModel): Record<string, boolean> =
   if (inputs.has('video') || modality.includes('video')) result.video_input = true
   const outputs = new Set(stringList(model.architecture?.output_modalities))
   if (outputs.has('image')) result.image_output = true
+
+  const supportedParameters = new Set(stringList(model.supported_parameters))
+  if (
+    supportedParameters.has('reasoning')
+    || supportedParameters.has('reasoning_effort')
+    || supportedParameters.has('thinking')
+    || supportedParameters.has('thinking_budget')
+  ) {
+    result.reasoning = true
+  }
+  if (supportedParameters.has('reasoning_effort')) result.reasoning_effort = true
+  if (supportedParameters.has('thinking') || supportedParameters.has('thinking_budget')) result.thinking = true
+
   return result
 }
 
