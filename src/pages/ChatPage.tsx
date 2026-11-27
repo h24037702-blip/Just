@@ -413,7 +413,11 @@ const ChatPage = ({
   const sessionOverride = session.overrideModel?.trim() || null
   const selectedModel = sessionOverride ?? defaultModel
   const hasOverride = Boolean(sessionOverride && sessionOverride !== defaultModel)
-  const sessionOverrideReasoning = session.overrideReasoning ?? null
+  const rawSessionOverrideReasoning = session.overrideReasoning ?? null
+  const sessionOverrideReasoning =
+    rawSessionOverrideReasoning === null || rawSessionOverrideReasoning === defaultReasoning
+      ? null
+      : rawSessionOverrideReasoning
   const reasoningEnabled = sessionOverrideReasoning ?? defaultReasoning
   const reasoningHint = sessionOverrideReasoning === null ? '（默认）' : '（会话覆盖）'
   const modelOptions = useMemo(() => {
@@ -1287,7 +1291,10 @@ const ChatPage = ({
             <input
               type="checkbox"
               checked={reasoningEnabled}
-              onChange={(event) => onSelectReasoning(event.target.checked)}
+              onChange={(event) => {
+                const nextReasoning = event.target.checked
+                onSelectReasoning(nextReasoning === defaultReasoning ? null : nextReasoning)
+              }}
             />
             <span>思考链</span>
             <span className="toggle-hint">{reasoningHint}</span>
