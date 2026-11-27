@@ -2707,7 +2707,7 @@ const App = () => {
               <LettersPage
                 sessions={sessions}
                 onCreateSession={createSessionEntry}
-                onUnreadStateChange={setHasUnreadLetters}
+                onUnreadStateChange={() => {}}
               />
             </RequireAuth>
           }
