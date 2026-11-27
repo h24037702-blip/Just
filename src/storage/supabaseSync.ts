@@ -1857,7 +1857,6 @@ export const addRemoteMessage = async (
   if (!authData.user || authData.user.id !== userId) {
     throw new Error('登录用户与消息用户不一致')
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   // Generated database types can lag additive chat RPC migrations during staged releases.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any).rpc('veyr_append_chat_message', {
@@ -1896,6 +1895,8 @@ export const updateRemoteMessageContent = async (
   if (!ownerId) {
     throw new Error('请先登录')
   }
+  // Generated database types can lag additive message-tree columns during staged releases.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any)
     .from('messages')
     .update({ content })
