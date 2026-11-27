@@ -48,6 +48,15 @@ type UserSettingsRow = {
 
 const defaultModel = 'openrouter/auto'
 
+const isMissingFrequencyPenaltyColumn = (error: unknown) => {
+  if (!error || typeof error !== 'object') return false
+  const record = error as Record<string, unknown>
+  const text = [record.message, record.details, record.hint, record.code]
+    .filter((value): value is string => typeof value === 'string')
+    .join(' ')
+  return /frequency_penalty|column.*not found|schema cache/i.test(text)
+}
+
 const HIGH_THINKING_STORAGE_KEY_PREFIX = 'hamster-high-thinking:'
 
 type HighThinkingLocalSettings = {
@@ -162,13 +171,24 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
   }
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('user_settings')
     .select(
       'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
     )
     .eq('user_id', userId)
     .maybeSingle()
+  if (error && isMissingFrequencyPenaltyColumn(error)) {
+    const legacy = await supabase
+      .from('user_settings')
+      .select(
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+      )
+      .eq('user_id', userId)
+      .maybeSingle()
+    data = legacy.data ? ({ ...legacy.data, frequency_penalty: null } as typeof data) : null
+    error = legacy.error
+  }
   if (error) {
     throw error
   }
@@ -256,7 +276,40 @@ export const updateUserSettings = async (settings: UserSettings): Promise<void> 
       updated_at: now,
     })
     .eq('user_id', settings.userId)
-  if (error) {
+  if (error && isMissingFrequencyPenaltyColumn(error)) {
+    const { error: legacyError } = await supabase
+      .from('user_settings')
+      .update({
+        enabled_models: settings.enabledModels,
+        default_model: settings.defaultModel,
+        memory_extract_model: settings.memoryExtractModel,
+        compression_enabled: settings.compressionEnabled,
+        compression_trigger_ratio: settings.compressionTriggerRatio,
+        compression_keep_recent_messages: settings.compressionKeepRecentMessages,
+        summarizer_model: settings.summarizerModel,
+        memory_merge_enabled: settings.memoryMergeEnabled,
+        memory_auto_extract_enabled: settings.memoryAutoExtractEnabled,
+        temperature: settings.temperature,
+        top_p: settings.topP,
+        max_tokens: settings.maxTokens,
+        system_prompt: settings.systemPrompt,
+        snack_system_prompt: settings.snackSystemOverlay,
+        syzygy_post_system_prompt: settings.syzygyPostSystemPrompt,
+        syzygy_reply_system_prompt: settings.syzygyReplySystemPrompt,
+        letter_reply_system_prompt: settings.letterReplySystemPrompt,
+        bubble_chat_model: settings.bubbleChatModel,
+        bubble_chat_system_prompt: settings.bubbleChatSystemPrompt,
+        bubble_chat_max_tokens: settings.bubbleChatMaxTokens,
+        bubble_chat_temperature: settings.bubbleChatTemperature,
+        lounge_scene_prompt: settings.loungeScenePrompt,
+        enable_reasoning: settings.chatReasoningEnabled,
+        chat_reasoning_enabled: settings.chatReasoningEnabled,
+        rp_reasoning_enabled: settings.rpReasoningEnabled,
+        updated_at: now,
+      })
+      .eq('user_id', settings.userId)
+    if (legacyError) throw legacyError
+  } else if (error) {
     throw error
   }
   writeHighThinkingLocalSettings(settings.userId, {
