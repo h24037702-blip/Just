@@ -2,25 +2,34 @@
   --font-sans: 'Nunito', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', Arial, sans-serif;
   --font-rounded: 'Nunito', 'Quicksand', 'Comfortaa', 'Avenir Next Rounded', 'Arial Rounded MT Bold', var(--font-sans);
   --font-display: 'Rounded Mplus 1c', 'Nunito', system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-  --accent: #75878d;
-  --accent-strong: #8ea0a5;
-  --accent-green: #78867a;
-  --accent-clay: #907a6b;
-  --accent-gold: #94846c;
-  --text-main: #d7d4cb;
-  --text-subtle: #aaa89f;
-  --text-muted: #858981;
-  --surface: #2e302c;
-  --surface-2: #353833;
-  --surface-deep: #1f211f;
-  --glass-bg: rgba(46, 48, 44, 0.90);
-  --glass-border: rgba(117, 135, 141, 0.28);
+  /* Veyr Visual Canon: feather / cloak / antique-metal palette. */
+  --veyr-feather-main: #333044;
+  --veyr-feather-secondary: #686183;
+  --veyr-feather-highlight: #d2bec6;
+  --veyr-antler-ivory: #f2e1cf;
+  --veyr-cloak: #3f3951;
+  --veyr-metal: #bd8c5c;
+  --veyr-eye-gold: #dbb57c;
+  --veyr-crystal: #8785c9;
+  --accent: var(--veyr-feather-secondary);
+  --accent-strong: var(--veyr-crystal);
+  --accent-green: var(--veyr-feather-secondary);
+  --accent-clay: #9f755f;
+  --accent-gold: var(--veyr-metal);
+  --text-main: #ded9da;
+  --text-subtle: #b1aab5;
+  --text-muted: #888290;
+  --surface: #292735;
+  --surface-2: var(--veyr-feather-main);
+  --surface-deep: #15141b;
+  --glass-bg: rgba(51, 48, 68, 0.90);
+  --glass-border: rgba(104, 97, 131, 0.38);
   --shadow-soft: 0 12px 30px rgba(0, 0, 0, 0.18);
   --radius-card: 18px;
   --radius-tile: 14px;
   --radius-btn: 12px;
   --blur: 14px;
-  --page-bg: linear-gradient(180deg, #242624 0%, #222522 52%, #1f211f 100%);
+  --page-bg: linear-gradient(180deg, #1d1c26 0%, #191822 55%, #15141b 100%);
 }
 
 .ui-title {
@@ -110,7 +119,7 @@
 
 .input-glass:focus,
 .textarea-glass:focus {
-  border-color: color-mix(in srgb, var(--accent) 62%, #78867a 38%);
+  border-color: color-mix(in srgb, var(--accent) 62%, #686183 38%);
   box-shadow: 0 0 0 3px rgba(117, 135, 141, 0.25);
 }
 
