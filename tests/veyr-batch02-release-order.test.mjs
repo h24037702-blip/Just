@@ -97,3 +97,11 @@ test('remote release profiles are multi-account safe and require a matching pref
   assert.match(release, /Remote dry-run changed since preflight/u)
   assert.match(release, /supabase link --project-ref "\$SUPABASE_PROJECT_REF"/u)
 })
+
+
+test('remote release prefers repository-pinned Supabase CLI for direct bash use', () => {
+  const release = read('scripts/veyr-remote-release.sh')
+  assert.match(release, /node_modules\/\.bin/u)
+  assert.match(release, /command -v supabase/u)
+  assert.match(release, /Run npm install \(or npm ci\)/u)
+})
