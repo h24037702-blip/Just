@@ -26,6 +26,7 @@ type UserSettingsRow = {
   summarizer_model: string | null
   memory_merge_enabled: boolean | null
   memory_auto_extract_enabled: boolean | null
+  memory_auto_extract_cooldown_minutes: number | null
   temperature: number | null
   top_p: number | null
   frequency_penalty: number | null
@@ -47,6 +48,15 @@ type UserSettingsRow = {
 }
 
 const defaultModel = 'openrouter/auto'
+
+const isMissingMemoryCooldownColumn = (error: unknown) => {
+  if (!error || typeof error !== 'object') return false
+  const record = error as Record<string, unknown>
+  const text = [record.message, record.details, record.hint, record.code]
+    .filter((value): value is string => typeof value === 'string')
+    .join(' ')
+  return /memory_auto_extract_cooldown_minutes|column.*not found|schema cache/i.test(text)
+}
 
 const isMissingFrequencyPenaltyColumn = (error: unknown) => {
   if (!error || typeof error !== 'object') return false
@@ -111,6 +121,7 @@ export const createDefaultSettings = (userId: string): UserSettings => ({
   memoryExtractModel: null,
   memoryMergeEnabled: true,
   memoryAutoExtractEnabled: false,
+  memoryAutoExtractCooldownMinutes: 15,
   temperature: 0.7,
   topP: 0.9,
   frequencyPenalty: 0,
@@ -145,6 +156,7 @@ const mapSettingsRow = (row: UserSettingsRow): UserSettings => {
   memoryExtractModel: row.memory_extract_model?.trim() ? row.memory_extract_model : null,
   memoryMergeEnabled: row.memory_merge_enabled ?? true,
   memoryAutoExtractEnabled: row.memory_auto_extract_enabled ?? false,
+  memoryAutoExtractCooldownMinutes: row.memory_auto_extract_cooldown_minutes ?? 15,
   temperature: row.temperature ?? 0.7,
   topP: row.top_p ?? 0.9,
   frequencyPenalty: row.frequency_penalty ?? 0,
@@ -174,19 +186,34 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
   let { data, error } = await supabase
     .from('user_settings')
     .select(
-      'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+      'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
     )
     .eq('user_id', userId)
     .maybeSingle()
+  if (error && isMissingMemoryCooldownColumn(error)) {
+    const legacyCooldown = await supabase
+      .from('user_settings')
+      .select(
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+      )
+      .eq('user_id', userId)
+      .maybeSingle()
+    data = legacyCooldown.data
+      ? ({ ...legacyCooldown.data, memory_auto_extract_cooldown_minutes: null } as typeof data)
+      : null
+    error = legacyCooldown.error
+  }
   if (error && isMissingFrequencyPenaltyColumn(error)) {
     const legacy = await supabase
       .from('user_settings')
       .select(
-        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
       )
       .eq('user_id', userId)
       .maybeSingle()
-    data = legacy.data ? ({ ...legacy.data, frequency_penalty: null } as typeof data) : null
+    data = legacy.data
+      ? ({ ...legacy.data, frequency_penalty: null, memory_auto_extract_cooldown_minutes: null } as typeof data)
+      : null
     error = legacy.error
   }
   if (error) {
@@ -208,6 +235,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
         summarizer_model: defaults.summarizerModel,
         memory_merge_enabled: defaults.memoryMergeEnabled,
         memory_auto_extract_enabled: defaults.memoryAutoExtractEnabled,
+        memory_auto_extract_cooldown_minutes: defaults.memoryAutoExtractCooldownMinutes,
         temperature: defaults.temperature,
         top_p: defaults.topP,
         frequency_penalty: defaults.frequencyPenalty,
@@ -228,7 +256,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
         updated_at: now,
       })
       .select(
-        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
       )
       .single()
     if (insertError || !inserted) {
@@ -256,6 +284,7 @@ export const updateUserSettings = async (settings: UserSettings): Promise<void> 
       summarizer_model: settings.summarizerModel,
       memory_merge_enabled: settings.memoryMergeEnabled,
       memory_auto_extract_enabled: settings.memoryAutoExtractEnabled,
+      memory_auto_extract_cooldown_minutes: settings.memoryAutoExtractCooldownMinutes,
       temperature: settings.temperature,
       top_p: settings.topP,
       frequency_penalty: settings.frequencyPenalty,
@@ -276,7 +305,7 @@ export const updateUserSettings = async (settings: UserSettings): Promise<void> 
       updated_at: now,
     })
     .eq('user_id', settings.userId)
-  if (error && isMissingFrequencyPenaltyColumn(error)) {
+  if (error && (isMissingMemoryCooldownColumn(error) || isMissingFrequencyPenaltyColumn(error))) {
     const { error: legacyError } = await supabase
       .from('user_settings')
       .update({
@@ -399,6 +428,28 @@ export const saveMemoryAutoExtractEnabled = async (
     .from('user_settings')
     .update({
       memory_auto_extract_enabled: enabled,
+      updated_at: now,
+    })
+    .eq('user_id', userId)
+  if (error) {
+    throw error
+  }
+}
+
+
+export const saveMemoryAutoExtractCooldownMinutes = async (
+  userId: string,
+  minutes: number,
+): Promise<void> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const normalized = Math.min(1440, Math.max(1, Math.round(minutes)))
+  const now = new Date().toISOString()
+  const { error } = await supabase
+    .from('user_settings')
+    .update({
+      memory_auto_extract_cooldown_minutes: normalized,
       updated_at: now,
     })
     .eq('user_id', userId)
