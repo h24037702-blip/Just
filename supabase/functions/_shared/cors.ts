@@ -15,6 +15,7 @@ export const PRIMARY_BROWSER_ORIGIN = (
 
 const DEFAULT_ALLOWED_ORIGINS: ReadonlyArray<string | RegExp> = [
   PRIMARY_BROWSER_ORIGIN,
+  'https://just.h24037702.workers.dev',
   /^http:\/\/localhost:\d+$/u,
   /^http:\/\/127\.0\.0\.1:\d+$/u,
 ]
