@@ -7,7 +7,16 @@ import './PromptLibraryPage.css'
 type PromptCategory = 'base' | 'style' | 'scenario'
 type PromptRow = { id:string; name:string; category:PromptCategory; content:string; version:number }
 
-const labelFor = (category: PromptCategory) => category === 'base' ? '基础' : category === 'style' ? '文风' : '任务 / 场景'
+const labelFor = (category: PromptCategory) =>
+  category === 'base' ? '核心 / 背景' : category === 'style' ? '聊天表达 / 稳定约束' : '行为 / 任务场景'
+
+const roleForPrompt = (row: PromptRow) => {
+  if (row.name === 'user_background') return 'USER BACKGROUND · 用户长期背景'
+  if (row.name === 'syzygy_base' || row.name.includes('identity')) return 'CORE · 核心人格'
+  if (row.name.includes('rules')) return 'BEHAVIOR · 行为原则'
+  if (row.name.includes('reply_style') || row.category === 'style') return 'CONSTRAINTS · 稳定约束'
+  return labelFor(row.category)
+}
 const slugify = (value:string) => {
   const clean = value.trim().toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'')
   return clean || `prompt_${Date.now()}`
@@ -23,14 +32,33 @@ const PromptLibraryPage = () => {
   const [content,setContent]=useState('')
   const [status,setStatus]=useState<'loading'|'idle'|'saving'|'error'>('loading')
   const [message,setMessage]=useState<string|null>(null)
+  const [scopeByPrompt,setScopeByPrompt]=useState<Record<string,string[]>>({})
   const importRef=useRef<HTMLInputElement|null>(null)
 
   const load=async()=>{
     if(!supabase){setStatus('idle');return}
     setStatus('loading');setMessage(null)
-    const {data,error}=await supabase.from('prompt_templates').select('id,name,category,content,version').eq('active',true).order('name')
-    if(error){setStatus('error');setMessage(error.message);return}
-    const next=(data??[]).filter((row)=>['base','style','scenario'].includes(row.category) && !String(row.name).startsWith('machine_')).map((row)=>({id:row.id,name:row.name,category:row.category as PromptCategory,content:row.content,version:row.version}))
+    const [promptResult, portResult, profileResult] = await Promise.all([
+      supabase.from('prompt_templates').select('id,name,category,content,version').eq('active',true).order('name'),
+      supabase.from('generation_ports').select('port_key,identity_prompt_name,style_prompt_name').eq('active',true),
+      supabase.from('conversation_profiles').select('profile_key,rules_prompt_name').eq('active',true),
+    ])
+    if(promptResult.error){setStatus('error');setMessage(promptResult.error.message);return}
+    const next=(promptResult.data??[])
+      .filter((row)=>['base','style','scenario'].includes(row.category) && !String(row.name).startsWith('machine_') && !String(row.name).startsWith('skill_'))
+      .map((row)=>({id:row.id,name:row.name,category:row.category as PromptCategory,content:row.content,version:row.version}))
+    const scopes: Record<string,string[]> = { user_background: ['全局会话背景'] }
+    for (const port of portResult.data ?? []) {
+      const identity = String(port.identity_prompt_name ?? '')
+      const style = String(port.style_prompt_name ?? '')
+      if (identity) (scopes[identity] ??= []).push(`CORE · ${port.port_key}`)
+      if (style) (scopes[style] ??= []).push(`CONSTRAINTS · ${port.port_key}`)
+    }
+    for (const profile of profileResult.data ?? []) {
+      const rules = String(profile.rules_prompt_name ?? '')
+      if (rules) (scopes[rules] ??= []).push(`BEHAVIOR · ${profile.profile_key}`)
+    }
+    setScopeByPrompt(scopes)
     setRows(next);setStatus('idle')
   }
   useEffect(()=>{void load()},[])
@@ -38,6 +66,15 @@ const PromptLibraryPage = () => {
   const visible=useMemo(()=>filter==='all'?rows:rows.filter((row)=>row.category===filter),[filter,rows])
   const edit=(row:PromptRow)=>{setSelected(row);setName(row.name);setCategory(row.category);setContent(row.content);setMessage(null)}
   const reset=()=>{setSelected(null);setName('');setCategory('style');setContent('');setMessage(null)}
+  const editUserBackground=()=>{
+    const existing=rows.find((row)=>row.name==='user_background')
+    if(existing){edit(existing);return}
+    setSelected(null)
+    setName('user_background')
+    setCategory('base')
+    setContent('')
+    setMessage('USER BACKGROUND 是常驻事实背景，不是行为命令；当前用户明确更新的信息优先。')
+  }
   const save=async()=>{
     if(!supabase||!content.trim()||status==='saving')return
     setStatus('saving');setMessage(null)
@@ -56,18 +93,19 @@ const PromptLibraryPage = () => {
   }
 
   return <main className="prompt-library-page">
-    <header className="prompt-library-header"><button className="ghost" onClick={()=>navigate('/')}>← 首页</button><div><p className="prompt-kicker">PROMPT LIBRARY</p><h1>提示词库</h1><p>把常用文风、任务规则和基础指令分开保存、版本化复用，不再挤在一个大框里。</p></div><button className="primary" onClick={reset}>新建</button></header>
+    <header className="prompt-library-header"><button className="ghost" onClick={()=>navigate('/')}>← 首页</button><div><p className="prompt-kicker">PROMPT LIBRARY</p><h1>提示词库</h1><p>CORE、行为原则、稳定约束与用户背景分层版本化；会话 Skills 在聊天里单独启用。</p></div><div className="prompt-header-actions"><button className="ghost" onClick={editUserBackground}>用户背景</button><button className="primary" onClick={reset}>新建</button></div></header>
     <div className="prompt-library-layout">
       <section className="prompt-list-panel">
         <div className="prompt-filters">{(['all','base','style','scenario'] as const).map((item)=><button key={item} className={filter===item?'active':''} onClick={()=>setFilter(item)}>{item==='all'?'全部':labelFor(item)}</button>)}</div>
         {status==='loading'?<p className="tips">读取中…</p>:null}
-        {visible.map((row)=><button key={row.id} className={`prompt-list-item${selected?.id===row.id?' is-active':''}`} onClick={()=>edit(row)}><span><strong>{row.name}</strong><small>{labelFor(row.category)}</small></span><small>v{row.version}</small></button>)}
+        {visible.map((row)=><button key={row.id} className={`prompt-list-item${selected?.id===row.id?' is-active':''}`} onClick={()=>edit(row)}><span><strong>{row.name}</strong><small>{roleForPrompt(row)}</small>{scopeByPrompt[row.name]?.length?<small>{scopeByPrompt[row.name].join(' · ')}</small>:null}</span><small>v{row.version}</small></button>)}
         {!visible.length&&status!=='loading'?<p className="tips">这一类还没有提示词。</p>:null}
       </section>
       <section className="prompt-editor-panel">
         <div className="prompt-editor-heading"><div><h2>{selected?'编辑并发布新版本':'新建提示词'}</h2><p>{selected?`${selected.name} · v${selected.version}`:'名称会转换成稳定内部标识。'}</p></div><input ref={importRef} type="file" className="rp-hidden-input" accept=".txt,.md,.json,text/plain,text/markdown,application/json" onChange={(event)=>void importFile(event.target.files?.[0]??null)}/><button className="ghost" onClick={()=>importRef.current?.click()}>从文件导入</button></div>
         {!selected?<input value={name} onChange={(event)=>setName(event.target.value)} placeholder="名称，例如 前小说文风 / 逐句围读"/>:null}
-        <label>类型<select value={category} onChange={(event)=>setCategory(event.target.value as PromptCategory)}><option value="base">基础</option><option value="style">文风</option><option value="scenario">任务 / 场景</option></select></label>
+        <label>类型<select value={category} onChange={(event)=>setCategory(event.target.value as PromptCategory)}><option value="base">核心 / 背景</option><option value="style">聊天表达 / 稳定约束</option><option value="scenario">行为 / 任务场景</option></select></label>
+        {selected || name.trim() ? <p className="tips">内部名：{selected?.name ?? slugify(name)}{scopeByPrompt[selected?.name ?? slugify(name)]?.length ? ` · 作用域：${scopeByPrompt[selected?.name ?? slugify(name)].join(' / ')}` : ''}</p> : null}
         <textarea rows={18} value={content} onChange={(event)=>setContent(event.target.value)} placeholder="写入完整提示词正文……"/>
         {message?<p className={status==='error'?'field-error':'tips'}>{message}</p>:null}
         <div className="prompt-editor-actions"><button className="ghost" onClick={reset}>清空编辑器</button><button className="primary" disabled={!content.trim()||status==='saving'} onClick={()=>void save()}>{status==='saving'?'保存中…':selected?'发布新版本':'保存提示词'}</button></div>
