@@ -60,9 +60,12 @@ export const useEnabledModels = (user: User | null) => {
     }
 
     void load()
+    const handleModelsChanged = () => { void load() }
+    window.addEventListener('veyr-enabled-models-changed', handleModelsChanged)
 
     return () => {
       active = false
+      window.removeEventListener('veyr-enabled-models-changed', handleModelsChanged)
     }
   }, [user])
 
