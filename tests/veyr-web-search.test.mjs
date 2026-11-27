@@ -41,12 +41,15 @@ test('Chat MCP client aggregates and routes optional Web Search without replacin
   assert.match(source, /Promise\.allSettled/u)
 })
 
-test('Settings UI stores only enable/provider/result-count and exposes the required Edge secret name', () => {
+test('Settings UI persists the Web source toggle immediately and exposes the required Edge secret name', () => {
   const component = read('src/components/WebSearchSettingsPanel.tsx')
   const storage = read('src/storage/webSearchSettings.ts')
   assert.match(component, /Web Search/u)
   assert.match(component, /Brave Search/u)
   assert.match(component, /Tavily/u)
+  assert.match(component, /handleEnabledChange/u)
+  assert.match(component, /persistSettings/u)
+  assert.match(component, /Web 是统一「搜索」中的外部网络来源/u)
   assert.match(storage, /BRAVE_SEARCH_API_KEY/u)
   assert.match(storage, /TAVILY_API_KEY/u)
   assert.doesNotMatch(storage, /baseUrl/u)
