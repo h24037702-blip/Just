@@ -322,6 +322,7 @@ export const updateModelMetadataForProvider = async (
     .eq('provider_id', providerId)
     .eq('model_id', modelId)
   if (error) throw error
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('veyr-enabled-models-changed'))
 }
 
 export const disableModelForProvider = async (userId: string, providerId: string, modelId: string) => {
