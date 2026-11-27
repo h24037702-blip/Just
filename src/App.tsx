@@ -23,6 +23,7 @@ import {
   ensureUserSettings,
   saveSnackSystemPrompt,
   saveMemoryAutoExtractEnabled,
+  saveMemoryAutoExtractCooldownMinutes,
   saveMemoryExtractModel,
   saveSyzygyPostSystemPrompt,
   saveSyzygyReplySystemPrompt,
@@ -2530,6 +2531,24 @@ const App = () => {
     setUserSettings(nextSettings)
   }, [user])
 
+
+  const handleSaveMemoryAutoExtractCooldown = useCallback(async (minutes: number) => {
+    if (!user) {
+      return
+    }
+    const normalized = Math.min(1440, Math.max(1, Math.round(minutes)))
+    const nextSettings = {
+      ...(settingsRef.current ?? createDefaultSettings(user.id)),
+      userId: user.id,
+      memoryAutoExtractCooldownMinutes: normalized,
+      updatedAt: new Date().toISOString(),
+    }
+    if (supabase) {
+      await saveMemoryAutoExtractCooldownMinutes(user.id, normalized)
+    }
+    setUserSettings(nextSettings)
+  }, [user])
+
   useEffect(() => {
     if (!user || !supabase || isStreaming || !activeSettings.memoryAutoExtractEnabled) {
       return
@@ -2950,7 +2969,10 @@ const App = () => {
                   MEMORY_EXTRACT_RECENT_MESSAGES,
                 )}
                 autoExtractEnabled={activeSettings.memoryAutoExtractEnabled}
+                autoExtractCooldownMinutes={activeSettings.memoryAutoExtractCooldownMinutes}
+                sessionId={activeChatSessionId ?? latestSession?.id ?? null}
                 onToggleAutoExtract={handleToggleMemoryAutoExtract}
+                onSaveAutoExtractCooldownMinutes={handleSaveMemoryAutoExtractCooldown}
               />
             </RequireAuth>
           }
