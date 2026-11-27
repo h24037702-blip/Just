@@ -348,7 +348,7 @@ const App = () => {
     [user?.id],
   )
   const activeSettings = userSettings ?? fallbackSettings
-  const { enabledModelIds, defaultModelId: enabledDefaultModelId } = useEnabledModels(user)
+  const { enabledModelIds, enabledModelRecords, defaultModelId: enabledDefaultModelId } = useEnabledModels(user)
   const fallbackDefaultModelId =
     activeSettings.defaultModel?.trim().length > 0
       ? activeSettings.defaultModel
@@ -982,10 +982,23 @@ const App = () => {
       const effectiveModel = resolveSessionModel(sessionId)
       const reasoningEnabled = resolveSessionReasoning(sessionId)
       const highThinkingEnabled = activeSettings.chatHighThinkingEnabled
-      const paramsSnapshot = {
-        temperature: activeSettings.temperature,
-        top_p: activeSettings.topP,
+      const modelCapabilities =
+        enabledModelRecords.find((row) => row.modelId === effectiveModel)?.capabilities ?? {}
+      const paramsSnapshot: {
+        temperature?: number
+        top_p?: number
+        frequency_penalty?: number
+        max_tokens: number
+      } = {
         max_tokens: activeSettings.maxTokens,
+      }
+      // Undefined means legacy/manual metadata: preserve the old temperature/top_p
+      // behavior. Frequency penalty is new and therefore opt-in unless catalog/user
+      // metadata explicitly marks it supported.
+      if (modelCapabilities.temperature !== false) paramsSnapshot.temperature = activeSettings.temperature
+      if (modelCapabilities.top_p !== false) paramsSnapshot.top_p = activeSettings.topP
+      if (modelCapabilities.frequency_penalty === true) {
+        paramsSnapshot.frequency_penalty = activeSettings.frequencyPenalty
       }
       let systemPrompt = activeSettings.systemPrompt
       const reusedUserMessage = branchOptions?.reuseUserMessage?.role === 'user'
@@ -1346,6 +1359,14 @@ const App = () => {
           applySnapshot(sessionsRef.current, streamingUpdate)
         }
 
+        const streamingFlushDelay = () => {
+          const length = assistantContent.length + pendingDelta.length
+          if (length < 8_000) return 50
+          if (length < 24_000) return 100
+          if (length < 64_000) return 180
+          return 300
+        }
+
         const scheduleFlush = () => {
           if (flushTimer !== null) {
             return
@@ -1353,7 +1374,7 @@ const App = () => {
           flushTimer = window.setTimeout(() => {
             flushTimer = null
             flushPending()
-          }, 50)
+          }, streamingFlushDelay())
         }
 
         try {
@@ -1466,8 +1487,11 @@ const App = () => {
             conversationId: sessionId,
             branchTipMessageId: savedUserMessageId ?? undefined,
             messages: messagesPayload,
-            temperature: paramsSnapshot.temperature,
-            top_p: paramsSnapshot.top_p,
+            ...(paramsSnapshot.temperature !== undefined ? { temperature: paramsSnapshot.temperature } : {}),
+            ...(paramsSnapshot.top_p !== undefined ? { top_p: paramsSnapshot.top_p } : {}),
+            ...(paramsSnapshot.frequency_penalty !== undefined
+              ? { frequency_penalty: paramsSnapshot.frequency_penalty }
+              : {}),
             max_tokens: paramsSnapshot.max_tokens,
             stream: true,
           }
@@ -1991,7 +2015,7 @@ const App = () => {
 
       void persist()
     },
-    [applySnapshot, resolveSessionReasoning, resolveSessionModel, user],
+    [applySnapshot, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, user],
   )
 
   const editChatMessage = useCallback(
