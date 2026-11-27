@@ -544,6 +544,27 @@ const App = () => {
     setSnapshot({ sessions: orderedSessions, messages: orderedMessages })
   }, [])
 
+
+  const applyStreamingMessage = useCallback((next: ChatMessage) => {
+    const current = messagesRef.current
+    const index = current.findIndex(
+      (message) => message.id === next.id || message.clientId === next.clientId,
+    )
+    if (index < 0) return
+    const previous = current[index]
+    const merged: ChatMessage = {
+      ...previous,
+      ...next,
+      clientId: next.clientId ?? previous.clientId,
+      clientCreatedAt: next.clientCreatedAt ?? previous.clientCreatedAt,
+      pending: next.pending ?? previous.pending ?? false,
+    }
+    const nextMessages = [...current]
+    nextMessages[index] = merged
+    messagesRef.current = nextMessages
+    setMessages(nextMessages)
+  }, [])
+
   const refreshRemoteSessions = useCallback(async () => {
     if (!user || !supabase) {
       return
@@ -1346,7 +1367,7 @@ const App = () => {
             reasoningContent += pendingReasoningDelta
             pendingReasoningDelta = ''
           }
-          const streamingUpdate = updateMessage(messagesRef.current, {
+          applyStreamingMessage({
             id: assistantClientId,
             sessionId,
             role: 'assistant',
@@ -1357,7 +1378,6 @@ const App = () => {
             meta: buildAssistantMeta(true),
             pending: true,
           })
-          applySnapshot(sessionsRef.current, streamingUpdate)
         }
 
         const streamingFlushDelay = () => {
