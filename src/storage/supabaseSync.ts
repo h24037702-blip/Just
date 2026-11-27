@@ -1858,6 +1858,8 @@ export const addRemoteMessage = async (
     throw new Error('登录用户与消息用户不一致')
   }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // Generated database types can lag additive chat RPC migrations during staged releases.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any).rpc('veyr_append_chat_message', {
     p_session_id: sessionId,
     p_role: role,
