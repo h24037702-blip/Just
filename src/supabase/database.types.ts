@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.1"
+    PostgrestVersion: "17.1"
   }
   public: {
     Tables: {
@@ -2645,79 +2645,79 @@ export type Database = {
       }
       messages: {
         Row: {
+          branch_position: number | null
           client_created_at: string | null
           client_id: string | null
           content: string
           created_at: string
-          id: string
-          meta: Json
-          parent_message_id: string | null
-          branch_position: number | null
-          import_source: string | null
           external_message_id: string | null
           external_parent_message_id: string | null
-          source_metadata: Json
+          id: string
+          import_source: string | null
+          meta: Json
+          parent_message_id: string | null
           reply_to_id: string | null
           role: string
           sender_key: string | null
           session_id: string
+          source_metadata: Json
           target_sender_keys: string[] | null
           user_id: string
         }
         Insert: {
+          branch_position?: number | null
           client_created_at?: string | null
           client_id?: string | null
           content?: string
           created_at?: string
-          id?: string
-          meta?: Json
-          parent_message_id?: string | null
-          branch_position?: number | null
-          import_source?: string | null
           external_message_id?: string | null
           external_parent_message_id?: string | null
-          source_metadata?: Json
+          id?: string
+          import_source?: string | null
+          meta?: Json
+          parent_message_id?: string | null
           reply_to_id?: string | null
           role: string
           sender_key?: string | null
           session_id: string
+          source_metadata?: Json
           target_sender_keys?: string[] | null
           user_id?: string
         }
         Update: {
+          branch_position?: number | null
           client_created_at?: string | null
           client_id?: string | null
           content?: string
           created_at?: string
-          id?: string
-          meta?: Json
-          parent_message_id?: string | null
-          branch_position?: number | null
-          import_source?: string | null
           external_message_id?: string | null
           external_parent_message_id?: string | null
-          source_metadata?: Json
+          id?: string
+          import_source?: string | null
+          meta?: Json
+          parent_message_id?: string | null
           reply_to_id?: string | null
           role?: string
           sender_key?: string | null
           session_id?: string
+          source_metadata?: Json
           target_sender_keys?: string[] | null
           user_id?: string
         }
         Relationships: [
-          {
-            foreignKeyName: "messages_reply_same_session_fkey"
-            columns: ["session_id", "reply_to_id"]
-            isOneToOne: false
-            referencedRelation: "messages"
-            referencedColumns: ["session_id", "id"]
-          },
           {
             foreignKeyName: "messages_parent_same_session_fkey"
             columns: ["user_id", "session_id", "parent_message_id"]
             isOneToOne: false
             referencedRelation: "messages"
             referencedColumns: ["user_id", "session_id", "id"]
+          },
+          {
+            foreignKeyName: "messages_reply_same_session_fkey"
+            columns: ["session_id", "reply_to_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["session_id", "id"]
           },
           {
             foreignKeyName: "messages_session_id_fkey"
@@ -3645,20 +3645,20 @@ export type Database = {
           conversation_kind: string
           conversation_profile_key: string | null
           created_at: string
+          current_message_id: string | null
+          external_conversation_id: string | null
           handler: string
           id: string
           import_source: string | null
-          external_conversation_id: string | null
           imported_at: string | null
-          current_message_id: string | null
-          root_message_id: string | null
-          skill_prompt_names: string[]
-          source_metadata: Json
           is_archived: boolean
           override_model: string | null
           override_reasoning: boolean | null
+          root_message_id: string | null
           routing_config: Json
           session_key: string | null
+          skill_prompt_names: string[]
+          source_metadata: Json
           title: string
           updated_at: string
           user_id: string
@@ -3668,20 +3668,20 @@ export type Database = {
           conversation_kind?: string
           conversation_profile_key?: string | null
           created_at?: string
+          current_message_id?: string | null
+          external_conversation_id?: string | null
           handler?: string
           id?: string
           import_source?: string | null
-          external_conversation_id?: string | null
           imported_at?: string | null
-          current_message_id?: string | null
-          root_message_id?: string | null
-          skill_prompt_names?: string[]
-          source_metadata?: Json
           is_archived?: boolean
           override_model?: string | null
           override_reasoning?: boolean | null
+          root_message_id?: string | null
           routing_config?: Json
           session_key?: string | null
+          skill_prompt_names?: string[]
+          source_metadata?: Json
           title?: string
           updated_at?: string
           user_id?: string
@@ -3691,20 +3691,20 @@ export type Database = {
           conversation_kind?: string
           conversation_profile_key?: string | null
           created_at?: string
+          current_message_id?: string | null
+          external_conversation_id?: string | null
           handler?: string
           id?: string
           import_source?: string | null
-          external_conversation_id?: string | null
           imported_at?: string | null
-          current_message_id?: string | null
-          root_message_id?: string | null
-          skill_prompt_names?: string[]
-          source_metadata?: Json
           is_archived?: boolean
           override_model?: string | null
           override_reasoning?: boolean | null
+          root_message_id?: string | null
           routing_config?: Json
           session_key?: string | null
+          skill_prompt_names?: string[]
+          source_metadata?: Json
           title?: string
           updated_at?: string
           user_id?: string
@@ -4520,6 +4520,7 @@ export type Database = {
       }
       user_settings: {
         Row: {
+          ai_overlays: Json
           bubble_chat_max_tokens: number | null
           bubble_chat_model: string | null
           bubble_chat_reasoning_enabled: boolean | null
@@ -4532,9 +4533,9 @@ export type Database = {
           default_model: string
           enable_reasoning: boolean
           enabled_models: string[]
+          frequency_penalty: number
           letter_reply_system_prompt: string | null
           lounge_scene_prompt: string | null
-          frequency_penalty: number | null
           max_tokens: number
           memory_auto_extract_enabled: boolean
           memory_extract_model: string | null
@@ -4551,6 +4552,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          ai_overlays?: Json
           bubble_chat_max_tokens?: number | null
           bubble_chat_model?: string | null
           bubble_chat_reasoning_enabled?: boolean | null
@@ -4563,9 +4565,9 @@ export type Database = {
           default_model?: string
           enable_reasoning?: boolean
           enabled_models?: string[]
+          frequency_penalty?: number
           letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
-          frequency_penalty?: number | null
           max_tokens?: number
           memory_auto_extract_enabled?: boolean
           memory_extract_model?: string | null
@@ -4582,6 +4584,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          ai_overlays?: Json
           bubble_chat_max_tokens?: number | null
           bubble_chat_model?: string | null
           bubble_chat_reasoning_enabled?: boolean | null
@@ -4594,9 +4597,9 @@ export type Database = {
           default_model?: string
           enable_reasoning?: boolean
           enabled_models?: string[]
+          frequency_penalty?: number
           letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
-          frequency_penalty?: number | null
           max_tokens?: number
           memory_auto_extract_enabled?: boolean
           memory_extract_model?: string | null
@@ -4609,6 +4612,790 @@ export type Database = {
           syzygy_reply_system_prompt?: string | null
           temperature?: number
           top_p?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_branch_compression_cache: {
+        Row: {
+          branch_tip_message_id: string
+          compressed_up_to_message_id: string
+          conversation_id: string
+          summary_text: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          branch_tip_message_id: string
+          compressed_up_to_message_id: string
+          conversation_id: string
+          summary_text: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          branch_tip_message_id?: string
+          compressed_up_to_message_id?: string
+          conversation_id?: string
+          summary_text?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_branch_cache_progress_fkey"
+            columns: [
+              "user_id",
+              "conversation_id",
+              "compressed_up_to_message_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["user_id", "session_id", "id"]
+          },
+          {
+            foreignKeyName: "veyr_branch_cache_session_fkey"
+            columns: ["user_id", "conversation_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["user_id", "id"]
+          },
+          {
+            foreignKeyName: "veyr_branch_cache_tip_fkey"
+            columns: ["user_id", "conversation_id", "branch_tip_message_id"]
+            isOneToOne: true
+            referencedRelation: "messages"
+            referencedColumns: ["user_id", "session_id", "id"]
+          },
+        ]
+      }
+      veyr_chat_assets: {
+        Row: {
+          created_at: string
+          filename: string
+          height: number | null
+          id: string
+          kind: string
+          mime_type: string
+          model_id: string | null
+          origin_message_id: string | null
+          parent_asset_ids: string[]
+          prompt: string | null
+          provider_id: string | null
+          session_id: string | null
+          size_bytes: number | null
+          source: string
+          storage_path: string
+          thumbnail_path: string | null
+          user_id: string
+          width: number | null
+        }
+        Insert: {
+          created_at?: string
+          filename: string
+          height?: number | null
+          id?: string
+          kind: string
+          mime_type: string
+          model_id?: string | null
+          origin_message_id?: string | null
+          parent_asset_ids?: string[]
+          prompt?: string | null
+          provider_id?: string | null
+          session_id?: string | null
+          size_bytes?: number | null
+          source: string
+          storage_path: string
+          thumbnail_path?: string | null
+          user_id: string
+          width?: number | null
+        }
+        Update: {
+          created_at?: string
+          filename?: string
+          height?: number | null
+          id?: string
+          kind?: string
+          mime_type?: string
+          model_id?: string | null
+          origin_message_id?: string | null
+          parent_asset_ids?: string[]
+          prompt?: string | null
+          provider_id?: string | null
+          session_id?: string | null
+          size_bytes?: number | null
+          source?: string
+          storage_path?: string
+          thumbnail_path?: string | null
+          user_id?: string
+          width?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_chat_assets_origin_message_id_fkey"
+            columns: ["origin_message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_chat_assets_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "llm_providers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_chat_assets_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      veyr_embedding_jobs: {
+        Row: {
+          completed_items: number
+          created_at: string
+          cursor: Json
+          failed_items: number
+          finished_at: string | null
+          id: string
+          last_error: string | null
+          metadata: Json
+          profile_id: string
+          retry_count: number
+          source_id: string | null
+          source_type: string
+          started_at: string | null
+          status: string
+          total_items: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          completed_items?: number
+          created_at?: string
+          cursor?: Json
+          failed_items?: number
+          finished_at?: string | null
+          id?: string
+          last_error?: string | null
+          metadata?: Json
+          profile_id: string
+          retry_count?: number
+          source_id?: string | null
+          source_type: string
+          started_at?: string | null
+          status?: string
+          total_items?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          completed_items?: number
+          created_at?: string
+          cursor?: Json
+          failed_items?: number
+          finished_at?: string | null
+          id?: string
+          last_error?: string | null
+          metadata?: Json
+          profile_id?: string
+          retry_count?: number
+          source_id?: string | null
+          source_type?: string
+          started_at?: string | null
+          status?: string
+          total_items?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_embedding_jobs_profile_fkey"
+            columns: ["user_id", "profile_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_embedding_profiles"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
+      veyr_embedding_profiles: {
+        Row: {
+          active: boolean
+          created_at: string
+          dimensions: number | null
+          id: string
+          metadata: Json
+          model_id: string
+          name: string
+          provider_id: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          dimensions?: number | null
+          id?: string
+          metadata?: Json
+          model_id: string
+          name: string
+          provider_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          dimensions?: number | null
+          id?: string
+          metadata?: Json
+          model_id?: string
+          name?: string
+          provider_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_embedding_profiles_provider_fkey"
+            columns: ["user_id", "provider_id"]
+            isOneToOne: false
+            referencedRelation: "llm_providers"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
+      veyr_image_settings: {
+        Row: {
+          allow_auto_tool: boolean
+          created_at: string
+          default_aspect_ratio: string
+          enabled: boolean
+          max_reference_images: number
+          model_id: string
+          provider_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          allow_auto_tool?: boolean
+          created_at?: string
+          default_aspect_ratio?: string
+          enabled?: boolean
+          max_reference_images?: number
+          model_id?: string
+          provider_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          allow_auto_tool?: boolean
+          created_at?: string
+          default_aspect_ratio?: string
+          enabled?: boolean
+          max_reference_images?: number
+          model_id?: string
+          provider_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_image_settings_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "llm_providers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      veyr_library_chunk_embeddings: {
+        Row: {
+          chunk_id: string
+          content_hash: string
+          created_at: string
+          embedding: string
+          id: string
+          profile_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          chunk_id: string
+          content_hash: string
+          created_at?: string
+          embedding: string
+          id?: string
+          profile_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          chunk_id?: string
+          content_hash?: string
+          created_at?: string
+          embedding?: string
+          id?: string
+          profile_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_library_chunk_embeddings_chunk_fkey"
+            columns: ["user_id", "chunk_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_library_chunks"
+            referencedColumns: ["user_id", "id"]
+          },
+          {
+            foreignKeyName: "veyr_library_chunk_embeddings_profile_fkey"
+            columns: ["user_id", "profile_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_embedding_profiles"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
+      veyr_library_chunks: {
+        Row: {
+          chapter: string | null
+          chunk_index: number
+          content: string
+          content_hash: string
+          created_at: string
+          end_offset: number | null
+          file_id: string
+          heading: string | null
+          id: string
+          page_end: number | null
+          page_start: number | null
+          search_tsv: unknown
+          source_locator: Json
+          start_offset: number | null
+          token_count: number | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          chapter?: string | null
+          chunk_index: number
+          content: string
+          content_hash: string
+          created_at?: string
+          end_offset?: number | null
+          file_id: string
+          heading?: string | null
+          id?: string
+          page_end?: number | null
+          page_start?: number | null
+          search_tsv?: unknown
+          source_locator?: Json
+          start_offset?: number | null
+          token_count?: number | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          chapter?: string | null
+          chunk_index?: number
+          content?: string
+          content_hash?: string
+          created_at?: string
+          end_offset?: number | null
+          file_id?: string
+          heading?: string | null
+          id?: string
+          page_end?: number | null
+          page_start?: number | null
+          search_tsv?: unknown
+          source_locator?: Json
+          start_offset?: number | null
+          token_count?: number | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_library_chunks_file_fkey"
+            columns: ["user_id", "file_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_library_files"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
+      veyr_library_files: {
+        Row: {
+          created_at: string
+          etag: string | null
+          file_name: string
+          id: string
+          metadata: Json
+          mime_type: string | null
+          page_count: number | null
+          parse_status: string
+          parser: string | null
+          parser_version: string | null
+          sha256: string | null
+          size_bytes: number | null
+          source_chat_asset_id: string | null
+          source_modified_at: string | null
+          stash_item_id: string | null
+          storage_bucket: string
+          storage_locator: Json
+          storage_path: string
+          storage_provider: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          etag?: string | null
+          file_name: string
+          id?: string
+          metadata?: Json
+          mime_type?: string | null
+          page_count?: number | null
+          parse_status?: string
+          parser?: string | null
+          parser_version?: string | null
+          sha256?: string | null
+          size_bytes?: number | null
+          source_chat_asset_id?: string | null
+          source_modified_at?: string | null
+          stash_item_id?: string | null
+          storage_bucket?: string
+          storage_locator?: Json
+          storage_path: string
+          storage_provider?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          etag?: string | null
+          file_name?: string
+          id?: string
+          metadata?: Json
+          mime_type?: string | null
+          page_count?: number | null
+          parse_status?: string
+          parser?: string | null
+          parser_version?: string | null
+          sha256?: string | null
+          size_bytes?: number | null
+          source_chat_asset_id?: string | null
+          source_modified_at?: string | null
+          stash_item_id?: string | null
+          storage_bucket?: string
+          storage_locator?: Json
+          storage_path?: string
+          storage_provider?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_library_files_source_chat_asset_fkey"
+            columns: ["source_chat_asset_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_chat_assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_library_files_stash_fkey"
+            columns: ["stash_item_id"]
+            isOneToOne: false
+            referencedRelation: "stash_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      veyr_memory_embeddings: {
+        Row: {
+          content_hash: string
+          created_at: string
+          embedding: string
+          id: string
+          memory_id: string
+          profile_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content_hash: string
+          created_at?: string
+          embedding: string
+          id?: string
+          memory_id: string
+          profile_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content_hash?: string
+          created_at?: string
+          embedding?: string
+          id?: string
+          memory_id?: string
+          profile_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_memory_embeddings_memory_fkey"
+            columns: ["user_id", "memory_id"]
+            isOneToOne: false
+            referencedRelation: "memory_entries"
+            referencedColumns: ["user_id", "id"]
+          },
+          {
+            foreignKeyName: "veyr_memory_embeddings_profile_fkey"
+            columns: ["user_id", "profile_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_embedding_profiles"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
+      veyr_model_role_settings: {
+        Row: {
+          created_at: string
+          model_id: string
+          provider_id: string | null
+          role: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          model_id?: string
+          provider_id?: string | null
+          role: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          model_id?: string
+          provider_id?: string | null
+          role?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_model_role_settings_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "llm_providers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      veyr_parse_jobs: {
+        Row: {
+          completed_units: number
+          created_at: string
+          cursor: Json
+          failed_units: number
+          file_id: string
+          finished_at: string | null
+          id: string
+          last_error: string | null
+          metadata: Json
+          parser: string | null
+          parser_version: string | null
+          retry_count: number
+          started_at: string | null
+          status: string
+          total_units: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          completed_units?: number
+          created_at?: string
+          cursor?: Json
+          failed_units?: number
+          file_id: string
+          finished_at?: string | null
+          id?: string
+          last_error?: string | null
+          metadata?: Json
+          parser?: string | null
+          parser_version?: string | null
+          retry_count?: number
+          started_at?: string | null
+          status?: string
+          total_units?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          completed_units?: number
+          created_at?: string
+          cursor?: Json
+          failed_units?: number
+          file_id?: string
+          finished_at?: string | null
+          id?: string
+          last_error?: string | null
+          metadata?: Json
+          parser?: string | null
+          parser_version?: string | null
+          retry_count?: number
+          started_at?: string | null
+          status?: string
+          total_units?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_parse_jobs_file_fkey"
+            columns: ["user_id", "file_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_library_files"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
+      veyr_voss_advice: {
+        Row: {
+          active: boolean
+          content: string
+          created_at: string
+          id: string
+          source_label: string
+          source_model: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          active?: boolean
+          content: string
+          created_at?: string
+          id?: string
+          source_label?: string
+          source_model?: string
+          title?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          active?: boolean
+          content?: string
+          created_at?: string
+          id?: string
+          source_label?: string
+          source_model?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_voss_questions: {
+        Row: {
+          answer: string | null
+          answered_at: string | null
+          context_note: string | null
+          created_at: string
+          id: string
+          linked_advice_id: string | null
+          message_id: string | null
+          question: string
+          session_id: string | null
+          status: string
+          user_id: string
+        }
+        Insert: {
+          answer?: string | null
+          answered_at?: string | null
+          context_note?: string | null
+          created_at?: string
+          id?: string
+          linked_advice_id?: string | null
+          message_id?: string | null
+          question: string
+          session_id?: string | null
+          status?: string
+          user_id: string
+        }
+        Update: {
+          answer?: string | null
+          answered_at?: string | null
+          context_note?: string | null
+          created_at?: string
+          id?: string
+          linked_advice_id?: string | null
+          message_id?: string | null
+          question?: string
+          session_id?: string | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_voss_questions_linked_advice_id_fkey"
+            columns: ["linked_advice_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_voss_advice"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_voss_questions_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_voss_questions_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      veyr_web_search_settings: {
+        Row: {
+          api_key: string
+          created_at: string
+          enabled: boolean
+          max_results: number
+          provider: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          api_key?: string
+          created_at?: string
+          enabled?: boolean
+          max_results?: number
+          provider?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          api_key?: string
+          created_at?: string
+          enabled?: boolean
+          max_results?: number
+          provider?: string
           updated_at?: string
           user_id?: string
         }
@@ -4811,16 +5598,6 @@ export type Database = {
       }
     }
     Functions: {
-      veyr_create_provider: {
-        Args: { p_base_url: string; p_display_name: string; p_name: string; p_secret_name: string }
-        Returns: string
-      }
-      veyr_delete_provider: { Args: { p_provider_id: string }; Returns: string | null }
-      veyr_set_active_provider: { Args: { p_provider_id: string }; Returns: undefined }
-      veyr_set_default_model: {
-        Args: { p_model_id: string; p_provider_id: string }
-        Returns: undefined
-      }
       api_conversation_usage: { Args: { p_session: string }; Returns: Json }
       archive_apply_change: { Args: { p_operation: Json }; Returns: Json }
       archive_category_index: {
@@ -5111,13 +5888,20 @@ export type Database = {
           conversation_kind: string
           conversation_profile_key: string | null
           created_at: string
+          current_message_id: string | null
+          external_conversation_id: string | null
           handler: string
           id: string
+          import_source: string | null
+          imported_at: string | null
           is_archived: boolean
           override_model: string | null
           override_reasoning: boolean | null
+          root_message_id: string | null
           routing_config: Json
           session_key: string | null
+          skill_prompt_names: string[]
+          source_metadata: Json
           title: string
           updated_at: string
           user_id: string
@@ -5248,6 +6032,7 @@ export type Database = {
         }[]
       }
       get_push_dispatch_secret: { Args: never; Returns: string }
+      hamster_owner_user_id: { Args: never; Returns: string }
       health_steps_gateway: {
         Args: {
           p_action: string
@@ -5261,16 +6046,22 @@ export type Database = {
       lounge_claim_api: {
         Args: { p_owner: string }
         Returns: {
+          branch_position: number | null
           client_created_at: string | null
           client_id: string | null
           content: string
           created_at: string
+          external_message_id: string | null
+          external_parent_message_id: string | null
           id: string
+          import_source: string | null
           meta: Json
+          parent_message_id: string | null
           reply_to_id: string | null
           role: string
           sender_key: string | null
           session_id: string
+          source_metadata: Json
           target_sender_keys: string[] | null
           user_id: string
         }[]
@@ -5457,6 +6248,401 @@ export type Database = {
       }
       text_soundex: { Args: { "": string }; Returns: string }
       unaccent: { Args: { "": string }; Returns: string }
+      veyr_append_chat_message: {
+        Args: {
+          p_client_created_at: string
+          p_client_id: string
+          p_content: string
+          p_meta?: Json
+          p_parent_message_id?: string
+          p_role: string
+          p_session_id: string
+          p_use_current_parent?: boolean
+        }
+        Returns: {
+          branch_position: number
+          client_created_at: string
+          client_id: string
+          content: string
+          created_at: string
+          external_message_id: string
+          id: string
+          import_source: string
+          meta: Json
+          parent_message_id: string
+          role: string
+          session_id: string
+          updated_at: string
+        }[]
+      }
+      veyr_chat_archive_context_service: {
+        Args: {
+          p_after?: number
+          p_before?: number
+          p_message_id: string
+          p_user_id: string
+        }
+        Returns: {
+          branch_position: number
+          content: string
+          created_at: string
+          id: string
+          parent_message_id: string
+          position: number
+          role: string
+          session_id: string
+        }[]
+      }
+      veyr_chat_branch_path: {
+        Args: { p_session_id: string; p_tip_message_id?: string }
+        Returns: {
+          branch_position: number
+          client_created_at: string
+          client_id: string
+          content: string
+          created_at: string
+          depth: number
+          external_message_id: string
+          id: string
+          import_source: string
+          meta: Json
+          parent_message_id: string
+          role: string
+          session_id: string
+        }[]
+      }
+      veyr_chat_branch_segment: {
+        Args: {
+          p_limit?: number
+          p_session_id: string
+          p_tip_message_id: string
+        }
+        Returns: {
+          branch_position: number
+          client_created_at: string
+          client_id: string
+          content: string
+          created_at: string
+          depth: number
+          external_message_id: string
+          id: string
+          import_source: string
+          meta: Json
+          parent_message_id: string
+          role: string
+          session_id: string
+        }[]
+      }
+      veyr_chat_branch_siblings: {
+        Args: { p_message_id: string }
+        Returns: {
+          branch_position: number
+          content: string
+          created_at: string
+          id: string
+          is_current: boolean
+          parent_message_id: string
+          role: string
+          session_id: string
+        }[]
+      }
+      veyr_chat_latest_image_asset: {
+        Args: { p_session_id: string; p_tip_message_id?: string }
+        Returns: string
+      }
+      veyr_chat_message_counts: {
+        Args: never
+        Returns: {
+          message_count: number
+          session_id: string
+        }[]
+      }
+      veyr_chat_search_text: {
+        Args: { p_limit?: number; p_query: string; p_session_id?: string }
+        Returns: {
+          content: string
+          created_at: string
+          external_conversation_id: string
+          import_source: string
+          message_id: string
+          parent_message_id: string
+          rank: number
+          role: string
+          session_id: string
+          session_title: string
+        }[]
+      }
+      veyr_create_provider: {
+        Args: {
+          p_base_url: string
+          p_display_name: string
+          p_name: string
+          p_secret_name: string
+        }
+        Returns: string
+      }
+      veyr_create_provider_v2: {
+        Args: {
+          p_api_key: string
+          p_base_url: string
+          p_display_name: string
+          p_name: string
+        }
+        Returns: string
+      }
+      veyr_delete_chat_message: {
+        Args: { p_message_id: string }
+        Returns: {
+          current_message_id: string
+          root_message_id: string
+          session_id: string
+        }[]
+      }
+      veyr_delete_library_file_record: {
+        Args: { p_file_id: string }
+        Returns: {
+          storage_bucket: string
+          storage_path: string
+          storage_provider: string
+        }[]
+      }
+      veyr_delete_library_file_vectors: {
+        Args: { p_file_id: string; p_profile_id: string }
+        Returns: number
+      }
+      veyr_delete_provider: { Args: { p_provider_id: string }; Returns: string }
+      veyr_embedding_index_status: {
+        Args: { p_profile_id: string }
+        Returns: {
+          failed_jobs: number
+          indexed_items: number
+          missing_items: number
+          queued_jobs: number
+          source_type: string
+          stale_items: number
+          total_items: number
+        }[]
+      }
+      veyr_enable_model_v2: {
+        Args: {
+          p_capabilities?: Json
+          p_context_length?: number
+          p_display_name: string
+          p_model_id: string
+          p_provider_id: string
+        }
+        Returns: undefined
+      }
+      veyr_enqueue_embedding_job: {
+        Args: {
+          p_mode?: string
+          p_profile_id: string
+          p_source_id?: string
+          p_source_type: string
+        }
+        Returns: string
+      }
+      veyr_finalize_chat_import: {
+        Args: { p_current_external_message_id?: string; p_session_id: string }
+        Returns: {
+          current_message_id: string
+          message_count: number
+          root_message_id: string
+          session_id: string
+        }[]
+      }
+      veyr_import_chat_message_batch: {
+        Args: { p_messages: Json; p_session_id: string }
+        Returns: number
+      }
+      veyr_import_chat_session: {
+        Args: {
+          p_created_at?: string
+          p_current_external_message_id?: string
+          p_external_conversation_id: string
+          p_source_metadata?: Json
+          p_title: string
+          p_updated_at?: string
+        }
+        Returns: string
+      }
+      veyr_library_chunk_neighbors: {
+        Args: {
+          p_after?: number
+          p_before?: number
+          p_chunk_id: string
+          p_user_id?: string
+        }
+        Returns: {
+          chapter: string
+          chunk_id: string
+          chunk_index: number
+          content: string
+          file_id: string
+          file_name: string
+          heading: string
+          is_anchor: boolean
+          page_end: number
+          page_start: number
+          source_locator: Json
+        }[]
+      }
+      veyr_library_file_index_status: {
+        Args: { p_profile_id: string }
+        Returns: {
+          file_id: string
+          indexed_items: number
+          missing_items: number
+          stale_items: number
+          total_items: number
+        }[]
+      }
+      veyr_library_search_hybrid: {
+        Args: {
+          p_file_id?: string
+          p_limit?: number
+          p_profile_id?: string
+          p_query: string
+          p_query_embedding?: string
+          p_user_id?: string
+        }
+        Returns: {
+          chapter: string
+          chunk_id: string
+          chunk_index: number
+          content: string
+          file_id: string
+          file_name: string
+          heading: string
+          hybrid_score: number
+          lexical_rank: number
+          lexical_score: number
+          page_end: number
+          page_start: number
+          retrieval_mode: string
+          source_locator: Json
+          vector_rank: number
+          vector_score: number
+        }[]
+      }
+      veyr_library_search_text: {
+        Args: { p_file_id?: string; p_limit?: number; p_query: string }
+        Returns: {
+          chapter: string
+          chunk_id: string
+          chunk_index: number
+          content: string
+          file_id: string
+          heading: string
+          page_end: number
+          page_start: number
+          rank: number
+          source_locator: Json
+        }[]
+      }
+      veyr_memory_search_text: {
+        Args: { p_limit?: number; p_query: string }
+        Returns: {
+          content: string
+          created_at: string
+          memory_id: string
+          rank: number
+          source: string
+          status: string
+        }[]
+      }
+      veyr_register_library_file: {
+        Args: {
+          p_etag?: string
+          p_file_name: string
+          p_metadata?: Json
+          p_mime_type?: string
+          p_sha256?: string
+          p_size_bytes?: number
+          p_source_modified_at?: string
+          p_storage_bucket: string
+          p_storage_path: string
+          p_storage_provider: string
+        }
+        Returns: {
+          changed: boolean
+          file_id: string
+          parse_job_id: string
+          parse_status: string
+        }[]
+      }
+      veyr_reset_library_parse_for_version: {
+        Args: {
+          p_expected_updated_at: string
+          p_job_id: string
+          p_parser_version: string
+        }
+        Returns: {
+          updated_at: string
+        }[]
+      }
+      veyr_set_active_embedding_profile: {
+        Args: { p_profile_id: string }
+        Returns: undefined
+      }
+      veyr_set_active_provider: {
+        Args: { p_provider_id: string }
+        Returns: undefined
+      }
+      veyr_set_current_chat_branch: {
+        Args: { p_session_id: string; p_tip_message_id: string }
+        Returns: boolean
+      }
+      veyr_set_default_model: {
+        Args: { p_model_id: string; p_provider_id: string }
+        Returns: undefined
+      }
+      veyr_set_embedding_job_status: {
+        Args: { p_action: string; p_job_id: string }
+        Returns: string
+      }
+      veyr_set_message_context_excluded: {
+        Args: { p_excluded: boolean; p_message_id: string }
+        Returns: {
+          id: string
+          meta: Json
+        }[]
+      }
+      veyr_set_session_skills: {
+        Args: { p_session_id: string; p_skill_names: string[] }
+        Returns: string[]
+      }
+      veyr_switch_chat_sibling: {
+        Args: { p_direction: number; p_message_id: string }
+        Returns: {
+          selected_message_id: string
+          session_id: string
+          sibling_count: number
+          sibling_index: number
+          tip_message_id: string
+        }[]
+      }
+      veyr_voss_answer_question: {
+        Args: {
+          p_answer: string
+          p_question_id: string
+          p_source_model?: string
+          p_title?: string
+        }
+        Returns: string
+      }
+      veyr_voss_search_advice: {
+        Args: { p_limit?: number; p_query: string }
+        Returns: {
+          content: string
+          id: string
+          rank: number
+          source_label: string
+          source_model: string
+          title: string
+          updated_at: string
+        }[]
+      }
       wallet_app_mutate: {
         Args: { p_payload: Json; p_request_id: string }
         Returns: Json
