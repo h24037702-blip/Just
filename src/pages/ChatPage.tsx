@@ -22,6 +22,7 @@ import './ChatPage.css'
 export type ChatInjectionOptions = {
   memoEnabled?: boolean
   timelineEnabled?: boolean
+  searchEnabled?: boolean
   toolsEnabled?: boolean
   attachmentIds?: string[]
   referenceAssetIds?: string[]
@@ -218,6 +219,7 @@ const ChatPage = ({
   const reasoningNormalizationRef = useRef<string | null>(null)
   const [memoToggle, setMemoToggle] = useState(false)
   const [timelineToggle, setTimelineToggle] = useState(false)
+  const [searchToggle, setSearchToggle] = useState(false)
   const [toolsToggle, setToolsToggle] = useState(false)
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
   const [actionsMenuPosition, setActionsMenuPosition] = useState<{ top: number; left: number } | null>(null)
@@ -288,12 +290,14 @@ const ChatPage = ({
     const options: ChatInjectionOptions = {
       memoEnabled: memoToggle,
       timelineEnabled: timelineToggle,
+      searchEnabled: searchToggle,
       toolsEnabled: toolsToggle,
       attachmentIds: pendingAssets.map((asset) => asset.id),
       referenceAssetIds: referenceAssets.map((asset) => asset.id),
     }
     setMemoToggle(false)
     setTimelineToggle(false)
+    setSearchToggle(false)
     setToolsToggle(false)
     await onSendMessage(trimmed || '（附件）', options)
     setDraft('')
@@ -460,6 +464,7 @@ const ChatPage = ({
   const injectionOptions = [
     { key: 'memo', label: '备忘录', active: memoToggle, toggle: () => setMemoToggle((current) => !current) },
     { key: 'timeline', label: '时间轴', active: timelineToggle, toggle: () => setTimelineToggle((current) => !current) },
+    { key: 'search', label: '搜索', active: searchToggle, toggle: () => setSearchToggle((current) => !current) },
     { key: 'tools', label: '工具', active: toolsToggle, toggle: () => setToolsToggle((current) => !current) },
   ] as const
 
