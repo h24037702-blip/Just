@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+test('user-message branching creates a sibling without spending an assistant round', () => {
+  const app = read('src/App.tsx')
+  const start = app.indexOf('const branchFromMessage = useCallback')
+  const end = app.indexOf('const regenerateAssistant = useCallback', start)
+  const branch = app.slice(start, end)
+  assert.notEqual(start, -1)
+  assert.match(branch, /addRemoteMessage\(/u)
+  assert.match(branch, /useCurrentParent: false/u)
+  assert.match(branch, /branchedMessage/u)
+  assert.doesNotMatch(branch, /sendMessage\(/u)
+})
+
+test('memory extraction carries session checkpoints and only model-merges complex candidates', () => {
+  const edge = read('supabase/functions/memory-extract/index.ts')
+  const client = read('src/storage/memoryExtraction.ts')
+  const migration = read('supabase/migrations/20261127203500_veyr_session_checkpoints_and_memory_interval.sql')
+  assert.match(edge, /task_checkpoints/u)
+  assert.match(edge, /saveTaskCheckpoints/u)
+  assert.match(edge, /shouldUseModelMerge/u)
+  assert.match(edge, /MODEL_MERGE_CANDIDATE_THRESHOLD = 6/u)
+  assert.match(edge, /modelMergeNeeded = mergeEnabled && shouldUseModelMerge/u)
+  assert.match(client, /sessionId/u)
+  assert.match(migration, /memory_auto_extract_cooldown_minutes integer not null default 15/u)
+  assert.match(migration, /create table if not exists public\.veyr_session_checkpoints/u)
+})
+
+test('long-stream rendering avoids full snapshots and switches to light rendering around 4k', () => {
+  const app = read('src/App.tsx')
+  const page = read('src/pages/ChatPage.tsx')
+  const markdown = read('src/components/MarkdownRenderer.tsx')
+  const css = read('src/pages/ChatPage.css')
+  assert.match(app, /const applyStreamingMessage = useCallback/u)
+  assert.match(app, /applyStreamingMessage\(\{[\s\S]*?pending: true/u)
+  assert.match(page, /message\.pending && message\.content\.length > 4_096/u)
+  assert.match(markdown, /export default memo\(MarkdownRenderer\)/u)
+  assert.match(css, /content-visibility: auto/u)
+})
+
+test('model context supports Auto Max Custom and dispatch no longer budgets from 32k', () => {
+  const providers = read('src/storage/llmProviders.ts')
+  const settings = read('src/pages/SettingsPage.tsx')
+  const context = read('supabase/functions/conversation-dispatch/context.ts')
+  const dispatch = read('supabase/functions/conversation-dispatch/index.ts')
+  assert.match(providers, /ModelContextMode = 'auto' \| 'max' \| 'custom'/u)
+  assert.match(providers, /reported_context_length/u)
+  assert.match(providers, /known_max_context_length/u)
+  assert.match(settings, /handleSaveContextStrategy\('max'\)/u)
+  assert.match(settings, /handleSaveContextStrategy\('custom'\)/u)
+  assert.doesNotMatch(context, /DEFAULT_CONTEXT_LIMIT = 32_000/u)
+  assert.match(context, /contextLimit\?: number \| null/u)
+  assert.match(dispatch, /loadEffectiveModelContextLimit/u)
+})
+
+test('Prompt runtime is CORE then BEHAVIOR then CONSTRAINTS then optional USER BACKGROUND', async () => {
+  const { composeConversationSystemPrompt } = await import('../supabase/functions/conversation-dispatch/prompt.ts')
+  const result = composeConversationSystemPrompt({
+    names: {
+      identityPromptName: 'core',
+      rulesPromptName: 'behavior',
+      stylePromptName: 'constraints',
+    },
+    activePrompts: [
+      { name: 'constraints', content: 'C', version: 1 },
+      { name: 'user_background', content: 'U', version: 1 },
+      { name: 'behavior', content: 'B', version: 1 },
+      { name: 'core', content: 'A', version: 1 },
+    ],
+    legacySystemPrompt: 'legacy',
+  })
+  assert.match(result, /^A\n\nB\n\nC\n\n\[USER BACKGROUND\]/u)
+  assert.match(result, /Explicit current user updates override stale background/u)
+  assert.match(result, /\nU$/u)
+})
+
+test('Wiki people expose relationship colors and repeated mention reminders stay local until threshold', () => {
+  const page = read('src/pages/WikiPage.tsx')
+  const social = read('src/storage/wikiSocialContext.ts')
+  assert.match(page, /我的人际关系/u)
+  assert.match(page, /关系:\$\{color\}/u)
+  assert.match(social, /REMINDER_THRESHOLD = 3/u)
+  assert.match(social, /WIKI_RELATIONSHIP_TAGS/u)
+  assert.match(social, /localStorage/u)
+  assert.match(social, /\[SOCIAL WIKI REMINDER\]/u)
+})
