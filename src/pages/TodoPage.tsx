@@ -267,7 +267,7 @@ const TodoPage = () => {
       categoryId,
       title: '',
       notes: '',
-      createdBy: 'H',
+      createdBy: 'user',
       todoType: 'short_term',
       eventDate: '',
     })
@@ -394,7 +394,7 @@ const TodoPage = () => {
   }
 
   const renderDashboardTodo = (todo: TodoItem) => {
-    const creator = CREATED_BY_META[todo.createdBy] ?? CREATED_BY_META.H
+    const creator = CREATED_BY_META[todo.createdBy] ?? CREATED_BY_META.user
     const completed = todo.status === 'completed'
     const inProgress = todo.status === 'in_progress'
     const meta =
@@ -577,7 +577,7 @@ const TodoPage = () => {
                   ) : (
                     <div className="todo-items">
                       {categoryTodos.map((todo) => {
-                        const creator = CREATED_BY_META[todo.createdBy] ?? CREATED_BY_META.H
+                        const creator = CREATED_BY_META[todo.createdBy] ?? CREATED_BY_META.user
                         const completed = todo.status === 'completed'
                         const inProgress = todo.status === 'in_progress'
                         return (
