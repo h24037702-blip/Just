@@ -164,6 +164,51 @@ const mergeMessages = (localMessages: ChatMessage[], remoteMessages: ChatMessage
   return sortMessages(merged)
 }
 
+const selectCurrentBranchMessages = (
+  session: ChatSession | undefined,
+  messages: ChatMessage[],
+): ChatMessage[] => {
+  const sessionMessages = sortMessages(
+    messages.filter((message) => message.sessionId === session?.id),
+  )
+  if (!session || !session.currentMessageId) {
+    return sessionMessages
+  }
+
+  const byId = new Map(sessionMessages.map((message) => [message.id, message]))
+  let cursor = byId.get(session.currentMessageId)
+  if (!cursor) {
+    return sessionMessages
+  }
+
+  const selected: ChatMessage[] = []
+  const visibleIds = new Set<string>()
+  while (cursor && !visibleIds.has(cursor.id)) {
+    selected.unshift(cursor)
+    visibleIds.add(cursor.id)
+    cursor = cursor.parentMessageId ? byId.get(cursor.parentMessageId) : undefined
+  }
+
+  // Optimistic user/assistant nodes are not the persisted session tip yet.
+  // Keep only pending descendants of the selected branch visible while streaming.
+  let addedPending = true
+  while (addedPending) {
+    addedPending = false
+    for (const message of sessionMessages) {
+      if (!message.pending || visibleIds.has(message.id) || !message.parentMessageId) {
+        continue
+      }
+      if (visibleIds.has(message.parentMessageId)) {
+        selected.push(message)
+        visibleIds.add(message.id)
+        addedPending = true
+      }
+    }
+  }
+
+  return sortMessages(selected)
+}
+
 const createClientId = () =>
   globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`
 
@@ -961,8 +1006,9 @@ const App = () => {
         : null
       const clientId = createClientId()
       const clientCreatedAt = new Date().toISOString()
+      const currentSession = sessionsRef.current.find((session) => session.id === sessionId)
       const currentSessionMessages = (branchOptions?.branchBaseMessages
-        ?? messagesRef.current.filter((message) => message.sessionId === sessionId))
+        ?? selectCurrentBranchMessages(currentSession, messagesRef.current))
         .filter((message) => !message.pending)
       const inferredParentId = currentSessionMessages[currentSessionMessages.length - 1]?.id
         ?? sessionsRef.current.find((session) => session.id === sessionId)?.currentMessageId
@@ -1006,18 +1052,21 @@ const App = () => {
         },
         pending: true,
       }
-      const otherSessionMessages = messagesRef.current.filter((message) => message.sessionId !== sessionId)
-      const baseSessionMessages = branchOptions?.branchBaseMessages
-        ? branchOptions.branchBaseMessages.filter((message) => !message.pending)
-        : messagesRef.current.filter((message) => message.sessionId === sessionId)
-      const nextMessages = sortMessages([
-        ...otherSessionMessages,
-        ...baseSessionMessages,
-        ...(reusedUserMessage ? [] : [optimisticMessage]),
-        optimisticAssistant,
-      ])
+      const nextMessages = mergeMessages(
+        messagesRef.current,
+        [
+          ...(reusedUserMessage ? [] : [optimisticMessage]),
+          optimisticAssistant,
+        ],
+      )
       const nextSessions = sessionsRef.current.map((session) =>
-        session.id === sessionId ? { ...session, updatedAt: clientCreatedAt } : session,
+        session.id === sessionId
+          ? {
+              ...session,
+              updatedAt: clientCreatedAt,
+              ...(reusedUserMessage ? { currentMessageId: reusedUserMessage.id } : {}),
+            }
+          : session,
       )
       // Keep the exact pre-send snapshot so a failed remote append cannot leave
       // a fake user bubble or a forever-streaming assistant placeholder behind.
@@ -1405,9 +1454,13 @@ const App = () => {
           }
           const archiveRecallRequested = requestsChatArchiveRecall(content)
           const socialWikiReminder = await noteWikiPersonMentions(content)
+          const requestBranchMessages = selectCurrentBranchMessages(
+            sessionsRef.current.find((session) => session.id === sessionId),
+            messagesRef.current,
+          )
           const messagesPayload = buildOpenAiMessages(
             sessionId,
-            messagesRef.current,
+            requestBranchMessages,
             requestSystemPromptWithTimeline,
             linkedLetters,
             'daily-chat/openrouter-chat',
@@ -2108,14 +2161,10 @@ const App = () => {
       if (!trimmed || isStreaming) {
         return
       }
-      const path = messagesRef.current
-        .filter((message) => message.sessionId === sessionId && !message.pending)
-        .sort(
-          (a, b) =>
-            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
-            new Date(a.clientCreatedAt ?? a.createdAt).getTime() -
-              new Date(b.clientCreatedAt ?? b.createdAt).getTime(),
-        )
+      const path = selectCurrentBranchMessages(
+        sessionsRef.current.find((session) => session.id === sessionId),
+        messagesRef.current,
+      ).filter((message) => !message.pending)
       const index = path.findIndex((message) => message.id === messageId)
       const target = index >= 0 ? path[index] : null
       if (!target || target.role !== 'user') {
@@ -2165,14 +2214,7 @@ const App = () => {
           branchedMessage = local.message
         }
 
-        const otherSessionMessages = messagesRef.current.filter(
-          (message) => message.sessionId !== sessionId,
-        )
-        const nextMessages = sortMessages([
-          ...otherSessionMessages,
-          ...branchBaseMessages,
-          branchedMessage,
-        ])
+        const nextMessages = mergeMessages(messagesRef.current, [branchedMessage])
         const nextSessions = sessionsRef.current.map((session) =>
           session.id === sessionId
             ? {
@@ -2197,14 +2239,10 @@ const App = () => {
   const regenerateAssistant = useCallback(
     async (sessionId: string, assistantMessageId: string) => {
       if (isStreaming) return
-      const path = messagesRef.current
-        .filter((message) => message.sessionId === sessionId && !message.pending)
-        .sort(
-          (a, b) =>
-            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
-            new Date(a.clientCreatedAt ?? a.createdAt).getTime() -
-              new Date(b.clientCreatedAt ?? b.createdAt).getTime(),
-        )
+      const path = selectCurrentBranchMessages(
+        sessionsRef.current.find((session) => session.id === sessionId),
+        messagesRef.current,
+      ).filter((message) => !message.pending)
       const assistant = path.find((message) => message.id === assistantMessageId)
       if (!assistant || assistant.role !== 'assistant' || !assistant.parentMessageId) return
       const userIndex = path.findIndex((message) => message.id === assistant.parentMessageId)
@@ -2245,14 +2283,14 @@ const App = () => {
         console.warn('上下文检查无法读取关联来信', error)
       }
 
+      const session = sessionsRef.current.find((item) => item.id === sessionId)
       const messagesPayload = buildOpenAiMessages(
         sessionId,
-        messagesRef.current,
+        selectCurrentBranchMessages(session, messagesRef.current),
         systemPrompt,
         linkedLetters,
         'daily-chat/context-inspector',
       )
-      const session = sessionsRef.current.find((item) => item.id === sessionId)
       const persistedMessages = messagesRef.current
         .filter((message) => message.sessionId === sessionId && !message.pending)
         .sort(
@@ -2344,11 +2382,8 @@ const App = () => {
             ? { ...session, currentMessageId: result.tipMessageId, updatedAt: new Date().toISOString() }
             : session,
         )
-        const otherPending = messagesRef.current.filter(
-          (message) => message.sessionId !== sessionId && message.pending,
-        )
         setHasOlderMessagesBySession((current) => ({ ...current, [sessionId]: page.hasMore }))
-        applySnapshot(nextSessions, [...otherPending, ...page.messages])
+        applySnapshot(nextSessions, mergeMessages(messagesRef.current, page.messages))
       } catch (error) {
         console.warn('切换聊天分支失败', error)
         window.alert('切换分支失败，请稍后重试。')
@@ -3376,16 +3411,10 @@ const ChatRoute = ({
       onActiveSessionChange(activeSession.id)
     }
   }, [activeSession, onActiveSessionChange])
-  const activeMessages = useMemo(() => {
-    return messages
-      .filter((message) => message.sessionId === sessionId)
-      .sort(
-        (a, b) =>
-          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
-          new Date(a.clientCreatedAt ?? a.createdAt).getTime() -
-            new Date(b.clientCreatedAt ?? b.createdAt).getTime(),
-      )
-  }, [messages, sessionId])
+  const activeMessages = useMemo(
+    () => selectCurrentBranchMessages(activeSession, messages),
+    [activeSession, messages],
+  )
 
   const handleCreateSession = useCallback(async () => {
     const newSession = await onCreateSession()

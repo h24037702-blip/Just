@@ -42,3 +42,38 @@ test('reasoning toggle returns to the global default instead of pinning an equal
   assert.match(page, /reasoningNormalizationRef/)
   assert.match(page, /reasoningHint = sessionOverrideReasoning === null \? '（默认）' : '（会话覆盖）'/u)
 })
+
+
+test('branch creation preserves sibling messages inside the same session snapshot', () => {
+  const branchStart = app.indexOf('const branchFromMessage = useCallback')
+  const branchEnd = app.indexOf('const regenerateAssistant = useCallback', branchStart)
+  const block = app.slice(branchStart, branchEnd)
+  assert.match(block, /selectCurrentBranchMessages/)
+  assert.match(block, /mergeMessages\(messagesRef\.current, \[branchedMessage\]\)/)
+  assert.doesNotMatch(block, /otherSessionMessages/)
+  assert.doesNotMatch(block, /createRemoteSession|createSession\(/)
+})
+
+test('switching branches merges the selected branch instead of replacing the message library', () => {
+  const start = app.indexOf('const switchChatBranch = useCallback')
+  const end = app.indexOf('const handleStopStreaming', start)
+  const block = app.slice(start, end)
+  assert.match(block, /mergeMessages\(messagesRef\.current, page\.messages\)/)
+  assert.doesNotMatch(block, /\[\.\.\.otherPending, \.\.\.page\.messages\]/)
+})
+
+test('current branch alone is rendered and sent to the model while sibling branches remain stored', () => {
+  assert.match(app, /const selectCurrentBranchMessages =/)
+  assert.match(app, /let cursor = byId\.get\(session\.currentMessageId\)/)
+  assert.match(app, /cursor = cursor\.parentMessageId \? byId\.get\(cursor\.parentMessageId\) : undefined/)
+  assert.match(app, /const requestBranchMessages = selectCurrentBranchMessages/)
+  assert.match(app, /selectCurrentBranchMessages\(activeSession, messages\)/)
+})
+
+test('regeneration stays inside the selected branch and does not create a new session', () => {
+  const start = app.indexOf('const regenerateAssistant = useCallback')
+  const end = app.indexOf('const inspectSessionContext = useCallback', start)
+  const block = app.slice(start, end)
+  assert.match(block, /selectCurrentBranchMessages/)
+  assert.doesNotMatch(block, /createRemoteSession|createSession\(/)
+})
