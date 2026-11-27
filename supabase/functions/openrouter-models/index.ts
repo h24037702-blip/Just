@@ -53,6 +53,15 @@ const inferModelCapabilities = (model: UpstreamModel): Record<string, boolean> =
   if (outputs.has('image')) result.image_output = true
 
   const supportedParameters = new Set(stringList(model.supported_parameters))
+  // If the upstream model catalog explicitly supplies supported_parameters,
+  // treat it as authoritative for request fields that commonly cause 400s.
+  // When metadata is absent we leave the keys undefined so legacy/manual
+  // models can keep their existing behavior and the user can override it.
+  if (Array.isArray(model.supported_parameters)) {
+    result.temperature = supportedParameters.has('temperature')
+    result.top_p = supportedParameters.has('top_p')
+    result.frequency_penalty = supportedParameters.has('frequency_penalty')
+  }
   if (
     supportedParameters.has('reasoning')
     || supportedParameters.has('reasoning_effort')
