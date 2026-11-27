@@ -37,6 +37,28 @@ test('admin client selects only the named Edge key', () => {
   assert.equal(getSupabaseAdminKey(), EDGE_KEY)
 })
 
+test('admin client falls back to default or the sole project secret key', () => {
+  env.set('SUPABASE_SECRET_KEYS', JSON.stringify({ default: EDGE_KEY }))
+  assert.equal(getSupabaseAdminKey(), EDGE_KEY)
+
+  env.set('SUPABASE_SECRET_KEYS', JSON.stringify({ custom_backend: EDGE_KEY }))
+  assert.equal(getSupabaseAdminKey(), EDGE_KEY)
+})
+
+test('admin client fails closed when multiple unnamed project secret keys are ambiguous', () => {
+  env.set(
+    'SUPABASE_SECRET_KEYS',
+    JSON.stringify({
+      backend_a: EDGE_KEY,
+      backend_b: MINI_KEY,
+    }),
+  )
+  assert.throws(
+    () => getSupabaseAdminKey(),
+    /Supabase admin secret key is ambiguous.*backend_a.*backend_b/,
+  )
+})
+
 test('machine auth accepts the Edge key and rejects other project secret keys', async () => {
   configureSecretKeys()
   assert.equal(isApprovedSupabaseSecretKey(EDGE_KEY), true)
