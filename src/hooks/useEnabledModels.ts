@@ -10,6 +10,7 @@ export type EnabledModelOption = {
 export const useEnabledModels = (user: User | null) => {
   const [enabledModelIds, setEnabledModelIds] = useState<string[]>([])
   const [enabledModelOptions, setEnabledModelOptions] = useState<EnabledModelOption[]>([])
+  const [enabledModelRecords, setEnabledModelRecords] = useState<Awaited<ReturnType<typeof fetchEnabledModelsWithProviders>>>([])
   const [defaultModelId, setDefaultModelId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -28,6 +29,7 @@ export const useEnabledModels = (user: User | null) => {
           if (!active) return
           setEnabledModelIds([])
           setEnabledModelOptions([])
+          setEnabledModelRecords([])
           setDefaultModelId(null)
           return
         }
@@ -45,6 +47,7 @@ export const useEnabledModels = (user: User | null) => {
         }
         setEnabledModelIds(ids)
         setEnabledModelOptions(options)
+        setEnabledModelRecords(scoped)
         setDefaultModelId(defaultRow?.modelId ?? null)
       } catch {
         if (!active) {
@@ -65,11 +68,13 @@ export const useEnabledModels = (user: User | null) => {
 
   const safeEnabledIds = useMemo(() => (user ? enabledModelIds : []), [enabledModelIds, user])
   const safeEnabledOptions = useMemo(() => (user ? enabledModelOptions : []), [enabledModelOptions, user])
+  const safeEnabledRecords = useMemo(() => (user ? enabledModelRecords : []), [enabledModelRecords, user])
   const safeDefaultModelId = user ? defaultModelId : null
 
   return {
     enabledModelIds: safeEnabledIds,
     enabledModelOptions: safeEnabledOptions,
+    enabledModelRecords: safeEnabledRecords,
     defaultModelId: safeDefaultModelId,
   }
 }
