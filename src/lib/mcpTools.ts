@@ -1,3 +1,5 @@
+import { recordMcpDiscovery } from './runtimeToolDiagnostics'
+
 // Veyr MCP 客户端：聚合主兼容工具箱、机器资料库与可选 Web Search 工具箱。
 // 工具 schema 一律来自服务端 tools/list，前端不硬编码参数结构。
 
@@ -188,6 +190,13 @@ const listServerTools = async (
  */
 export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise<McpToolDefinition[]> => {
   if (cachedTools && Date.now() < cachedToolsExpiresAt) {
+    recordMcpDiscovery({
+      cacheHit: true,
+      partial: false,
+      cacheExpiresAt: cachedToolsExpiresAt,
+      toolNames: cachedTools.map((tool) => tool.function.name),
+      servers: [],
+    })
     return cachedTools
   }
 
@@ -198,12 +207,32 @@ export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise
   const tools: McpToolDefinition[] = []
   const nextRoutes = new Map<string, McpServerKey>()
   const failures: string[] = []
+  const serverDiagnostics = settled.map((result, index) => {
+    const server = MCP_SERVERS[index]
+    if (result.status === 'rejected') {
+      const error = result.reason instanceof Error ? result.reason.message : String(result.reason)
+      failures.push(error)
+      return {
+        key: server.key,
+        functionName: server.functionName,
+        status: 'error' as const,
+        toolNames: [] as string[],
+        error,
+      }
+    }
+
+    const { tools: serverTools } = result.value
+    return {
+      key: server.key,
+      functionName: server.functionName,
+      status: serverTools.length > 0 ? 'ok' as const : 'empty' as const,
+      toolNames: serverTools.map((tool) => tool.function.name),
+      error: null,
+    }
+  })
 
   for (const result of settled) {
-    if (result.status === 'rejected') {
-      failures.push(result.reason instanceof Error ? result.reason.message : String(result.reason))
-      continue
-    }
+    if (result.status === 'rejected') continue
     const { server, tools: serverTools } = result.value
     for (const tool of serverTools) {
       const name = tool.function.name
@@ -216,6 +245,15 @@ export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise
     }
   }
 
+  const nextExpiry = Date.now() + (failures.length > 0 ? PARTIAL_TOOLS_CACHE_TTL_MS : TOOLS_CACHE_TTL_MS)
+  recordMcpDiscovery({
+    cacheHit: false,
+    partial: failures.length > 0,
+    cacheExpiresAt: nextExpiry,
+    toolNames: tools.map((tool) => tool.function.name),
+    servers: serverDiagnostics,
+  })
+
   if (tools.length === 0 && failures.length > 0) {
     throw new Error(`MCP 工具列表全部不可用: ${failures.join(' | ')}`)
   }
@@ -226,7 +264,7 @@ export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise
   toolServerByName.clear()
   for (const [name, key] of nextRoutes) toolServerByName.set(name, key)
   cachedTools = tools
-  cachedToolsExpiresAt = Date.now() + (failures.length > 0 ? PARTIAL_TOOLS_CACHE_TTL_MS : TOOLS_CACHE_TTL_MS)
+  cachedToolsExpiresAt = nextExpiry
   return tools
 }
 
