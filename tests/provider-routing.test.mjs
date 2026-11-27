@@ -65,6 +65,7 @@ test('reasoning intent is adapted by provider protocol instead of injected into 
   assert.match(main, /payload\.thinking = \{/)
   assert.match(main, /payload\.reasoning_effort = effort/)
   assert.match(main, /capabilities\.has\('reasoning_effort'\)/)
+  assert.match(main, /capabilities\.has\('reasoning'\)/)
   assert.doesNotMatch(main, /show your reasoning|chain of thought|write your reasoning/iu)
 })
 
