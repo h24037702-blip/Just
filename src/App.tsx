@@ -7,6 +7,7 @@ import SessionsDrawer from './components/SessionsDrawer'
 import type { ChatMessage, ChatSession, ChatToolCallStatus, ExtractMessageInput, LetterEntry, UserSettings } from './types'
 import {
   createSession,
+  addMessage,
   deleteMessage,
   editMessageContent,
   deleteSession,
@@ -197,7 +198,6 @@ const requestsChatArchiveRecall = (text: string) =>
   /(查(?:一下)?以前|查旧(?:聊天|线程|对话)|看(?:一下)?其他线程|翻(?:一下)?其他线程|我们(?:以前|之前).*怎么说|以前.*说过什么|之前.*说过什么|别猜.*(?:翻|查).*原话|找回.*(?:旧|以前|之前).*对话)/u.test(text)
 
 const AUTO_EXTRACT_USER_TURN_INTERVAL = 12
-const AUTO_EXTRACT_COOLDOWN_MS = 10 * 60 * 1000
 const MEMORY_EXTRACT_RECENT_MESSAGES = 24
 const AUTO_EXTRACT_PENDING_LIMIT = 50
 const TIMELINE_MANUAL_DEBUG = import.meta.env.DEV
@@ -2058,14 +2058,77 @@ const App = () => {
       if (!target || target.role !== 'user') {
         return
       }
+
       const branchBaseMessages = path.slice(0, index)
-      await sendMessage(sessionId, trimmed, undefined, {
-        parentMessageId: target.parentMessageId ?? null,
-        useCurrentParent: false,
-        branchBaseMessages,
-      })
+      const parentMessageId = target.parentMessageId ?? null
+      const clientId = createClientId()
+      const clientCreatedAt = new Date().toISOString()
+
+      try {
+        let branchedMessage: ChatMessage
+        let updatedAt = clientCreatedAt
+
+        if (user && supabase) {
+          const saved = await addRemoteMessage(
+            sessionId,
+            user.id,
+            'user',
+            trimmed,
+            clientId,
+            clientCreatedAt,
+            undefined,
+            {
+              parentMessageId,
+              useCurrentParent: false,
+            },
+          )
+          branchedMessage = saved.message
+          updatedAt = saved.updatedAt
+        } else {
+          const local = addMessage(
+            sessionId,
+            'user',
+            trimmed,
+            undefined,
+            {
+              clientId,
+              clientCreatedAt,
+              createdAt: clientCreatedAt,
+              pending: false,
+              parentMessageId,
+            },
+          )
+          if (!local) return
+          branchedMessage = local.message
+        }
+
+        const otherSessionMessages = messagesRef.current.filter(
+          (message) => message.sessionId !== sessionId,
+        )
+        const nextMessages = sortMessages([
+          ...otherSessionMessages,
+          ...branchBaseMessages,
+          branchedMessage,
+        ])
+        const nextSessions = sessionsRef.current.map((session) =>
+          session.id === sessionId
+            ? {
+                ...session,
+                updatedAt,
+                currentMessageId: branchedMessage.id,
+                rootMessageId:
+                  session.rootMessageId ??
+                  (branchedMessage.parentMessageId ? null : branchedMessage.id),
+              }
+            : session,
+        )
+        applySnapshot(nextSessions, nextMessages)
+      } catch (error) {
+        console.warn('创建用户消息分支失败', error)
+        window.alert(error instanceof Error ? error.message : '创建分支失败')
+      }
     },
-    [isStreaming, sendMessage],
+    [applySnapshot, isStreaming, user],
   )
 
   const regenerateAssistant = useCallback(
@@ -2492,7 +2555,8 @@ const App = () => {
       if (userCount <= currentState.lastUserCount) {
         return
       }
-      if (now - currentState.lastExtractedAt < AUTO_EXTRACT_COOLDOWN_MS) {
+      const cooldownMs = Math.max(1, activeSettings.memoryAutoExtractCooldownMinutes) * 60 * 1000
+      if (now - currentState.lastExtractedAt < cooldownMs) {
         return
       }
       autoExtractStateRef.current[sessionId] = {
@@ -2517,13 +2581,24 @@ const App = () => {
             lastUserCount: userCount,
             lastExtractedAt: Date.now(),
           }
-          await invokeMemoryExtraction(recentMessages, activeSettings.memoryMergeEnabled)
+          await invokeMemoryExtraction(
+            recentMessages,
+            activeSettings.memoryMergeEnabled,
+            sessionId,
+          )
         } catch (error) {
           console.warn('自动抽取记忆建议失败', error)
         }
       })()
     })
-  }, [activeSettings.memoryAutoExtractEnabled, activeSettings.memoryMergeEnabled, isStreaming, messages, user])
+  }, [
+    activeSettings.memoryAutoExtractCooldownMinutes,
+    activeSettings.memoryAutoExtractEnabled,
+    activeSettings.memoryMergeEnabled,
+    isStreaming,
+    messages,
+    user,
+  ])
 
 
   if (displayMode === 'game') {
