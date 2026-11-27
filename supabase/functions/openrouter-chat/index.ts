@@ -1833,6 +1833,58 @@ const fetchMemoriesByStatus = async (
     .filter((content) => content.length > 0)
 }
 
+const MEMORY_CONFIRMED_INJECT_LIMIT = 10
+const MEMORY_PENDING_INJECT_LIMIT = 4
+const MEMORY_FALLBACK_CONFIRMED_LIMIT = 5
+const MEMORY_FALLBACK_PENDING_LIMIT = 2
+
+const memoryTerms = (text: string): Set<string> => {
+  const normalized = text.toLowerCase().replace(/\s+/g, ' ').trim()
+  const terms = new Set<string>()
+  for (const token of normalized.match(/[a-z0-9_]{2,}|[\u4e00-\u9fff]{2,}/g) ?? []) {
+    if (/^[\u4e00-\u9fff]+$/u.test(token)) {
+      for (let index = 0; index < token.length - 1; index += 1) {
+        terms.add(token.slice(index, index + 2))
+      }
+    } else {
+      terms.add(token)
+    }
+  }
+  return terms
+}
+
+const selectRelevantMemories = (
+  memories: string[],
+  queryText: string,
+  limit: number,
+  fallbackLimit: number,
+): string[] => {
+  if (memories.length <= limit) return memories
+  const queryTerms = memoryTerms(queryText)
+  if (queryTerms.size === 0) return memories.slice(0, fallbackLimit)
+
+  const scored = memories.map((content, index) => {
+    const terms = memoryTerms(content)
+    let overlap = 0
+    for (const term of terms) {
+      if (queryTerms.has(term)) overlap += 1
+    }
+    const exactBonus = content && queryText.includes(content.slice(0, Math.min(12, content.length))) ? 2 : 0
+    return { content, index, score: overlap + exactBonus }
+  })
+  const relevant = scored
+    .filter((item) => item.score > 0)
+    .sort((left, right) => right.score - left.score || left.index - right.index)
+    .slice(0, limit)
+    .map((item) => item.content)
+  return relevant.length > 0 ? relevant : memories.slice(0, fallbackLimit)
+}
+
+const latestUserText = (messages: OpenAiMessage[]) => {
+  const userMessage = [...messages].reverse().find((message) => message.role === 'user')
+  return userMessage ? chatMessageContentText(userMessage.content) : ''
+}
+
 const maybeInjectMemory = async (
   payload: OpenRouterPayload,
   messages: OpenAiMessage[],
@@ -1858,7 +1910,20 @@ const maybeInjectMemory = async (
     if (confirmedMemories.length === 0 && pendingMemories.length === 0) {
       return messages
     }
-    return injectMemoryBlock(messages, buildMemoryMessage(confirmedMemories, pendingMemories))
+    const queryText = latestUserText(messages)
+    const selectedConfirmed = selectRelevantMemories(
+      confirmedMemories,
+      queryText,
+      MEMORY_CONFIRMED_INJECT_LIMIT,
+      MEMORY_FALLBACK_CONFIRMED_LIMIT,
+    )
+    const selectedPending = selectRelevantMemories(
+      pendingMemories,
+      queryText,
+      MEMORY_PENDING_INJECT_LIMIT,
+      MEMORY_FALLBACK_PENDING_LIMIT,
+    )
+    return injectMemoryBlock(messages, buildMemoryMessage(selectedConfirmed, selectedPending))
   } catch {
     // 如果记忆加载失败，则不注入，避免阻塞主流程。
     return messages
