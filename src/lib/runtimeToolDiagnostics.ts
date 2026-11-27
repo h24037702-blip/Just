@@ -19,7 +19,6 @@ export type ChatToolDiagnostic = {
   at: string
   model: string
   toolsToggle: boolean
-  webSearchToggle: boolean
   archiveRecallRequested: boolean
   fused: boolean
   discoveryError: string | null
@@ -150,7 +149,6 @@ export const recordChatToolRequest = (value: {
         at: now(),
         model: value.model,
         toolsToggle: false,
-        webSearchToggle: false,
         archiveRecallRequested: false,
         fused: false,
         discoveryError: null,
