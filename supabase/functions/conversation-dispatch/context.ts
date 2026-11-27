@@ -15,7 +15,7 @@ export type ContextMessageRow = {
 }
 
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000
-const DEFAULT_CONTEXT_LIMIT = 32_000
+const DEFAULT_CONTEXT_LIMIT = 128_000
 const DEFAULT_TRIGGER_RATIO = 0.65
 const MAX_TRIGGER_RATIO = 0.9
 const MIN_TRIGGER_RATIO = 0.2
@@ -93,15 +93,21 @@ export const resolveHistoryTokenBudget = ({
   systemPrompt,
   maxOutputTokens,
   triggerRatio,
+  contextLimit,
 }: {
   systemPrompt: string
   maxOutputTokens: number
   triggerRatio: number | null
+  contextLimit?: number | null
 }): number => {
   const normalizedRatio = typeof triggerRatio === 'number' && Number.isFinite(triggerRatio)
     ? Math.min(Math.max(triggerRatio, MIN_TRIGGER_RATIO), MAX_TRIGGER_RATIO)
     : DEFAULT_TRIGGER_RATIO
-  const targetTokens = Math.floor(DEFAULT_CONTEXT_LIMIT * normalizedRatio)
+  const effectiveContextLimit =
+    typeof contextLimit === 'number' && Number.isFinite(contextLimit) && contextLimit > 0
+      ? Math.floor(contextLimit)
+      : DEFAULT_CONTEXT_LIMIT
+  const targetTokens = Math.floor(effectiveContextLimit * normalizedRatio)
   const reservedTokens = estimateTextTokens(systemPrompt) +
     Math.max(0, Math.floor(maxOutputTokens)) +
     CONTEXT_SAFETY_TOKENS
