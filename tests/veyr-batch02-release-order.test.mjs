@@ -82,3 +82,18 @@ test('old Batch02 release entrypoint delegates to the complete remote release', 
   assert.match(legacy, /veyr-remote-release\.sh/u)
   assert.doesNotMatch(legacy, /20261126073000/u)
 })
+
+
+test('remote release profiles are multi-account safe and require a matching preflight receipt', () => {
+  const release = read('scripts/veyr-remote-release.sh')
+  const ignore = read('.gitignore')
+  assert.match(ignore, /\.veyr-release\//u)
+  assert.match(release, /profile_path/u)
+  assert.match(release, /SUPABASE_PROJECT_REF\|SUPABASE_ACCESS_TOKEN/u)
+  assert.match(release, /last-preflight\.receipt/u)
+  assert.match(release, /receipt_project/u)
+  assert.match(release, /receipt_head/u)
+  assert.match(release, /receipt_profile/u)
+  assert.match(release, /Remote dry-run changed since preflight/u)
+  assert.match(release, /supabase link --project-ref "\$SUPABASE_PROJECT_REF"/u)
+})
