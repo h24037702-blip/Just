@@ -69,7 +69,7 @@ test('remote release is fail-closed, supports preflight, and one apply aligns DB
   assert.match(release, /db push --linked --dry-run/u)
   assert.match(release, /unknown = mentioned - approved/u)
   assert.match(release, /mode.*preflight/u)
-  assert.match(release, /db push --linked --yes/u)
+  assert.match(release, /db push --linked --include-all --yes/u)
   assert.match(release, /npm run db:types:generate/u)
   assert.match(release, /bash scripts\/deploy-edge-functions\.sh/u)
   const deploy = read('scripts/deploy-edge-functions.sh')
