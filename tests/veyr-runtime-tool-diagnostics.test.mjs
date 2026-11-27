@@ -42,3 +42,32 @@ test('Improvement Room exposes runtime diagnostics and fuse reset controls', () 
   assert.match(page, /clearModelToolFuses/u)
   assert.match(page, /最近一次聊天工具链/u)
 })
+
+
+test('Search and action tools remain separate in daily chat', () => {
+  const chat = read('src/pages/ChatPage.tsx')
+  const app = read('src/App.tsx')
+  const mcp = read('src/lib/mcpTools.ts')
+
+  assert.match(chat, /searchEnabled\?: boolean/u)
+  assert.match(chat, /label: '搜索'/u)
+  assert.match(chat, /label: '工具'/u)
+
+  assert.match(app, /const SEARCH_TOOL_NAMES = new Set/u)
+  assert.match(app, /'web_search'/u)
+  assert.match(app, /'search_wiki'/u)
+  assert.match(app, /'library_search'/u)
+  assert.match(app, /'search_chat_archive'/u)
+  assert.match(app, /if \(!SEARCH_TOOL_NAMES\.has\(tool\.function\.name\)\)/u)
+  assert.match(app, /if \(SEARCH_TOOL_NAMES\.has\(tool\.function\.name\)\)/u)
+  assert.match(app, /injectionOptions\?\.searchEnabled/u)
+  assert.match(app, /【本轮搜索】/u)
+
+  assert.match(mcp, /key: 'knowledge', functionName: 'hamster-knowledge-mcp'/u)
+})
+
+test('Web search is a Search source, not its own chat toggle', () => {
+  const chat = read('src/pages/ChatPage.tsx')
+  assert.doesNotMatch(chat, /webSearchEnabled/u)
+  assert.doesNotMatch(chat, /label: '网络搜索'/u)
+})
