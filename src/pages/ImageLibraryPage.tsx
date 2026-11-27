@@ -15,8 +15,11 @@ const ImageLibraryPage = () => {
 
   useEffect(() => {
     let active = true
-    setStatus('loading')
-    setErrorDetail(null)
+    const loadingTimer = window.setTimeout(() => {
+      if (!active) return
+      setStatus('loading')
+      setErrorDetail(null)
+    }, 0)
     void listChatImageAssets({ source, limit: 180 })
       .then((rows) => {
         if (!active) return
@@ -31,7 +34,10 @@ const ImageLibraryPage = () => {
           setStatus('error')
         }
       })
-    return () => { active = false }
+    return () => {
+      active = false
+      window.clearTimeout(loadingTimer)
+    }
   }, [source])
 
   const assetIds = useMemo(() => assets.map((asset) => asset.id), [assets])
