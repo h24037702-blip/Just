@@ -716,6 +716,30 @@ const estimateMessageTokens = (content: string) => {
 const estimateTotalTokens = (messages: OpenAiMessage[]) =>
   messages.reduce((sum, message) => sum + estimateMessageTokens(chatMessageContentText(message.content)), 0)
 
+const CONTEXT_SAFETY_TOKENS = 1_024
+
+const estimateToolSchemaTokens = (tools: unknown[] | undefined) => {
+  if (!Array.isArray(tools) || tools.length === 0) return 0
+  try {
+    return estimateMessageTokens(JSON.stringify(tools))
+  } catch {
+    // A malformed/non-serializable tool definition will fail provider serialization later;
+    // do not let the budget estimator become a second failure mode.
+    return 0
+  }
+}
+
+const resolveHardInputLimit = (contextLimit: number, payload: OpenRouterPayload) => {
+  const outputReserve =
+    typeof payload.max_tokens === 'number' && Number.isFinite(payload.max_tokens)
+      ? Math.max(0, Math.floor(payload.max_tokens))
+      : 0
+  return Math.max(
+    0,
+    Math.floor(contextLimit) - outputReserve - estimateToolSchemaTokens(payload.tools) - CONTEXT_SAFETY_TOKENS,
+  )
+}
+
 const estimateModelContextLimit = (model: string) => {
   const normalized = model.toLowerCase().trim()
   const exactMatch = MODEL_MAX_CONTEXT_TOKENS[normalized]
@@ -1475,11 +1499,16 @@ const maybeCompressRuntimeContext = async (
     )
     const requestedModelId = normalizeModelId(payload.modelId) ?? normalizeModelId(payload.model) ?? 'openrouter/auto'
     const configuredContextLength = provider.contextLengthByModel[requestedModelId]
+    const modelContextLimit = configuredContextLength ?? estimateModelContextLimit(requestedModelId)
     const baseContextLimit =
       compressionModule === 'rp'
-        ? rpContextTokenLimit
-        : (configuredContextLength ?? estimateModelContextLimit(requestedModelId))
-    const triggerLimit = Math.floor(baseContextLimit * compressionTriggerRatio)
+        ? Math.min(rpContextTokenLimit, modelContextLimit)
+        : modelContextLimit
+    const hardInputLimit = resolveHardInputLimit(baseContextLimit, payload)
+    const triggerLimit = Math.min(
+      Math.floor(baseContextLimit * compressionTriggerRatio),
+      hardInputLimit,
+    )
     if (contextEstimate < triggerLimit) {
       return {
         messages: [...systemMessages, ...fullAsMessages],
@@ -1522,7 +1551,7 @@ const maybeCompressRuntimeContext = async (
         fullHistory,
         compressedUpToIndex,
         keepRecentMessages,
-        rpContextTokenLimit,
+        hardInputLimit,
         conversationId,
       )
 
@@ -1601,7 +1630,7 @@ const maybeCompressRuntimeContext = async (
       fullHistory,
       compressedUpToIndex,
       keepRecentMessages,
-      rpContextTokenLimit,
+      hardInputLimit,
       conversationId,
     )
 
@@ -1712,10 +1741,15 @@ const inspectRuntimeContext = async (
   )
   const requestedModelId = normalizeModelId(payload.modelId) ?? normalizeModelId(payload.model) ?? 'openrouter/auto'
   const configuredContextLength = provider.contextLengthByModel[requestedModelId]
+  const modelContextLimit = configuredContextLength ?? estimateModelContextLimit(requestedModelId)
   const contextLimit = compressionModule === 'rp'
-    ? rpContextTokenLimit
-    : (configuredContextLength ?? estimateModelContextLimit(requestedModelId))
-  const triggerLimit = Math.floor(contextLimit * compressionTriggerRatio)
+    ? Math.min(rpContextTokenLimit, modelContextLimit)
+    : modelContextLimit
+  const hardInputLimit = resolveHardInputLimit(contextLimit, payload)
+  const triggerLimit = Math.min(
+    Math.floor(contextLimit * compressionTriggerRatio),
+    hardInputLimit,
+  )
 
   const buildResult = (
     previewMessages: OpenAiMessage[],
@@ -1779,7 +1813,7 @@ const inspectRuntimeContext = async (
       fullHistory,
       cacheBoundaryIndex,
       keepRecentMessages,
-      rpContextTokenLimit,
+      hardInputLimit,
       conversationId,
     )
     return buildResult(summarizedMessages, {
