@@ -1,12 +1,62 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${SUPABASE_PROJECT_REF:?SUPABASE_PROJECT_REF is required}"
-: "${SUPABASE_ACCESS_TOKEN:?SUPABASE_ACCESS_TOKEN is required}"
-
 mode="${1:-preflight}"
+profile_path="${2:-${VEYR_RELEASE_PROFILE:-}}"
+
 if [[ "$mode" != "preflight" && "$mode" != "apply" ]]; then
-  echo "Usage: $0 [preflight|apply]" >&2
+  echo "Usage: $0 [preflight|apply] [profile.local]" >&2
+  exit 2
+fi
+
+load_profile_file() {
+  local file="$1"
+  if [[ ! -f "$file" ]]; then
+    echo "❌ Release profile not found: $file" >&2
+    exit 2
+  fi
+
+  while IFS='=' read -r raw_key raw_value || [[ -n "${raw_key:-}" ]]; do
+    local key value
+    key="$(printf '%s' "${raw_key:-}" | tr -d '[:space:]')"
+    value="${raw_value:-}"
+    value="${value%$'\r'}"
+    [[ -z "$key" || "$key" == \#* ]] && continue
+
+    case "$key" in
+      SUPABASE_PROJECT_REF|SUPABASE_ACCESS_TOKEN)
+        if [[ "$value" == \"*\" && "$value" == *\" ]]; then
+          value="${value:1:${#value}-2}"
+        elif [[ "$value" == \'*\' && "$value" == *\' ]]; then
+          value="${value:1:${#value}-2}"
+        fi
+        export "$key=$value"
+        ;;
+    esac
+  done < "$file"
+}
+
+if [[ -n "$profile_path" ]]; then
+  load_profile_file "$profile_path"
+fi
+
+if [[ -z "${SUPABASE_PROJECT_REF:-}" || -z "${SUPABASE_ACCESS_TOKEN:-}" ]]; then
+  cat >&2 <<'TXT'
+❌ Supabase release credentials are missing.
+
+For local/Codespaces multi-account use, create a gitignored profile file such as:
+  .veyr-release/main.local
+
+with exactly:
+  SUPABASE_PROJECT_REF=your-project-ref
+  SUPABASE_ACCESS_TOKEN=your-sbp-token
+
+Then run:
+  bash scripts/veyr-remote-release.sh preflight .veyr-release/main.local
+  bash scripts/veyr-remote-release.sh apply .veyr-release/main.local
+
+CI may still provide SUPABASE_PROJECT_REF / SUPABASE_ACCESS_TOKEN as environment variables.
+TXT
   exit 2
 fi
 
@@ -52,11 +102,20 @@ approved_migrations=(
   20261127141000_veyr_generation_parameter_controls.sql
 )
 
+release_dir=".veyr-release"
+receipt_path="$release_dir/last-preflight.receipt"
 migration_list_log="veyr-remote-migration-list.txt"
 dry_run_log="veyr-remote-db-dry-run.txt"
 functions_log="veyr-remote-functions-list.txt"
+head_sha="$(git rev-parse HEAD)"
 
-printf 'Veyr remote release %s for project %s\n' "$mode" "$SUPABASE_PROJECT_REF"
+mkdir -p "$release_dir"
+chmod 700 "$release_dir"
+
+printf 'Veyr remote release %s\n' "$mode"
+printf '  project: %s\n' "$SUPABASE_PROJECT_REF"
+printf '  profile: %s\n' "${profile_path:-environment}"
+printf '  HEAD:    %s\n' "$head_sha"
 
 # Verify every approved migration is actually present locally before touching remote state.
 for migration in "${approved_migrations[@]}"; do
@@ -66,6 +125,22 @@ for migration in "${approved_migrations[@]}"; do
   fi
 done
 
+if [[ "$mode" == "apply" ]]; then
+  if [[ ! -f "$receipt_path" ]]; then
+    echo "❌ No successful preflight receipt found. Run preflight first with the same profile." >&2
+    exit 6
+  fi
+  receipt_project="$(awk -F= '$1=="project_ref"{print substr($0,index($0,"=")+1)}' "$receipt_path")"
+  receipt_head="$(awk -F= '$1=="head_sha"{print substr($0,index($0,"=")+1)}' "$receipt_path")"
+  receipt_profile="$(awk -F= '$1=="profile_path"{print substr($0,index($0,"=")+1)}' "$receipt_path")"
+  if [[ "$receipt_project" != "$SUPABASE_PROJECT_REF" || "$receipt_head" != "$head_sha" || "$receipt_profile" != "${profile_path:-environment}" ]]; then
+    echo "❌ Preflight receipt does not match this project/profile/HEAD. Run preflight again." >&2
+    exit 7
+  fi
+fi
+
+# Always re-link explicitly. This prevents a stale CLI link from another Supabase account/project
+# from silently selecting the wrong project in a multi-account Codespace.
 supabase link --project-ref "$SUPABASE_PROJECT_REF"
 supabase migration list --linked | tee "$migration_list_log"
 supabase db push --linked --dry-run | tee "$dry_run_log"
@@ -79,8 +154,6 @@ log_path = Path(sys.argv[1])
 approved = set(sys.argv[2:])
 text = log_path.read_text(errors='replace')
 
-# Supabase CLI dry-run lists pending migrations by filename. Parsing filenames
-# avoids confusing already-applied remote history timestamps with pending work.
 mentioned = set(re.findall(r'(?<![A-Za-z0-9_])(20\d{12}_[A-Za-z0-9_.-]+\.sql)(?![A-Za-z0-9_])', text))
 unknown = mentioned - approved
 if unknown:
@@ -89,8 +162,6 @@ if unknown:
         print('  ', item)
     raise SystemExit(4)
 
-# If the CLI explicitly says there are migrations to push but its output format
-# changed enough that no filename could be parsed, fail closed instead of guessing.
 needs_push = bool(re.search(r'Would push|migrations? to push|pending migrations?', text, re.I))
 up_to_date = bool(re.search(r'up to date|No migrations to push', text, re.I))
 if needs_push and not mentioned and not up_to_date:
@@ -104,43 +175,55 @@ if mentioned:
         print('  ', item)
 PY
 
+dry_run_sha="$(sha256sum "$dry_run_log" | awk '{print $1}')"
+
 if [[ "$mode" == "preflight" ]]; then
+  cat > "$receipt_path" <<TXT
+project_ref=$SUPABASE_PROJECT_REF
+profile_path=${profile_path:-environment}
+head_sha=$head_sha
+dry_run_sha=$dry_run_sha
+TXT
+  chmod 600 "$receipt_path"
+
   cat <<TXT
 
 ✅ Preflight finished. Remote database was not modified.
-Logs kept locally:
-  - $migration_list_log
-  - $dry_run_log
+Verified target:
+  project: $SUPABASE_PROJECT_REF
+  profile: ${profile_path:-environment}
+  HEAD:    $head_sha
 
-Run this same script with "apply" only after this preflight is clean.
+A local receipt was written to:
+  $receipt_path
+
+Run apply with the SAME profile only after checking the target above.
 TXT
   exit 0
 fi
 
-# Hosted mutation is intentionally explicit. All current Veyr migrations are
-# applied in one database push so the user does not have to revisit Supabase in batches.
+receipt_dry_sha="$(awk -F= '$1=="dry_run_sha"{print substr($0,index($0,"=")+1)}' "$receipt_path")"
+if [[ "$receipt_dry_sha" != "$dry_run_sha" ]]; then
+  echo "❌ Remote dry-run changed since preflight. Nothing was applied. Run preflight again." >&2
+  exit 8
+fi
+
 supabase db push --linked --yes
 
-# Regenerate committed types from the real deployed schema in the same Supabase session.
 npm run db:types:generate
 
-# Shared auth/cors/owner/provider helpers changed during Veyr work and are imported
-# across most functions, so deploy all local functions in one CLI operation rather
-# than risking a stale bundle behind a seemingly unchanged function directory.
 bash scripts/deploy-edge-functions.sh
 supabase functions list --project-ref "$SUPABASE_PROJECT_REF" | tee "$functions_log"
 
-# Re-read migration history after apply so the release leaves an auditable local log.
 supabase migration list --linked | tee "$migration_list_log"
+rm -f "$receipt_path"
 
 cat <<TXT
 
 ✅ VEYR_SUPABASE_REMOTE_RELEASE_COMPLETE
 Database migrations, generated database types, and all local Edge Functions are now aligned.
-Local audit logs:
-  - $migration_list_log
-  - $dry_run_log
-  - $functions_log
+Target project: $SUPABASE_PROJECT_REF
+Profile used: ${profile_path:-environment}
 
 src/supabase/database.types.ts may have changed and should be committed after the release.
 TXT
