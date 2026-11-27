@@ -2171,7 +2171,6 @@ const App = () => {
         return
       }
 
-      const branchBaseMessages = path.slice(0, index)
       const parentMessageId = target.parentMessageId ?? null
       const clientId = createClientId()
       const clientCreatedAt = new Date().toISOString()
