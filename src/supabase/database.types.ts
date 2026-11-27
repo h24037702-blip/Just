@@ -4565,6 +4565,7 @@ export type Database = {
           enabled_models?: string[]
           letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
+          frequency_penalty?: number | null
           max_tokens?: number
           memory_auto_extract_enabled?: boolean
           memory_extract_model?: string | null
@@ -4595,6 +4596,7 @@ export type Database = {
           enabled_models?: string[]
           letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
+          frequency_penalty?: number | null
           max_tokens?: number
           memory_auto_extract_enabled?: boolean
           memory_extract_model?: string | null
