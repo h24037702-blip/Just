@@ -28,6 +28,7 @@ type UserSettingsRow = {
   memory_auto_extract_enabled: boolean | null
   temperature: number | null
   top_p: number | null
+  frequency_penalty: number | null
   max_tokens: number | null
   system_prompt: string | null
   snack_system_prompt: string | null
@@ -103,6 +104,7 @@ export const createDefaultSettings = (userId: string): UserSettings => ({
   memoryAutoExtractEnabled: false,
   temperature: 0.7,
   topP: 0.9,
+  frequencyPenalty: 0,
   maxTokens: 1024,
   systemPrompt: '',
   snackSystemOverlay: DEFAULT_SNACK_SYSTEM_OVERLAY,
@@ -136,6 +138,7 @@ const mapSettingsRow = (row: UserSettingsRow): UserSettings => {
   memoryAutoExtractEnabled: row.memory_auto_extract_enabled ?? false,
   temperature: row.temperature ?? 0.7,
   topP: row.top_p ?? 0.9,
+  frequencyPenalty: row.frequency_penalty ?? 0,
   maxTokens: row.max_tokens ?? 1024,
   systemPrompt: row.system_prompt ?? '',
   snackSystemOverlay: resolveSnackSystemOverlay(row.snack_system_prompt),
@@ -162,7 +165,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
   const { data, error } = await supabase
     .from('user_settings')
     .select(
-      'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+      'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
     )
     .eq('user_id', userId)
     .maybeSingle()
@@ -187,6 +190,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
         memory_auto_extract_enabled: defaults.memoryAutoExtractEnabled,
         temperature: defaults.temperature,
         top_p: defaults.topP,
+        frequency_penalty: defaults.frequencyPenalty,
         max_tokens: defaults.maxTokens,
         system_prompt: defaults.systemPrompt,
         snack_system_prompt: defaults.snackSystemOverlay,
@@ -204,7 +208,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
         updated_at: now,
       })
       .select(
-        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
       )
       .single()
     if (insertError || !inserted) {
@@ -234,6 +238,7 @@ export const updateUserSettings = async (settings: UserSettings): Promise<void> 
       memory_auto_extract_enabled: settings.memoryAutoExtractEnabled,
       temperature: settings.temperature,
       top_p: settings.topP,
+      frequency_penalty: settings.frequencyPenalty,
       max_tokens: settings.maxTokens,
       system_prompt: settings.systemPrompt,
       snack_system_prompt: settings.snackSystemOverlay,
