@@ -49,35 +49,58 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
   }, [userId])
 
 
-  const handleSave = async () => {
-    if (!userId) return
+  const persistSettings = async (next: {
+    enabled: boolean
+    provider: WebSearchProvider
+    maxResults: number
+    apiKey: string
+  }) => {
+    if (!userId) return null
     setStatus('saving')
     setError(null)
     try {
-      const saved = await saveWebSearchSettings(userId, { enabled, provider, maxResults, apiKey })
+      const saved = await saveWebSearchSettings(userId, next)
       setEnabled(saved.enabled)
       setProvider(saved.provider)
       setMaxResults(saved.maxResults)
       setApiKey(saved.apiKey)
       invalidateMcpToolsCache()
       setStatus('saved')
+      return saved
     } catch (cause) {
       setStatus('error')
       setError(await describeError(cause, '保存 Web Search 设置失败'))
+      return null
     }
+  }
+
+  const handleEnabledChange = async (nextEnabled: boolean) => {
+    const previousEnabled = enabled
+    setEnabled(nextEnabled)
+    const saved = await persistSettings({ enabled: nextEnabled, provider, maxResults, apiKey })
+    if (!saved) setEnabled(previousEnabled)
+  }
+
+  const handleSave = async () => {
+    await persistSettings({ enabled, provider, maxResults, apiKey })
   }
 
   return (
     <div className="web-search-settings-panel">
       <div className="section-title nested-prompt-title">
         <h2 className="ui-title">Web Search</h2>
-        <p>搜索是独立只读工具。Key 直接在这里查看和修改；关闭后普通聊天不会加载搜索工具。</p>
+        <p>Web 是统一「搜索」中的外部网络来源。启用后，聊天里打开「搜索」时才会把 web_search 提供给模型；普通「工具」不会加载它。</p>
       </div>
 
       <div className="field-group">
         <label className="toggle-control">
-          <input type="checkbox" checked={enabled} onChange={(event) => { setEnabled(event.target.checked); setStatus('idle') }} />
-          <span>{enabled ? 'Web Search 已开启' : 'Web Search 已关闭'}</span>
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={!userId || status === 'saving' || status === 'loading'}
+            onChange={(event) => { void handleEnabledChange(event.target.checked) }}
+          />
+          <span>{status === 'saving' ? '正在保存 Web Search…' : enabled ? 'Web Search 来源已启用' : 'Web Search 来源已关闭'}</span>
         </label>
       </div>
 
