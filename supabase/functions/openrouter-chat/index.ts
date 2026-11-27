@@ -304,6 +304,110 @@ const modelSupportsVision = (provider: RuntimeProviderConfig, modelId: string) =
   return ['vision', 'image', 'images', 'image_input', 'multimodal'].some((key) => enabled.has(key))
 }
 
+
+const modelReasoningCapabilities = (provider: RuntimeProviderConfig, modelId: string) => {
+  const capabilities = provider.capabilitiesByModel[modelId] ?? {}
+  return new Set(
+    Object.entries(capabilities)
+      .filter(([, value]) => value === true)
+      .map(([key]) => normalizeCapabilityKey(key)),
+  )
+}
+
+const resolveReasoningEffort = (reasoning: OpenRouterPayload['reasoning']): 'low' | 'medium' | 'high' => {
+  if (reasoning && typeof reasoning === 'object' && !Array.isArray(reasoning)) {
+    const effort = reasoning.effort
+    if (effort === 'low' || effort === 'medium' || effort === 'high') return effort
+  }
+  return 'medium'
+}
+
+const reasoningRequested = (reasoning: OpenRouterPayload['reasoning']) =>
+  reasoning === true || Boolean(reasoning && typeof reasoning === 'object' && !Array.isArray(reasoning))
+
+const applyChatReasoningPayload = (
+  payload: Record<string, unknown>,
+  provider: RuntimeProviderConfig,
+  options: BuildProviderRequestOptions,
+  endpointUrl: string,
+) => {
+  if (!reasoningRequested(options.reasoning)) return
+
+  const providerName = normalizeProviderName(provider.provider)
+  const upstreamModelId = normalizeModelIdForProvider(options.resolvedModelId, provider.provider)
+  const capabilities = modelReasoningCapabilities(provider, options.resolvedModelId)
+  const effort = resolveReasoningEffort(options.reasoning)
+  const reasoningPayload = resolveReasoningPayload(options.reasoning) ?? { effort }
+  const isOpenRouter = providerName === 'openrouter'
+  const isAiHubMix = providerName === 'aihubmix'
+  const isClaude = isClaudeModelId(upstreamModelId)
+  const isAnthropicNative = /\/messages\/?$/i.test(endpointUrl)
+  const isOpenAiFamily = providerName === 'openai' || isGpt5FamilyModelId(upstreamModelId)
+
+  // OpenRouter exposes one normalized reasoning request shape across vendors.
+  if (isOpenRouter) {
+    payload.reasoning = reasoningPayload
+    return
+  }
+
+  // Claude-style providers use extended thinking rather than OpenRouter's
+  // reasoning object. Only use it on known Claude transports.
+  if (
+    isClaude
+    && (
+      isAnthropicNative
+      || isAiHubMix
+      || providerName === 'anthropic'
+      || capabilities.has('thinking')
+      || capabilities.has('extended_thinking')
+    )
+  ) {
+    const maxBudget = Math.max(256, Math.min(4096, options.max_tokens ?? 1024))
+    payload.thinking = {
+      type: 'enabled',
+      budget_tokens: maxBudget,
+    }
+    return
+  }
+
+  // OpenAI-style Chat Completions reasoning models use reasoning_effort.
+  // Custom gateways can opt in by advertising that exact capability key.
+  if (
+    isOpenAiFamily
+    || capabilities.has('reasoning_effort')
+  ) {
+    payload.reasoning_effort = effort
+    return
+  }
+
+  // A custom compatible gateway may explicitly advertise a normalized
+  // reasoning request field. Unknown gateways do not receive guessed fields.
+  if (capabilities.has('reasoning_request') || capabilities.has('reasoning_param')) {
+    payload.reasoning = reasoningPayload
+  }
+}
+
+const applyResponsesReasoningPayload = (
+  payload: Record<string, unknown>,
+  provider: RuntimeProviderConfig,
+  options: BuildProviderRequestOptions,
+) => {
+  if (!reasoningRequested(options.reasoning)) return
+  const upstreamModelId = normalizeModelIdForProvider(options.resolvedModelId, provider.provider)
+  const providerName = normalizeProviderName(provider.provider)
+  const capabilities = modelReasoningCapabilities(provider, options.resolvedModelId)
+  const knownResponsesReasoning =
+    providerName === 'openai'
+    || providerName === 'openrouter'
+    || providerName === 'aihubmix'
+    || isGpt5FamilyModelId(upstreamModelId)
+    || capabilities.has('reasoning')
+    || capabilities.has('reasoning_effort')
+    || capabilities.has('reasoning_request')
+  if (!knownResponsesReasoning) return
+  payload.reasoning = resolveReasoningPayload(options.reasoning) ?? { effort: resolveReasoningEffort(options.reasoning) }
+}
+
 const buildAnthropicMessageContent = (content: ChatMessageContent): ChatMessageContent | unknown[] => {
   if (typeof content === 'string') return content
   return content.map((part) => {
@@ -397,11 +501,14 @@ const buildProviderRequestPayload = (
     }
   }
 
+  applyChatReasoningPayload(
+    basePayload,
+    provider,
+    options,
+    endpointUrl ?? provider.baseUrl,
+  )
+
   if (isOpenRouter) {
-    const reasoningPayload = resolveReasoningPayload(reasoning)
-    if (reasoningPayload) {
-      basePayload.reasoning = reasoningPayload
-    }
     // 开启 OpenRouter usage 会计，让流末尾的 chunk 带上缓存命中明细
     // （cached/cache read/write tokens），便于核对 prompt caching 的实际节省。
     basePayload.usage = { include: true }
@@ -440,8 +547,7 @@ const buildResponsesRequestPayload = (
   if (options.temperature !== undefined) payload.temperature = options.temperature
   if (options.top_p !== undefined) payload.top_p = options.top_p
   if (options.max_tokens !== undefined) payload.max_output_tokens = options.max_tokens
-  const reasoningPayload = resolveReasoningPayload(options.reasoning)
-  if (reasoningPayload) payload.reasoning = reasoningPayload
+  applyResponsesReasoningPayload(payload, provider, options)
   const tools = convertToolsForResponses(options.tools)
   if (tools !== undefined) payload.tools = tools
   const toolChoice = convertToolChoiceForResponses(options.tool_choice)
