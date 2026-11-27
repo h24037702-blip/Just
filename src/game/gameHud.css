@@ -226,8 +226,8 @@
     inset 0 -2px 0 rgba(134, 130, 125, 0.14);
 }
 
-.game-chip--coin {
-  background: linear-gradient(180deg, #242624 0%, #3b423b 100%);
+.game-chip--health {
+  background: linear-gradient(180deg, #242624 0%, #343a35 100%);
   font-weight: 700;
 }
 
@@ -376,7 +376,7 @@
   padding: 8px;
   border: 3px solid var(--game-shell-edge);
   border-radius: var(--game-pixel-radius-md);
-  background: linear-gradient(180deg, #3b423b 0%, #896563 100%);
+  background: linear-gradient(180deg, #3b423b 0%, #2f3531 100%);
   box-shadow:
     inset 0 0 0 2px #353833,
     inset 0 0 0 5px rgba(255, 251, 245, 0.2),
