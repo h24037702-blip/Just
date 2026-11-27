@@ -305,6 +305,7 @@ const modelSupportsVision = (provider: RuntimeProviderConfig, modelId: string) =
 }
 
 
+// Provider-native reasoning is selected here; callers only express the intent to reason.
 const modelReasoningCapabilities = (provider: RuntimeProviderConfig, modelId: string) => {
   const capabilities = provider.capabilitiesByModel[modelId] ?? {}
   return new Set(
