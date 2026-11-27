@@ -1917,19 +1917,36 @@ const App = () => {
             return
           }
           console.warn('流式回复失败', error)
+          const rawReplyError = error instanceof Error ? error.message : String(error)
+          let replyErrorDetail = rawReplyError || '未知错误'
+          try {
+            const parsed = JSON.parse(rawReplyError) as { error?: unknown; message?: unknown; code?: unknown }
+            const parsedMessage =
+              typeof parsed.error === 'string' && parsed.error.trim()
+                ? parsed.error
+                : typeof parsed.message === 'string' && parsed.message.trim()
+                  ? parsed.message
+                  : ''
+            const parsedCode = typeof parsed.code === 'string' && parsed.code.trim() ? parsed.code : ''
+            replyErrorDetail = [parsedMessage || rawReplyError, parsedCode ? `code: ${parsedCode}` : '']
+              .filter(Boolean)
+              .join('\n')
+          } catch {
+            // Keep the original error text when the Edge Function returns plain text.
+          }
           const failedMessages = updateMessage(messagesRef.current, {
             id: assistantClientId,
             sessionId,
             role: 'assistant',
             clientId: assistantClientId,
-            content: assistantContent || '回复失败，请稍后重试。',
+            content: assistantContent || `回复失败：${replyErrorDetail}`,
             createdAt: assistantClientCreatedAt,
             clientCreatedAt: assistantClientCreatedAt,
             meta: buildAssistantMeta(false),
             pending: false,
           })
           applySnapshot(sessionsRef.current, failedMessages)
-          window.alert('回复失败，请稍后重试。')
+          window.alert(`回复失败：\n${replyErrorDetail}`)
         } finally {
           setIsStreaming(false)
           streamingControllerRef.current = null
