@@ -44,6 +44,12 @@ approved_migrations=(
   20261126123000_veyr_voss_advice_hardening.sql
   20261126130000_veyr_people_wiki_visual_profiles.sql
   20261127070000_veyr_visible_provider_keys_and_model_roles.sql
+  20261127071000_veyr_model_roles_expand.sql
+  20261127083500_veyr_model_catalog_error_transparency.sql
+  20261127095500_veyr_chat_append_rpc_restore.sql
+  20261127102500_veyr_chat_schema_bridge.sql
+  20261127103500_veyr_chat_branch_rpc_bridge.sql
+  20261127070000_veyr_visible_provider_keys_and_model_roles.sql
 )
 
 migration_list_log="veyr-remote-migration-list.txt"
