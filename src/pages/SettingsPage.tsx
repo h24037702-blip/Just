@@ -855,11 +855,16 @@ const SettingsPage = ({
     setModelStatus('saving'); setModelError(null)
     try {
       await enableModelForProvider(user.id, activeProvider.id, modelId, modelId, { capabilities: { text: true } })
+      if (!draftDefaultModel) {
+        await setDefaultModelForProvider(user.id, activeProvider.id, modelId)
+      }
       const rows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
       setDraftEnabledModels(rows.map((row) => row.modelId))
       setEnabledModelRecords(rows)
-      if (!draftDefaultModel) { await setDefaultModelForProvider(user.id, activeProvider.id, modelId); setDraftDefaultModel(modelId) }
-      setManualModelId('')
+      setDraftDefaultModel(rows.find((row) => row.isDefault)?.modelId ?? modelId)
+      // Keep the successfully enabled model visible. Clearing this field made a
+      // successful save look like the model had disappeared.
+      setManualModelId(modelId)
       setModelStatus('saved')
     } catch (error) {
       setModelStatus('error')
@@ -2497,11 +2502,24 @@ const SettingsPage = ({
             <div className="field-group manual-model-entry">
               <label>手动添加模型 ID</label>
               <div className="provider-key-row">
-                <input value={manualModelId} onChange={(event) => setManualModelId(event.target.value)} placeholder="模型列表读不到也可以直接填，例如 gpt-5.6-codex" />
+                <input value={manualModelId} onChange={(event) => setManualModelId(event.target.value)} placeholder="模型列表读不到也可以直接填，例如 gpt-5.6-sol" />
                 <button type="button" className="ghost small" onClick={() => void handleEnableManualModel()} disabled={!activeProvider || modelStatus === 'saving'}>手动启用</button>
               </div>
               <p className="field-hint">自动读取失败不会封死 Provider。手填后可继续设为 Chat / Summarizer / Memory 等角色。</p>
             </div>
+
+            {enabledModelRecords.length > 0 ? (
+              <div className="enabled-model-summary" aria-live="polite">
+                <strong>当前已启用模型</strong>
+                <div className="enabled-model-summary__chips">
+                  {enabledModelRecords.map((row) => (
+                    <span key={row.id || row.modelId} className="enabled-model-chip">
+                      {row.modelId}{row.isDefault ? ' · 默认' : ''}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <div className="system-prompt-actions">
               <button
