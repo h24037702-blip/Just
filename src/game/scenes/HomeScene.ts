@@ -1,7 +1,6 @@
 import Phaser from 'phaser'
 import { MINI_MEADOW_GRASS_TILE_URI } from '../assets/miniMeadowGrass'
 import { EventBus, GAME_EVENTS } from '../EventBus'
-import { MINI_MEADOW_GRASS_TILE_URI } from '../assets/miniMeadowGrass'
 
 const FLOOR_KEY = 'floor_tile'
 const CHUAN_KEY = 'chuan1'
