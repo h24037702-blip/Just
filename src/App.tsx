@@ -1193,6 +1193,42 @@ const App = () => {
           return { text, type }
         }
 
+        const collectVisibleReasoning = (
+          source: Record<string, unknown> | null | undefined,
+        ) => {
+          const direct = collectReasoningFromObject(source)
+          if (direct.text || !source) {
+            return direct
+          }
+
+          const details = source.reasoning_details
+          if (!Array.isArray(details)) {
+            return direct
+          }
+
+          const text = details
+            .map((detail) => {
+              if (!detail || typeof detail !== 'object') {
+                return ''
+              }
+              const record = detail as Record<string, unknown>
+              if (typeof record.summary === 'string' && record.summary.length > 0) {
+                return record.summary
+              }
+              if (typeof record.text === 'string' && record.text.length > 0) {
+                return record.text
+              }
+              return ''
+            })
+            .filter(Boolean)
+            .join('')
+
+          return {
+            text,
+            type: text ? ('reasoning' as const) : null,
+          }
+        }
+
         const findPartialSuffix = (text: string, tag: string) => {
           const maxLength = Math.min(tag.length - 1, text.length)
           for (let length = maxLength; length > 0; length -= 1) {
@@ -1614,18 +1650,18 @@ const App = () => {
                   })
                 }
               }
-              const messageReasoning = collectReasoningFromObject(message)
+              const messageReasoning = collectVisibleReasoning(message)
               if (messageReasoning.text) {
                 appendReasoningDelta(messageReasoning.text, messageReasoning.type, 'final')
               }
               if (choice && choice !== message) {
-                const choiceReasoning = collectReasoningFromObject(choice)
+                const choiceReasoning = collectVisibleReasoning(choice)
                 if (choiceReasoning.text) {
                   appendReasoningDelta(choiceReasoning.text, choiceReasoning.type, 'final')
                 }
               }
               if (payload && payload !== choice) {
-                const payloadReasoning = collectReasoningFromObject(payload)
+                const payloadReasoning = collectVisibleReasoning(payload)
                 if (payloadReasoning.text) {
                   appendReasoningDelta(payloadReasoning.text, payloadReasoning.type, 'final')
                 }
@@ -1710,7 +1746,7 @@ const App = () => {
                     appendReasoningDelta(explicitReasoning, 'reasoning')
                     scheduleFlush()
                   }
-                  const deltaReasoning = collectReasoningFromObject(
+                  const deltaReasoning = collectVisibleReasoning(
                     deltaPayload as Record<string, unknown>,
                   )
                   if (deltaReasoning.text && deltaReasoning.text !== explicitReasoning) {
