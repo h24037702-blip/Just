@@ -23,8 +23,11 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
   useEffect(() => {
     if (!userId) return
     let active = true
-    setStatus('loading')
-    setError(null)
+    const loadingTimer = window.setTimeout(() => {
+      if (!active) return
+      setStatus('loading')
+      setError(null)
+    }, 0)
     void fetchWebSearchSettings(userId)
       .then((settings) => {
         if (!active) return
@@ -39,7 +42,10 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
         setStatus('error')
         setError(await describeError(cause, '读取 Web Search 设置失败'))
       })
-    return () => { active = false }
+    return () => {
+      active = false
+      window.clearTimeout(loadingTimer)
+    }
   }, [userId])
 
 
