@@ -1,21 +1,31 @@
 import type { ExtractMessageInput } from '../types'
 import { supabase } from '../supabase/client'
 
+export type ExtractTaskCheckpoint = {
+  topic: string
+  content: string
+}
+
 type ExtractMemoriesResult = {
   inserted: number
   skipped: number
   items: string[]
+  taskCheckpoints: ExtractTaskCheckpoint[]
+  mergeUsed: boolean
 }
 
 type InvokeResponse = {
   inserted?: unknown
   skipped?: unknown
   items?: unknown
+  task_checkpoints?: unknown
+  merge_used?: unknown
 }
 
 export const invokeMemoryExtraction = async (
   recentMessages: ExtractMessageInput[],
   mergeEnabled?: boolean,
+  sessionId?: string,
 ): Promise<ExtractMemoriesResult> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
@@ -24,7 +34,7 @@ export const invokeMemoryExtraction = async (
     .map((message) => ({ role: message.role, content: message.content.trim() }))
     .filter((message) => message.content.length > 0)
   if (sanitized.length === 0) {
-    return { inserted: 0, skipped: 0, items: [] }
+    return { inserted: 0, skipped: 0, items: [], taskCheckpoints: [], mergeUsed: false }
   }
 
   const { data: sessionData } = await supabase.auth.getSession()
@@ -43,7 +53,7 @@ export const invokeMemoryExtraction = async (
         apikey: anonKey,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ recentMessages: sanitized, mergeEnabled }),
+      body: JSON.stringify({ recentMessages: sanitized, mergeEnabled, sessionId }),
     },
   )
 
@@ -59,5 +69,17 @@ export const invokeMemoryExtraction = async (
     items: Array.isArray(payload.items)
       ? payload.items.filter((item): item is string => typeof item === 'string')
       : [],
+    taskCheckpoints: Array.isArray(payload.task_checkpoints)
+      ? payload.task_checkpoints
+          .map((item) => {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+            const record = item as Record<string, unknown>
+            return typeof record.topic === 'string' && typeof record.content === 'string'
+              ? { topic: record.topic, content: record.content }
+              : null
+          })
+          .filter((item): item is ExtractTaskCheckpoint => Boolean(item))
+      : [],
+    mergeUsed: payload.merge_used === true,
   }
 }
