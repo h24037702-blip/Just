@@ -116,3 +116,13 @@ test('remote release isolates approved Veyr migrations from legacy local history
   assert.match(release, /db push --linked --include-all --yes/u)
   assert.doesNotMatch(release, /supabase db push --linked --yes\n/u)
 })
+
+
+test('isolated release parses the Remote column and preserves remote-only history versions', () => {
+  const release = read('scripts/veyr-remote-release.sh')
+  assert.match(release, /remote = parts\[1\]/u)
+  assert.doesNotMatch(release, /remote = parts\[2\]/u)
+  assert.match(release, /remote_history_placeholder\.sql/u)
+  assert.match(release, /remote-history placeholder/u)
+  assert.match(release, /already applied on remote/u)
+})
