@@ -14,6 +14,7 @@ import {
 } from './contract.ts'
 import {
   composeConversationSystemPrompt,
+  USER_BACKGROUND_PROMPT_NAME,
   type ConversationPromptNames,
   type ConversationPromptRow,
   resolveConversationProfileKey,
@@ -141,8 +142,9 @@ const loadActiveConversationGeneration = async (
     .filter((name) => /^skill_[a-z0-9_]+$/.test(name))
   const requiredPromptNames = [
     promptNames.identityPromptName,
-    promptNames.stylePromptName,
     promptNames.rulesPromptName,
+    promptNames.stylePromptName,
+    USER_BACKGROUND_PROMPT_NAME,
     ...normalizedSkillPromptNames,
   ].filter((name): name is string => Boolean(name))
   const [promptsResult, channelResult] = await Promise.all([
