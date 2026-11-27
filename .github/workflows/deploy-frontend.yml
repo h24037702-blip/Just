@@ -47,9 +47,15 @@ jobs:
           fi
           expected_host="gcefvygjwbgsghleifnk.supabase.co"
           actual_host="$(node -e 'console.log(new URL(process.env.VITE_SUPABASE_URL).host)')"
+          actual_path="$(node -e 'console.log(new URL(process.env.VITE_SUPABASE_URL).pathname)')"
           echo "Frontend Supabase host: $actual_host"
+          echo "Frontend Supabase path: $actual_path"
           if [[ "$actual_host" != "$expected_host" ]]; then
             echo "::error::Frontend Supabase target mismatch: expected $expected_host, got $actual_host"
+            exit 1
+          fi
+          if [[ "$actual_path" != "/" && -n "$actual_path" ]]; then
+            echo "::error::Frontend Supabase URL must be the project root URL with no /rest/v1 or other path suffix; got path $actual_path"
             exit 1
           fi
 
