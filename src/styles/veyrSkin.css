@@ -130,3 +130,37 @@ html, body, #root { background: var(--veyr-deep); color: var(--veyr-text); }
 
 /* Prompt library / improvement room */
 .prompt-library-page, .improvement-room-page { background: var(--page-bg) !important; }
+
+
+/* Veyr V7 settings hard guard: this stylesheet loads after App route CSS. */
+body.settings-page-active .settings-page .accordion-content,
+body.settings-page-active .settings-page .settings-group,
+body.settings-page-active .settings-page .model-select-card,
+body.settings-page-active .settings-page .catalog-dropdown,
+body.settings-page-active .settings-page .catalog-result-item,
+body.settings-page-active .settings-page .provider-edit-panel,
+body.settings-page-active .settings-page .provider-simple-form,
+body.settings-page-active .settings-page .empty-state,
+body.settings-page-active .settings-page .embedding-profile-card,
+body.settings-page-active .settings-page .embedding-status-card,
+body.settings-page-active .settings-page .enabled-model-summary {
+  background: var(--veyr-surface) !important;
+  background-image: none !important;
+  border-color: var(--veyr-border) !important;
+  color: var(--veyr-text) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+body.settings-page-active .settings-page input:not([type='checkbox']):not([type='radio']),
+body.settings-page-active .settings-page textarea,
+body.settings-page-active .settings-page select {
+  background: var(--veyr-input) !important;
+  color: var(--veyr-text) !important;
+  border-color: var(--veyr-border) !important;
+}
+body.settings-page-active .settings-page .field-hint,
+body.settings-page-active .settings-page .catalog-hint,
+body.settings-page-active .settings-page .model-id,
+body.settings-page-active .settings-page .section-title p {
+  color: var(--veyr-sub) !important;
+}
