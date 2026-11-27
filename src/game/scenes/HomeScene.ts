@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { MINI_MEADOW_GRASS_TILE_URI } from '../assets/miniMeadowGrass'
 import { EventBus, GAME_EVENTS } from '../EventBus'
 
 const FLOOR_KEY = 'floor_tile'
@@ -31,7 +32,7 @@ export class HomeScene extends Phaser.Scene {
     const normalizedBaseUrl = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`
     const assetBase = `${normalizedBaseUrl}assets/game/`
 
-    this.load.image(FLOOR_KEY, `${assetBase}floor_tile.png`)
+    this.load.image(FLOOR_KEY, MINI_MEADOW_GRASS_TILE_URI)
     this.load.image(CHUAN_KEY, `${assetBase}chuan1.png`)
     this.load.image(SYZYGY_KEY, `${assetBase}syzygy1.png`)
   }
