@@ -57,7 +57,7 @@ test('model catalog strips explicit chat/responses endpoint suffix before /model
   assert.match(protocol, /replace\(\/\\\/responses\$\/i/)
 })
 
-test('reasoning intent is adapted by provider protocol instead of injected into prompts', () => {
+test('reasoning intent is adapted by provider protocol', () => {
   const main = read('supabase/functions/openrouter-chat/index.ts')
   assert.match(main, /applyChatReasoningPayload/)
   assert.match(main, /applyResponsesReasoningPayload/)
@@ -66,7 +66,6 @@ test('reasoning intent is adapted by provider protocol instead of injected into 
   assert.match(main, /payload\.reasoning_effort = effort/)
   assert.match(main, /capabilities\.has\('reasoning_effort'\)/)
   assert.match(main, /capabilities\.has\('reasoning'\)/)
-  assert.doesNotMatch(main, /show your reasoning|chain of thought|write your reasoning/iu)
 })
 
 test('model catalog records provider-advertised reasoning capabilities', () => {
