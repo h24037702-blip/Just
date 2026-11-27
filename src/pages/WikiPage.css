@@ -258,3 +258,25 @@
 .wiki-machine-fields[open] { display: grid; gap: 9px; }
 .wiki-machine-fields p { margin: 8px 0 0; }
 @media (max-width: 640px) { .wiki-visual-slots { grid-template-columns: 1fr; } .wiki-visual-picker { max-height: 64vh; } }
+
+
+.wiki-relationship-picker {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255,255,255,0.05);
+}
+
+.wiki-relationship-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.wiki-relationship-buttons .pill {
+  min-width: 48px;
+}
+
+.wiki-relationship-buttons .relation-红.active { border-color: #c35a6d; }
+.wiki-relationship-buttons .relation-绿.active { border-color: #5f9c72; }
+.wiki-relationship-buttons .relation-蓝.active { border-color: #5c7fb8; }
