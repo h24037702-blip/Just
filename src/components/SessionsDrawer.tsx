@@ -1,6 +1,7 @@
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { ChatSession } from '../types'
 import ConfirmDialog from './ConfirmDialog'
+import { fetchSessionCheckpointSummaries, type SessionCheckpoint } from '../storage/sessionCheckpoints'
 import './SessionsDrawer.css'
 
 export type SessionsDrawerProps = {
@@ -24,6 +25,7 @@ type SessionRowProps = {
   isEditing: boolean
   draftTitle: string
   messageCount: number
+  checkpoint?: SessionCheckpoint
   archiveView: 'active' | 'archived'
   onSelect: (sessionId: string) => void
   onStartRename: (session: ChatSession) => void
@@ -41,6 +43,7 @@ const SessionRow = memo(
     isEditing,
     draftTitle,
     messageCount,
+    checkpoint,
     archiveView,
     onSelect,
     onStartRename,
@@ -87,6 +90,9 @@ const SessionRow = memo(
         ) : (
           <button type="button" className="session-select" onClick={handleSelect}>
             <span>{session.title}</span>
+            {checkpoint ? (
+              <span className="session-checkpoint">{checkpoint.topic}：{checkpoint.content}</span>
+            ) : null}
             <span className="count">{messageCount} 条消息</span>
           </button>
         )}
@@ -129,6 +135,20 @@ const SessionsDrawer = ({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draftTitle, setDraftTitle] = useState('')
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
+  const [checkpointSummaries, setCheckpointSummaries] = useState<Record<string, SessionCheckpoint | undefined>>({})
+
+  useEffect(() => {
+    if (!open || sessions.length === 0) return
+    let active = true
+    void fetchSessionCheckpointSummaries(sessions.map((session) => session.id))
+      .then((rows) => {
+        if (active) setCheckpointSummaries(rows)
+      })
+      .catch((error) => console.warn('读取会话进度摘要失败', error))
+    return () => {
+      active = false
+    }
+  }, [open, sessions])
 
   const filteredSessions = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -254,6 +274,7 @@ const SessionsDrawer = ({
                   isEditing={editingId === session.id}
                   draftTitle={editingId === session.id ? draftTitle : ''}
                   messageCount={messageCounts[session.id] ?? 0}
+                  checkpoint={checkpointSummaries[session.id]}
                   archiveView={archiveView}
                   onSelect={handleSelectSession}
                   onStartRename={handleStartRename}
