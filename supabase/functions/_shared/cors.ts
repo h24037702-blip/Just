@@ -15,7 +15,10 @@ export const PRIMARY_BROWSER_ORIGIN = (
 
 const DEFAULT_ALLOWED_ORIGINS: ReadonlyArray<string | RegExp> = [
   PRIMARY_BROWSER_ORIGIN,
-  'https://just.h24037702.workers.dev',
+  // Cloudflare production and version-preview Worker hosts owned by the same
+  // h24037702 workers.dev account. Preview hostnames may prepend a version
+  // label before the worker name, so a single exact "just" hostname is brittle.
+  /^https:\/\/[a-z0-9-]+(?:-[a-z0-9-]+)*\.h24037702\.workers\.dev$/u,
   /^http:\/\/localhost:\d+$/u,
   /^http:\/\/127\.0\.0\.1:\d+$/u,
 ]
