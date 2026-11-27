@@ -624,7 +624,6 @@ const SettingsPage = ({
         const { data, error } = catalogResult.value
         if (error) {
           console.warn('加载模型目录失败', error)
-          setCatalog([])
           setCatalogStatus('error')
           setCatalogError(await describeError(error, '模型目录加载失败'))
         } else {
@@ -647,8 +646,6 @@ const SettingsPage = ({
         setDraftDefaultModel(enabledRows.find((row) => row.isDefault)?.modelId ?? enabledRows[0]?.modelId ?? defaultModelId)
       } else {
         console.warn('读取已启用模型失败', enabledResult.reason)
-        setDraftEnabledModels([])
-        setEnabledModelRecords([])
         setModelStatus('error')
         setModelError(await describeError(enabledResult.reason, '已启用模型状态读取失败'))
       }

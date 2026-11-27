@@ -48,6 +48,7 @@ jobs:
           expected_host="gcefvygjwbgsghleifnk.supabase.co"
           actual_host="$(node -e 'console.log(new URL(process.env.VITE_SUPABASE_URL).host)')"
           actual_path="$(node -e 'console.log(new URL(process.env.VITE_SUPABASE_URL).pathname)')"
+          normalized_url="$(node -e 'console.log(new URL(process.env.VITE_SUPABASE_URL).origin)')"
           echo "Frontend Supabase host: $actual_host"
           echo "Frontend Supabase path: $actual_path"
           if [[ "$actual_host" != "$expected_host" ]]; then
@@ -55,14 +56,13 @@ jobs:
             exit 1
           fi
           if [[ "$actual_path" != "/" && -n "$actual_path" ]]; then
-            echo "::error::Frontend Supabase URL must be the project root URL with no /rest/v1 or other path suffix; got path $actual_path"
-            exit 1
+            echo "::warning::Normalizing Supabase URL path $actual_path to project root before build"
           fi
+          echo "VITE_SUPABASE_URL=$normalized_url" >> "$GITHUB_ENV"
 
       - name: Build validated frontend
         run: npm run build -- --base=/
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
       - name: Check Cloudflare deployment credentials

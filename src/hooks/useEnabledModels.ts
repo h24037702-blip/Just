@@ -49,13 +49,11 @@ export const useEnabledModels = (user: User | null) => {
         setEnabledModelOptions(options)
         setEnabledModelRecords(scoped)
         setDefaultModelId(defaultRow?.modelId ?? null)
-      } catch {
+      } catch (error) {
         if (!active) {
           return
         }
-        setEnabledModelIds([])
-        setEnabledModelOptions([])
-        setDefaultModelId(null)
+        console.warn('读取已启用模型失败，保留最后已知模型状态', error)
       }
     }
 

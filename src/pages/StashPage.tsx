@@ -108,8 +108,7 @@ const StashPage = () => {
       try {
         setLibraryFiles(await listLibraryFileStatuses())
       } catch (libraryError) {
-        console.warn('资料库状态暂不可用', libraryError)
-        setLibraryFiles([])
+        console.warn('资料库状态暂不可用，保留最后已知状态', libraryError)
       }
     } catch (loadError) {
       console.warn('加载收着失败', loadError)

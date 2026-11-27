@@ -773,6 +773,25 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
     });
   }, [appIconConfigs]);
 
+  const checkinCacheKey = user ? `veyr.checkin-summary.${user.id}.v1` : null;
+
+  useEffect(() => {
+    if (!checkinCacheKey) return;
+    try {
+      const raw = window.localStorage.getItem(checkinCacheKey);
+      if (!raw) return;
+      const cached = JSON.parse(raw) as { dates?: unknown; total?: unknown };
+      if (Array.isArray(cached.dates)) {
+        setCheckinDates(cached.dates.filter((value): value is string => typeof value === 'string'));
+      }
+      if (typeof cached.total === 'number' && Number.isFinite(cached.total) && cached.total >= 0) {
+        setCheckinTotal(cached.total);
+      }
+    } catch (error) {
+      console.warn("读取本地打卡摘要失败", error);
+    }
+  }, [checkinCacheKey]);
+
   const loadCheckinData = useCallback(async () => {
     if (!user) {
       return;
@@ -783,15 +802,19 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
         fetchRecentCheckins(60),
         fetchCheckinTotalCount(),
       ]);
-      setCheckinDates(recent.map((entry) => entry.checkinDate));
+      const dates = recent.map((entry) => entry.checkinDate);
+      setCheckinDates(dates);
       setCheckinTotal(total);
+      if (checkinCacheKey) {
+        window.localStorage.setItem(checkinCacheKey, JSON.stringify({ dates, total }));
+      }
     } catch (error) {
       console.warn("加载打卡记录失败", error);
       setNotice("加载打卡数据失败，请稍后重试");
     } finally {
       setCheckinLoading(false);
     }
-  }, [user]);
+  }, [checkinCacheKey, user]);
 
   useEffect(() => {
     void loadCheckinData();
