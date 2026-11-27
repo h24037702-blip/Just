@@ -41,6 +41,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261127095500_veyr_chat_append_rpc_restore.sql',
   '20261127102500_veyr_chat_schema_bridge.sql',
   '20261127103500_veyr_chat_branch_rpc_bridge.sql',
+  '20261127141000_veyr_generation_parameter_controls.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
