@@ -8,8 +8,13 @@ const sync = readFileSync(new URL('../src/storage/supabaseSync.ts', import.meta.
 
 test('editing a user message creates a new branch instead of overwriting the original row', () => {
   assert.match(page, /编辑并分支/)
-  assert.match(app, /parentMessageId: target\.parentMessageId \?\? null/)
+  assert.match(app, /const parentMessageId = target\.parentMessageId \?\? null/)
+  assert.match(app, /parentMessageId,/)
   assert.match(app, /useCurrentParent: false/)
+  const branchStart = app.indexOf('const branchFromMessage = useCallback')
+  const branchEnd = app.indexOf('const regenerateAssistant = useCallback', branchStart)
+  assert.notEqual(branchStart, -1)
+  assert.doesNotMatch(app.slice(branchStart, branchEnd), /sendMessage\(/)
   assert.match(sync, /veyr_append_chat_message/)
   assert.doesNotMatch(app, /from\('messages'\)\.update\([^)]*content/)
 })
