@@ -1051,6 +1051,10 @@ const App = () => {
       const nextSessions = sessionsRef.current.map((session) =>
         session.id === sessionId ? { ...session, updatedAt: clientCreatedAt } : session,
       )
+      // Keep the exact pre-send snapshot so a failed remote append cannot leave
+      // a fake user bubble or a forever-streaming assistant placeholder behind.
+      const preSendSessions = sessionsRef.current
+      const preSendMessages = messagesRef.current
       applySnapshot(nextSessions, nextMessages)
       let savedUserMessageId: string | null = reusedUserMessage?.id ?? null
 
@@ -1120,7 +1124,27 @@ const App = () => {
           }
         } catch (error) {
           console.warn('写入云端消息失败', error)
-          window.alert('发送失败，请稍后重试。')
+
+          // Undo only the optimistic UI state created for this send. A failed
+          // database append must not look like a model/API failure.
+          applySnapshot(preSendSessions, preSendMessages)
+
+          const record = error && typeof error === 'object'
+            ? error as Record<string, unknown>
+            : null
+          const detailParts = [
+            record?.message,
+            record?.code ? `code: ${String(record.code)}` : null,
+            record?.details ? `details: ${String(record.details)}` : null,
+            record?.hint ? `hint: ${String(record.hint)}` : null,
+          ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+          const detail = detailParts.length > 0
+            ? detailParts.join('\n')
+            : error instanceof Error
+              ? error.message
+              : String(error)
+
+          window.alert(`消息保存失败：\n${detail}`)
           return
         }
 
