@@ -53,7 +53,11 @@ const mapAsset = (row: Record<string, unknown>): ChatAsset => ({
 
 const sanitizeFilename = (name: string) => {
   const trimmed = name.trim() || 'attachment'
-  return trimmed.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').slice(0, 180)
+  const invalidFilenameCharacters = '\\/:*?"<>|'
+  return Array.from(trimmed, (character) => {
+    const codePoint = character.codePointAt(0) ?? 0
+    return codePoint < 32 || invalidFilenameCharacters.includes(character) ? '_' : character
+  }).join('').slice(0, 180)
 }
 
 const readImageDimensions = (file: File): Promise<{ width: number; height: number }> =>
