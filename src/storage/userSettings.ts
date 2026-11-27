@@ -199,7 +199,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
       .eq('user_id', userId)
       .maybeSingle()
     data = legacyCooldown.data
-      ? ({ ...legacyCooldown.data, memory_auto_extract_cooldown_minutes: null } as typeof data)
+      ? ({ ...legacyCooldown.data, memory_auto_extract_cooldown_minutes: 15 } as typeof data)
       : null
     error = legacyCooldown.error
   }
@@ -212,7 +212,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
       .eq('user_id', userId)
       .maybeSingle()
     data = legacy.data
-      ? ({ ...legacy.data, frequency_penalty: null, memory_auto_extract_cooldown_minutes: null } as typeof data)
+      ? ({ ...legacy.data, frequency_penalty: null, memory_auto_extract_cooldown_minutes: 15 } as typeof data)
       : null
     error = legacy.error
   }
