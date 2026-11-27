@@ -10,12 +10,45 @@ import { getSupabaseAdminKey } from './supabase_secret.ts'
 import { isAllowedBrowserOrigin } from './cors.ts'
 
 export const MCP_VERSION = '5.18.1'
-export const USER_ID = getOwnerUserId()
+
+const startupErrors: string[] = []
+
+const readOwnerUserId = () => {
+  try {
+    return getOwnerUserId()
+  } catch (error) {
+    startupErrors.push(error instanceof Error ? error.message : String(error))
+    return ''
+  }
+}
+
+const readAdminKey = () => {
+  try {
+    return getSupabaseAdminKey()
+  } catch (error) {
+    startupErrors.push(error instanceof Error ? error.message : String(error))
+    return 'invalid-mcp-admin-key'
+  }
+}
+
+const readSupabaseUrl = () => {
+  const value = Deno.env.get('SUPABASE_URL')?.trim() ?? ''
+  if (value) return value
+  startupErrors.push('SUPABASE_URL is not configured')
+  return 'https://invalid.local'
+}
+
+export const USER_ID = readOwnerUserId()
 
 export const supabase = createClient(
-  Deno.env.get('SUPABASE_URL')!,
-  getSupabaseAdminKey(),
+  readSupabaseUrl(),
+  readAdminKey(),
 )
+
+const startupConfigurationError = () =>
+  startupErrors.length > 0
+    ? `MCP startup configuration error: ${Array.from(new Set(startupErrors)).join(' | ')}`
+    : null
 
 const isAllowedOrigin = (origin: string) => isAllowedBrowserOrigin(origin)
 
@@ -84,6 +117,15 @@ export function serveMcp(
         headers: { 'Content-Type': 'application/json' },
       })
     }
+
+    const configurationError = startupConfigurationError()
+    if (configurationError) {
+      return new Response(JSON.stringify({ error: configurationError }), {
+        status: 503,
+        headers: { ...(corsHeaders ?? {}), 'Content-Type': 'application/json' },
+      })
+    }
+
     if (!(await isAuthorizedRequest(c.req.raw))) {
       return new Response(JSON.stringify({ error: 'unauthorized' }), {
         status: 401,
