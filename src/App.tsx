@@ -101,6 +101,16 @@ import { extractLlmUsage, logLlmUsage } from './utils/llmUsage'
 import { buildMemoInjectionBlock, buildMemoInjectionFromToggle } from './utils/memoRetrieval'
 import { resolveTimelineFromToggle } from './utils/timelineManualRetrieval'
 import { callMcpTool, listMcpTools, type McpToolCallResult, type McpToolDefinition } from './lib/mcpTools'
+import {
+  isModelToolFused,
+  recordChatToolFallback,
+  recordChatToolRequest,
+  recordChatToolResponseStatus,
+  recordChatToolSelection,
+  recordMemoDiagnostic,
+  recordTimelineDiagnostic,
+  tripModelToolFuse,
+} from './lib/runtimeToolDiagnostics'
 import { attachAssetsToMessage, fetchChatAssets } from './storage/chatAssets'
 import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
@@ -163,9 +173,6 @@ const LEGACY_APP_DISPLAY_MODE_STORAGE_KEY = 'hamster-app-display-mode'
 type AppDisplayMode = 'phone' | 'game'
 // 工具循环上限：最多执行 5 轮 tools/call，防止模型与工具间死循环。
 const MAX_TOOL_LOOP_ROUNDS = 5
-// 当模型/上游拒绝带 tools 的请求时记下来，本次会话内不再为它附带工具。
-const toolsUnsupportedModels = new Set<string>()
-
 const CHAT_ARCHIVE_TOOL_NAMES = new Set([
   'search_chat_archive',
   'read_chat_context',
@@ -1333,6 +1340,22 @@ const App = () => {
             : { detected: false, parsedRange: null, entries: [] as Array<{ eventDate: string; summary: string; recorder: string; createdAt: string }>, timelineText: null }
           const manualTimelineBlock = manualTimelineResult.timelineText?.trim() ?? ''
           const hasManualTimelineBlock = manualTimelineBlock.length > 0
+          recordMemoDiagnostic({
+            enabled: Boolean(injectionOptions?.memoEnabled),
+            detected: Boolean(memoInjectionBlock),
+            injected: Boolean(memoInjectionBlock),
+            detail: injectionOptions?.memoEnabled
+              ? (memoInjectionBlock ? '手动记忆召回命中并注入' : '手动记忆召回开启，但没有命中可注入内容')
+              : (memoInjectionBlock ? '自动记忆召回命中并注入' : '本轮没有记忆召回注入'),
+          })
+          recordTimelineDiagnostic({
+            enabled: Boolean(injectionOptions?.timelineEnabled),
+            detected: manualTimelineResult.detected,
+            injected: hasManualTimelineBlock,
+            detail: manualTimelineResult.parsedRange
+              ? `${manualTimelineResult.parsedRange.startDate} -> ${manualTimelineResult.parsedRange.endDate}; entries=${manualTimelineResult.entries.length}`
+              : '没有解析出日期范围',
+          })
           const requestSystemPrompt = memoInjectionBlock
             ? [systemPrompt, memoInjectionBlock].filter((item): item is string => Boolean(item?.trim())).join('\n\n')
             : systemPrompt
@@ -1451,7 +1474,8 @@ const App = () => {
           // similarly exposed only when the user enabled it. The legacy-named main MCP toolbox still
           // remains opt-in via the existing one-turn “工具” toggle, so normal chat token cost stays bounded.
           let mcpTools: McpToolDefinition[] | null = null
-          if (!toolsUnsupportedModels.has(effectiveModel)) {
+          const modelToolFused = isModelToolFused(effectiveModel)
+          if (!modelToolFused) {
             try {
               const listedTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
               const alwaysOnNames = new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
@@ -1479,9 +1503,41 @@ const App = () => {
                   (archiveRecallRequested && CHAT_ARCHIVE_TOOL_NAMES.has(tool.function.name)),
                 )
               }
+              recordChatToolSelection({
+                model: effectiveModel,
+                toolsToggle: Boolean(injectionOptions?.toolsEnabled),
+                archiveRecallRequested,
+                fused: false,
+                discoveryError: null,
+                discoveredToolNames: listedTools.map((tool) => tool.function.name),
+                eligibleToolNames: eligibleTools.map((tool) => tool.function.name),
+                selectedToolNames: (mcpTools ?? []).map((tool) => tool.function.name),
+              })
             } catch (error) {
+              const message = error instanceof Error ? error.message : String(error)
+              recordChatToolSelection({
+                model: effectiveModel,
+                toolsToggle: Boolean(injectionOptions?.toolsEnabled),
+                archiveRecallRequested,
+                fused: false,
+                discoveryError: message,
+                discoveredToolNames: [],
+                eligibleToolNames: [],
+                selectedToolNames: [],
+              })
               console.warn('获取 MCP 工具列表失败，本次对话不附带工具', error)
             }
+          } else {
+            recordChatToolSelection({
+              model: effectiveModel,
+              toolsToggle: Boolean(injectionOptions?.toolsEnabled),
+              archiveRecallRequested,
+              fused: true,
+              discoveryError: null,
+              discoveredToolNames: [],
+              eligibleToolNames: [],
+              selectedToolNames: [],
+            })
           }
 
           const postChatRound = (body: Record<string, unknown>) =>
@@ -1528,7 +1584,13 @@ const App = () => {
               roundBody.tools = mcpTools
             }
 
+            recordChatToolRequest({
+              model: effectiveModel,
+              sentToolNames: includeTools ? (mcpTools ?? []).map((tool) => tool.function.name) : [],
+              round: toolRounds + 1,
+            })
             let response = await postChatRound(roundBody)
+            recordChatToolResponseStatus(response.status)
             if (!response.ok && includeTools && response.status >= 400 && response.status < 500) {
               // 模型或上游不支持 function calling：降级为不带 tools 重发本轮。
               const originalError = await response.text()
@@ -1537,11 +1599,17 @@ const App = () => {
                 status: response.status,
                 error: originalError.slice(0, 200),
               })
+              const rejectedStatus = response.status
               const fallbackBody = { ...roundBody }
               delete fallbackBody.tools
               const fallbackResponse = await postChatRound(fallbackBody)
+              recordChatToolFallback({
+                status: rejectedStatus,
+                error: originalError,
+                succeeded: fallbackResponse.ok,
+              })
               if (fallbackResponse.ok) {
-                toolsUnsupportedModels.add(effectiveModel)
+                tripModelToolFuse(effectiveModel, rejectedStatus, originalError)
                 toolsEnabled = false
               }
               response = fallbackResponse
