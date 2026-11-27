@@ -1085,7 +1085,7 @@ const ChatPage = ({
                   })()}
                   {message.role === 'assistant' ? (
                     <div className="assistant-markdown">
-                      {message.pending && message.content.length > 12_000 ? (
+                      {message.pending && message.content.length > 4_096 ? (
                         <div className="assistant-streaming-plain">{message.content}</div>
                       ) : (
                         <MarkdownRenderer content={message.content} />
