@@ -58,31 +58,42 @@ create unique index if not exists uq_messages_import_source_external
   on public.messages(user_id, session_id, import_source, external_message_id)
   where import_source is not null and external_message_id is not null;
 
--- Backfill a safe linear parent chain for legacy messages only when no branch
--- information exists yet. Existing parent links are left untouched.
+-- Backfill only genuinely branchless legacy linear chats, using the same
+-- semantics as the original Veyr branch migration.
 with ordered as (
   select
     m.id,
+    m.user_id,
+    m.session_id,
     lag(m.id) over (
       partition by m.user_id, m.session_id
       order by m.created_at, coalesce(m.client_created_at, m.created_at), m.id
-    ) as inferred_parent,
+    ) as previous_id,
     row_number() over (
       partition by m.user_id, m.session_id
       order by m.created_at, coalesce(m.client_created_at, m.created_at), m.id
-    ) - 1 as inferred_position
+    ) as rn
   from public.messages m
-),
-patched as (
-  update public.messages m
-  set parent_message_id = coalesce(m.parent_message_id, o.inferred_parent),
-      branch_position = coalesce(m.branch_position, o.inferred_position::integer)
-  from ordered o
-  where m.id = o.id
-    and (m.parent_message_id is null or m.branch_position is null)
-  returning m.user_id, m.session_id
-),
-ranked as (
+  where m.parent_message_id is null
+    and m.import_source is null
+), branchless_sessions as (
+  select user_id, session_id
+  from public.messages
+  where import_source is null
+  group by user_id, session_id
+  having count(*) filter (where parent_message_id is not null) = 0
+)
+update public.messages m
+set parent_message_id = o.previous_id,
+    branch_position = case when o.rn = 1 then 0 else coalesce(m.branch_position, 0) end
+from ordered o
+join branchless_sessions b
+  on b.user_id = o.user_id and b.session_id = o.session_id
+where m.id = o.id
+  and m.user_id = o.user_id
+  and m.session_id = o.session_id;
+
+with ranked as (
   select
     m.user_id,
     m.session_id,
@@ -95,8 +106,7 @@ ranked as (
       order by m.created_at desc, coalesce(m.client_created_at, m.created_at) desc, m.id desc
     ) as tip_id
   from public.messages m
-),
-one_per_session as (
+), one_per_session as (
   select distinct user_id, session_id, root_id, tip_id
   from ranked
 )
@@ -104,6 +114,7 @@ update public.sessions s
 set root_message_id = coalesce(s.root_message_id, r.root_id),
     current_message_id = coalesce(s.current_message_id, r.tip_id)
 from one_per_session r
-where s.user_id = r.user_id and s.id = r.session_id;
+where s.user_id = r.user_id
+  and s.id = r.session_id;
 
 notify pgrst, 'reload schema';
