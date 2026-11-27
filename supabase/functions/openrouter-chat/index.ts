@@ -425,7 +425,7 @@ const buildProviderRequestPayload = (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
 ): Record<string, unknown> => {
-  const { resolvedModelId, messages, temperature, top_p, max_tokens, reasoning, tools, tool_choice, stream, endpointUrl } = options
+  const { resolvedModelId, messages, temperature, top_p, max_tokens, tools, tool_choice, stream, endpointUrl } = options
   const normalizedProviderName = normalizeProviderName(provider.provider)
   const isOpenRouter = normalizedProviderName === 'openrouter'
   const isAiHubMix = normalizedProviderName === 'aihubmix'
