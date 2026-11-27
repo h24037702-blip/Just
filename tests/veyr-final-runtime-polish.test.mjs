@@ -88,3 +88,14 @@ test('Wiki people expose relationship colors and repeated mention reminders stay
   assert.match(social, /localStorage/u)
   assert.match(social, /\[SOCIAL WIKI REMINDER\]/u)
 })
+
+
+test('retired Letters stays off the app boot path while linked-letter context remains available', () => {
+  const app = read('src/App.tsx')
+  assert.doesNotMatch(app, /bootstrapRealtimeLetters/u)
+  assert.doesNotMatch(app, /letters-insert-/u)
+  assert.doesNotMatch(app, /\bfetchLetters,?\b/u)
+  assert.doesNotMatch(app, /showLetterToast/u)
+  assert.match(app, /const hasUnreadLetters = false/u)
+  assert.match(app, /fetchLettersByConversation/u)
+})
