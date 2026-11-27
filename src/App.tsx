@@ -119,6 +119,7 @@ import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { setSessionSkillPromptNames } from './storage/skills'
+import { noteWikiPersonMentions } from './storage/wikiSocialContext'
 
 const sortSessions = (sessions: ChatSession[]) =>
   [...sessions].sort(
@@ -1455,6 +1456,7 @@ const App = () => {
             })
           }
           const archiveRecallRequested = requestsChatArchiveRecall(content)
+          const socialWikiReminder = await noteWikiPersonMentions(content)
           const messagesPayload = buildOpenAiMessages(
             sessionId,
             messagesRef.current,
@@ -1462,6 +1464,13 @@ const App = () => {
             linkedLetters,
             'daily-chat/openrouter-chat',
           )
+          if (socialWikiReminder) {
+            const lastUserIndex = messagesPayload.map((message) => message.role).lastIndexOf('user')
+            messagesPayload.splice(Math.max(0, lastUserIndex), 0, {
+              role: 'system',
+              content: socialWikiReminder,
+            })
+          }
           if (archiveRecallRequested) {
             messagesPayload.unshift({
               role: 'system',
