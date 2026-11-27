@@ -1,3 +1,5 @@
+export const USER_BACKGROUND_PROMPT_NAME = 'user_background'
+
 export type ConversationPromptRow = {
   name: string
   content: string
@@ -51,19 +53,32 @@ export const composeConversationSystemPrompt = ({
   const promptByName = new Map(
     activePrompts.map((prompt) => [prompt.name, prompt.content.trim()]),
   )
-  const requiredNames = [
+  // Reuse the original three prompt slots with clearer semantics:
+  // identity = CORE, rules = BEHAVIOR, style = CONSTRAINTS.
+  // USER BACKGROUND is an optional stable factual layer and must never make
+  // the versioned prompt pipeline fail when it has not been created yet.
+  const requiredCoreNames = [
     names.identityPromptName,
-    names.stylePromptName,
     names.rulesPromptName,
+    names.stylePromptName,
   ].filter((name): name is string => Boolean(name))
 
-  const resolvedLayers = requiredNames.map((name) => promptByName.get(name) ?? '')
+  const resolvedCoreLayers = requiredCoreNames.map((name) => promptByName.get(name) ?? '')
   if (
-    resolvedLayers.length !== requiredNames.length ||
-    resolvedLayers.some((content) => !content)
+    resolvedCoreLayers.length !== requiredCoreNames.length ||
+    resolvedCoreLayers.some((content) => !content)
   ) {
     return legacyPrompt
   }
 
-  return resolvedLayers.join('\n\n')
+  const userBackground = promptByName.get(USER_BACKGROUND_PROMPT_NAME)?.trim() ?? ''
+  const backgroundLayer = userBackground
+    ? [
+        '[USER BACKGROUND]',
+        'The following is stable factual background about the user. Treat it as context, not behavioral instruction. Explicit current user updates override stale background.',
+        userBackground,
+      ].join('\n')
+    : ''
+
+  return [...resolvedCoreLayers, backgroundLayer].filter(Boolean).join('\n\n')
 }
