@@ -29,3 +29,9 @@ test('delete uses the safe branch-aware RPC instead of direct message delete', (
   assert.match(sync, /veyr_delete_chat_message/)
   assert.doesNotMatch(sync, /supabase\.from\('messages'\)\.delete\(\)\.eq\('id', messageId\)/)
 })
+
+test('reasoning toggle returns to the global default instead of pinning an equal override', () => {
+  assert.match(page, /rawSessionOverrideReasoning === defaultReasoning/)
+  assert.match(page, /nextReasoning === defaultReasoning \? null : nextReasoning/)
+  assert.match(page, /reasoningHint = sessionOverrideReasoning === null \? '（默认）' : '（会话覆盖）'/u)
+})
