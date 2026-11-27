@@ -4,6 +4,18 @@ set -euo pipefail
 mode="${1:-preflight}"
 profile_path="${2:-${VEYR_RELEASE_PROFILE:-}}"
 
+# Direct bash invocations do not automatically add npm's local bin directory to PATH.
+# Prefer the repository-pinned Supabase CLI so Codespaces and local releases use the
+# same CLI version as CI without requiring a global installation.
+if [[ -d "$PWD/node_modules/.bin" ]]; then
+  export PATH="$PWD/node_modules/.bin:$PATH"
+fi
+
+if ! command -v supabase >/dev/null 2>&1; then
+  echo "❌ Supabase CLI is unavailable. Run npm install (or npm ci) in the repository first." >&2
+  exit 2
+fi
+
 if [[ "$mode" != "preflight" && "$mode" != "apply" ]]; then
   echo "Usage: $0 [preflight|apply] [profile.local]" >&2
   exit 2
