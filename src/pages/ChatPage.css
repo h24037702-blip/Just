@@ -166,8 +166,9 @@
 
 .message .bubble {
   max-width: 75%;
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.65);
+  background: var(--surface);
+  color: var(--text-main);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 78%, transparent);
   border-radius: 18px;
   padding: 12px 12px 10px;
   position: relative;
@@ -184,9 +185,9 @@
 }
 
 .message.out .bubble {
-  background: #9fa2aa;
-  color: #ffffff;
-  border: none;
+  background: var(--veyr-cloak, #3f3951);
+  color: var(--text-main);
+  border: 1px solid color-mix(in srgb, var(--veyr-feather-secondary, #686183) 45%, transparent);
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
 }
 
@@ -198,7 +199,7 @@
 .assistant-markdown {
   font-size: 14px;
   line-height: 1.6;
-  color: #1f2937;
+  color: var(--text-main);
   word-break: break-word;
 }
 
@@ -267,8 +268,8 @@
   height: 28px;
   border: 1px solid rgba(209, 213, 219, 0.72);
   border-radius: 999px;
-  background: rgba(248, 250, 252, 0.82);
-  color: #9ca3af;
+  background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+  color: var(--text-subtle);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -280,9 +281,9 @@
 }
 
 .message-tts-button:hover:not(:disabled) {
-  background: #fff7fb;
-  border-color: #f9a8d4;
-  color: #ec4899;
+  background: color-mix(in srgb, var(--surface-2) 82%, var(--accent-gold) 18%);
+  border-color: color-mix(in srgb, var(--accent-gold) 58%, transparent);
+  color: var(--veyr-eye-gold, #dbb57c);
   transform: translateY(-1px);
 }
 
@@ -353,8 +354,8 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #374151;
-  background: rgba(209, 213, 219, 0.4);
+  color: var(--text-main);
+  background: color-mix(in srgb, var(--surface-2) 78%, var(--veyr-feather-secondary, #686183) 22%);
   padding: 2px 6px;
   border-radius: 999px;
 }
@@ -363,9 +364,9 @@
   margin: 0 0 6px;
   padding: 4px 8px;
   border-radius: 10px;
-  background: rgba(209, 213, 219, 0.25);
+  background: color-mix(in srgb, var(--surface-2) 88%, transparent);
   font-size: 12px;
-  color: #374151;
+  color: var(--text-subtle);
 }
 
 .tool-call-panel summary {
@@ -1662,9 +1663,9 @@
 
 /* Chat ↔ RP context bridge */
 .rp-bridge-backdrop{position:fixed;inset:0;z-index:120;background:#111613cc;display:grid;place-items:center;padding:18px}
-.rp-bridge-dialog{width:min(560px,100%);max-height:min(720px,88dvh);overflow:auto;background:var(--surface,#2e302c);border:1px solid var(--border,#494d46);border-radius:16px;padding:16px;color:var(--text,#d7d4cb)}
-.rp-bridge-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.rp-bridge-header h3{margin:0 0 5px}.rp-bridge-header p{margin:0;color:var(--sub,#aaa89f);line-height:1.55}
-.rp-bridge-preview{margin:14px 0;padding:12px;border-left:3px solid var(--accent,#75878d);background:#262a26;border-radius:8px;color:var(--sub,#aaa89f);white-space:pre-wrap;word-break:break-word}
-.rp-bridge-room-list{display:grid;gap:8px}.rp-bridge-room-list>button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:12px;border:1px solid var(--border,#494d46);border-radius:11px;background:#343833;color:var(--text,#d7d4cb)}
-.rp-bridge-room-list>button span{font-size:12px;color:var(--sub,#aaa89f)}.rp-bridge-room-list>button.is-linked{opacity:.68}
-.rp-collect-bar{margin:8px 12px 0;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;z-index:24}.rp-collect-bar>div{display:flex;gap:8px}.message{position:relative}.rp-collect-check{position:absolute;z-index:4;top:8px;left:-4px;width:30px;height:30px;border-radius:50%;border:1px solid var(--border,#49504a);background:var(--surface,#2e302c);color:var(--text,#d7d4cb)}.message.out .rp-collect-check{left:auto;right:-4px}.message--rp-selected .bubble{outline:2px solid var(--accent,#75878d);outline-offset:2px}.rp-bridge-preview-list{display:grid;gap:8px}@media(max-width:600px){.rp-collect-bar{align-items:stretch;flex-direction:column}.rp-collect-bar>div{display:grid;grid-template-columns:1fr 1fr}}
+.rp-bridge-dialog{width:min(560px,100%);max-height:min(720px,88dvh);overflow:auto;background:var(--surface,#292735);border:1px solid var(--border,#514b63);border-radius:16px;padding:16px;color:var(--text,#ded9da)}
+.rp-bridge-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.rp-bridge-header h3{margin:0 0 5px}.rp-bridge-header p{margin:0;color:var(--sub,#b1aab5);line-height:1.55}
+.rp-bridge-preview{margin:14px 0;padding:12px;border-left:3px solid var(--accent,#686183);background:#262a26;border-radius:8px;color:var(--sub,#b1aab5);white-space:pre-wrap;word-break:break-word}
+.rp-bridge-room-list{display:grid;gap:8px}.rp-bridge-room-list>button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:12px;border:1px solid var(--border,#514b63);border-radius:11px;background:#343833;color:var(--text,#ded9da)}
+.rp-bridge-room-list>button span{font-size:12px;color:var(--sub,#b1aab5)}.rp-bridge-room-list>button.is-linked{opacity:.68}
+.rp-collect-bar{margin:8px 12px 0;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;z-index:24}.rp-collect-bar>div{display:flex;gap:8px}.message{position:relative}.rp-collect-check{position:absolute;z-index:4;top:8px;left:-4px;width:30px;height:30px;border-radius:50%;border:1px solid var(--border,#49504a);background:var(--surface,#292735);color:var(--text,#ded9da)}.message.out .rp-collect-check{left:auto;right:-4px}.message--rp-selected .bubble{outline:2px solid var(--accent,#686183);outline-offset:2px}.rp-bridge-preview-list{display:grid;gap:8px}@media(max-width:600px){.rp-collect-bar{align-items:stretch;flex-direction:column}.rp-collect-bar>div{display:grid;grid-template-columns:1fr 1fr}}
