@@ -63,6 +63,7 @@ export type UserSettings = {
   memoryExtractModel: string | null
   memoryMergeEnabled: boolean
   memoryAutoExtractEnabled: boolean
+  memoryAutoExtractCooldownMinutes: number
   temperature: number
   topP: number
   frequencyPenalty: number
