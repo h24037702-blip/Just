@@ -275,7 +275,7 @@ type TodoItemRow = {
   status: TodoStatus
   todo_type: TodoType | null
   event_date: string | null
-  created_by: TodoCreatedBy | 'chuan'
+  created_by: TodoCreatedBy | 'chuan' | '串串' | 'chuanchuan'
   sort_order: number | null
   created_at: string
   completed_at: string | null
@@ -759,7 +759,11 @@ const mapTodoCategoryRow = (row: TodoCategoryRow): TodoCategory => ({
 })
 
 const normalizeTodoCreatedBy = (createdBy: TodoItemRow['created_by']): TodoCreatedBy => (
-  createdBy === 'chuan' ? '串串' : createdBy
+  createdBy === 'syzygy' ? 'syzygy' : 'user'
+)
+
+const serializeTodoCreatedBy = (createdBy: TodoCreatedBy): '串串' | 'syzygy' => (
+  createdBy === 'user' ? '串串' : 'syzygy'
 )
 
 const mapTodoItemRow = (row: TodoItemRow): TodoItem => ({
@@ -4409,7 +4413,7 @@ export const createTodoItem = async (payload: {
     todo_type: todoType,
     // 仅长期待办保留目标日期，近期待办不写 event_date。
     event_date: todoType === 'long_term' ? payload.eventDate ?? null : null,
-    created_by: payload.createdBy,
+    created_by: serializeTodoCreatedBy(payload.createdBy),
     sort_order: payload.sortOrder,
   })
   if (error) {
@@ -4434,7 +4438,7 @@ export const updateTodoItem = async (
   const patch: Record<string, unknown> = {
     title: payload.title,
     notes: payload.notes,
-    created_by: payload.createdBy,
+    created_by: serializeTodoCreatedBy(payload.createdBy),
   }
   if (payload.todoType) {
     patch.todo_type = payload.todoType

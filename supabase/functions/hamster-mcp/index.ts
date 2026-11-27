@@ -23,9 +23,12 @@ const TIMELINE_SOURCE_SCHEMA = z.enum(['claude', 'gpt', 'user', 'gemini', 'wecha
 const MEMO_SOURCE_SCHEMA = TIMELINE_SOURCE_SCHEMA
 const MEMO_COLUMNS = 'id, content, source, is_pinned, created_at, updated_at'
 const TODO_COLUMNS = 'id, date, title, notes, status, todo_type, event_date, created_by, sort_order, created_at, completed_at'
-const TODO_CREATED_BY_SCHEMA = z.enum(['串串', 'syzygy'])
+const TODO_CREATED_BY_SCHEMA = z.enum(['user', 'syzygy'])
 const TODO_TYPE_SCHEMA = z.enum(['short_term', 'long_term'])
 const DEFAULT_TODO_CATEGORY_NAME = '🐹今日待办'
+const normalizeTodoCreatorForTool = (value: unknown) => value === 'syzygy' ? 'syzygy' : 'user'
+const normalizeTodoRowForTool = <T extends Record<string, unknown>>(row: T) => ({ ...row, created_by: normalizeTodoCreatorForTool(row.created_by) })
+const serializeTodoCreatorForStorage = (value: 'user' | 'syzygy' | undefined) => (value ?? 'syzygy') === 'user' ? '串串' : 'syzygy'
 // 事件集（纪事本末体）：event_threads 是大类 / 事件线，event_entries 是大类下按日期排列的条目。
 const EVENT_THREAD_COLUMNS = 'id, title, emoji_group, current_status, status, started_on, ended_on, created_at, updated_at'
 const EVENT_ENTRY_COLUMNS = 'id, thread_id, entry_date, content, source, created_at'
@@ -894,7 +897,7 @@ serveMcp('hamster-mcp', (server) => {
     if (fs !== 'all') q = q.eq('status', fs)
     const { data, error } = await q
     if (error) return errorResult(error)
-    return jsonResult(data)
+    return jsonResult(((data ?? []) as Record<string, unknown>[]).map(normalizeTodoRowForTool))
   })
 
   server.registerTool('add_todo', {
@@ -928,11 +931,11 @@ serveMcp('hamster-mcp', (server) => {
         todo_type: type,
         // 与 Web 端一致：仅长期待办保留目标日期，近期待办不写 event_date。
         event_date: type === 'long_term' ? event_date?.trim() || null : null,
-        created_by: created_by ?? 'syzygy',
+        created_by: serializeTodoCreatorForStorage(created_by),
         sort_order: count ?? 0,
       }).select(TODO_COLUMNS).single()
       if (error) return errorResult(error)
-      return { content: [{ type: 'text' as const, text: `已添加: ${JSON.stringify({ ...data, category: categoryRow.name })}` }] }
+      return { content: [{ type: 'text' as const, text: `已添加: ${JSON.stringify({ ...normalizeTodoRowForTool(data as Record<string, unknown>), category: categoryRow.name })}` }] }
     } catch (err) {
       return errorResult(err)
     }
@@ -951,14 +954,14 @@ serveMcp('hamster-mcp', (server) => {
       if (findError) return errorResult(findError)
       if (!existing) return { content: [{ type: 'text' as const, text: `Error: 未找到待办: ${id}` }] }
       if ((existing as Record<string, unknown>).status === 'completed') {
-        return { content: [{ type: 'text' as const, text: `该待办已是完成状态: ${JSON.stringify(existing)}` }] }
+        return { content: [{ type: 'text' as const, text: `该待办已是完成状态: ${JSON.stringify(normalizeTodoRowForTool(existing as Record<string, unknown>))}` }] }
       }
       const { data, error } = await supabase.from('todos').update({
         status: 'completed',
         completed_at: new Date().toISOString(),
       }).eq('user_id', USER_ID).eq('id', id).select(`${TODO_COLUMNS}, todo_categories(name)`).single()
       if (error) return errorResult(error)
-      return { content: [{ type: 'text' as const, text: `已完成: ${JSON.stringify(data)}` }] }
+      return { content: [{ type: 'text' as const, text: `已完成: ${JSON.stringify(normalizeTodoRowForTool(data as Record<string, unknown>))}` }] }
     } catch (err) {
       return errorResult(err)
     }

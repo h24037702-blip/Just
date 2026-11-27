@@ -593,7 +593,7 @@ export type TimelineEntry = {
   updatedAt: string
 }
 
-export type TodoCreatedBy = '串串' | 'syzygy'
+export type TodoCreatedBy = 'user' | 'syzygy'
 export type TodoStatus = 'pending' | 'in_progress' | 'completed'
 export type TodoType = 'short_term' | 'long_term'
 
