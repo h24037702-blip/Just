@@ -41,6 +41,7 @@ export type ChatMessage = {
     params?: {
       temperature?: number
       top_p?: number
+      frequency_penalty?: number
       max_tokens?: number
     }
   }
@@ -64,6 +65,7 @@ export type UserSettings = {
   memoryAutoExtractEnabled: boolean
   temperature: number
   topP: number
+  frequencyPenalty: number
   maxTokens: number
   systemPrompt: string
   snackSystemOverlay: string
