@@ -9,7 +9,7 @@ create or replace function public.veyr_chat_archive_context_service(
   p_after integer default 4
 )
 returns table (
-  position integer,
+  "position" integer,
   id uuid,
   session_id uuid,
   role text,
@@ -99,7 +99,7 @@ as $function$
     ) child on true
     where d.depth < r.after_limit
   )
-  select -a.depth as position, a.id, a.session_id, a.role, a.content, a.created_at,
+  select -a.depth as "position", a.id, a.session_id, a.role, a.content, a.created_at,
          a.parent_message_id, a.branch_position
   from ancestors a
   union all
@@ -111,7 +111,7 @@ as $function$
          d.parent_message_id, d.branch_position
   from descendants d
   where d.depth > 0
-  order by position;
+  order by "position";
 $function$;
 
 revoke all on function public.veyr_chat_archive_context_service(uuid, uuid, integer, integer) from public, anon, authenticated;
