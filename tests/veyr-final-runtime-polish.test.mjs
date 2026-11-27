@@ -109,3 +109,13 @@ test('Prompt Library exposes the session Skills entry beside prompt layers', () 
   assert.match(page, />会话 Skills<\/button>/u)
   assert.match(page, /navigate\('\/chat'\)/u)
 })
+
+
+test('RP and compression reserve Provider context for output and tool schemas', () => {
+  const proxy = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(proxy, /estimateToolSchemaTokens/u)
+  assert.match(proxy, /resolveHardInputLimit/u)
+  assert.match(proxy, /Math\.min\(rpContextTokenLimit, modelContextLimit\)/u)
+  assert.match(proxy, /Math\.floor\(contextLimit\) - outputReserve - estimateToolSchemaTokens\(payload\.tools\) - CONTEXT_SAFETY_TOKENS/u)
+  assert.match(proxy, /const triggerLimit = Math\.min\([\s\S]*?compressionTriggerRatio[\s\S]*?hardInputLimit/u)
+})
