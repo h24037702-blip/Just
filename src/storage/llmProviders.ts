@@ -85,6 +85,8 @@ export const isValidProviderCredentialBinding = (baseUrl: string, secretName: st
   }
 }
 
+export type ModelContextMode = 'auto' | 'max' | 'custom'
+
 export type EnabledModelRecord = {
   id: string
   userId: string
@@ -95,7 +97,34 @@ export type EnabledModelRecord = {
   providerDisplayName: string
   capabilities: ModelCapabilities
   contextLength: number | null
+  reportedContextLength: number | null
+  contextMode: ModelContextMode
+  customContextLength: number | null
+  knownMaxContextLength: number | null
   metadata: Json
+}
+
+const normalizeModelMetadata = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+
+const positiveInteger = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : null
+
+const resolveContextFields = (contextLength: unknown, metadataValue: unknown) => {
+  const metadata = normalizeModelMetadata(metadataValue)
+  const contextMode: ModelContextMode =
+    metadata.context_mode === 'max' || metadata.context_mode === 'custom'
+      ? metadata.context_mode
+      : 'auto'
+  const storedContext = positiveInteger(contextLength)
+  const reportedContextLength = positiveInteger(metadata.reported_context_length) ?? storedContext
+  const customContextLength = positiveInteger(metadata.custom_context_length)
+  const knownMaxContextLength = positiveInteger(metadata.known_max_context_length)
+  return { contextMode, reportedContextLength, customContextLength, knownMaxContextLength }
 }
 
 const normalizeCapabilities = (value: unknown): ModelCapabilities => {
@@ -223,18 +252,22 @@ export const fetchEnabledModelsWithProviders = async (userId: string): Promise<E
     .order('enabled_at', { ascending: true })
   if (error) throw error
 
-  return (data ?? []).map((row) => ({
-    id: String(row.id ?? ''),
-    userId: String(row.user_id ?? ''),
-    providerId: String(row.provider_id ?? ''),
-    modelId: String(row.model_id ?? ''),
-    displayName: String(row.display_name ?? row.model_id ?? ''),
-    isDefault: Boolean(row.is_default),
-    providerDisplayName: providerMap.get(String(row.provider_id ?? '')) ?? 'Unknown Provider',
-    capabilities: normalizeCapabilities(row.capabilities),
-    contextLength: typeof row.context_length === 'number' ? row.context_length : null,
-    metadata: (row.metadata ?? {}) as Json,
-  }))
+  return (data ?? []).map((row) => {
+    const context = resolveContextFields(row.context_length, row.metadata)
+    return {
+      id: String(row.id ?? ''),
+      userId: String(row.user_id ?? ''),
+      providerId: String(row.provider_id ?? ''),
+      modelId: String(row.model_id ?? ''),
+      displayName: String(row.display_name ?? row.model_id ?? ''),
+      isDefault: Boolean(row.is_default),
+      providerDisplayName: providerMap.get(String(row.provider_id ?? '')) ?? 'Unknown Provider',
+      capabilities: normalizeCapabilities(row.capabilities),
+      contextLength: typeof row.context_length === 'number' ? row.context_length : null,
+      ...context,
+      metadata: (row.metadata ?? {}) as Json,
+    }
+  })
 }
 
 export const fetchEnabledModelsForProvider = async (
@@ -323,6 +356,45 @@ export const updateModelMetadataForProvider = async (
     .eq('model_id', modelId)
   if (error) throw error
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('veyr-enabled-models-changed'))
+}
+
+export const updateModelContextStrategy = async (
+  userId: string,
+  providerId: string,
+  modelId: string,
+  input: {
+    mode: ModelContextMode
+    value?: number | null
+    reportedContextLength?: number | null
+  },
+) => {
+  if (!supabase) throw new Error('Supabase client unavailable')
+  const rows = await fetchEnabledModelsForProvider(userId, providerId)
+  const current = rows.find((row) => row.modelId === modelId)
+  if (!current) throw new Error('模型未启用')
+
+  const reported = input.reportedContextLength
+    ?? current.reportedContextLength
+    ?? current.contextLength
+  const requested = positiveInteger(input.value)
+  let effective = reported
+  if (input.mode === 'max') effective = requested ?? current.knownMaxContextLength ?? reported
+  if (input.mode === 'custom') effective = requested ?? current.customContextLength ?? reported
+  if (!effective) throw new Error('请填写有效的上下文上限')
+
+  const previous = normalizeModelMetadata(current.metadata)
+  const metadata = {
+    ...previous,
+    reported_context_length: reported,
+    context_mode: input.mode,
+    custom_context_length: input.mode === 'custom' ? effective : (current.customContextLength ?? null),
+    known_max_context_length: input.mode === 'max' ? effective : (current.knownMaxContextLength ?? null),
+  } as Json
+
+  await updateModelMetadataForProvider(userId, providerId, modelId, {
+    contextLength: effective,
+    metadata,
+  })
 }
 
 export const disableModelForProvider = async (userId: string, providerId: string, modelId: string) => {
