@@ -35,7 +35,7 @@ test('PWA-visible brand is Veyr and cache namespace is bumped', () => {
   const index = read('index.html')
   assert.equal(manifest.name, 'Veyr')
   assert.equal(manifest.short_name, 'Veyr')
-  assert.match(sw, /veyr-app-shell-v4/)
+  assert.match(sw, /veyr-app-shell-v7/)
   assert.match(sw, /DEFAULT_NOTIFICATION_TITLE = 'Veyr'/)
   assert.match(index, /<title>Veyr<\/title>/)
   assert.doesNotMatch(index, /vite\.svg/)
