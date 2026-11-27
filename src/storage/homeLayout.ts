@@ -390,7 +390,7 @@ const parseHomeSettings = (raw: string | null): HomeSettingsState | null => {
         ? '#32362f'
         : parsed.iconTileBgColor,
       pageOverlayColor: needsVeyrVisualMigration && (!parsed.pageOverlayColor || parsed.pageOverlayColor.toLowerCase() === '#ffffff')
-        ? '#242624'
+        ? '#1d1c26'
         : parsed.pageOverlayColor,
       pageLayouts,
     }
