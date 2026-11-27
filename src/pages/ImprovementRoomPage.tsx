@@ -2,7 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import { useEnabledModels } from '../hooks/useEnabledModels'
-import { listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
+import { invalidateMcpToolsCache, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
+import {
+  clearModelToolFuses,
+  getRuntimeToolDiagnostics,
+  type RuntimeToolDiagnostics,
+} from '../lib/runtimeToolDiagnostics'
 import { supabase } from '../supabase/client'
 import { downloadTextArtifact, saveTextArtifactToLibrary, type ArtifactFormat } from '../lib/fileArtifacts'
 import './ImprovementRoomPage.css'
@@ -12,6 +17,7 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
   const { enabledModelOptions } = useEnabledModels(user)
   const [tools, setTools] = useState<McpToolDefinition[]>([])
   const [toolStatus, setToolStatus] = useState<'idle'|'loading'|'ready'|'error'>('idle')
+  const [diagnostics, setDiagnostics] = useState<RuntimeToolDiagnostics>(() => getRuntimeToolDiagnostics())
   const [notes, setNotes] = useState('')
   const [fileTask, setFileTask] = useState('')
   const [fileName, setFileName] = useState('Veyr-产物')
@@ -28,10 +34,13 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
       const accessToken = data.session?.access_token
       const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
       if (!accessToken || !anonKey) throw new Error('auth')
+      invalidateMcpToolsCache()
       setTools(await listMcpTools({ accessToken, anonKey }))
       setToolStatus('ready')
     } catch {
       setToolStatus('error')
+    } finally {
+      setDiagnostics(getRuntimeToolDiagnostics())
     }
   }
 
@@ -44,6 +53,70 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
     '图像：私有资产 + 绘图工作台',
     'RP：角色卡 / 世界书 / Skills / 工具能力',
   ].join('\n'), [enabledModelOptions.length, toolStatus, tools.length])
+
+  const diagnosticsSummary = useMemo(() => {
+    const mcp = diagnostics.mcpDiscovery
+    const chat = diagnostics.chat
+    const timeline = diagnostics.timeline
+    const memo = diagnostics.memo
+    const lines: string[] = ['【MCP 发现】']
+
+    if (!mcp) {
+      lines.push('尚无 MCP 探测记录')
+    } else {
+      lines.push(`时间：${mcp.at}`)
+      lines.push(`缓存命中：${mcp.cacheHit ? '是' : '否'} · 部分失败：${mcp.partial ? '是' : '否'} · 总工具：${mcp.toolNames.length}`)
+      if (mcp.servers.length === 0) {
+        lines.push('server 明细：本次来自缓存；点“重新探测 MCP”获取实时 server 状态')
+      } else {
+        mcp.servers.forEach((server) => {
+          lines.push(`${server.key} / ${server.functionName}: ${server.status.toUpperCase()} · tools=${server.toolNames.length}`)
+          if (server.toolNames.length > 0) lines.push(`  ${server.toolNames.join(', ')}`)
+          if (server.error) lines.push(`  ERROR: ${server.error}`)
+        })
+      }
+    }
+
+    lines.push('', '【最近一次聊天工具链】')
+    if (!chat) {
+      lines.push('尚无聊天工具诊断记录')
+    } else {
+      lines.push(`时间：${chat.at}`)
+      lines.push(`模型：${chat.model}`)
+      lines.push(`工具开关：${chat.toolsToggle ? 'ON' : 'OFF'} · Archive 自动召回：${chat.archiveRecallRequested ? 'YES' : 'NO'} · 模型熔断：${chat.fused ? 'YES' : 'NO'}`)
+      lines.push(`发现：${chat.discoveredToolNames.length} · 可用：${chat.eligibleToolNames.length} · 选择：${chat.selectedToolNames.length} · 实际发送：${chat.sentToolNames.length}`)
+      if (chat.sentToolNames.length > 0) lines.push(`发送工具：${chat.sentToolNames.join(', ')}`)
+      if (chat.discoveryError) lines.push(`发现错误：${chat.discoveryError}`)
+      if (chat.round !== null) lines.push(`工具轮次：${chat.round} · HTTP：${chat.requestStatus ?? '—'}`)
+      if (chat.fallbackWithoutTools) {
+        lines.push(`无工具 fallback：YES · 成功：${chat.fallbackSucceeded ? 'YES' : 'NO'}`)
+        if (chat.fallbackError) lines.push(`触发错误：${chat.fallbackError}`)
+      }
+    }
+
+    lines.push('', '【工具熔断】')
+    if (diagnostics.toolFuses.length === 0) {
+      lines.push('当前没有模型被熔断')
+    } else {
+      diagnostics.toolFuses.forEach((fuse) => {
+        lines.push(`${fuse.model} · HTTP ${fuse.status} · ${fuse.at}`)
+        lines.push(`  ${fuse.error}`)
+      })
+    }
+
+    lines.push('', '【召回注入】')
+    lines.push(`记忆：${memo ? `${memo.enabled ? '手动ON' : '自动/关闭'} · detected=${memo.detected} · injected=${memo.injected} · ${memo.detail}` : '尚无记录'}`)
+    lines.push(`时间轴：${timeline ? `${timeline.enabled ? 'ON' : 'OFF'} · detected=${timeline.detected} · injected=${timeline.injected} · ${timeline.detail}` : '尚无记录'}`)
+
+    return lines.join('\n')
+  }, [diagnostics])
+
+  const refreshDiagnostics = () => setDiagnostics(getRuntimeToolDiagnostics())
+
+  const clearToolFuseDiagnostics = () => {
+    clearModelToolFuses()
+    setDiagnostics(getRuntimeToolDiagnostics())
+  }
 
   const openDiscussion = () => {
     const prompt = [
@@ -97,6 +170,15 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
           <pre>{capabilitySummary}</pre>
           <button type="button" className="ghost" onClick={() => void refreshTools()}>{toolStatus === 'loading' ? '读取中…' : '刷新工具状态'}</button>
           {toolStatus === 'error' ? <p className="field-error">工具状态暂时读取失败；不影响进入讨论。</p> : null}
+        </article>
+        <article className="improvement-card">
+          <h2>运行时工具诊断</h2>
+          <pre>{diagnosticsSummary}</pre>
+          <div className="improvement-file-actions">
+            <button type="button" className="ghost" onClick={refreshDiagnostics}>刷新探针</button>
+            <button type="button" className="ghost" onClick={() => void refreshTools()}>{toolStatus === 'loading' ? '探测中…' : '重新探测 MCP'}</button>
+            <button type="button" className="ghost" disabled={diagnostics.toolFuses.length === 0} onClick={clearToolFuseDiagnostics}>清除工具熔断</button>
+          </div>
         </article>
         <article className="improvement-card">
           <h2>这次想改什么</h2>
