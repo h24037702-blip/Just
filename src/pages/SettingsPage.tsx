@@ -117,6 +117,7 @@ type SettingsPageProps = {
 }
 
 const defaultModelId = 'openrouter/auto'
+const MAX_OUTPUT_TOKENS_HARD_LIMIT = 262144
 
 const SettingsPage = ({
   user,
@@ -140,6 +141,7 @@ const SettingsPage = ({
   const [pendingDisable, setPendingDisable] = useState<string | null>(null)
   const [temperatureInput, setTemperatureInput] = useState('')
   const [topPInput, setTopPInput] = useState('')
+  const [frequencyPenaltyInput, setFrequencyPenaltyInput] = useState('')
   const [maxTokensInput, setMaxTokensInput] = useState('')
   const [compressionEnabled, setCompressionEnabled] = useState(true)
   const [compressionRatioInput, setCompressionRatioInput] = useState('0.65')
@@ -233,7 +235,7 @@ const SettingsPage = ({
   const [imageMaxReferences, setImageMaxReferences] = useState(3)
   const [imageSettingsStatus, setImageSettingsStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [imageSettingsError, setImageSettingsError] = useState<string | null>(null)
-  const [errors, setErrors] = useState<{ temperature?: string; topP?: string; maxTokens?: string; compressionRatio?: string; compressionKeepRecent?: string }>(
+  const [errors, setErrors] = useState<{ temperature?: string; topP?: string; frequencyPenalty?: string; maxTokens?: string; compressionRatio?: string; compressionKeepRecent?: string }>(
     {},
   )
   const pendingNavigationRef = useRef<null | (() => void)>(null)
@@ -256,6 +258,7 @@ const SettingsPage = ({
     const timer = window.setTimeout(() => {
       setTemperatureInput(settings.temperature.toString())
       setTopPInput(settings.topP.toString())
+      setFrequencyPenaltyInput(settings.frequencyPenalty.toString())
       setMaxTokensInput(settings.maxTokens.toString())
       setCompressionEnabled(settings.compressionEnabled)
       setCompressionRatioInput(settings.compressionTriggerRatio.toString())
@@ -690,21 +693,24 @@ const SettingsPage = ({
 
   const parsedTemperature = Number(temperatureInput)
   const parsedTopP = Number(topPInput)
+  const parsedFrequencyPenalty = Number(frequencyPenaltyInput)
   const parsedMaxTokens = Number.parseInt(maxTokensInput, 10)
   const parsedCompressionRatio = Number(compressionRatioInput)
   const parsedCompressionKeepRecent = Number.parseInt(compressionKeepRecentInput, 10)
   const temperatureValid = !Number.isNaN(parsedTemperature) && parsedTemperature >= 0 && parsedTemperature <= 2
   const topPValid = !Number.isNaN(parsedTopP) && parsedTopP >= 0 && parsedTopP <= 1
-  const maxTokensValid = !Number.isNaN(parsedMaxTokens) && parsedMaxTokens >= 32 && parsedMaxTokens <= 4000
+  const frequencyPenaltyValid = !Number.isNaN(parsedFrequencyPenalty) && parsedFrequencyPenalty >= -2 && parsedFrequencyPenalty <= 2
+  const maxTokensValid = !Number.isNaN(parsedMaxTokens) && parsedMaxTokens >= 32 && parsedMaxTokens <= MAX_OUTPUT_TOKENS_HARD_LIMIT
   const compressionRatioValid = !Number.isNaN(parsedCompressionRatio) && parsedCompressionRatio >= 0.1 && parsedCompressionRatio <= 0.95
   const compressionKeepRecentValid = !Number.isNaN(parsedCompressionKeepRecent) && parsedCompressionKeepRecent >= 1 && parsedCompressionKeepRecent <= 200
-  const generationDraftValid = temperatureValid && topPValid && maxTokensValid && compressionRatioValid && compressionKeepRecentValid
+  const generationDraftValid = temperatureValid && topPValid && frequencyPenaltyValid && maxTokensValid && compressionRatioValid && compressionKeepRecentValid
 
   const hasUnsavedModelSettings = false
 
   const hasUnsavedGeneration = settings
     ? settings.temperature !== parsedTemperature ||
       settings.topP !== parsedTopP ||
+      settings.frequencyPenalty !== parsedFrequencyPenalty ||
       settings.maxTokens !== parsedMaxTokens ||
       settings.compressionEnabled !== compressionEnabled ||
       settings.compressionTriggerRatio !== parsedCompressionRatio ||
@@ -1047,6 +1053,21 @@ const SettingsPage = ({
     setGenerationStatus('idle')
   }
 
+  const handleFrequencyPenaltyChange = (value: string) => {
+    setFrequencyPenaltyInput(value)
+    const parsed = Number(value)
+    if (Number.isNaN(parsed)) {
+      setErrors((prev) => ({ ...prev, frequencyPenalty: '请输入数字' }))
+      return
+    }
+    if (parsed < -2 || parsed > 2) {
+      setErrors((prev) => ({ ...prev, frequencyPenalty: '频率惩罚需在 -2 到 2 之间' }))
+      return
+    }
+    setErrors((prev) => ({ ...prev, frequencyPenalty: undefined }))
+    setGenerationStatus('idle')
+  }
+
   const handleMaxTokensChange = (value: string) => {
     setMaxTokensInput(value)
     const parsed = Number.parseInt(value, 10)
@@ -1054,8 +1075,8 @@ const SettingsPage = ({
       setErrors((prev) => ({ ...prev, maxTokens: '请输入整数' }))
       return
     }
-    if (parsed < 32 || parsed > 4000) {
-      setErrors((prev) => ({ ...prev, maxTokens: '最大 token 需在 32 到 4000 之间' }))
+    if (parsed < 32 || parsed > MAX_OUTPUT_TOKENS_HARD_LIMIT) {
+      setErrors((prev) => ({ ...prev, maxTokens: `最大输出 token 需在 32 到 ${MAX_OUTPUT_TOKENS_HARD_LIMIT} 之间` }))
       return
     }
     setErrors((prev) => ({ ...prev, maxTokens: undefined }))
@@ -1194,6 +1215,7 @@ const SettingsPage = ({
     const nextSettings = buildNextSettings({
       temperature: parsedTemperature,
       topP: parsedTopP,
+      frequencyPenalty: parsedFrequencyPenalty,
       maxTokens: parsedMaxTokens,
       compressionEnabled,
       compressionTriggerRatio: parsedCompressionRatio,
@@ -1400,6 +1422,7 @@ const SettingsPage = ({
     if (settings) {
       setTemperatureInput(settings.temperature.toString())
       setTopPInput(settings.topP.toString())
+      setFrequencyPenaltyInput(settings.frequencyPenalty.toString())
       setMaxTokensInput(settings.maxTokens.toString())
       setDraftMemoryExtractModel(settings.memoryExtractModel)
       setDraftChatReasoning(settings.chatReasoningEnabled)
@@ -1478,6 +1501,36 @@ const SettingsPage = ({
     selectedModelRecord?.capabilities.image_input ||
     selectedModelRecord?.capabilities.multimodal,
   )
+  // Legacy/manual models predate parameter capability metadata. Preserve their
+  // old temperature/top_p behavior; the new frequency penalty remains opt-in.
+  const selectedTemperatureEnabled = selectedModelRecord?.capabilities.temperature !== false
+  const selectedTopPEnabled = selectedModelRecord?.capabilities.top_p !== false
+  const selectedFrequencyPenaltyEnabled = selectedModelRecord?.capabilities.frequency_penalty === true
+
+  const handleToggleSelectedGenerationParameter = async (
+    capability: 'temperature' | 'top_p' | 'frequency_penalty',
+    enabled: boolean,
+  ) => {
+    if (!user || !activeProvider || !selectedModelRecord) return
+    setModelStatus('saving')
+    setModelError(null)
+    try {
+      const capabilities = {
+        ...selectedModelRecord.capabilities,
+        text: true,
+        [capability]: enabled,
+      }
+      await updateModelMetadataForProvider(user.id, activeProvider.id, selectedModelRecord.modelId, { capabilities })
+      setEnabledModelRecords((rows) => rows.map((row) =>
+        row.modelId === selectedModelRecord.modelId ? { ...row, capabilities } : row,
+      ))
+      setModelStatus('saved')
+    } catch (error) {
+      console.warn('更新模型生成参数能力失败', error)
+      setModelStatus('error')
+      setModelError('生成参数开关更新失败。')
+    }
+  }
 
   const handleToggleSelectedVision = async () => {
     if (!user || !activeProvider || !selectedModelRecord) return
@@ -2438,6 +2491,24 @@ const SettingsPage = ({
                       {selectedVisionEnabled ? '关闭视觉' : '启用视觉'}
                     </button>
                   </div>
+                  <div className="model-capability-actions generation-parameter-capabilities">
+                    <span className="field-hint">请求参数（关闭后字段会完全省略）</span>
+                    <button type="button" className={`ghost small ${selectedTemperatureEnabled ? '' : 'subtle'}`}
+                      onClick={() => void handleToggleSelectedGenerationParameter('temperature', !selectedTemperatureEnabled)}
+                      disabled={!selectedModelRecord || modelStatus === 'saving'}>
+                      温度：{selectedTemperatureEnabled ? '发送' : '省略'}
+                    </button>
+                    <button type="button" className={`ghost small ${selectedTopPEnabled ? '' : 'subtle'}`}
+                      onClick={() => void handleToggleSelectedGenerationParameter('top_p', !selectedTopPEnabled)}
+                      disabled={!selectedModelRecord || modelStatus === 'saving'}>
+                      Top P：{selectedTopPEnabled ? '发送' : '省略'}
+                    </button>
+                    <button type="button" className={`ghost small ${selectedFrequencyPenaltyEnabled ? '' : 'subtle'}`}
+                      onClick={() => void handleToggleSelectedGenerationParameter('frequency_penalty', !selectedFrequencyPenaltyEnabled)}
+                      disabled={!selectedModelRecord || modelStatus === 'saving'}>
+                      频率惩罚：{selectedFrequencyPenaltyEnabled ? '发送' : '省略'}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -2580,16 +2651,35 @@ const SettingsPage = ({
               {errors.topP ? <span className="field-error">{errors.topP}</span> : null}
             </div>
             <div className="field-group">
-              <label htmlFor="maxTokens">最大 tokens (32 - 4000)</label>
+              <label htmlFor="frequencyPenalty">频率惩罚 (-2 - 2)</label>
+              <input
+                id="frequencyPenalty"
+                type="number"
+                min="-2"
+                max="2"
+                step="0.05"
+                value={frequencyPenaltyInput}
+                onChange={(event) => handleFrequencyPenaltyChange(event.target.value)}
+              />
+              <p className="field-hint">写作时可减少重复用词；只有当前模型启用了“频率惩罚：发送”才会发给 Provider。</p>
+              {errors.frequencyPenalty ? <span className="field-error">{errors.frequencyPenalty}</span> : null}
+            </div>
+            <div className="field-group">
+              <label htmlFor="maxTokens">最大输出 tokens (32 - {MAX_OUTPUT_TOKENS_HARD_LIMIT})</label>
               <input
                 id="maxTokens"
                 type="number"
                 min="32"
-                max="4000"
+                max={MAX_OUTPUT_TOKENS_HARD_LIMIT}
                 step="1"
                 value={maxTokensInput}
                 onChange={(event) => handleMaxTokensChange(event.target.value)}
               />
+              <p className="field-hint">
+                这是单次回复的输出上限，不是上下文窗口。当前模型上下文：
+                {selectedModelRecord?.contextLength ? selectedModelRecord.contextLength.toLocaleString() : 'Provider 未报告'} tokens；
+                实际可生成长度仍受模型/Provider 自身输出上限约束。
+              </p>
               {errors.maxTokens ? <span className="field-error">{errors.maxTokens}</span> : null}
             </div>
 
