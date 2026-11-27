@@ -275,7 +275,7 @@ type TodoItemRow = {
   status: TodoStatus
   todo_type: TodoType | null
   event_date: string | null
-  created_by: TodoCreatedBy | 'user' | 'veyr' | 'chuan' | '串串' | 'chuanchuan' | 'syzygy' | 'syzygy'
+  created_by: TodoCreatedBy | 'user' | 'veyr' | 'chuan' | '串串' | 'chuanchuan' | 'syzygy'
   sort_order: number | null
   created_at: string
   completed_at: string | null
