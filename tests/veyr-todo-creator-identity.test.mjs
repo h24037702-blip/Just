@@ -13,7 +13,7 @@ test('Todo creator exposes stable user/assistant roles while preserving legacy s
   ])
   assert.match(types, /TodoCreatedBy = 'user' \\| 'assistant'/u)
   assert.match(page, /user: \{ emoji: '●', label: '你' \}/u)
-  assert.doesNotMatch(page, /value="串串"/u)
+  assert.doesNotMatch(page, /value="串串"|value="syzygy"/u)
   assert.match(sync, /createdBy === 'syzygy' \? 'syzygy' : 'user'/u)
   assert.match(sync, /createdBy === 'user' \? '串串' : 'syzygy'/u)
   assert.match(mcp, /TODO_CREATED_BY_SCHEMA = z\.enum\(\['user', 'syzygy'\]\)/u)
