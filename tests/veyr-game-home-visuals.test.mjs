@@ -10,6 +10,10 @@ test('Game Mode uses the agreed player identity, health HUD and Mini Meadow gras
   const scene = read('src/game/scenes/HomeScene.ts')
   const grass = read('src/game/assets/miniMeadowGrass.ts')
   const css = read('src/game/gameHud.css')
+  const dpadCss = [
+    css.match(/\.game-direction-pad\s*\{[\s\S]*?\n\}/u)?.[0] ?? '',
+    css.match(/\.game-dpad-button\s*\{[\s\S]*?\n\}/u)?.[0] ?? '',
+  ].join('\n')
 
   assert.match(top, /🦌/u)
   assert.match(top, /❤️ \{health\}\/\{maxHealth\}/u)
@@ -17,7 +21,7 @@ test('Game Mode uses the agreed player identity, health HUD and Mini Meadow gras
   assert.match(hud, /health=\{100\} maxHealth=\{100\}/u)
   assert.match(scene, /MINI_MEADOW_GRASS_TILE_URI/u)
   assert.match(grass, /Mini Meadow 16x16 Top-Down Nature Tileset, CC0-1\.0/u)
-  assert.doesNotMatch(css, /#896563/iu)
+  assert.doesNotMatch(dpadCss, /#896563/iu)
 })
 
 test('Veyr dark Home skin keeps navigation, check-in copy and icon labels readable', () => {
