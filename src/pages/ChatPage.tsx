@@ -16,6 +16,7 @@ import { useTtsPlayback } from '../hooks/useTtsPlayback'
 import type { ContextInspectorResult } from '../storage/contextInspector'
 import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
 import { readSkillImportFile, readVeyrSkillBundleFile } from '../lib/skillImport'
+import { fetchSessionCheckpoints, type SessionCheckpoint } from '../storage/sessionCheckpoints'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -180,6 +181,10 @@ const ChatPage = ({
   const [contextInspectorResult, setContextInspectorResult] = useState<ContextInspectorResult | null>(null)
   const [contextInspectorError, setContextInspectorError] = useState<string | null>(null)
   const [contextInspectorExportStatus, setContextInspectorExportStatus] = useState<string | null>(null)
+  const [checkpointOpen, setCheckpointOpen] = useState(false)
+  const [checkpoints, setCheckpoints] = useState<SessionCheckpoint[]>([])
+  const [checkpointLoading, setCheckpointLoading] = useState(false)
+  const [checkpointError, setCheckpointError] = useState<string | null>(null)
   const [skillLibraryOpen, setSkillLibraryOpen] = useState(false)
   const [skillTemplates, setSkillTemplates] = useState<SkillTemplate[]>([])
   const [skillLoading, setSkillLoading] = useState(false)
@@ -649,6 +654,21 @@ const ChatPage = ({
     }
   }, [openInjectionMenu])
 
+  const handleOpenCheckpoints = async () => {
+    setOpenHeaderMenu(false)
+    setCheckpointOpen(true)
+    setCheckpointLoading(true)
+    setCheckpointError(null)
+    try {
+      setCheckpoints(await fetchSessionCheckpoints(session.id))
+    } catch (error) {
+      setCheckpoints([])
+      setCheckpointError(error instanceof Error ? error.message : '当前进度读取失败')
+    } finally {
+      setCheckpointLoading(false)
+    }
+  }
+
   const handleOpenSkillLibrary = async () => {
     setOpenHeaderMenu(false)
     setSkillLibraryOpen(true)
@@ -910,6 +930,12 @@ const ChatPage = ({
                   </button>
                   <button type="button" onClick={exportCurrentConversation}>
                     当前会话存成文件
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenCheckpoints()}
+                  >
+                    当前进度
                   </button>
                   <button
                     type="button"
@@ -1494,6 +1520,42 @@ const ChatPage = ({
                       ? (editMode === 'branch' ? '建立中…' : '保存中…')
                       : (editMode === 'branch' ? '建立分支' : '保存修改')}
                   </button>
+                </div>
+              </section>
+            </div>,
+            document.body,
+          )
+        : null}
+      {checkpointOpen
+        ? createPortal(
+            <div className="checkpoint-backdrop" role="presentation" onClick={() => setCheckpointOpen(false)}>
+              <section
+                className="checkpoint-dialog glass-card"
+                role="dialog"
+                aria-modal="true"
+                aria-label="当前进度"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="checkpoint-dialog__header">
+                  <div>
+                    <h3>当前进度</h3>
+                    <p>由记忆抽取顺手更新，只属于这个聊天线程，不会自动塞回每轮上下文。</p>
+                  </div>
+                  <button type="button" className="ghost" onClick={() => setCheckpointOpen(false)}>关闭</button>
+                </div>
+                {checkpointLoading ? <p className="tips">正在读取…</p> : null}
+                {checkpointError ? <p className="field-error">{checkpointError}</p> : null}
+                {!checkpointLoading && !checkpointError && checkpoints.length === 0 ? (
+                  <p className="tips">这个线程还没有自动记录的任务进度。</p>
+                ) : null}
+                <div className="checkpoint-list">
+                  {checkpoints.map((checkpoint) => (
+                    <article key={checkpoint.id} className="checkpoint-item">
+                      <strong>{checkpoint.topic}</strong>
+                      <span>{checkpoint.content}</span>
+                      <time>{new Date(checkpoint.updatedAt).toLocaleString()}</time>
+                    </article>
+                  ))}
                 </div>
               </section>
             </div>,
