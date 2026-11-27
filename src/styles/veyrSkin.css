@@ -50,10 +50,25 @@ html, body, #root { background: var(--veyr-deep); color: var(--veyr-text); }
 
 /* Chat */
 .chat-page .app-shell__header { background: #303a3c !important; border-color: var(--veyr-border) !important; }
-.chat-page .header-menu, .chat-page .actions-menu, .chat-page .injection-menu {
-  background: var(--veyr-surface-2) !important; border-color: var(--veyr-border) !important; color: var(--veyr-text) !important;
+.chat-page .header-menu, .chat-page .actions-menu, .chat-page .injection-menu,
+body > .actions-menu.actions-menu-portal,
+body > .header-menu,
+body > .injection-menu {
+  background: var(--veyr-surface-2) !important;
+  border-color: var(--veyr-border) !important;
+  color: var(--veyr-text) !important;
 }
-.chat-page .header-menu button:hover, .chat-page .actions-menu button:hover, .chat-page .injection-menu__item:hover { background: #3b413b !important; }
+.chat-page .header-menu button:hover, .chat-page .actions-menu button:hover, .chat-page .injection-menu__item:hover,
+body > .actions-menu.actions-menu-portal button:hover,
+body > .header-menu button:hover,
+body > .injection-menu .injection-menu__item:hover {
+  background: #3b413b !important;
+}
+body > .actions-menu.actions-menu-portal button,
+body > .header-menu button,
+body > .injection-menu .injection-menu__item {
+  color: var(--veyr-text) !important;
+}
 .chat-page .bubble, .chat-page .reasoning-panel, .chat-page .chat-composer { border-color: var(--veyr-border) !important; }
 
 /* Settings / providers */
