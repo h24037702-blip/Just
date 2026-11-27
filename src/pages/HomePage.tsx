@@ -428,10 +428,18 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
   }, []);
 
   useEffect(() => {
-    const intervalId = window.setInterval(() => {
-      setNow(new Date());
-    }, 1000);
-    return () => window.clearInterval(intervalId);
+    const refresh = () => setNow(new Date())
+    const nowValue = new Date()
+    const untilNextMinute = (60 - nowValue.getSeconds()) * 1000 - nowValue.getMilliseconds()
+    let intervalId: number | null = null
+    const timeoutId = window.setTimeout(() => {
+      refresh()
+      intervalId = window.setInterval(refresh, 60_000)
+    }, Math.max(250, untilNextMinute))
+    return () => {
+      window.clearTimeout(timeoutId)
+      if (intervalId !== null) window.clearInterval(intervalId)
+    }
   }, []);
 
   useEffect(() => {
