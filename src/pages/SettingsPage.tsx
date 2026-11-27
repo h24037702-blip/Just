@@ -120,6 +120,38 @@ type SettingsPageProps = {
 const defaultModelId = 'openrouter/auto'
 const MAX_OUTPUT_TOKENS_HARD_LIMIT = 262144
 
+const providerInternalNameBase = (displayName: string, baseUrl: string) => {
+  const displaySlug = displayName
+    .trim()
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  if (displaySlug) return displaySlug
+
+  try {
+    const url = new URL(baseUrl.trim())
+    const hostSlug = url.hostname
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+    if (hostSlug) return hostSlug
+  } catch {
+    // Base URL validation below will surface the real URL error.
+  }
+
+  return 'provider'
+}
+
+const uniqueProviderInternalName = (base: string, existingNames: Iterable<string>) => {
+  const used = new Set(Array.from(existingNames, (name) => name.trim().toLowerCase()).filter(Boolean))
+  const normalized = base.trim().toLowerCase() || 'provider'
+  if (!used.has(normalized)) return normalized
+  let suffix = 2
+  while (used.has(`${normalized}_${suffix}`)) suffix += 1
+  return `${normalized}_${suffix}`
+}
+
 const SettingsPage = ({
   user,
   settings,
@@ -901,8 +933,9 @@ const SettingsPage = ({
     const displayName = newProviderDisplayName.trim()
     const baseUrl = newProviderBaseUrl.trim()
     const apiKey = newProviderApiKey.trim()
-    const derivedName = displayName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'provider'
-    const name = newProviderName.trim() || derivedName
+    const explicitName = newProviderName.trim()
+    const derivedName = providerInternalNameBase(displayName, baseUrl)
+    const name = explicitName || uniqueProviderInternalName(derivedName, providers.map((provider) => provider.name))
     if (!displayName || !baseUrl || !apiKey) {
       setProviderStatus('error')
       setProviderError('请填写服务名称、API 地址和 API Key。')
