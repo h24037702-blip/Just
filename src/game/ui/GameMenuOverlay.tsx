@@ -1,6 +1,6 @@
 import GameSystemModal from './GameSystemModal'
 
-export type GameFeatureId = 'snacks' | 'syzygy' | 'checkin' | 'export'
+export type GameFeatureId = 'checkin' | 'export'
 
 type MenuEntry = {
   id: GameFeatureId
@@ -15,8 +15,7 @@ type GameMenuOverlayProps = {
 }
 
 const GAME_MENU_ENTRIES: MenuEntry[] = [
-  { id: 'snacks', title: '留言板', description: '以游戏模式外壳进入留言与回复功能。' },
-  { id: 'syzygy', title: '观察日志', description: '以游戏模式外壳查看你的观察记录。' },
+  { id: 'checkin', title: '打卡', description: '以游戏模式外壳进入每日记录。' },
   { id: 'export', title: '数据导出', description: '以游戏模式外壳进入数据导出功能。' },
 ]
 
