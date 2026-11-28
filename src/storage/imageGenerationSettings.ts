@@ -2,8 +2,11 @@ import { supabase } from '../supabase/client'
 
 export type ImageProtocolPreference = 'auto' | 'openrouter' | 'openai' | 'task' | 'gemini' | 'generic'
 export type ImageProtocolAuthMode = 'bearer' | 'x-api-key' | 'custom-header' | 'none'
-export type ImageProtocolReferenceShape = 'urls' | 'objects' | 'base64'
+export type ImageProtocolReferenceShape = 'urls' | 'objects' | 'base64' | 'base64_strings' | 'data_urls' | 'files'
 export type ImageProtocolPollMethod = 'GET' | 'POST'
+export type ImageProtocolRequestMode = 'json' | 'multipart'
+export type ImageProtocolResponseMode = 'auto' | 'json' | 'binary' | 'sse'
+export type ImageProtocolAspectFormat = 'ratio' | 'openai_size'
 
 export type ImageProtocolOptions = {
   createPath?: string
@@ -16,12 +19,19 @@ export type ImageProtocolOptions = {
   aspectRatioField?: string
   referenceField?: string
   referenceShape?: ImageProtocolReferenceShape
+  requestMode?: ImageProtocolRequestMode
+  responseMode?: ImageProtocolResponseMode
+  binaryMediaType?: string
+  aspectRatioFormat?: ImageProtocolAspectFormat
+  widthField?: string
+  heightField?: string
   pollMethod?: ImageProtocolPollMethod
   pollTaskIdField?: string
   taskIdPaths?: string[]
   statusPaths?: string[]
   resultPaths?: string[]
   staticBody?: Record<string, unknown>
+  staticHeaders?: Record<string, string>
 }
 
 export type ImageGenerationSettings = {
@@ -64,14 +74,42 @@ const cleanStringArray = (value: unknown, maxItems = 12, maxLength = 160) =>
       .map((item) => item.trim().slice(0, maxLength))
     : undefined
 
-const cleanStaticBody = (value: unknown): Record<string, unknown> | undefined => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-  const source = value as Record<string, unknown>
+const sanitizeStaticJson = (value: unknown, depth = 0): unknown => {
+  if (depth > 4) return undefined
+  if (value === null || typeof value === 'boolean' || typeof value === 'number') return value
+  if (typeof value === 'string') return value.slice(0, 2000)
+  if (Array.isArray(value)) {
+    return value.slice(0, 32)
+      .map((item) => sanitizeStaticJson(item, depth + 1))
+      .filter((item) => item !== undefined)
+  }
+  if (!value || typeof value !== 'object') return undefined
   const out: Record<string, unknown> = {}
-  for (const [key, item] of Object.entries(source).slice(0, 32)) {
-    if (/key|token|secret|authorization|credential|password/i.test(key)) continue
-    if (typeof item === 'string') out[key.slice(0, 80)] = item.slice(0, 1000)
-    else if (typeof item === 'number' || typeof item === 'boolean' || item === null) out[key.slice(0, 80)] = item
+  for (const [key, item] of Object.entries(value as Record<string, unknown>).slice(0, 48)) {
+    if (/key|token|secret|authorization|credential|password|cookie/i.test(key)) continue
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue
+    const sanitized = sanitizeStaticJson(item, depth + 1)
+    if (sanitized !== undefined) out[key.slice(0, 100)] = sanitized
+  }
+  return out
+}
+
+const cleanStaticBody = (value: unknown): Record<string, unknown> | undefined => {
+  const sanitized = sanitizeStaticJson(value)
+  return sanitized && typeof sanitized === 'object' && !Array.isArray(sanitized)
+    ? sanitized as Record<string, unknown>
+    : undefined
+}
+
+const cleanStaticHeaders = (value: unknown): Record<string, string> | undefined => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const out: Record<string, string> = {}
+  for (const [rawName, rawValue] of Object.entries(value as Record<string, unknown>).slice(0, 24)) {
+    const name = rawName.trim().slice(0, 80)
+    if (!/^[A-Za-z0-9-]+$/u.test(name)) continue
+    if (/authorization|api[-_]?key|token|secret|cookie|host|content-length|connection/iu.test(name)) continue
+    if (typeof rawValue !== 'string') continue
+    out[name] = rawValue.slice(0, 500)
   }
   return Object.keys(out).length ? out : undefined
 }
@@ -84,9 +122,25 @@ export const normalizeImageProtocolOptions = (value: unknown): ImageProtocolOpti
       ? row.authMode
       : undefined
   const referenceShape: ImageProtocolReferenceShape | undefined =
-    row.referenceShape === 'urls' || row.referenceShape === 'objects' || row.referenceShape === 'base64'
+    row.referenceShape === 'urls'
+      || row.referenceShape === 'objects'
+      || row.referenceShape === 'base64'
+      || row.referenceShape === 'base64_strings'
+      || row.referenceShape === 'data_urls'
+      || row.referenceShape === 'files'
       ? row.referenceShape
       : undefined
+  const requestMode: ImageProtocolRequestMode | undefined =
+    row.requestMode === 'multipart' ? 'multipart' : row.requestMode === 'json' ? 'json' : undefined
+  const responseMode: ImageProtocolResponseMode | undefined =
+    row.responseMode === 'json'
+      || row.responseMode === 'binary'
+      || row.responseMode === 'sse'
+      || row.responseMode === 'auto'
+      ? row.responseMode
+      : undefined
+  const aspectRatioFormat: ImageProtocolAspectFormat | undefined =
+    row.aspectRatioFormat === 'openai_size' ? 'openai_size' : row.aspectRatioFormat === 'ratio' ? 'ratio' : undefined
   const pollMethod: ImageProtocolPollMethod | undefined =
     row.pollMethod === 'GET' || row.pollMethod === 'POST'
       ? row.pollMethod
@@ -103,12 +157,19 @@ export const normalizeImageProtocolOptions = (value: unknown): ImageProtocolOpti
     aspectRatioField: cleanString(row.aspectRatioField, 160),
     referenceField: cleanString(row.referenceField, 160),
     referenceShape,
+    requestMode,
+    responseMode,
+    binaryMediaType: cleanString(row.binaryMediaType, 120),
+    aspectRatioFormat,
+    widthField: cleanString(row.widthField, 160),
+    heightField: cleanString(row.heightField, 160),
     pollMethod,
     pollTaskIdField: cleanString(row.pollTaskIdField, 160),
     taskIdPaths: cleanStringArray(row.taskIdPaths),
     statusPaths: cleanStringArray(row.statusPaths),
     resultPaths: cleanStringArray(row.resultPaths),
     staticBody: cleanStaticBody(row.staticBody),
+    staticHeaders: cleanStaticHeaders(row.staticHeaders),
   }).filter(([, item]) => item !== undefined)) as ImageProtocolOptions
 }
 
