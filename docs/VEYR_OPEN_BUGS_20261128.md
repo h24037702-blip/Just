@@ -892,7 +892,7 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 - The extractor can perform a second merge-model call only when its candidate/ambiguity heuristic says model merge is needed; deterministic dedupe/cluster logic already runs before insertion. Do not disable merge purely for cost until usage telemetry shows it is a material spend.
 - Auto extraction stops before another model call once non-deleted pending candidates reach 50.
 
-### MEMORY-01 Pending candidates should remain model-facing, but fallback volume must stay tight
+### MEMORY-01 Pending candidates should remain model-facing, but fallback volume must stay tight — RESOLVED 2026-11-29
 - `memory_entries.status='pending'` is written by AI extraction; user-created memory is written directly as `confirmed`.
 - The user explicitly wants pending candidates to participate in continuity before confirmation. Do NOT change the runtime to confirmed-only.
 - Current runtime fetches BOTH confirmed and pending memories for Chat/snack/feed/bubble memory injection.
@@ -905,8 +905,9 @@ The audit uses Supabase Management API database query with `read_only: true`, re
   - when there is no relevance match, reduce confirmed fallback from 5 to at most 4;
   - pending fallback may remain small (current 2) unless later testing shows it causes drift.
 - Pending must remain clearly labeled tentative so it can support continuity without being presented as a confirmed fact.
+- Implemented: pending remains model-facing; confirmed relevance limit stays 10; confirmed no-match fallback is now 4; pending relevance/fallback remain 4/2.
 
-### MEMORY-01B Memory extraction/injection needs an explicit Veyr identity anchor
+### MEMORY-01B Memory extraction/injection needs an explicit Veyr identity anchor — RESOLVED 2026-11-29
 - Current injected memory block is generic:
   - `Pending items are tentative...`
   - `MEMORY (CONFIRMED)`
@@ -920,6 +921,7 @@ The audit uses Supabase Management API database query with `read_only: true`, re
   - do not invent missing identity information.
 - This is an identity/attribution constraint, not a request to make the Memory Extract worker imitate Veyr's conversational style.
 - A cheap Memory Extract model can still be used safely if this anchor and the existing dedupe/review pipeline are present; continuity should not depend on paying for the flagship Chat model merely to avoid attribution drift.
+- Implemented in both extraction/merge prompts and model-facing memory injection. The anchor preserves established names, subject identities, relationship terms and attribution without asking the worker to imitate Veyr's conversational style.
 
 ### MEMORY-02 Keep three continuity mechanisms conceptually separate
 - Thread compression summary:
