@@ -30,9 +30,18 @@ export const dispatchConversation = async (
 }
 
 
+export type ConversationRuntimePromptLayer = {
+  slot: 'core' | 'behavior' | 'constraints' | 'user_background' | 'skill' | 'legacy'
+  name: string
+  version: number | null
+  source: 'prompt_templates' | 'legacy_system_prompt'
+}
+
 export type ConversationRuntimePrompt = {
   systemPrompt: string
   profileKey: string
+  promptLayers: ConversationRuntimePromptLayer[]
+  skillPromptNames: string[]
 }
 
 export const resolveConversationRuntimePrompt = async (
@@ -80,14 +89,29 @@ export const resolveConversationRuntimePrompt = async (
   const payload = JSON.parse(bodyText) as {
     system_prompt?: unknown
     profile_key?: unknown
+    prompt_layers?: unknown
+    skill_prompt_names?: unknown
   }
   if (typeof payload.system_prompt !== 'string') {
     throw new Error('会话 Prompt 解析结果无效')
   }
 
+  const promptLayers = Array.isArray(payload.prompt_layers)
+    ? payload.prompt_layers.filter((item): item is ConversationRuntimePromptLayer => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return false
+        const row = item as Record<string, unknown>
+        return typeof row.slot === 'string' && typeof row.name === 'string' && typeof row.source === 'string'
+      })
+    : []
+  const skillPromptNames = Array.isArray(payload.skill_prompt_names)
+    ? payload.skill_prompt_names.filter((item): item is string => typeof item === 'string')
+    : []
+
   return {
     systemPrompt: payload.system_prompt,
     profileKey: typeof payload.profile_key === 'string' ? payload.profile_key : '',
+    promptLayers,
+    skillPromptNames,
   }
 }
 

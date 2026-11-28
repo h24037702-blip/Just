@@ -24,6 +24,25 @@ export type ContextInspectorResult = {
     supportedByModel: boolean
     note: string | null
   }
+  reasoning: {
+    enabled: boolean
+    requestedEffort: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | null
+    resolvedEffort: string | null
+    note: string | null
+  }
+  runtime?: {
+    surface: 'chat' | string
+    profileKey: string
+    promptLayers: Array<{
+      slot: 'core' | 'behavior' | 'constraints' | 'user_background' | 'skill' | 'legacy'
+      name: string
+      version: number | null
+      source: 'prompt_templates' | 'legacy_system_prompt'
+    }>
+    skillNames: string[]
+    toolNames: string[]
+    toolsNote: string | null
+  }
   tokenEstimate: number
   historyMessageCount: number
   branchTipMessageId: string | null
@@ -48,6 +67,7 @@ export type InspectChatContextRequest = {
   branchTipMessageId?: string | null
   module?: string
   visionAssetIds?: string[]
+  reasoning?: boolean | { effort?: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' }
 }
 
 export const inspectChatContext = async (

@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => fs.readFileSync(path, 'utf8')
+
+test('runtime prompt endpoint exposes ordered prompt layers and skill versions without a model call', () => {
+  const dispatch = read('supabase/functions/conversation-dispatch/index.ts')
+  const client = read('src/storage/conversationDispatch.ts')
+  assert.match(dispatch, /prompt_layers: runtimePrompt\.promptLayers/u)
+  assert.match(dispatch, /skill_prompt_names: runtimePrompt\.skillPromptNames/u)
+  assert.match(dispatch, /slot: 'core'/u)
+  assert.match(dispatch, /slot: 'behavior'/u)
+  assert.match(dispatch, /slot: 'constraints'/u)
+  assert.match(dispatch, /slot: 'user_background'/u)
+  assert.match(dispatch, /slot: 'skill'/u)
+  assert.match(client, /promptLayers: ConversationRuntimePromptLayer\[\]/u)
+})
+
+test('Context Inspector exposes requested and provider-resolved reasoning effort', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  const client = read('src/storage/contextInspector.ts')
+  const app = read('src/App.tsx')
+  assert.match(edge, /requestedReasoningEffort/u)
+  assert.match(edge, /resolvedReasoningEffort/u)
+  assert.match(edge, /Auto 不发送固定 effort/u)
+  assert.match(client, /requestedEffort/u)
+  assert.match(client, /resolvedEffort/u)
+  assert.match(app, /reasoning: reasoningEnabled \? \{ effort: activeSettings\.chatReasoningEffort \} : false/u)
+})
+
+test('visible inspector lists prompt layers, skills and reasoning diagnostics', () => {
+  const page = read('src/pages/ChatPage.tsx')
+  assert.match(page, />Prompt 层</u)
+  assert.match(page, /Skills：/u)
+  assert.match(page, /思考：/u)
+  assert.match(page, /Provider 默认/u)
+})

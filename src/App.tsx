@@ -2317,8 +2317,9 @@ const App = () => {
   const inspectSessionContext = useCallback(
     async (sessionId: string): Promise<ContextInspectorResult> => {
       let systemPrompt = activeSettings.systemPrompt
+      let runtimePrompt: Awaited<ReturnType<typeof resolveConversationRuntimePrompt>> | null = null
       try {
-        const runtimePrompt = await resolveConversationRuntimePrompt(sessionId)
+        runtimePrompt = await resolveConversationRuntimePrompt(sessionId)
         systemPrompt = runtimePrompt.systemPrompt
       } catch (error) {
         console.warn('上下文检查无法读取版本化 Prompt，回退 user_settings.system_prompt', error)
@@ -2343,15 +2344,33 @@ const App = () => {
         ?? persistedMessages[persistedMessages.length - 1]?.id
         ?? null
 
-      return inspectChatContext({
+      const reasoningEnabled = resolveSessionReasoning(sessionId)
+      const inspection = await inspectChatContext({
         messages: messagesPayload,
         modelId: resolveSessionModel(sessionId),
         conversationId: sessionId,
         branchTipMessageId,
         module: 'chitchat',
+        reasoning: reasoningEnabled ? { effort: activeSettings.chatReasoningEffort } : false,
       })
+      return {
+        ...inspection,
+        runtime: {
+          surface: 'chat',
+          profileKey: runtimePrompt?.profileKey ?? 'legacy',
+          promptLayers: runtimePrompt?.promptLayers ?? [{
+            slot: 'legacy',
+            name: 'user_settings.system_prompt',
+            version: null,
+            source: 'legacy_system_prompt',
+          }],
+          skillNames: runtimePrompt?.skillPromptNames ?? session?.skillPromptNames ?? [],
+          toolNames: [],
+          toolsNote: '当前 Inspector 不触发工具目录读取；普通聊天的工具仍由发送当轮的“工具/搜索/图像”等开关决定。',
+        },
+      }
     },
-    [activeSettings.systemPrompt, resolveSessionModel],
+    [activeSettings.chatReasoningEffort, activeSettings.systemPrompt, resolveSessionModel, resolveSessionReasoning],
   )
 
   const setSessionSkills = useCallback(

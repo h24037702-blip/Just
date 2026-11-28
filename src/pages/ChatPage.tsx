@@ -90,8 +90,18 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
     `Compression: ${result.compression.enabled ? result.compression.source : 'disabled'}`,
     `Keep recent: ${result.compression.keepRecentMessages ?? '—'}`,
     `Trigger limit: ${result.compression.triggerLimit ?? '—'}`,
+    `Reasoning: ${result.reasoning.enabled ? `${result.reasoning.requestedEffort ?? 'auto'} -> ${result.reasoning.resolvedEffort ?? 'provider default'}` : 'off'}`,
+    `Profile: ${result.runtime?.profileKey ?? '—'}`,
     '',
   ]
+  if (result.runtime) {
+    lines.push('## Prompt layers')
+    for (const layer of result.runtime.promptLayers) {
+      lines.push(`- ${layer.slot}: ${layer.name} ${layer.version === null ? '(legacy)' : `v${layer.version}`}`)
+    }
+    lines.push(`Skills: ${result.runtime.skillNames.length ? result.runtime.skillNames.join(', ') : 'none'}`)
+    lines.push(`Tools: ${result.runtime.toolNames.length ? result.runtime.toolNames.join(', ') : result.runtime.toolsNote ?? 'none'}`, '')
+  }
   for (const message of result.messages) {
     lines.push(`## ${message.index + 1}. ${message.role}`)
     if (message.imagePlaceholderCount > 0) lines.push(`[image placeholders: ${message.imagePlaceholderCount}]`)
@@ -1723,7 +1733,33 @@ const ChatPage = ({
                       <span>视觉能力：{contextInspectorResult.model.capabilities.vision || contextInspectorResult.model.capabilities.image_input ? '可用' : '未启用'}</span>
                       <span>保留最近消息：{contextInspectorResult.compression.keepRecentMessages ?? '—'}</span>
                       <span>压缩阈值：{contextInspectorResult.compression.triggerLimit?.toLocaleString() ?? '—'}</span>
+                      <span>思考：{contextInspectorResult.reasoning.enabled
+                        ? `${contextInspectorResult.reasoning.requestedEffort ?? 'auto'} → ${contextInspectorResult.reasoning.resolvedEffort ?? 'Provider 默认'}`
+                        : '关闭'}</span>
+                      <span>Profile：{contextInspectorResult.runtime?.profileKey ?? '—'}</span>
                     </div>
+                    {contextInspectorResult.runtime ? (
+                      <div className="context-inspector-messages">
+                        <h4>Prompt 层</h4>
+                        {contextInspectorResult.runtime.promptLayers.map((layer, index) => (
+                          <details key={`${layer.slot}-${layer.name}-${index}`}>
+                            <summary>
+                              <span>{index + 1}. {layer.slot}</span>
+                              <span>{layer.name}{layer.version === null ? ' · legacy' : ` · v${layer.version}`}</span>
+                            </summary>
+                            <pre>{layer.source}</pre>
+                          </details>
+                        ))}
+                        <div className="context-inspector-meta">
+                          <span>Skills：{contextInspectorResult.runtime.skillNames.length
+                            ? contextInspectorResult.runtime.skillNames.join('、')
+                            : '无'}</span>
+                          <span>工具：{contextInspectorResult.runtime.toolNames.length
+                            ? contextInspectorResult.runtime.toolNames.join('、')
+                            : contextInspectorResult.runtime.toolsNote ?? '无'}</span>
+                        </div>
+                      </div>
+                    ) : null}
                     <div className="context-inspector-actions">
                       <button type="button" className="ghost" onClick={() => void handleCopyContextInspector()}>复制完整快照</button>
                       <button type="button" className="ghost" onClick={handleDownloadContextInspector}>导出 JSON</button>

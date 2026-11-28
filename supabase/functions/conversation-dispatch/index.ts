@@ -75,6 +75,13 @@ type ChannelConfigRow = {
   active_model: string
 }
 
+type RuntimePromptLayer = {
+  slot: 'core' | 'behavior' | 'constraints' | 'user_background' | 'skill' | 'legacy'
+  name: string
+  version: number | null
+  source: 'prompt_templates' | 'legacy_system_prompt'
+}
+
 // This Edge bundle intentionally stays decoupled from the 100 KB generated
 // browser type file; request/row contracts above provide the narrow boundary.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -151,7 +158,17 @@ const loadActiveConversationGeneration = async (
     if (profileKey === 'app_companion') {
       throw new Error('active app companion generation port was not found')
     }
-    return { systemPrompt: legacySystemPrompt.trim(), activeModel: null }
+    return {
+      systemPrompt: legacySystemPrompt.trim(),
+      activeModel: null,
+      promptLayers: [{
+        slot: 'legacy',
+        name: 'user_settings.system_prompt',
+        version: null,
+        source: 'legacy_system_prompt',
+      }] as RuntimePromptLayer[],
+      skillPromptNames: [] as string[],
+    }
   }
 
   const promptNames: ConversationPromptNames = {
@@ -199,15 +216,62 @@ const loadActiveConversationGeneration = async (
         activePrompts,
         legacySystemPrompt,
       })
-  const skillPrompts = normalizedSkillPromptNames
+  const skillRows = normalizedSkillPromptNames
     .map((name) => activePrompts.find((prompt) => prompt.name === name))
     .filter((prompt): prompt is ConversationPromptRow => Boolean(prompt?.content?.trim()))
+  const skillPrompts = skillRows
     .map((prompt) => `[SESSION SKILL: ${prompt.name}]
 ${prompt.content.trim()}`)
+
+  const promptByName = new Map(activePrompts.map((prompt) => [prompt.name, prompt]))
+  const orderedCoreLayers = [
+    { slot: 'core' as const, name: promptNames.identityPromptName },
+    { slot: 'behavior' as const, name: promptNames.rulesPromptName },
+    { slot: 'constraints' as const, name: promptNames.stylePromptName },
+  ].filter((item): item is { slot: 'core' | 'behavior' | 'constraints'; name: string } => Boolean(item.name))
+  const coreLayersComplete = !promptsResult.error && orderedCoreLayers.every((item) => {
+    const row = promptByName.get(item.name)
+    return Boolean(row?.content?.trim())
+  })
+  const promptLayers: RuntimePromptLayer[] = coreLayersComplete
+    ? orderedCoreLayers.map((item) => {
+        const row = promptByName.get(item.name)!
+        return {
+          slot: item.slot,
+          name: row.name,
+          version: row.version,
+          source: 'prompt_templates' as const,
+        }
+      })
+    : [{
+        slot: 'legacy',
+        name: 'user_settings.system_prompt',
+        version: null,
+        source: 'legacy_system_prompt',
+      }]
+  const userBackgroundRow = promptByName.get(USER_BACKGROUND_PROMPT_NAME)
+  if (coreLayersComplete && userBackgroundRow?.content?.trim()) {
+    promptLayers.push({
+      slot: 'user_background',
+      name: userBackgroundRow.name,
+      version: userBackgroundRow.version,
+      source: 'prompt_templates',
+    })
+  }
+  for (const row of skillRows) {
+    promptLayers.push({
+      slot: 'skill',
+      name: row.name,
+      version: row.version,
+      source: 'prompt_templates',
+    })
+  }
 
   return {
     systemPrompt: [coreSystemPrompt, ...skillPrompts].filter(Boolean).join('\n\n'),
     activeModel,
+    promptLayers,
+    skillPromptNames: skillRows.map((row) => row.name),
   }
 }
 
@@ -255,6 +319,8 @@ const loadConversationRuntimePrompt = async (
   return {
     systemPrompt: generation.systemPrompt,
     profileKey,
+    promptLayers: generation.promptLayers,
+    skillPromptNames: generation.skillPromptNames,
   }
 }
 
@@ -716,6 +782,8 @@ Deno.serve(async (request) => {
         {
           system_prompt: runtimePrompt.systemPrompt,
           profile_key: runtimePrompt.profileKey,
+          prompt_layers: runtimePrompt.promptLayers,
+          skill_prompt_names: runtimePrompt.skillPromptNames,
         },
         200,
         corsHeaders,

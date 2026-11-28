@@ -2343,6 +2343,16 @@ serve(async (req) => {
     )
     const capabilities = runtimeProvider.capabilitiesByModel[resolvedModelId] ?? { text: true }
     const visionRequested = Array.isArray(payload.visionAssetIds) ? payload.visionAssetIds.length : 0
+    const reasoningEnabled = reasoningRequested(payload.reasoning)
+    const requestedReasoningEffort = reasoningEnabled ? resolveReasoningEffort(payload.reasoning) : null
+    const resolvedReasoningEffort = requestedReasoningEffort
+      ? resolveProviderReasoningEffort(
+          requestedReasoningEffort,
+          normalizeProviderName(runtimeProvider.provider),
+          normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider),
+          modelReasoningCapabilities(runtimeProvider, resolvedModelId),
+        ) ?? null
+      : null
     return new Response(JSON.stringify({
       mode: 'context_inspector',
       exact: inspection.exact,
@@ -2361,6 +2371,14 @@ serve(async (req) => {
         supportedByModel: modelSupportsVision(runtimeProvider, resolvedModelId),
         note: visionRequested > 0
           ? 'Inspector 不生成签名 URL；真实发送时仅对当前用户私有图片临时签名。'
+          : null,
+      },
+      reasoning: {
+        enabled: reasoningEnabled,
+        requestedEffort: requestedReasoningEffort,
+        resolvedEffort: resolvedReasoningEffort,
+        note: reasoningEnabled && requestedReasoningEffort === 'auto'
+          ? 'Auto 不发送固定 effort；resolved 为空表示交给当前 Provider / 模型默认。'
           : null,
       },
       tokenEstimate: inspection.tokenEstimate,
