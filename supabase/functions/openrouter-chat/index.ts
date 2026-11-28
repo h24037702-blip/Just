@@ -150,12 +150,16 @@ const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Max-Age': '86400',
 })
 
+const MEMORY_CONTINUITY_ANCHOR =
+  'These memories are maintained for Veyr continuity with the user. Preserve established names, subject identities, relationship terms, and who said or did what. Do not rename Veyr as a generic model/assistant or flatten an established user identity/name into generic user wording. Do not invent identity information that the source does not establish.'
+
 const PENDING_MEMORY_NOTE =
   'Pending items are tentative. Use them as hints; do not treat them as guaranteed facts unless confirmed.'
 
 const buildMemoryMessage = (confirmedMemories: string[], pendingMemories: string[]): OpenAiMessage => ({
   role: 'system',
   content: [
+    MEMORY_CONTINUITY_ANCHOR,
     PENDING_MEMORY_NOTE,
     'MEMORY (CONFIRMED):',
     ...(confirmedMemories.length > 0
@@ -3223,7 +3227,7 @@ const fetchMemoriesByStatus = async (
 
 const MEMORY_CONFIRMED_INJECT_LIMIT = 10
 const MEMORY_PENDING_INJECT_LIMIT = 4
-const MEMORY_FALLBACK_CONFIRMED_LIMIT = 5
+const MEMORY_FALLBACK_CONFIRMED_LIMIT = 4
 const MEMORY_FALLBACK_PENDING_LIMIT = 2
 
 const memoryTerms = (text: string): Set<string> => {
