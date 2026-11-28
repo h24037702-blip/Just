@@ -14,6 +14,8 @@ export type ImageProviderRuntime = {
   apiKey: string
   modelId: string
   mediaProtocol?: string | null
+  taskPollIntervalMs?: number
+  taskMaxPollAttempts?: number
 }
 
 export type ImageGenerationRequest = {
@@ -251,7 +253,7 @@ const extractTaskPollUrl = (payload: Record<string, unknown>): string | null => 
   for (const value of candidates) {
     if (typeof value !== 'string' || !value.trim()) continue
     const parsed = parseSafeProviderBaseUrl(value.trim())
-    if (parsed) return parsed
+    if (parsed) return parsed.toString()
   }
   return null
 }
@@ -489,8 +491,15 @@ const callTaskImageProvider = async (
   const defaultPollUrl = `${endpoint.replace(/\/$/u, '')}/${encodeURIComponent(taskId)}`
   const pollUrl = extractTaskPollUrl(created.payload) ?? defaultPollUrl
 
-  for (let attempt = 0; attempt < 48; attempt += 1) {
-    if (attempt > 0) await sleep(2000)
+  const pollIntervalMs = Number.isFinite(runtime.taskPollIntervalMs)
+    ? Math.max(0, Math.min(10_000, Number(runtime.taskPollIntervalMs)))
+    : 2000
+  const maxPollAttempts = Number.isFinite(runtime.taskMaxPollAttempts)
+    ? Math.max(1, Math.min(120, Math.trunc(Number(runtime.taskMaxPollAttempts))))
+    : 48
+
+  for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
+    if (attempt > 0 && pollIntervalMs > 0) await sleep(pollIntervalMs)
     const response = await fetch(pollUrl, {
       method: 'GET',
       headers: { Authorization: `Bearer ${runtime.apiKey}` },
@@ -525,7 +534,8 @@ const callTaskImageProvider = async (
     }
   }
 
-  throw new Error(`Task 生图轮询超时 · task=${taskId} · endpoint=${pollUrl} · 已等待约 96 秒`)
+  const waitedSeconds = Math.round((Math.max(0, maxPollAttempts - 1) * pollIntervalMs) / 1000)
+  throw new Error(`Task 生图轮询超时 · task=${taskId} · endpoint=${pollUrl} · 已等待约 ${waitedSeconds} 秒`)
 }
 
 export const callImageProvider = async (
