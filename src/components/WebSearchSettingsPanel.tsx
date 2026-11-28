@@ -109,25 +109,31 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
         <select id="web-search-provider" value={provider} onChange={(event) => { setProvider(event.target.value as WebSearchProvider); setStatus('idle') }}>
           <option value="brave">Brave Search</option>
           <option value="tavily">Tavily</option>
+          <option value="exa">Exa</option>
+          <option value="duckduckgo">DuckDuckGo（免 Key）</option>
         </select>
-        <p className="field-hint">Endpoint 使用对应服务的官方地址。</p>
+        <p className="field-hint">Brave / Tavily / Exa 使用各自 API；DuckDuckGo 使用免 Key 的非 JavaScript HTML 搜索页，属于 best-effort 通道。</p>
       </div>
 
       <div className="field-group">
         <label htmlFor="web-search-api-key">API Key</label>
-        <div className="provider-key-row">
-          <input
-            id="web-search-api-key"
-            type={showApiKey ? 'text' : 'password'}
-            value={apiKey}
-            onChange={(event) => { setApiKey(event.target.value); setStatus('idle') }}
-            placeholder="粘贴搜索服务 API Key"
-            autoComplete="off"
-          />
-          <button type="button" className="ghost small" onClick={() => setShowApiKey((value) => !value)}>
-            {showApiKey ? '隐藏' : '显示'}
-          </button>
-        </div>
+        {provider === 'duckduckgo' ? (
+          <p className="field-hint">DuckDuckGo 直连无需 API Key；这里保存的其他 Provider Key 不会发送给 DuckDuckGo。</p>
+        ) : (
+          <div className="provider-key-row">
+            <input
+              id="web-search-api-key"
+              type={showApiKey ? 'text' : 'password'}
+              value={apiKey}
+              onChange={(event) => { setApiKey(event.target.value); setStatus('idle') }}
+              placeholder={provider === 'exa' ? '粘贴 Exa API Key' : '粘贴搜索服务 API Key'}
+              autoComplete="off"
+            />
+            <button type="button" className="ghost small" onClick={() => setShowApiKey((value) => !value)}>
+              {showApiKey ? '隐藏' : '显示'}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="field-group">
