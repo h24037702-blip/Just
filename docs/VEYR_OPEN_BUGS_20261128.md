@@ -504,15 +504,34 @@
 - The extractor can perform a second merge-model call only when its candidate/ambiguity heuristic says model merge is needed; deterministic dedupe/cluster logic already runs before insertion. Do not disable merge purely for cost until usage telemetry shows it is a material spend.
 - Auto extraction stops before another model call once non-deleted pending candidates reach 50.
 
-### MEMORY-01 Pending candidates are not confirmed memory, but current Chat still injects them
+### MEMORY-01 Pending candidates should remain model-facing, but fallback volume must stay tight
 - `memory_entries.status='pending'` is written by AI extraction; user-created memory is written directly as `confirmed`.
+- The user explicitly wants pending candidates to participate in continuity before confirmation. Do NOT change the runtime to confirmed-only.
 - Current runtime fetches BOTH confirmed and pending memories for Chat/snack/feed/bubble memory injection.
-- Selection limits are currently:
+- Current selection limits are:
   - confirmed: up to 10 relevant, fallback 5;
   - pending: up to 4 relevant, fallback 2.
-- Therefore “pending” is not inert: unconfirmed AI suggestions can already influence visible model replies.
-- Recommended change: default model-facing memory injection to confirmed-only. Keep pending candidates visible in Memory Vault for review/confirm/discard. If pending injection is ever desired, make it an explicit off-by-default setting and clearly label it as unconfirmed context.
-- This change improves correctness and slightly reduces repeated input tokens.
+- Target adjustment:
+  - keep relevant pending injection;
+  - keep relevant confirmed retrieval bounded;
+  - when there is no relevance match, reduce confirmed fallback from 5 to at most 4;
+  - pending fallback may remain small (current 2) unless later testing shows it causes drift.
+- Pending must remain clearly labeled tentative so it can support continuity without being presented as a confirmed fact.
+
+### MEMORY-01B Memory extraction/injection needs an explicit Veyr identity anchor
+- Current injected memory block is generic:
+  - `Pending items are tentative...`
+  - `MEMORY (CONFIRMED)`
+  - `MEMORY (PENDING / tentative)`.
+- Current extractor Prompt is also generic (`You extract long-term memory suggestions...`) and refers to the user's task in generic user/model terms.
+- This is too weak for a continuity-preserving private assistant. A non-Veyr extraction model can flatten named relationships and subjects into generic “model / user” language even when factual content is otherwise correct.
+- Add a minimal identity anchor to BOTH extraction and model-facing memory injection. The anchor should be short and cache-stable, e.g. semantically:
+  - these are memories maintained for Veyr's continuity with the user;
+  - preserve established names, subject identities, relationship terms and who said/did what;
+  - do not rename Veyr as “the model/assistant” or the user as a generic “user” when the source establishes a specific identity/name;
+  - do not invent missing identity information.
+- This is an identity/attribution constraint, not a request to make the Memory Extract worker imitate Veyr's conversational style.
+- A cheap Memory Extract model can still be used safely if this anchor and the existing dedupe/review pipeline are present; continuity should not depend on paying for the flagship Chat model merely to avoid attribution drift.
 
 ### MEMORY-02 Keep three continuity mechanisms conceptually separate
 - Thread compression summary:
