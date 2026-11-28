@@ -154,7 +154,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('open_wiki_relationship_review', {
     title: 'Open Wiki Relationship Review',
-    description: '打开一个人物的可选长期关系复评详情。只有当你自己认为值得进一步查看时才使用；调用前不展示关系颜色定义、累计权重或评分规则。',
+    description: '打开一个现实人物的可选长期关系复评。用途是让独立观察者帮助用户理解长期现实社交关系；出现频率本身没有正负含义。第一扇门之外才进入具体分类判断。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       id: z.string().uuid().describe('候选人物 Wiki 条目 UUID'),
@@ -170,7 +170,6 @@ serveMcp('hamster-knowledge-mcp', (server) => {
       if (!data) return textResult(`Error: 未找到 Wiki 条目: ${id}`)
       if (data.entry_type !== 'person') return textResult('Error: 关系复评只适用于人物卡')
 
-      const currentColor = wikiRelationshipColor((data.tags ?? []) as string[])
       const excerpt = String(data.content ?? '').replace(/\s+/g, ' ').trim().slice(0, 1200)
       return jsonResult({
         person: {
@@ -178,17 +177,15 @@ serveMcp('hamster-knowledge-mcp', (server) => {
           title: data.title,
           category: data.category,
           aliases: data.aliases ?? [],
-          current_relationship: currentColor ?? '未设置',
           wiki_excerpt: excerpt,
         },
         review_guidance: [
-          '这是累计加权制。程序私下保存历史上往各方向推动过多少次以及隐藏权重；这些累计数字不会提供给你，也不需要你推测。',
-          '这一次只判断当前谈话证据带来的方向，不做历史总账式综合，也不需要为了显得平衡而端水。',
-          'red_push：当前证据让你觉得更不对劲、更危险或更不值得信任。即使当前已经是红，也可以在出现新的负面证据时继续往红推。',
-          'green_push：当前证据让观感、信任或关系评价比此前更好。即使总体仍可能偏红，也只记录这次向绿的推动。',
-          'blue_push：当前证据明确把评价往中性、复杂或继续观察的方向拉回；程序会让隐藏权重向中性移动一步。',
-          'hold：没有新的方向证据，只维持现有观感。当前已经红且只是继续觉得红，可用 hold；只有新增负面证据时才再 red_push。',
-          '如果你决定记录这次方向，下一轮会出现 record_wiki_relationship_signal。一天同一人物最多累计一次。',
+          '这是独立观察者的长期现实关系复评。只根据当前可见的相关证据，把这一次观察归入红、绿、蓝三个类别之一。',
+          '红：当前证据主要指向危险、伤害、操控、失信、持续越界或其他需要明显警惕的关系表现。',
+          '绿：当前证据主要指向尊重、可靠、互惠、守约、支持或其他明显有利于信任的关系表现。',
+          '蓝：当前证据混合、信息不足、意义中性，或更适合继续观察，暂时不向红或绿作强判断。',
+          '这一步不读取也不推测历史累计次数，不做“从旧颜色往某方向推”的判断，也没有 hold。每次完成复评只给当前证据归一类。',
+          '如果决定记录，本轮会出现 record_wiki_relationship_signal。一天同一人物最多累计一次。',
         ],
       })
     } catch (err) {
@@ -197,18 +194,18 @@ serveMcp('hamster-knowledge-mcp', (server) => {
   })
 
   server.registerTool('record_wiki_relationship_signal', {
-    title: 'Record Wiki Relationship Signal',
-    description: '在你已经主动打开关系复评后，记录本次谈话带来的单一方向信号。程序负责累计历史权重；这里不要综合历史、不要猜总分。',
+    title: 'Record Wiki Relationship Category',
+    description: '在已经主动打开关系复评后，把本次当前证据直接归入红 / 绿 / 蓝之一。程序保存三类累计次数；这里不读取历史总数，也不做方向推动或隐藏 score。',
     inputSchema: {
       id: z.string().uuid().describe('刚刚打开复评的人物 Wiki 条目 UUID'),
-      direction: z.enum(['red_push', 'green_push', 'blue_push', 'hold']).describe('本次证据的方向：往红、往绿、往中性、保持'),
+      category: z.enum(['红', '绿', '蓝']).describe('本次当前证据的直接分类'),
     },
-  }, async ({ id, direction }) => {
+  }, async ({ id, category }) => {
     try {
-      const { data, error } = await supabase.rpc('veyr_record_wiki_relationship_signal', {
+      const { data, error } = await supabase.rpc('veyr_record_wiki_relationship_category', {
         p_user_id: USER_ID,
         p_wiki_entry_id: id,
-        p_direction: direction,
+        p_category: category,
       })
       if (error) return errorResult(error)
       const row = Array.isArray(data) ? data[0] : data

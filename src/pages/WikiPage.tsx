@@ -6,7 +6,14 @@ import ChatAssetGallery from '../components/ChatAssetGallery'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { listChatImageAssets, type ChatAsset } from '../storage/chatAssets'
 import { createWikiEntry, deleteWikiEntry, listWikiEntries, updateWikiEntry } from '../storage/supabaseSync'
-import { invalidateWikiPeopleCache, WIKI_RELATIONSHIP_TAGS, type WikiRelationshipColor } from '../storage/wikiSocialContext'
+import {
+  getWikiRelationshipMonitorMode,
+  invalidateWikiPeopleCache,
+  setWikiRelationshipMonitorModeMachineKeys,
+  WIKI_RELATIONSHIP_TAGS,
+  type WikiRelationshipColor,
+  type WikiRelationshipMonitorMode,
+} from '../storage/wikiSocialContext'
 import './WikiPage.css'
 
 type EditorState = {
@@ -19,6 +26,7 @@ type EditorState = {
   entryType: WikiEntryType
   aliases: string
   machineKeys: string
+  relationshipMonitorMode: WikiRelationshipMonitorMode
   primaryAssetId: string | null
   secondaryAssetId: string | null
   visualProfile: string
@@ -28,7 +36,7 @@ type EditorState = {
 const COLLAPSED_TAG_COUNT = 12
 
 const emptyEditor = (): EditorState => ({
-  title: '', content: '', category: '', tags: '', status: 'draft', entryType: 'note', aliases: '', machineKeys: '',
+  title: '', content: '', category: '', tags: '', status: 'draft', entryType: 'note', aliases: '', machineKeys: '', relationshipMonitorMode: 'auto',
   primaryAssetId: null, secondaryAssetId: null, visualProfile: '', imagePromptNotes: '',
 })
 
@@ -47,7 +55,8 @@ const toEditorState = (entry: WikiEntry): EditorState => ({
   status: entry.status,
   entryType: entry.entryType,
   aliases: entry.aliases.join(', '),
-  machineKeys: entry.machineKeys.join(', '),
+  machineKeys: entry.machineKeys.filter((key) => !key.startsWith('relationship-monitor:')).join(', '),
+  relationshipMonitorMode: getWikiRelationshipMonitorMode(entry),
   primaryAssetId: entry.primaryAssetId,
   secondaryAssetId: entry.secondaryAssetId,
   visualProfile: entry.visualProfile,
@@ -216,7 +225,9 @@ const WikiPage = () => {
       status: editor.status,
       entryType: editor.entryType,
       aliases: parseTags(editor.aliases),
-      machineKeys: parseTags(editor.machineKeys),
+      machineKeys: editor.entryType === 'person'
+        ? setWikiRelationshipMonitorModeMachineKeys(parseTags(editor.machineKeys), editor.relationshipMonitorMode)
+        : parseTags(editor.machineKeys),
       primaryAssetId: editor.entryType === 'person' ? editor.primaryAssetId : null,
       secondaryAssetId: editor.entryType === 'person' ? editor.secondaryAssetId : null,
       visualProfile: editor.entryType === 'person' ? editor.visualProfile : '',
@@ -391,7 +402,7 @@ const WikiPage = () => {
               <section className="wiki-person-editor">
                 <div className="wiki-relationship-picker">
                   <strong>我的人际关系</strong>
-                  <span className="tips">红 / 绿 / 蓝显示累计关系档位；人物反复出现在对话中时，模型可自行决定是否打开复评并提交一次方向推动，你也可以手动修改。</span>
+                  <span className="tips">红 / 绿 / 蓝是关系观察分类。自动观察只控制是否按提及频率出现复评入口；频率本身没有褒贬含义。</span>
                   <div className="wiki-relationship-buttons">
                     {(['红','绿','蓝'] as WikiRelationshipColor[]).map((color) => {
                       const tag = `关系:${color}`
@@ -407,6 +418,18 @@ const WikiPage = () => {
                       )
                     })}
                   </div>
+                  <label className="tips">
+                    关系观察
+                    <select
+                      className="wiki-input"
+                      value={editor.relationshipMonitorMode}
+                      onChange={(e) => setEditor((prev) => ({ ...prev, relationshipMonitorMode: e.target.value as WikiRelationshipMonitorMode }))}
+                    >
+                      <option value="auto">自动</option>
+                      <option value="manual">仅手动</option>
+                      <option value="off">关闭</option>
+                    </select>
+                  </label>
                 </div>
                 <textarea className="wiki-textarea wiki-visual-profile" placeholder="视觉档案：五官、体态、服装、材质、色彩、固定识别特征……" value={editor.visualProfile} onChange={(e) => setEditor((prev) => ({ ...prev, visualProfile: e.target.value }))} />
                 <textarea className="wiki-textarea wiki-image-notes" placeholder="生图备注：只记录需要稳定传给生图模型的补充约束" value={editor.imagePromptNotes} onChange={(e) => setEditor((prev) => ({ ...prev, imagePromptNotes: e.target.value }))} />

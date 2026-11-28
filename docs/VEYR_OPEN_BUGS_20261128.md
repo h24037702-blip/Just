@@ -636,12 +636,12 @@ Implementation note:
 | 6 | ✅ COMPLETE | **Library fallback upload/parse/Reader/FTS repair** | Unicode object keys, upload-vs-parse error separation and direct Supabase Storage fallback were repaired and regression-covered. The former few-hundred-KB Edge-body bottleneck is no longer the intended upload path. |
 | 7 | ✅ COMPLETE | **Image P0 repair bundle** | Non-JSON provider diagnostics, MCP isError propagation, Drawing Studio decoding, generation-free health diagnostic, reference-aware gallery deletion, multi-turn image carry and content-hash dedup are implemented and covered. |
 | 8 | ✅ COMPLETE | **RP continuity package A** | RP-specific summary semantics, manual summarize/pause/restore, canon/state controls, native dice and pinned Library context/read tools are implemented. |
-| 9 | ⬜ NEXT | **RP continuity package B: edit/regenerate/branch tree + branch-aware compression** | Still genuinely missing. Must change RP storage topology, current-tip reconstruction, UI actions and summary cache semantics together. |
-| 10 | ⬜ PENDING | **Relationship observer semantic rewrite** | Interim weighted implementation remains; preserve deployed data during rewrite. |
+| 9 | ✅ COMPLETE | **RP continuity package B: edit/regenerate/branch tree + branch-aware compression** | RP parent-linked topology, current/root pointers, edit-and-branch, NPC sibling regenerate, sibling navigation, branch-safe delete and branch-scoped compression are implemented. Database migration, validation, Edge deployment and validation-gated frontend deployment all succeeded on `ae2eec6c`. |
+| 10 | ◐ IN PROGRESS | **Relationship observer semantic rewrite** | Direct red/green/blue category counts and stable person-card monitor modes are under validation. Legacy weighted columns remain preserved as historical evidence. Cross-day decay, historical aggregate-color derivation and count-compression trigger remain intentionally undecided. |
 | 11 | ⬜ PENDING | **R2 deployment/integration** | Keep Supabase fallback. R2 remains isolated infrastructure work after core RP topology is stable. |
 | 12 | ⬜ OPTIONAL | **Remaining cleanup**: Travel/Forum/Snacks/Feed decisions, advanced regex, per-session effort override, possible Search Auto mode | Non-blocking. Do not let legacy cleanup delay the branch-safe RP runtime. |
 
-**Current next package:** Order 9, RP branch/edit/regenerate with branch-aware compression. Orders 1 and 3–8 must not be reopened unless a regression is reproduced. Order 2's remaining route/data cleanup is optional and evidence-driven.
+**Current next package:** Order 10, Relationship observer semantic rewrite. Order 9 is closed unless a regression is reproduced. Orders 1 and 3–9 must not be reopened without evidence; Order 2's remaining route/data cleanup stays optional.
 
 
 ## P0 — Image generation / attachments
@@ -702,7 +702,8 @@ Implementation note:
 - User-facing underlying data should remain red / green / blue counts.
 - Very large histories must be periodically compressed proportionally so new evidence still matters.
 - Do not use an extremely high first threshold such as 100 by default.
-- Final deterministic compression threshold/target still to decide; avoid model-generated arithmetic if a simple deterministic rule works.
+- K's concrete proportional example is `100 / 200 / 100 → 1 / 2 / 1`: long histories should preserve proportions while becoming sensitive to new evidence again.
+- Final deterministic compression trigger/target still to decide; do not silently pick 24/30/32/100 or any other threshold before K fixes it.
 
 ### REL-04 Tool copy / two-door wording is not final
 - First-door reminder should be short and non-coercive.
@@ -715,6 +716,8 @@ Implementation note:
 - H/self should not enter other-person trust monitoring.
 - K/core is naturally high-frequency and should not use ordinary frequency trigger logic; manual review remains possible.
 - Never exclude by initials/name prefix; use stable entity UUID/category.
+- Stable person-card monitor mode is the control surface: `auto` participates in frequency doors, `manual` stays available for explicit review without frequency triggering, `off` is excluded from monitoring. This is stored on the entity's machine keys, not inferred from initials/name prefixes.
+- The literal mention token `维尔` is ignored by frequency counting so routine self-reference does not inflate social statistics.
 - Unknown-person discovery, nickname resolution, pronoun inheritance, and high candidate threshold remain to be finalized.
 
 ## DATABASE SPACE / LEGACY RETIREMENT AUDIT — 2026-11-28

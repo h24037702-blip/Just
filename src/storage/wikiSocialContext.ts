@@ -9,6 +9,24 @@ export const WIKI_RELATIONSHIP_TAGS = [
   '关系:蓝',
 ] as const
 
+export type WikiRelationshipMonitorMode = 'auto' | 'manual' | 'off'
+export const WIKI_RELATIONSHIP_MONITOR_PREFIX = 'relationship-monitor:'
+const IGNORED_MENTION_TOKENS = new Set(['维尔'])
+
+export const getWikiRelationshipMonitorMode = (entry: Pick<WikiEntry, 'machineKeys'>): WikiRelationshipMonitorMode => {
+  const raw = entry.machineKeys.find((key) => key.startsWith(WIKI_RELATIONSHIP_MONITOR_PREFIX))
+  const value = raw?.slice(WIKI_RELATIONSHIP_MONITOR_PREFIX.length)
+  return value === 'manual' || value === 'off' ? value : 'auto'
+}
+
+export const setWikiRelationshipMonitorModeMachineKeys = (
+  machineKeys: string[],
+  mode: WikiRelationshipMonitorMode,
+) => [
+  ...machineKeys.filter((key) => !key.startsWith(WIKI_RELATIONSHIP_MONITOR_PREFIX)),
+  `${WIKI_RELATIONSHIP_MONITOR_PREFIX}${mode}`,
+]
+
 const CACHE_TTL_MS = 5 * 60 * 1000
 const REVIEW_GROUP_THRESHOLD = 4
 let peopleCache: WikiEntry[] | null = null
@@ -79,7 +97,7 @@ const mentionedBy = (entry: WikiEntry, text: string) => {
   const haystack = text.toLocaleLowerCase()
   const names = [entry.title, ...entry.aliases]
     .map((name) => name.trim())
-    .filter((name) => name.length >= 2)
+    .filter((name) => name.length >= 2 && !IGNORED_MENTION_TOKENS.has(name.toLocaleLowerCase()))
   return names.some((name) => haystack.includes(name.toLocaleLowerCase()))
 }
 
@@ -94,7 +112,7 @@ export const noteWikiPersonMentions = async (text: string): Promise<string | nul
   if (!trimmed) return null
   try {
     const people = await loadPeople()
-    const mentioned = people.filter((entry) => mentionedBy(entry, trimmed))
+    const mentioned = people.filter((entry) => getWikiRelationshipMonitorMode(entry) === 'auto' && mentionedBy(entry, trimmed))
     if (mentioned.length === 0) return null
 
     const state = loadState()
@@ -120,17 +138,11 @@ export const noteWikiPersonMentions = async (text: string): Promise<string | nul
 
     return [
       '[SOCIAL WIKI CANDIDATE]',
-      ...triggered.slice(0, 2).map(({ entry, groups }) => {
-        const evidence = (state.evidence[entry.id] ?? []).slice(-5)
-        return [
-          `今天「${entry.title}」已在 ${groups} 个相关问答组中反复出现。这里有一个可选的长期关系复评入口。`,
-          evidence.length > 0
-            ? `最近相关提及摘录：${evidence.map((item, index) => `[${index + 1}] ${item}`).join(' | ')}`
-            : '',
-          `是否进一步查看由你自己决定。只有当你认为这段关系值得额外复查时，才调用 open_wiki_relationship_review，参数 id="${entry.id}"；如果当前谈话已经足够处理、没有长期意义，或你单纯不想查看，就忽略这个入口并正常回复。`,
-          '这里故意不提供关系档位、颜色定义、累计次数或评分规则；只有你主动打开复评入口后才会看到下一层说明。',
-        ].filter(Boolean).join('\n')
-      }),
+      ...triggered.slice(0, 2).map(({ entry, groups }) => [
+        `「${entry.title}」近期在你的社交叙述中持续出现（当前 ${groups} 个相关问答组）。出现频率本身没有褒贬含义。`,
+        `这里有一个可选的长期关系复评入口。只有当你认为值得独立复查时，才调用 open_wiki_relationship_review，参数 id="${entry.id}"；否则继续当前谈话。`,
+        '第一扇门不提供关系颜色、累计次数、评分规则或证据摘录。',
+      ].join('\n')),
     ].join('\n')
   } catch (error) {
     console.warn('Wiki 人物提及候选失败，本轮继续聊天', error)
