@@ -55,9 +55,6 @@ import {
 import { supabase } from './supabase/client'
 import './App.css'
 import SettingsPage from './pages/SettingsPage'
-import SnacksPage from './pages/SnacksPage'
-import SyzygyFeedPage from './pages/SyzygyFeedPage'
-import AgentFeedPage from './pages/AgentFeedPage'
 import MemoryVaultPage from './pages/MemoryVaultPage'
 import CheckinPage from './pages/CheckinPage'
 import ExportPage from './pages/ExportPage'
@@ -65,11 +62,6 @@ import RpRoomsPage from './pages/RpRoomsPage'
 import RpRoomPage from './pages/RpRoomPage'
 import HomePage from './pages/HomePage'
 import HomeLayoutSettingsPage from './pages/HomeLayoutSettingsPage'
-import ForumPage from './pages/ForumPage'
-import ForumNewThreadPage from './pages/ForumNewThreadPage'
-import ForumThreadPage from './pages/ForumThreadPage'
-import ForumSettingsPage from './pages/ForumSettingsPage'
-import LettersPage from './pages/LettersPage'
 import StoryGroupPage from './pages/StoryGroupPage'
 import MemoPage from './pages/MemoPage'
 import TimelinePage from './pages/TimelinePage'
@@ -78,12 +70,9 @@ import EventThreadPage from './pages/EventThreadPage'
 import DiaryPage from './pages/DiaryPage'
 import DiaryDayPage from './pages/DiaryDayPage'
 import StashPage from './pages/StashPage'
-import TravelPage from './pages/TravelPage'
-import TravelTripPage from './pages/TravelTripPage'
 import TodoPage from './pages/TodoPage'
 import VeyrConsolePage from './pages/VeyrConsolePage'
-import LoungePage from './pages/LoungePage'
-import LoungeRoomPage, { type LoungeAiConfig } from './pages/LoungeRoomPage'
+import type { LoungeAiConfig } from './pages/LoungeRoomPage'
 import ConversationCanaryPage from './pages/ConversationCanaryPage'
 import RuntimeControlCanaryPage from './pages/RuntimeControlCanaryPage'
 import { loadHomeSettings } from './storage/homeLayout'
@@ -311,6 +300,18 @@ type ChatBranchSendOptions = {
 }
 
 const GameModeShell = lazy(() => import('./game/GameModeShell'))
+const SnacksPage = lazy(() => import('./pages/SnacksPage'))
+const SyzygyFeedPage = lazy(() => import('./pages/SyzygyFeedPage'))
+const AgentFeedPage = lazy(() => import('./pages/AgentFeedPage'))
+const ForumPage = lazy(() => import('./pages/ForumPage'))
+const ForumNewThreadPage = lazy(() => import('./pages/ForumNewThreadPage'))
+const ForumThreadPage = lazy(() => import('./pages/ForumThreadPage'))
+const ForumSettingsPage = lazy(() => import('./pages/ForumSettingsPage'))
+const LettersPage = lazy(() => import('./pages/LettersPage'))
+const TravelPage = lazy(() => import('./pages/TravelPage'))
+const TravelTripPage = lazy(() => import('./pages/TravelTripPage'))
+const LoungePage = lazy(() => import('./pages/LoungePage'))
+const LoungeRoomPage = lazy(() => import('./pages/LoungeRoomPage'))
 const AgentCouncilPage = lazy(() => import('./pages/AgentCouncilPage'))
 const ArchivePage = lazy(() => import('./pages/ArchivePage'))
 const WalletPage = lazy(() => import('./pages/WalletPage'))
