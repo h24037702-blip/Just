@@ -1119,6 +1119,12 @@ const ChatPage = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => void handleOpenChatSummary()}
+                  >
+                    当前摘要
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void handleOpenSkillLibrary()}
                   >
                     会话 Skills{session.skillPromptNames?.length ? ` · ${session.skillPromptNames.length}` : ''}
