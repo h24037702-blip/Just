@@ -4,6 +4,8 @@ import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.
 import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider, resolveLlmProviderById, type RuntimeLlmProvider } from '../_shared/llm-provider.ts'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Local schema generics are erased only at the SDK-version boundary.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type UserClient = SupabaseClient<any, 'public', any>
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
