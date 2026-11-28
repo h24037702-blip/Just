@@ -1029,10 +1029,16 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 
 ## P1 — App simplification / legacy-original-author surfaces
 
-### APP-01 Retire unused original-author surfaces without dropping historical data first
-- Candidate high-value removals/deactivation: Travel, Forum, Snacks, Syzygy Feed.
-- Novel is already lazy-loaded, so removing it helps product cleanliness more than initial bundle size.
-- Letters appears retired in UI but still has runtime/chat-context plumbing and deserves dependency audit.
+### APP-01 Retire unused original-author surfaces without dropping historical data first — RESOLVED 2026-11-29
+- Travel, Forum, Snacks, and Syzygy Feed are retired from active phone/game runtime routes and imports.
+- Legacy URLs redirect to the Veyr home instead of loading the old surfaces.
+- Their source files and historical database data are deliberately retained; this package does not drop or rewrite historical tables.
+- Novel remains lazy-loaded and is unaffected.
+
+### APP-02 Letters dependency audit still pending
+- Letters is retired from the default home surfaces but still has runtime/chat-context plumbing.
+- Audit its timeline rendering, unread-state contract, prompt/settings hooks, and any remaining boot/runtime I/O before deciding whether to retire or retain the route.
+- Preserve historical letters and relationships regardless of the UI decision.
 - Prefer: remove active route/import/tool/runtime cost first; preserve database tables/migrations until confidence is high.
 - Low-frequency diagnostics/admin pages should be lazy-loaded rather than deleted if still useful.
 
