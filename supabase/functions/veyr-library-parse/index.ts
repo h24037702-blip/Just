@@ -83,7 +83,9 @@ const isBinaryParser = (parser: string): parser is BinaryParserName =>
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Local schema generics are erased only at the SDK-version boundary.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+/* eslint-disable @typescript-eslint/no-explicit-any */
 type UserClient = SupabaseClient<any, 'public', any>
+/* eslint-enable @typescript-eslint/no-explicit-any */
 /* eslint-enable @typescript-eslint/no-explicit-any */
 type ParseJobRow = {
   id: string
