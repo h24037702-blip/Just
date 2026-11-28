@@ -124,13 +124,14 @@ export const resolveActiveLlmProvider = async (
     .eq('active', true)
     .order('priority', { ascending: true })
     .limit(1)
-    .maybeSingle<ProviderRow>()
+    .maybeSingle()
 
+  const activeProviderRow = data as ProviderRow | null
   if (error) return null
-  if (data) {
-    const rawBaseUrl = data.base_url?.trim() ?? ''
-    const secretName = providerRow.secret_name?.trim() ?? ''
-    const visibleApiKey = providerRow.api_key?.trim() ?? ''
+  if (activeProviderRow) {
+    const rawBaseUrl = activeProviderRow.base_url?.trim() ?? ''
+    const secretName = activeProviderRow.secret_name?.trim() ?? ''
+    const visibleApiKey = activeProviderRow.api_key?.trim() ?? ''
     let baseUrl = ''
     try {
       baseUrl = visibleApiKey
@@ -139,11 +140,11 @@ export const resolveActiveLlmProvider = async (
     } catch { return null }
     const apiKey = visibleApiKey || resolveProviderApiKey(secretName)
     if (!baseUrl || !apiKey) return null
-    const models = await fetchEnabledModels(supabase, userId, providerRow.id)
+    const models = await fetchEnabledModels(supabase, userId, activeProviderRow.id)
     return {
-      id: providerRow.id,
-      name: providerRow.name?.trim() || 'custom',
-      displayName: providerRow.display_name?.trim() || providerRow.name?.trim() || 'Custom Provider',
+      id: activeProviderRow.id,
+      name: activeProviderRow.name?.trim() || 'custom',
+      displayName: activeProviderRow.display_name?.trim() || activeProviderRow.name?.trim() || 'Custom Provider',
       baseUrl,
       secretName,
       apiKey,
