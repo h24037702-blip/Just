@@ -41,3 +41,19 @@ test('legacy weighted RPC remains present during the compatibility rollout', () 
   assert.match(schema, /green_votes/u)
   assert.match(schema, /blue_votes/u)
 })
+
+
+test('long direct-vote histories compress deterministically before the next vote', () => {
+  const migration = read('supabase/migrations/20261128141000_veyr_wiki_relationship_vote_compression.sql')
+  assert.match(migration, /v_total >= 30/u)
+  assert.match(migration, /v_red::numeric \* 15/u)
+  assert.match(migration, /v_green::numeric \* 15/u)
+  assert.match(migration, /v_blue::numeric \* 15/u)
+  assert.match(migration, /greatest\(1/u)
+  assert.match(migration, /p_vote not in \('red', 'green', 'blue'\)/u)
+  const returnsSection = migration.slice(
+    migration.indexOf('returns table'),
+    migration.indexOf('language plpgsql'),
+  )
+  assert.doesNotMatch(returnsSection, /red_votes|green_votes|blue_votes|score|pushes/u)
+})
