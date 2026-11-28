@@ -4542,6 +4542,7 @@ export type Database = {
           chat_reasoning_enabled: boolean
           compression_enabled: boolean
           compression_keep_recent_messages: number
+          compression_refresh_messages: number
           compression_trigger_ratio: number
           default_model: string
           enable_reasoning: boolean
@@ -4577,6 +4578,7 @@ export type Database = {
           chat_reasoning_enabled?: boolean
           compression_enabled?: boolean
           compression_keep_recent_messages?: number
+          compression_refresh_messages?: number
           compression_trigger_ratio?: number
           default_model?: string
           enable_reasoning?: boolean
@@ -4612,6 +4614,7 @@ export type Database = {
           chat_reasoning_enabled?: boolean
           compression_enabled?: boolean
           compression_keep_recent_messages?: number
+          compression_refresh_messages?: number
           compression_trigger_ratio?: number
           default_model?: string
           enable_reasoning?: boolean
@@ -4708,6 +4711,10 @@ export type Database = {
           branch_tip_message_id: string
           compressed_up_to_message_id: string
           conversation_id: string
+          previous_compressed_up_to_message_id: string | null
+          previous_saved_at: string | null
+          previous_summary_text: string | null
+          summary_paused: boolean
           summary_text: string
           updated_at: string
           user_id: string
@@ -4716,6 +4723,10 @@ export type Database = {
           branch_tip_message_id: string
           compressed_up_to_message_id: string
           conversation_id: string
+          previous_compressed_up_to_message_id?: string | null
+          previous_saved_at?: string | null
+          previous_summary_text?: string | null
+          summary_paused?: boolean
           summary_text: string
           updated_at?: string
           user_id: string
@@ -4724,11 +4735,26 @@ export type Database = {
           branch_tip_message_id?: string
           compressed_up_to_message_id?: string
           conversation_id?: string
+          previous_compressed_up_to_message_id?: string | null
+          previous_saved_at?: string | null
+          previous_summary_text?: string | null
+          summary_paused?: boolean
           summary_text?: string
           updated_at?: string
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "veyr_branch_cache_previous_progress_fkey"
+            columns: [
+              "user_id",
+              "conversation_id",
+              "previous_compressed_up_to_message_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["user_id", "session_id", "id"]
+          },
           {
             foreignKeyName: "veyr_branch_cache_progress_fkey"
             columns: [
