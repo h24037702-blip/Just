@@ -8,7 +8,7 @@ const wrangler = readFileSync(new URL('../cloudflare/library-worker/wrangler.jso
 
 test('library worker deployment stays manually runnable and auto-runs only for isolated bridge changes', () => {
   assert.match(workflow, /workflow_dispatch:/u)
-  assert.match(workflow, /\npush:/u)
+  assert.match(workflow, /\n\s+push:/u)
   assert.match(workflow, /cloudflare\/library-worker\/\*\*/u)
   assert.match(workflow, /scripts\/veyr-library-r2-smoke\.mjs/u)
   assert.match(workflow, /deploy-veyr-library-r2-production/u)
