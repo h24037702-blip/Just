@@ -4,7 +4,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 're
 import ChatPage, { type ChatInjectionOptions } from './pages/ChatPage'
 import AuthPage from './pages/AuthPage'
 import SessionsDrawer from './components/SessionsDrawer'
-import type { ChatMessage, ChatSession, ChatToolCallStatus, ExtractMessageInput, LetterEntry, UserSettings } from './types'
+import type { ChatMessage, ChatSession, ChatToolCallStatus, ExtractMessageInput, UserSettings } from './types'
 import {
   createSession,
   addMessage,
@@ -32,7 +32,6 @@ import {
   saveLoungeScenePrompt,
   updateUserSettings,
 } from './storage/userSettings'
-import { formatLocalTimestamp } from './utils/time'
 import { invokeMemoryExtraction } from './storage/memoryExtraction'
 import { useEnabledModels } from './hooks/useEnabledModels'
 import {
@@ -40,7 +39,6 @@ import {
   createRemoteSession,
   deleteRemoteMessage,
   deleteRemoteSession,
-  fetchLettersByConversation,
   fetchRemoteMessageCounts,
   fetchRemoteMessagesPage,
   fetchRemoteBranchSegment,
@@ -312,11 +310,9 @@ const buildOpenAiMessages = (
   sessionId: string,
   messages: ChatMessage[],
   systemPrompt?: string,
-  linkedLetters: LetterEntry[] = [],
   sendSurface: string = 'unknown',
 ) => {
   const trimmedPrompt = systemPrompt?.trim()
-  const compactLetterEvents = buildCompactLetterEvents(linkedLetters)
   const history = messages
     .filter(
       (message) =>
@@ -329,9 +325,6 @@ const buildOpenAiMessages = (
   if (trimmedPrompt) {
     systemLayers.push({ role: 'system', content: trimmedPrompt })
   }
-  if (compactLetterEvents) {
-    systemLayers.push({ role: 'system', content: compactLetterEvents })
-  }
   if (TIMELINE_MANUAL_DEBUG) {
     console.info('[timeline-manual][request-builder]', {
       surface: sendSurface,
@@ -341,28 +334,6 @@ const buildOpenAiMessages = (
     })
   }
   return [...systemLayers, ...history]
-}
-
-const LETTER_MODEL_CONTEXT_LIMIT = 400
-
-const buildLetterModelContext = (content: string) => {
-  const compact = content.replace(/\s+/g, ' ').trim()
-  if (compact.length <= LETTER_MODEL_CONTEXT_LIMIT) {
-    return compact
-  }
-  return `${compact.slice(0, LETTER_MODEL_CONTEXT_LIMIT)}…`
-}
-
-const buildCompactLetterEvents = (letters: LetterEntry[]) => {
-  if (letters.length === 0) {
-    return ''
-  }
-  const lines = letters.map((letter) => {
-    const model = letter.model?.trim() || 'unknown'
-    const content = buildLetterModelContext(letter.content)
-    return `[来信 from ${model} @ ${formatLocalTimestamp(letter.createdAt)}] ${content}`
-  })
-  return `Linked letter events in this conversation (compact summaries):\n${lines.join('\n')}`
 }
 
 const buildRecentExtractionMessages = (
@@ -1406,12 +1377,6 @@ const App = () => {
           } catch (error) {
             console.warn('版本化 Prompt 管线暂时不可用，回退 user_settings.system_prompt', error)
           }
-          let linkedLetters: LetterEntry[] = []
-          try {
-            linkedLetters = await fetchLettersByConversation(sessionId)
-          } catch (error) {
-            console.warn('无法加载会话关联来信上下文', error)
-          }
           const memoInjectionBlock = injectionOptions?.memoEnabled
             ? await buildMemoInjectionFromToggle(content)
             : await buildMemoInjectionBlock(content)
@@ -1470,7 +1435,6 @@ const App = () => {
             sessionId,
             requestBranchMessages,
             requestSystemPromptWithTimeline,
-            linkedLetters,
             'daily-chat/openrouter-chat',
           )
           if (injectionOptions?.searchEnabled) {
