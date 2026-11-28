@@ -11,6 +11,7 @@ on:
       - 'scripts/veyr-batch02-remote-release.sh'
       - 'tests/**/*.test.mjs'
       - 'scripts/edge-import-smoke.mjs'
+      - 'scripts/edge-check-all.sh'
       - 'scripts/deploy-edge-functions.sh'
       - '.github/workflows/deploy-edge-functions.yml'
   workflow_dispatch:
@@ -44,7 +45,10 @@ jobs:
       - name: Run Edge regression tests
         run: npm test
 
-      - name: Smoke-test Edge entrypoints without network access
+      - name: Check every Edge entrypoint without executing servers
+        run: bash scripts/edge-check-all.sh
+
+      - name: Runtime-smoke selected authenticated Edge entrypoints
         run: >-
           npx --yes deno@2.5.6 run --no-check --no-lock --node-modules-dir=none
           --config supabase/functions/conversation-dispatch/deno.json
