@@ -38,7 +38,7 @@ type OpenAiMessage = {
 
 type OpenRouterPayload = {
   messages: OpenAiMessage[]
-  mode?: 'context_inspector' | 'vision_diagnostic' | 'image_diagnostic' | 'rp_summary'
+  mode?: 'context_inspector' | 'vision_diagnostic' | 'image_diagnostic' | 'rp_summary' | 'chat_summary'
   model?: string
   modelId?: string
   conversationId?: string
@@ -77,6 +77,10 @@ type CompressionCacheRow = {
   summary_text: string
   updated_at?: string
   branch_tip_message_id?: string | null
+  summary_paused?: boolean
+  previous_summary_text?: string | null
+  previous_compressed_up_to_message_id?: string | null
+  previous_saved_at?: string | null
 }
 
 type UserCompressionSettings = {
@@ -84,6 +88,7 @@ type UserCompressionSettings = {
   compression_enabled: boolean | null
   compression_trigger_ratio: number | null
   compression_keep_recent_messages: number | null
+  compression_refresh_messages: number | null
   summarizer_model: string | null
 }
 
@@ -708,7 +713,7 @@ const MIN_RECENT_UNCOMPRESSED_MESSAGES_RP = 5
 const MIN_DYNAMIC_KEEP_RECENT_MESSAGES_RP = 3
 const MAX_RECENT_UNCOMPRESSED_MESSAGES_RP = 20
 const MIN_EXTRA_MESSAGES_FOR_COMPRESSION = 25
-const MIN_NEW_MESSAGES_BEFORE_RESUMMARIZE = 5
+const DEFAULT_SUMMARY_REFRESH_MESSAGES = 12
 const DEFAULT_CONTEXT_TRIGGER_RATIO = 0.65
 const DEFAULT_RP_CONTEXT_TOKEN_LIMIT = 32000
 const MIN_RP_CONTEXT_TOKEN_LIMIT = 8000
@@ -1586,7 +1591,7 @@ const fetchCompressionCache = async (
 
   const { data, error } = await supabase
     .from(table)
-    .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,updated_at')
+    .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,summary_paused,previous_summary_text,previous_compressed_up_to_message_id,previous_saved_at,updated_at')
     .eq('user_id', userId)
     .eq('conversation_id', conversationId)
     .order('updated_at', { ascending: false })
@@ -1865,7 +1870,7 @@ const fetchUserCompressionSettings = async (
 ): Promise<UserCompressionSettings | null> => {
   const query = new URLSearchParams({
     select:
-      'default_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model',
+      'default_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,compression_refresh_messages,summarizer_model',
     user_id: `eq.${userId}`,
     limit: '1',
   })
