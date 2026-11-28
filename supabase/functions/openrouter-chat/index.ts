@@ -38,7 +38,7 @@ type OpenAiMessage = {
 
 type OpenRouterPayload = {
   messages: OpenAiMessage[]
-  mode?: 'context_inspector' | 'vision_diagnostic' | 'image_diagnostic'
+  mode?: 'context_inspector' | 'vision_diagnostic' | 'image_diagnostic' | 'rp_summary'
   model?: string
   modelId?: string
   conversationId?: string
@@ -1767,6 +1767,7 @@ const summarizeCompressedWindow = async (
   compressionModule: 'chat' | 'rp',
   existingSummary: string,
   newMessages: StoredMessageRow[],
+  rpPromptOverride?: string | null,
 ) => {
   const isRp = compressionModule === 'rp'
   const chunkText = newMessages
@@ -1775,8 +1776,9 @@ const summarizeCompressedWindow = async (
       : `${message.role.toUpperCase()}: ${message.content}`)
     .join('\n')
 
-  const prompt = isRp
-    ? [
+  const rpPromptInstructions = rpPromptOverride?.trim()
+    ? [rpPromptOverride.trim()]
+    : [
         '维护本段 RP 的连续摘要。依据已有摘要与新增消息更新，不续写剧情，不补写未发生信息。',
         '按时间保留实际经过。每 1—2 个包含实质行动、变化、揭示或结果的回合，尽量留下至少一个紧凑事件单元；优先压缩重复措辞、装饰描写和重复解释，再考虑合并较旧事件。',
         '必须保留：人物与说话者、因果、地点/时间、位置与行动结果、伤势/状态、关系变化、物品/资源转移、已知与隐藏信息边界、检定/骰点及其结果、未决钩子、世界状态变化、准确姓名/头衔。',
@@ -1785,6 +1787,11 @@ const summarizeCompressedWindow = async (
         '重要细节若太长无法完整保留，在检索线索中留下主题与有辨识度的原词/姓名，便于之后回查原始历史。',
         '输出可使用【事件脉络】【当前有效事实】【原话锚点】【检索线索】四类；没有内容的类别可以省略。不要为了填模板制造信息。',
         '摘要接近预算时，按此顺序削减：装饰描写 → 重复情绪措辞 → 冗余解释 → 合并相邻较旧事件。不得删除唯一的状态变化、揭示、承诺、伤势/关系变化、物品转移、检定结果或明确标记为重要的原话。',
+      ]
+
+  const prompt = isRp
+    ? [
+        ...rpPromptInstructions,
         existingSummary ? `已有摘要（作为可修订的连续状态，保留有效内容并修正已过时内容）：\n${existingSummary}` : '',
         `新增 RP 消息（严格按这些内容更新）：\n${chunkText}`,
       ]
@@ -1825,6 +1832,210 @@ const summarizeCompressedWindow = async (
   const choice = (payload.choices as Array<Record<string, unknown>> | undefined)?.[0]
   const message = (choice?.message as Record<string, unknown> | undefined) ?? {}
   return typeof message.content === 'string' ? message.content.trim() : ''
+}
+
+type RpSummaryControlResult = {
+  summaryText: string
+  compressedUpToMessageId: string | null
+  paused: boolean
+  customPrompt: string
+  canonState: string
+  historyMessageCount: number
+  updated: boolean
+  note: string | null
+}
+
+const runRpSummaryControl = async (
+  payload: OpenRouterPayload,
+  userId: string,
+  reqUrl: string,
+  authHeader: string,
+  apiKeyHeader: string,
+): Promise<RpSummaryControlResult> => {
+  const conversationId = payload.conversationId?.trim()
+  if (!conversationId) throw new Error('缺少 RP 房间 ID')
+
+  const origin = new URL(reqUrl).origin
+  const session = await fetchRpSessionCompressionSettings(
+    origin,
+    authHeader,
+    apiKeyHeader,
+    conversationId,
+  )
+  if (!session) throw new Error('RP 房间不存在或无权访问')
+
+  const settings = session.settings ?? {}
+  const paused = settings.rp_summary_paused === true
+  const customPrompt = typeof settings.rp_summary_prompt === 'string'
+    ? settings.rp_summary_prompt
+    : ''
+  const canonState = typeof settings.rp_canon_state === 'string'
+    ? settings.rp_canon_state
+    : ''
+
+  const history = await fetchRpConversationMessages(
+    origin,
+    authHeader,
+    apiKeyHeader,
+    conversationId,
+  )
+  const cache = await fetchCompressionCache('rp', conversationId, userId)
+  let cacheBoundaryIndex = cache?.compressed_up_to_message_id
+    ? history.findIndex((message) => message.id === cache.compressed_up_to_message_id)
+    : -1
+  let summaryText = cacheBoundaryIndex >= 0 ? (cache?.summary_text ?? '') : ''
+  if (cacheBoundaryIndex < 0) cacheBoundaryIndex = -1
+
+  const userSettings = await fetchUserCompressionSettings(
+    origin,
+    authHeader,
+    apiKeyHeader,
+    userId,
+  )
+  const rawKeepRecent = session.rp_keep_recent_messages
+    ?? (typeof settings.compression_keep_recent_messages === 'number'
+      ? settings.compression_keep_recent_messages
+      : null)
+    ?? userSettings?.compression_keep_recent_messages
+    ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_RP
+  const keepRecent = Math.min(
+    Math.max(rawKeepRecent, MIN_RECENT_UNCOMPRESSED_MESSAGES_RP),
+    MAX_RECENT_UNCOMPRESSED_MESSAGES_RP,
+  )
+  const targetBoundaryIndex = history.length - keepRecent - 1
+  const action = typeof payload.extra?.action === 'string' ? payload.extra.action : 'status'
+
+  if (action === 'status') {
+    return {
+      summaryText,
+      compressedUpToMessageId: cacheBoundaryIndex >= 0 ? history[cacheBoundaryIndex]?.id ?? null : null,
+      paused,
+      customPrompt,
+      canonState,
+      historyMessageCount: history.length,
+      updated: false,
+      note: null,
+    }
+  }
+
+  if (action === 'save') {
+    const nextSummary = typeof payload.extra?.summaryText === 'string'
+      ? payload.extra.summaryText.trim()
+      : ''
+    if (!nextSummary) throw new Error('摘要正文不能为空')
+    const boundaryIndex = cacheBoundaryIndex >= 0
+      ? cacheBoundaryIndex
+      : Math.max(targetBoundaryIndex, history.length - 1)
+    const boundaryId = history[boundaryIndex]?.id
+    if (!boundaryId) throw new Error('当前 RP 还没有可绑定摘要的消息')
+    const { error } = await upsertCompressionCache(
+      'rp',
+      conversationId,
+      userId,
+      boundaryId,
+      nextSummary,
+    )
+    if (error) throw new Error(`保存 RP 摘要失败：${error.message}`)
+    return {
+      summaryText: nextSummary,
+      compressedUpToMessageId: boundaryId,
+      paused,
+      customPrompt,
+      canonState,
+      historyMessageCount: history.length,
+      updated: true,
+      note: '已保存手工摘要；后续自动更新会以此为已有摘要继续。',
+    }
+  }
+
+  if (action !== 'summarize') throw new Error('未知 RP 摘要操作')
+
+  if (targetBoundaryIndex < 0) {
+    return {
+      summaryText,
+      compressedUpToMessageId: cacheBoundaryIndex >= 0 ? history[cacheBoundaryIndex]?.id ?? null : null,
+      paused,
+      customPrompt,
+      canonState,
+      historyMessageCount: history.length,
+      updated: false,
+      note: `当前消息数不足以在保留最近 ${keepRecent} 条的同时生成压缩摘要。`,
+    }
+  }
+
+  const newChunkStart = Math.max(cacheBoundaryIndex + 1, 0)
+  if (newChunkStart > targetBoundaryIndex && summaryText) {
+    return {
+      summaryText,
+      compressedUpToMessageId: history[cacheBoundaryIndex]?.id ?? null,
+      paused,
+      customPrompt,
+      canonState,
+      historyMessageCount: history.length,
+      updated: false,
+      note: '当前没有新的可压缩消息。',
+    }
+  }
+
+  let summarizerProvider = await resolveActiveProviderConfig(userId)
+  if (!summarizerProvider) {
+    summarizerProvider = {
+      provider: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      apiKey: Deno.env.get('OPENROUTER_API_KEY') ?? '',
+      defaultModelId: null,
+      enabledModelIds: [],
+      contextLengthByModel: {},
+      capabilitiesByModel: {},
+      source: 'openrouter-fallback',
+    }
+  }
+  let summarizerModel = userSettings?.summarizer_model?.trim()
+    || userSettings?.default_model?.trim()
+    || summarizerProvider.defaultModelId?.trim()
+    || DEFAULT_SUMMARIZER_MODEL
+  const summarizerRole = await resolveModelRole(userId, 'summarizer')
+  if (summarizerRole) {
+    const roleProvider = await resolveProviderConfigById(userId, summarizerRole.providerId)
+    if (roleProvider) {
+      summarizerProvider = roleProvider
+      summarizerModel = summarizerRole.modelId
+    }
+  }
+  if (!summarizerProvider.apiKey) throw new Error('Summarizer Provider 未配置可用密钥')
+
+  const newMessages = history.slice(newChunkStart, targetBoundaryIndex + 1)
+  const refreshedSummary = await summarizeCompressedWindow(
+    summarizerProvider,
+    summarizerModel,
+    'rp',
+    summaryText,
+    newMessages,
+    customPrompt,
+  )
+  if (!refreshedSummary) throw new Error('Summarizer 返回了空摘要')
+
+  const boundaryId = history[targetBoundaryIndex]?.id
+  if (!boundaryId) throw new Error('无法确定 RP 摘要边界')
+  const { error } = await upsertCompressionCache(
+    'rp',
+    conversationId,
+    userId,
+    boundaryId,
+    refreshedSummary,
+  )
+  if (error) throw new Error(`写入 RP 摘要失败：${error.message}`)
+
+  return {
+    summaryText: refreshedSummary,
+    compressedUpToMessageId: boundaryId,
+    paused,
+    customPrompt,
+    canonState,
+    historyMessageCount: history.length,
+    updated: true,
+    note: `已保留最近 ${keepRecent} 条消息原文。`,
+  }
 }
 
 const maybeCompressRuntimeContext = async (
@@ -1989,6 +2200,36 @@ const maybeCompressRuntimeContext = async (
     }
 
     const hasValidCachedSummary = Boolean(cache?.summary_text?.trim())
+    const rpSummaryPaused =
+      compressionModule === 'rp'
+      && rpSessionCompressionSettings?.settings?.rp_summary_paused === true
+
+    if (rpSummaryPaused) {
+      if (!hasValidCachedSummary || cacheBoundaryIndex < 0) {
+        return {
+          messages: [...systemMessages, ...fullAsMessages],
+          cacheWriteFailed,
+          cacheWriteSucceeded,
+          cacheWriteErrorMessage,
+        }
+      }
+      const frozenSummaryMessage: OpenAiMessage = {
+        role: 'system',
+        content: `${RP_SUMMARY_MARKER}${summaryText}`,
+      }
+      const postBoundaryHistory = fullHistory.slice(cacheBoundaryIndex + 1)
+      return {
+        messages: [
+          ...systemMessages,
+          frozenSummaryMessage,
+          ...formatHistoryMessagesForCompression('rp', postBoundaryHistory),
+        ],
+        cacheWriteFailed,
+        cacheWriteSucceeded,
+        cacheWriteErrorMessage,
+      }
+    }
+
     const newMessagesCount = targetBoundaryIndex - cacheBoundaryIndex
     if (hasValidCachedSummary && newMessagesCount < MIN_NEW_MESSAGES_BEFORE_RESUMMARIZE) {
       const compressedUpToIndex = summaryText ? cacheBoundaryIndex : -1
@@ -2034,6 +2275,9 @@ const maybeCompressRuntimeContext = async (
           compressionModule,
           summaryText,
           newCompressibleMessages,
+          compressionModule === 'rp' && typeof rpSessionCompressionSettings?.settings?.rp_summary_prompt === 'string'
+            ? rpSessionCompressionSettings.settings.rp_summary_prompt
+            : null,
         )
         summaryText = refreshedSummary || summaryText
         if (summaryText) {
@@ -2483,7 +2727,8 @@ serve(async (req) => {
   const contextInspectorMode = requestPreview?.mode === 'context_inspector'
   const visionDiagnosticMode = requestPreview?.mode === 'vision_diagnostic'
   const imageDiagnosticMode = requestPreview?.mode === 'image_diagnostic'
-  if (userId && !contextInspectorMode && !visionDiagnosticMode && !imageDiagnosticMode) {
+  const rpSummaryMode = requestPreview?.mode === 'rp_summary'
+  if (userId && !contextInspectorMode && !visionDiagnosticMode && !imageDiagnosticMode && !rpSummaryMode) {
     const quota = await consumeQuota('openrouter-chat', userId, DAILY_QUOTA)
     if (!quota.allowed) {
       return new Response(JSON.stringify({ error: '今日调用额度已用完' }), {
@@ -2544,6 +2789,31 @@ serve(async (req) => {
         error: error instanceof Error ? error.message : String(error),
       }), {
         status: 200,
+        headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+      })
+    }
+  }
+
+  if (rpSummaryMode && userId && !internalLounge) {
+    try {
+      const result = await runRpSummaryControl(
+        payload,
+        userId,
+        req.url,
+        authHeader,
+        apiKeyHeader,
+      )
+      return new Response(JSON.stringify({ mode: 'rp_summary', ok: true, ...result }), {
+        status: 200,
+        headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+      })
+    } catch (error) {
+      return new Response(JSON.stringify({
+        mode: 'rp_summary',
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      }), {
+        status: 400,
         headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
       })
     }
