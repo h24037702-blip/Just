@@ -7,7 +7,7 @@ const read = (path) => fs.readFileSync(path, 'utf8')
 test('Veyr Base settings reuse ai_overlays and preserve unrelated overlay keys', () => {
   const storage = read('src/storage/veyrBaseInheritance.ts')
   assert.match(storage, /select\('ai_overlays'\)/u)
-  assert.match(storage, /\.\.\.current, veyr_base: normalized/u)
+  assert.match(storage, /const merged: Json = \{ \.\.\.current, veyr_base: veyrBaseJson \}/u)
   assert.match(storage, /lounge: \{ enabled: true, depth: 4 \}/u)
   assert.match(storage, /bubble: \{ enabled: true, depth: 4 \}/u)
 })
