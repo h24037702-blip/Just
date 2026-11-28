@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import type { WikiEntry, WikiEntryStatus, WikiEntryType } from '../types'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ChatAssetGallery from '../components/ChatAssetGallery'
+import ConfirmDialog from '../components/ConfirmDialog'
 import { listChatImageAssets, type ChatAsset } from '../storage/chatAssets'
-import { createWikiEntry, listWikiEntries, updateWikiEntry } from '../storage/supabaseSync'
+import { createWikiEntry, deleteWikiEntry, listWikiEntries, updateWikiEntry } from '../storage/supabaseSync'
 import { invalidateWikiPeopleCache, WIKI_RELATIONSHIP_TAGS, type WikiRelationshipColor } from '../storage/wikiSocialContext'
 import './WikiPage.css'
 
@@ -68,6 +69,8 @@ const WikiPage = () => {
   const [editor, setEditor] = useState<EditorState>(emptyEditor())
   const [imageAssets, setImageAssets] = useState<ChatAsset[]>([])
   const [visualPicker, setVisualPicker] = useState<'primary' | 'secondary' | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<WikiEntry | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const browseScrollRef = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -231,6 +234,24 @@ const WikiPage = () => {
     await refresh()
   }
 
+  const confirmDelete = async () => {
+    if (!pendingDelete || deleting) return
+    setDeleting(true)
+    try {
+      await deleteWikiEntry(pendingDelete.id)
+      invalidateWikiPeopleCache()
+      if (selectedId === pendingDelete.id) {
+        setSelectedId(null)
+        setReading(false)
+        setEditing(false)
+      }
+      setPendingDelete(null)
+      await refresh()
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   const view = editing ? 'edit' : reading && selected ? 'read' : 'browse'
   const editorTags = parseTags(editor.tags)
 
@@ -290,7 +311,10 @@ const WikiPage = () => {
           <article className="wiki-reader">
             <header className="wiki-reader-top">
               <button type="button" className="wiki-back" onClick={backToList}>← 目录</button>
-              <button type="button" className="wiki-create" onClick={startEdit}>编辑</button>
+              <div className="wiki-reader-actions">
+                <button type="button" className="wiki-back" onClick={() => setPendingDelete(selected)}>删除</button>
+                <button type="button" className="wiki-create" onClick={startEdit}>编辑</button>
+              </div>
             </header>
             <h1 className="wiki-reader-title">{selected.title}</h1>
             <p className="wiki-meta">{selected.entryType === 'person' ? '人物卡 · ' : ''}{selected.category} · {selected.status}</p>
@@ -426,6 +450,17 @@ const WikiPage = () => {
           </section>
         </main>
       )}
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={pendingDelete ? `删除「${pendingDelete.title}」？` : '删除 Wiki 条目？'}
+        description="会删除这个 Wiki 条目本身。条目引用的图片仍保留在图像库中。"
+        confirmLabel={deleting ? '删除中…' : '删除'}
+        confirmDisabled={deleting}
+        cancelDisabled={deleting}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   )
 }
