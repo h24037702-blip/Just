@@ -30,14 +30,16 @@ test('daily Chat sends only opaque image asset ids and never persists signed URL
   assert.doesNotMatch(app, /createChatAssetSignedUrl\([^)]*currentTurnImageAssetIds/u)
 })
 
-test('openrouter-chat gates vision on canonical enabled_models capabilities and signs owned assets server-side', () => {
+test('openrouter-chat gates vision on canonical enabled_models capabilities and inlines owned image bytes server-side', () => {
   const source = read('supabase/functions/openrouter-chat/index.ts')
   assert.match(source, /select\('model_id,is_default,enabled_at,context_length,capabilities'\)/)
   assert.match(source, /modelSupportsVision/)
   assert.match(source, /visionAssetIds\?: string\[\]/)
   assert.match(source, /\.from\('veyr_chat_assets'\)/)
   assert.match(source, /\.eq\('user_id', userId\)/)
-  assert.match(source, /createSignedUrl\(row\.storage_path, VISION_SIGNED_URL_TTL_SECONDS\)/)
+  assert.match(source, /\.download\(row\.storage_path\)/)
+  assert.match(source, /toInlineImageDataUrl\(row\.mime_type, bytes\)/)
+  assert.doesNotMatch(source, /createSignedUrl\(row\.storage_path, VISION_SIGNED_URL_TTL_SECONDS\)/)
   assert.match(source, /MAX_VISION_ASSET_BYTES = 12 \* 1024 \* 1024/)
   assert.match(source, /MAX_VISION_TOTAL_BYTES = 24 \* 1024 \* 1024/)
   assert.match(source, /messages = await attachVisionAssetsToMessages/)
@@ -55,9 +57,11 @@ test('model catalog exposes discovered vision capability and Settings can overri
   assert.match(storage, /capabilities: metadata\.capabilities \?\? \{ text: true \}/)
 })
 
-test('Anthropic-native requests translate OpenAI image_url parts to URL image sources', () => {
+test('Anthropic-native requests translate inline image data URLs to base64 sources with URL fallback', () => {
   const source = read('supabase/functions/openrouter-chat/index.ts')
   assert.match(source, /buildAnthropicMessageContent/)
+  assert.match(source, /parseInlineImageDataUrl/)
+  assert.match(source, /source: \{ type: 'base64', media_type: inline\.mediaType, data: inline\.data \}/)
   assert.match(source, /source: \{ type: 'url', url: part\.image_url\.url \}/)
   assert.match(source, /isAnthropicNativeEndpoint/)
 })

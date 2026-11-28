@@ -65,7 +65,7 @@ type VisionDiagnosticResult = {
   role?: { configured?: boolean; providerId?: string | null; modelId?: string | null }
   provider?: { loaded?: boolean; name?: string | null; baseUrl?: string | null; error?: string | null }
   model?: { enabled?: boolean; visionCapable?: boolean; capabilities?: Record<string, boolean> }
-  asset?: { found?: boolean; id?: string | null; filename?: string | null; signedAndAttached?: boolean; error?: string | null }
+  asset?: { found?: boolean; id?: string | null; filename?: string | null; signedAndAttached?: boolean; delivery?: string | null; error?: string | null }
   upstream?: { attempted?: boolean; status?: number | null; protocol?: string | null; url?: string | null; error?: string | null; observationPreview?: string | null }
 }
 
@@ -2609,7 +2609,7 @@ const SettingsPage = ({
                   <p className="field-hint">
                     enabled_models：{visionDiagnostic.model?.enabled ? '已登记' : '未登记'}
                     {' · '}Vision capability：{visionDiagnostic.model?.visionCapable ? '可用' : '缺失'}
-                    {' · '}图片签名：{visionDiagnostic.asset?.signedAndAttached ? '成功' : '未成功'}
+                    {' · '}图像字节：{visionDiagnostic.asset?.signedAndAttached ? '已内联' : '未附加'}
                   </p>
                   <p className="field-hint">
                     上游：{visionDiagnostic.upstream?.attempted
