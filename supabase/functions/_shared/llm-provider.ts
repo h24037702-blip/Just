@@ -12,6 +12,7 @@ export type ProviderDbClient = {
   // Supabase SDK versions used by legacy/new Edge functions expose compatible
   // PostgREST builders at runtime. Keep the shared Provider resolver bound only
   // to that capability instead of to one SDK version's private class members.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   from: (table: string) => any
 }
 
