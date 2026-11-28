@@ -6,15 +6,12 @@ on:
     paths:
       - 'supabase/functions/**'
       - 'supabase/config.toml'
-      - 'supabase/migrations/20261125*_veyr_*.sql'
-      - 'supabase/migrations/20261126*_veyr_*.sql'
-      - 'supabase/migrations/20261127*_veyr_*.sql'
+      - 'supabase/migrations/*_veyr_*.sql'
       - 'scripts/veyr-remote-release.sh'
       - 'scripts/veyr-batch02-remote-release.sh'
-      - 'tests/edge-auth.test.mjs'
+      - 'tests/**/*.test.mjs'
       - 'scripts/edge-import-smoke.mjs'
       - 'scripts/deploy-edge-functions.sh'
-      - 'tests/edge-deploy.test.mjs'
       - '.github/workflows/deploy-edge-functions.yml'
   workflow_dispatch:
 
@@ -60,7 +57,7 @@ jobs:
           changed=false
           if [[ "${{ github.event_name }}" == "push" ]]; then
             files=$(git diff-tree --no-commit-id --name-only -r HEAD)
-            if grep -Eq '^supabase/migrations/2026112(5|6|7)[0-9]{6}_veyr_' <<< "$files"; then
+            if grep -Eq '^supabase/migrations/[0-9]{14}_veyr_.*\.sql$' <<< "$files"; then
               changed=true
             fi
           fi
