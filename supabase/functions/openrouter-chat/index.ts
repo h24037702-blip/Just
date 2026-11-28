@@ -3184,8 +3184,8 @@ const inspectRuntimeContext = async (
     ?? rawKeepRecentMessages
     ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_RP
   const keepRecentMessages = compressionModule === 'rp'
-    ? Math.min(Math.max(rpKeepRecentMessages, MIN_RECENT_UNCOMPRESSED_MESSAGES_RP), MAX_RECENT_UNCOMPRESSED_MESSAGES_RP)
-    : (rawKeepRecentMessages ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT)
+    ? Math.max(1, Math.trunc(rpKeepRecentMessages))
+    : Math.max(1, Math.trunc(rawKeepRecentMessages ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT))
   const summaryRefreshMessages = Math.min(
     200,
     Math.max(0, Math.trunc(userSettings?.compression_refresh_messages ?? DEFAULT_SUMMARY_REFRESH_MESSAGES)),
@@ -3266,7 +3266,7 @@ const inspectRuntimeContext = async (
   })
 
   if (!compressionEnabled) return buildResult(fullMessages, { exact: true, source: 'full-history' })
-  if (fullHistory.length <= keepRecentMessages + MIN_EXTRA_MESSAGES_FOR_COMPRESSION) {
+  if (fullHistory.length <= keepRecentMessages) {
     return buildResult(fullMessages, { exact: true, source: 'full-history' })
   }
   if (contextEstimate < triggerLimit) return buildResult(fullMessages, { exact: true, source: 'full-history' })
