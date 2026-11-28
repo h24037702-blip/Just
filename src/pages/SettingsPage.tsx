@@ -6,7 +6,7 @@ import EmbeddingSettingsPanel from '../components/EmbeddingSettingsPanel'
 import WebSearchSettingsPanel from '../components/WebSearchSettingsPanel'
 import RoleProviderQuickAdd from '../components/RoleProviderQuickAdd'
 import type { UserSettings } from '../types'
-import { supabase } from '../supabase/client'
+import { supabase, supabasePublicConfig } from '../supabase/client'
 import {
   DEFAULT_SNACK_SYSTEM_OVERLAY,
   DEFAULT_SYZYGY_POST_PROMPT,
@@ -1321,7 +1321,7 @@ const SettingsPage = ({
 
   const handleTestVisionConnection = async () => {
     const client = supabase
-    if (!client) {
+    if (!client || !supabasePublicConfig) {
       setVisionDiagnosticStatus('error')
       setVisionDiagnostic({ ok: false, error: 'Supabase 客户端未配置。' })
       return
@@ -1329,15 +1329,41 @@ const SettingsPage = ({
     setVisionDiagnosticStatus('testing')
     setVisionDiagnostic(null)
     try {
-      const { data, error } = await client.functions.invoke('openrouter-chat', {
-        body: {
+      const { data: sessionData, error: sessionError } = await client.auth.getSession()
+      if (sessionError) throw sessionError
+      const accessToken = sessionData.session?.access_token
+      if (!accessToken) throw new Error('登录状态异常，请重新登录')
+
+      const response = await fetch(`${supabasePublicConfig.url}/functions/v1/openrouter-chat`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          apikey: supabasePublicConfig.publishableKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
           mode: 'vision_diagnostic',
           messages: [],
           stream: false,
-        },
+        }),
       })
-      if (error) throw error
-      setVisionDiagnostic((data ?? { ok: false, error: '诊断没有返回数据。' }) as VisionDiagnosticResult)
+
+      const bodyText = await response.text()
+      let payload: VisionDiagnosticResult | null = null
+      if (bodyText.trim()) {
+        try {
+          payload = JSON.parse(bodyText) as VisionDiagnosticResult
+        } catch {
+          // Preserve HTTP diagnostics below when an intermediary returns non-JSON.
+        }
+      }
+
+      if (!response.ok) {
+        const serverMessage = payload?.error?.trim()
+        throw new Error(serverMessage || `识图诊断请求失败（HTTP ${response.status}）`)
+      }
+
+      setVisionDiagnostic(payload ?? { ok: false, error: '诊断没有返回数据。' })
       setVisionDiagnosticStatus('done')
     } catch (error) {
       setVisionDiagnosticStatus('error')
