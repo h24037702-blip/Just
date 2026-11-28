@@ -156,12 +156,31 @@ export const headLibraryObject = async (args: {
     if (!response.ok) throw new Error(`R2 head failed (${response.status})`)
     const sizeHeader = response.headers.get('content-length')
     const parsedSize = sizeHeader === null || sizeHeader.trim() === '' ? null : Number(sizeHeader)
+    let size = parsedSize !== null && Number.isFinite(parsedSize) ? parsedSize : null
+    let listedEtag: string | null = null
+    let listedUploaded: string | null = null
+    if (size === null) {
+      const listResponse = await r2Request(owner, '/v1/list', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prefix: key, limit: 2 }),
+      })
+      if (listResponse.ok) {
+        const listed = await listResponse.json() as LibraryListResult
+        const match = listed.objects.find((item) => item.key === key)
+        if (match) {
+          size = match.size
+          listedEtag = match.etag
+          listedUploaded = match.uploaded
+        }
+      }
+    }
     return {
       key,
-      size: parsedSize !== null && Number.isFinite(parsedSize) ? parsedSize : null,
-      etag: response.headers.get('etag'),
+      size,
+      etag: response.headers.get('etag') || listedEtag,
       contentType: response.headers.get('content-type'),
-      lastModified: response.headers.get('last-modified'),
+      lastModified: response.headers.get('last-modified') || listedUploaded,
     }
   }
 
