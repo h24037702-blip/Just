@@ -118,3 +118,17 @@ test('image diagnostic carries the selected protocol to the backend probe', () =
   assert.ok(mcp.includes("protocol: runtime.settings.image_protocol === 'openrouter'"))
 })
 
+
+
+test('Task image diagnostic resolves routing without creating a potentially billable task', () => {
+  const adapter = read('supabase/functions/_shared/image-provider.ts')
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  const settings = read('src/pages/SettingsPage.tsx')
+
+  assert.ok(adapter.includes("if (target.protocol === 'task-media')"))
+  assert.ok(adapter.includes("attempted: false"))
+  assert.ok(adapter.includes("parse: 'routing-only'"))
+  assert.ok(adapter.includes('本次未向上游发送 POST'))
+  assert.ok(edge.includes('result.upstream.attempted = probe.attempted'))
+  assert.ok(settings.includes('Task 协议只检查路由解析，不向上游创建任务'))
+})
