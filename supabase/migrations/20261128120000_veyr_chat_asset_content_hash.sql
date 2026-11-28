@@ -11,3 +11,5 @@ create index if not exists idx_veyr_chat_assets_content_hash
 
 comment on column public.veyr_chat_assets.content_hash is
   'SHA-256 of uploaded image bytes. Used to reuse private Storage bytes while keeping independent asset rows per chat/message.';
+
+-- Release note: safe to re-run; all DDL above is additive/idempotent.
