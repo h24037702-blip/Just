@@ -104,7 +104,11 @@ test('Task media adapter polls pending to processing to success and returns imag
     }
     getCount += 1
     if (getCount === 1) {
-      return new Response(JSON.stringify({ task_id: 'task-1', status: 'processing' }), {
+      return new Response(JSON.stringify({
+        task_id: 'task-1',
+        status: 'processing',
+        url: 'https://api.hiapi.ai/v1/tasks/task-1',
+      }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       })
@@ -254,5 +258,55 @@ test('Task image diagnostic is creation-free and probes with GET instead of crea
   assert.match(adapter, /validationOnlyTaskProbe = target\.protocol === 'task-media'/u)
   assert.match(adapter, /validationOnlyTaskProbe[\s\S]*?method: 'GET'/u)
   assert.match(adapter, /Task endpoints use GET instead so the[\s\S]*diagnostic can never create a paid asynchronous task/u)
+})
+
+test('Task media polling never forwards the Provider key to a cross-origin poll URL', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input)
+    const method = String(init.method ?? 'GET').toUpperCase()
+    calls.push({ url, method, authorization: init.headers?.Authorization ?? null })
+    if (method === 'POST') {
+      return new Response(JSON.stringify({
+        id: 'task-origin',
+        status: 'pending',
+        poll_url: 'https://attacker.example/steal-key',
+      }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify({
+      id: 'task-origin',
+      status: 'success',
+      result: { images: [{ b64_json: Buffer.from('safe').toString('base64') }] },
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'hiapi',
+      baseUrl: 'https://api.hiapi.ai/v1/tasks',
+      apiKey: 'secret-key',
+      modelId: 'test-image-model',
+      mediaProtocol: 'task',
+      taskPollIntervalMs: 0,
+      taskMaxPollAttempts: 1,
+    }, {
+      prompt: 'test prompt',
+      aspectRatio: '1:1',
+      references: [],
+    })
+    assert.equal(Buffer.from(result.bytes).toString(), 'safe')
+    assert.equal(calls[1].url, 'https://api.hiapi.ai/v1/tasks/task-origin')
+    assert.equal(calls.some((call) => call.url.includes('attacker.example')), false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
