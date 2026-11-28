@@ -36,3 +36,15 @@ test('Image Library permanent delete inspects references before removing asset b
   assert.match(storage, /storage\.from\(BUCKET\)\.remove\(storagePaths\)/u)
   assert.match(gallery, /onDelete\?: \(asset: ChatAsset\) => void/u)
 })
+
+
+test('Chat carries recent branch images for several user turns without re-uploading bytes', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /VISION_CARRY_USER_TURNS = 3/u)
+  assert.match(app, /VISION_CARRY_MAX_ASSETS = 3/u)
+  assert.match(app, /collectVisionCarryAssetIds/u)
+  assert.match(app, /previousUserMessages = userMessages\.slice\(0, -1\)\.slice\(-VISION_CARRY_USER_TURNS\)\.reverse\(\)/u)
+  assert.match(app, /recent_branch_image/u)
+  assert.match(app, /requestBody\.visionAssetIds = currentTurnImageAssetIds/u)
+  assert.doesNotMatch(app, /uploadChatAsset\([^\n]*recent_branch_image/u)
+})
