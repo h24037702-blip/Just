@@ -27,13 +27,9 @@ const basename = (key: string): string => {
   return value.slice(value.lastIndexOf('/') + 1).trim()
 }
 
-const safeFileName = (raw: string): string => {
-  const forbidden = '\\/:*?"<>|'
-  const normalized = Array.from(raw.trim(), (char) => {
-    const code = char.charCodeAt(0)
-    return code < 32 || forbidden.includes(char) ? '_' : char
-  }).join('').replace(/\s+/gu, ' ')
-  return (normalized || 'chat-attachment').slice(0, 160)
+const libraryStorageObjectName = (displayFileName: string): string => {
+  const match = displayFileName.trim().toLowerCase().match(/\.([a-z0-9]{1,12})$/u)
+  return `source${match ? `.${match[1]}` : ''}`
 }
 
 const normalizedProvider = (raw: unknown): LibraryStorageProvider | undefined => {
@@ -114,7 +110,7 @@ serve(async (request) => {
       if (downloadError || !sourceBlob) throw downloadError || new Error('failed to read chat asset')
 
       const provider = getDefaultLibraryStorageProvider()
-      const targetKey = `chat-assets/${asset.id}/${safeFileName(asset.filename)}`
+      const targetKey = `chat-assets/${asset.id}/${libraryStorageObjectName(asset.filename)}`
       const written = await writeLibraryObject({
         userId: user.id,
         key: targetKey,

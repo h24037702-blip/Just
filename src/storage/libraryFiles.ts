@@ -76,14 +76,16 @@ const authHeaders = async () => {
 }
 
 const parseJsonError = async (response: Response, fallback: string) => {
-  const text = await response.text()
+  const text = (await response.text()).trim()
   try {
-    const payload = JSON.parse(text) as { error?: unknown }
-    if (typeof payload.error === 'string' && payload.error.trim()) return payload.error
+    const payload = JSON.parse(text) as { error?: unknown; details?: unknown; hint?: unknown }
+    const parts = [payload.error, payload.details, payload.hint]
+      .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    if (parts.length) return parts.join(' · ')
   } catch {
-    // keep fallback
+    // Keep the raw response preview below for non-JSON gateway/storage errors.
   }
-  return fallback
+  return text ? `${fallback} · ${text.slice(0, 320)}` : fallback
 }
 
 export const listLibraryFileStatuses = async (): Promise<LibraryFileStatus[]> => {
@@ -189,9 +191,17 @@ const safeFileName = (name: string) => {
   return (collapsed || 'library-file').slice(0, 160)
 }
 
+const safeStorageExtension = (name: string) => {
+  const match = name.trim().toLowerCase().match(/\.([a-z0-9]{1,12})$/u)
+  return match ? `.${match[1]}` : ''
+}
+
+const libraryStorageObjectName = (displayFileName: string) =>
+  `source${safeStorageExtension(displayFileName)}`
+
 export const uploadLibraryFile = async (file: File) => {
   const name = safeFileName(file.name)
-  const key = `uploads/${Date.now()}-${crypto.randomUUID()}/${name}`
+  const key = `uploads/${Date.now()}-${crypto.randomUUID()}/${libraryStorageObjectName(name)}`
   return await uploadBlob(file, key, name, { source: 'library_upload' })
 }
 
