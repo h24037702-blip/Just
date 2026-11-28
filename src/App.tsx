@@ -1710,6 +1710,9 @@ const App = () => {
 
           while (true) {
             const includeTools = toolsEnabled && toolRounds < MAX_TOOL_LOOP_ROUNDS
+            const offeredToolNamesThisRound = new Set(
+              includeTools ? (mcpTools ?? []).map((tool) => tool.function.name) : [],
+            )
             const roundBody: Record<string, unknown> = { ...requestBody, messages: loopMessages }
             if (toolRounds > 0) {
               // 工具循环的后续请求自带完整 tool 上下文；去掉 conversationId，
@@ -2022,10 +2025,14 @@ const App = () => {
                   } catch {
                     // Let the local gate return the same clear error for malformed arguments.
                   }
-                  if (!relationshipId || !openedWikiRelationshipIds.has(relationshipId)) {
+                  if (
+                    !relationshipId
+                    || !openedWikiRelationshipIds.has(relationshipId)
+                    || !offeredToolNamesThisRound.has(WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME)
+                  ) {
                     result = {
                       ok: false,
-                      text: '本轮尚未主动打开这个人物的关系复评。先调用 open_wiki_relationship_review，再决定是否记录方向。',
+                      text: '这个关系方向工具尚未在本轮正式解锁。先完成 open_wiki_relationship_review，并在下一轮看到评分工具后再决定是否记录方向。',
                     }
                   } else {
                     result = await callMcpTool(
