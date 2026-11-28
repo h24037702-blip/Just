@@ -27,3 +27,9 @@ test('serveMcp builds a fresh McpServer and transport for every request', () => 
     'the per-request server must exist before it connects',
   )
 })
+
+
+test('central MCP errorResult marks tool failures as MCP errors', () => {
+  assert.match(source, /return \{ isError: true, content:/u)
+  assert.match(source, /text: `Error: \$\{msg\}`/u)
+})
