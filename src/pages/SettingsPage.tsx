@@ -2587,9 +2587,44 @@ const SettingsPage = ({
                 <button type="button" className="primary" onClick={() => void handleSaveVisionModel()} disabled={visionStatus === 'saving'}>
                   {visionStatus === 'saving' ? '保存中…' : '保存识图模型'}
                 </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => void handleTestVisionConnection()}
+                  disabled={visionDiagnosticStatus === 'testing'}
+                >
+                  {visionDiagnosticStatus === 'testing' ? '测试中…' : '测试识图连接'}
+                </button>
                 {visionStatus === 'saved' ? <span className="system-prompt-status">识图模型已更新</span> : null}
                 {visionStatus === 'error' && visionError ? <span className="field-error">{visionError}</span> : null}
               </div>
+              {visionDiagnostic ? (
+                <div className="field-group">
+                  <p className="field-hint"><strong>识图诊断：{visionDiagnostic.ok ? '通过' : '未通过'}</strong></p>
+                  <p className="field-hint">
+                    角色：{visionDiagnostic.role?.configured ? '已保存' : '未保存'}
+                    {' · '}Provider：{visionDiagnostic.provider?.loaded ? (visionDiagnostic.provider.name || '已读取') : '未读取'}
+                    {' · '}模型：{visionDiagnostic.role?.modelId || '未配置'}
+                  </p>
+                  <p className="field-hint">
+                    enabled_models：{visionDiagnostic.model?.enabled ? '已登记' : '未登记'}
+                    {' · '}Vision capability：{visionDiagnostic.model?.visionCapable ? '可用' : '缺失'}
+                    {' · '}图片签名：{visionDiagnostic.asset?.signedAndAttached ? '成功' : '未成功'}
+                  </p>
+                  <p className="field-hint">
+                    上游：{visionDiagnostic.upstream?.attempted
+                      ? `HTTP ${visionDiagnostic.upstream.status ?? '—'} · ${visionDiagnostic.upstream.protocol || '未知协议'}`
+                      : '未发起'}
+                  </p>
+                  {visionDiagnostic.upstream?.url ? <p className="field-hint">请求端点：{visionDiagnostic.upstream.url}</p> : null}
+                  {visionDiagnostic.asset?.filename ? <p className="field-hint">测试图片：{visionDiagnostic.asset.filename}</p> : null}
+                  {visionDiagnostic.upstream?.observationPreview ? <p className="field-hint">识图返回：{visionDiagnostic.upstream.observationPreview}</p> : null}
+                  {visionDiagnostic.provider?.error ? <p className="field-error">{visionDiagnostic.provider.error}</p> : null}
+                  {visionDiagnostic.asset?.error ? <p className="field-error">{visionDiagnostic.asset.error}</p> : null}
+                  {visionDiagnostic.upstream?.error ? <p className="field-error">{visionDiagnostic.upstream.error}</p> : null}
+                  {visionDiagnostic.error ? <p className="field-error">{visionDiagnostic.error}</p> : null}
+                </div>
+              ) : null}
             </div>
 
 
