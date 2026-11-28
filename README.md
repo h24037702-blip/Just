@@ -129,7 +129,7 @@ GitHub Actions 中只有在 `SUPABASE_PROJECT_REF` 与 `SUPABASE_ACCESS_TOKEN` �
 
 ## MCP
 
-当前静态快照：**8 MCP servers / 117 tools**。inventory 由 `npm run mcp:inventory` 生成并由测试约束；主干包含 Veyr Library 与 Web Search MCP。历史 `hamster-*-mcp` 名称属于兼容 endpoint，暂不物理改名。
+当前静态快照：**8 MCP servers / 118 tools**。inventory 由 `npm run mcp:inventory` 生成并由测试约束；主干包含 Veyr Library 与 Web Search MCP。历史 `hamster-*-mcp` 名称属于兼容 endpoint，暂不物理改名。
 
 ## Legacy compatibility
 
