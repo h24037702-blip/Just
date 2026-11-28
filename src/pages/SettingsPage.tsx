@@ -271,6 +271,7 @@ const SettingsPage = ({
   const [compressionEnabled, setCompressionEnabled] = useState(true)
   const [compressionRatioInput, setCompressionRatioInput] = useState('0.65')
   const [compressionKeepRecentInput, setCompressionKeepRecentInput] = useState('20')
+  const [compressionRefreshMessagesInput, setCompressionRefreshMessagesInput] = useState('12')
   const [draftSummarizerModel, setDraftSummarizerModel] = useState<string | null>(null)
   const [displayModeSectionExpanded, setDisplayModeSectionExpanded] = useState(false)
   const [modelSectionExpanded, setModelSectionExpanded] = useState(false)
@@ -389,7 +390,7 @@ const SettingsPage = ({
     summarizerProviderId,
     memoryExtractProviderId,
   ])
-  const [errors, setErrors] = useState<{ temperature?: string; topP?: string; frequencyPenalty?: string; maxTokens?: string; compressionRatio?: string; compressionKeepRecent?: string }>(
+  const [errors, setErrors] = useState<{ temperature?: string; topP?: string; frequencyPenalty?: string; maxTokens?: string; compressionRatio?: string; compressionKeepRecent?: string; compressionRefreshMessages?: string }>(
     {},
   )
   const pendingNavigationRef = useRef<null | (() => void)>(null)
@@ -417,6 +418,7 @@ const SettingsPage = ({
       setCompressionEnabled(settings.compressionEnabled)
       setCompressionRatioInput(settings.compressionTriggerRatio.toString())
       setCompressionKeepRecentInput(settings.compressionKeepRecentMessages.toString())
+      setCompressionRefreshMessagesInput(settings.compressionRefreshMessages.toString())
       setDraftSummarizerModel(settings.summarizerModel)
       setDraftMemoryExtractModel(settings.memoryExtractModel)
       setDraftChatReasoning(settings.chatReasoningEnabled)
@@ -897,13 +899,15 @@ const SettingsPage = ({
   const parsedMaxTokens = Number.parseInt(maxTokensInput, 10)
   const parsedCompressionRatio = Number(compressionRatioInput)
   const parsedCompressionKeepRecent = Number.parseInt(compressionKeepRecentInput, 10)
+  const parsedCompressionRefreshMessages = Number.parseInt(compressionRefreshMessagesInput, 10)
   const temperatureValid = !Number.isNaN(parsedTemperature) && parsedTemperature >= 0 && parsedTemperature <= 2
   const topPValid = !Number.isNaN(parsedTopP) && parsedTopP >= 0 && parsedTopP <= 1
   const frequencyPenaltyValid = !Number.isNaN(parsedFrequencyPenalty) && parsedFrequencyPenalty >= -2 && parsedFrequencyPenalty <= 2
   const maxTokensValid = !Number.isNaN(parsedMaxTokens) && parsedMaxTokens >= 32 && parsedMaxTokens <= MAX_OUTPUT_TOKENS_HARD_LIMIT
   const compressionRatioValid = !Number.isNaN(parsedCompressionRatio) && parsedCompressionRatio >= 0.1 && parsedCompressionRatio <= 0.95
   const compressionKeepRecentValid = !Number.isNaN(parsedCompressionKeepRecent) && parsedCompressionKeepRecent >= 1 && parsedCompressionKeepRecent <= 200
-  const generationDraftValid = temperatureValid && topPValid && frequencyPenaltyValid && maxTokensValid && compressionRatioValid && compressionKeepRecentValid
+  const compressionRefreshMessagesValid = !Number.isNaN(parsedCompressionRefreshMessages) && parsedCompressionRefreshMessages >= 0 && parsedCompressionRefreshMessages <= 200
+  const generationDraftValid = temperatureValid && topPValid && frequencyPenaltyValid && maxTokensValid && compressionRatioValid && compressionKeepRecentValid && compressionRefreshMessagesValid
 
   const hasUnsavedModelSettings = false
 
@@ -915,6 +919,7 @@ const SettingsPage = ({
       settings.compressionEnabled !== compressionEnabled ||
       settings.compressionTriggerRatio !== parsedCompressionRatio ||
       settings.compressionKeepRecentMessages !== parsedCompressionKeepRecent ||
+      settings.compressionRefreshMessages !== parsedCompressionRefreshMessages ||
       (settings.summarizerModel ?? '') !== (draftSummarizerModel ?? '') ||
       settings.chatReasoningEnabled !== draftChatReasoning ||
       settings.rpReasoningEnabled !== draftRpReasoning ||
@@ -1413,6 +1418,21 @@ const SettingsPage = ({
     setGenerationStatus('idle')
   }
 
+  const handleCompressionRefreshMessagesChange = (value: string) => {
+    setCompressionRefreshMessagesInput(value)
+    const parsed = Number.parseInt(value, 10)
+    if (Number.isNaN(parsed)) {
+      setErrors((prev) => ({ ...prev, compressionRefreshMessages: '请输入整数' }))
+      return
+    }
+    if (parsed < 0 || parsed > 200) {
+      setErrors((prev) => ({ ...prev, compressionRefreshMessages: '摘要刷新间隔需在 0 到 200 之间' }))
+      return
+    }
+    setErrors((prev) => ({ ...prev, compressionRefreshMessages: undefined }))
+    setGenerationStatus('idle')
+  }
+
   const ensureRoleModelEnabled = async (providerId: string, modelId: string, capabilities: Record<string, boolean>) => {
     if (!user) return
     const normalized = modelId.trim()
@@ -1559,6 +1579,7 @@ const SettingsPage = ({
       compressionEnabled,
       compressionTriggerRatio: parsedCompressionRatio,
       compressionKeepRecentMessages: parsedCompressionKeepRecent,
+      compressionRefreshMessages: parsedCompressionRefreshMessages,
       summarizerModel: draftSummarizerModel,
       chatReasoningEnabled: draftChatReasoning,
       rpReasoningEnabled: draftRpReasoning,
@@ -3514,6 +3535,19 @@ const SettingsPage = ({
               onChange={(event) => handleCompressionKeepRecentChange(event.target.value)}
             />
             {errors.compressionKeepRecent ? <span className="field-error">{errors.compressionKeepRecent}</span> : null}
+
+            <label htmlFor="compressionRefreshMessages">已有摘要刷新间隔 (0 - 200)</label>
+            <input
+              id="compressionRefreshMessages"
+              type="number"
+              min="0"
+              max="200"
+              step="1"
+              value={compressionRefreshMessagesInput}
+              onChange={(event) => handleCompressionRefreshMessagesChange(event.target.value)}
+            />
+            {errors.compressionRefreshMessages ? <span className="field-error">{errors.compressionRefreshMessages}</span> : null}
+            <p className="field-hint">默认 12。达到上下文阈值后，已有摘要每累计这么多条可压缩消息再刷新；0 只暂停自动刷新，手动“立即摘要”仍可用。</p>
 
             <div className="model-role-card">
               <RoleProviderQuickAdd
