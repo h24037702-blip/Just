@@ -4,8 +4,9 @@ import test from 'node:test'
 
 const source = readFileSync(new URL('../supabase/functions/openrouter-chat/index.ts', import.meta.url), 'utf8')
 
-test('RP compression uses the finalized continuity prompt and larger summary budget', () => {
-  assert.match(source, /const RP_SUMMARY_MAX_TOKENS = 2800/u)
+test('RP compression uses the finalized continuity prompt and configurable summary budget', () => {
+  assert.match(source, /resolveSummaryMaxTokens/u)
+  assert.match(source, /rp_summary_max_tokens/u)
   assert.match(source, /compressionModule: 'chat' \| 'rp'/u)
   assert.match(source, /维护本段 RP 的连续摘要。依据已有摘要与新增对话更新/u)
   assert.match(source, /每 1—2 个实质变化回合/u)
@@ -14,7 +15,8 @@ test('RP compression uses the finalized continuity prompt and larger summary bud
   assert.match(source, /【剧情摘要】/u)
   assert.match(source, /【当前重要事实】/u)
   assert.match(source, /【原话锚点】/u)
-  assert.match(source, /max_tokens: isRp \? RP_SUMMARY_MAX_TOKENS : CHAT_SUMMARY_MAX_TOKENS/u)
+  assert.match(source, /max_tokens: summaryMaxTokens/u)
+  assert.doesNotMatch(source, /RP_SUMMARY_MAX_TOKENS|CHAT_SUMMARY_MAX_TOKENS/u)
 })
 
 test('ordinary Chat uses the finalized Veyr continuity prompt', () => {
@@ -23,7 +25,7 @@ test('ordinary Chat uses the finalized Veyr continuity prompt', () => {
   assert.match(source, /保持 Veyr 与咪咪既有的称呼、关系与说话语境/u)
   assert.match(source, /【对话摘要】/u)
   assert.match(source, /【当前状态与重要事实】/u)
-  assert.match(source, /const CHAT_SUMMARY_MAX_TOKENS = 1800/u)
+  assert.match(source, /chat_summary_max_tokens/u)
 })
 
 test('summary update receives previous state, compacted messages and recent raw tail separately', () => {
@@ -31,4 +33,14 @@ test('summary update receives previous state, compacted messages and recent raw 
   assert.match(source, /MESSAGES_BEING_COMPACTED:/u)
   assert.match(source, /RECENT_RAW_MESSAGES_KEPT:/u)
   assert.match(source, /recentRawMessages: StoredMessageRow\[\]/u)
+})
+
+test('RP keep-recent settings are not silently clamped to the old 5-20 range', () => {
+  assert.doesNotMatch(source, /MIN_RECENT_UNCOMPRESSED_MESSAGES_RP|MAX_RECENT_UNCOMPRESSED_MESSAGES_RP/u)
+  assert.match(source, /Math\.max\(1, Math\.trunc\(rpKeepRecentMessages\)\)/u)
+})
+
+test('compression no longer waits for an arbitrary extra 25 messages before considering token pressure', () => {
+  assert.doesNotMatch(source, /MIN_EXTRA_MESSAGES_FOR_COMPRESSION/u)
+  assert.match(source, /totalHistoryMessages <= keepRecentMessages/u)
 })
