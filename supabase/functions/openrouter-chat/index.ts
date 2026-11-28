@@ -1585,30 +1585,36 @@ const fetchCompressionCache = async (
   if (!branchTipMessageId) return null
 
   const branchPathIds = new Set(branchPathMessageIds ?? [branchTipMessageId])
-  const table = module === 'chat'
-    ? 'veyr_branch_compression_cache'
-    : 'veyr_rp_branch_compression_cache'
+  let rows: CompressionCacheRow[] = []
 
-  const selectColumns = module === 'chat'
-    ? 'conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,summary_paused,previous_summary_text,previous_compressed_up_to_message_id,previous_saved_at,updated_at'
-    : 'conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,updated_at'
+  if (module === 'chat') {
+    const { data, error } = await supabase
+      .from('veyr_branch_compression_cache')
+      .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,summary_paused,previous_summary_text,previous_compressed_up_to_message_id,previous_saved_at,updated_at')
+      .eq('user_id', userId)
+      .eq('conversation_id', conversationId)
+      .order('updated_at', { ascending: false })
+      .limit(200)
+    if (error) throw new Error(`chat branch compression cache read failed: ${error.message}`)
+    rows = (data ?? []).map((row) => ({ ...row, module: 'chat' }))
+  } else {
+    const { data, error } = await supabase
+      .from('veyr_rp_branch_compression_cache')
+      .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,updated_at')
+      .eq('user_id', userId)
+      .eq('conversation_id', conversationId)
+      .order('updated_at', { ascending: false })
+      .limit(200)
+    if (error) throw new Error(`rp branch compression cache read failed: ${error.message}`)
+    rows = (data ?? []).map((row) => ({ ...row, module: 'rp' }))
+  }
 
-  const { data, error } = await supabase
-    .from(table)
-    .select(selectColumns)
-    .eq('user_id', userId)
-    .eq('conversation_id', conversationId)
-    .order('updated_at', { ascending: false })
-    .limit(200)
-  if (error) throw new Error(`${module} branch compression cache read failed: ${error.message}`)
-
-  const rows = (data ?? []) as CompressionCacheRow[]
   const reusable = rows.find((row) => {
     const cachedTip = row.branch_tip_message_id ?? ''
     const cachedBoundary = row.compressed_up_to_message_id ?? ''
     return branchPathIds.has(cachedTip) && branchPathIds.has(cachedBoundary)
   })
-  if (reusable) return { ...reusable, module }
+  if (reusable) return reusable
 
   // One-time continuity bridge for summaries created before RP branching existed.
   if (module === 'rp') {
@@ -1628,6 +1634,7 @@ const fetchCompressionCache = async (
 
   return null
 }
+
 
 const upsertCompressionCache = async (
   module: 'chat' | 'rp',
@@ -3048,6 +3055,10 @@ const inspectRuntimeContext = async (
   const keepRecentMessages = compressionModule === 'rp'
     ? Math.min(Math.max(rpKeepRecentMessages, MIN_RECENT_UNCOMPRESSED_MESSAGES_RP), MAX_RECENT_UNCOMPRESSED_MESSAGES_RP)
     : (rawKeepRecentMessages ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT)
+  const summaryRefreshMessages = Math.min(
+    200,
+    Math.max(0, Math.trunc(userSettings?.compression_refresh_messages ?? DEFAULT_SUMMARY_REFRESH_MESSAGES)),
+  )
 
   const fullHistory = compressionModule === 'rp'
     ? await fetchRpConversationMessages(
