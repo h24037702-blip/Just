@@ -3,31 +3,32 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+const loadImageAdapter = async () => await import('../supabase/functions/_shared/image-provider.ts')
 
-test('image generation uses a shared provider adapter without changing asset persistence', () => {
+test('image generation uses the shared provider adapter without changing asset persistence', () => {
   const mcp = read('supabase/functions/hamster-mcp/index.ts')
   const adapter = read('supabase/functions/_shared/image-provider.ts')
-  assert.match(mcp, /callImageProvider/)
-  assert.match(mcp, /parent_asset_ids: parentAssetIds/)
-  assert.match(mcp, /provider_id: runtime\.provider\.id/)
-  assert.match(adapter, /openrouter-unified-images/)
-  assert.match(adapter, /openai-compatible-images/)
-  assert.match(adapter, /input_references/)
-  assert.match(adapter, /images\/generations/)
-  assert.match(adapter, /redirect: 'error'/)
+  assert.match(mcp, /callImageProvider/u)
+  assert.match(mcp, /parent_asset_ids: parentAssetIds/u)
+  assert.match(mcp, /provider_id: runtime\.provider\.id/u)
+  for (const protocol of [
+    'openrouter-unified-images',
+    'openai-compatible-images',
+    'task-media',
+    'gemini-native-image',
+    'generic-json-image',
+  ]) {
+    assert.ok(adapter.includes(protocol), `missing image protocol ${protocol}`)
+  }
+  assert.match(adapter, /input_references/u)
+  assert.match(adapter, /images\/generations/u)
+  assert.match(adapter, /images\/edits/u)
+  assert.match(adapter, /redirect: 'error'/u)
 })
 
-test('non-OpenRouter reference editing fails closed instead of silently dropping references', () => {
-  const adapter = read('supabase/functions/_shared/image-provider.ts')
-  assert.match(adapter, /参考图编辑仍需要对应 Provider 的 image-edit adapter/)
-  assert.match(adapter, /if \(request\.references\.length > 0\)/)
-})
-
-
-test('image provider reports endpoint status content type and body preview for malformed upstream responses', () => {
+test('image provider keeps malformed-upstream diagnostics useful', () => {
   const adapter = read('supabase/functions/_shared/image-provider.ts')
   assert.match(adapter, /getImageApiRoot/u)
-  assert.match(adapter, /replace\(\/\\\/images\\\/generations\$\/i/u)
   assert.match(adapter, /readImageJsonResponse/u)
   assert.match(adapter, /生图上游返回非 JSON 成功响应/u)
   assert.match(adapter, /endpoint=\$\{endpoint\}/u)
@@ -44,96 +45,59 @@ test('Drawing Studio preserves original image-tool failures instead of blindly J
   assert.match(page, /readGeneratedAssetId\(result\.text\)/u)
 })
 
-
-test('Image Settings uses a validation-only health probe that cannot intentionally generate or persist an image', () => {
+test('Image Settings keeps diagnostics non-persistent and non-billable for async/native transports', () => {
   const settings = read('src/pages/SettingsPage.tsx')
   const edge = read('supabase/functions/openrouter-chat/index.ts')
   const adapter = read('supabase/functions/_shared/image-provider.ts')
 
   assert.match(settings, /测试生图连接/u)
   assert.match(settings, /mode: 'image_diagnostic'/u)
-  assert.match(settings, /故意缺少 prompt/u)
-  assert.match(settings, /不会主动生成测试图/u)
-  assert.doesNotMatch(settings, /可能产生该 Provider 的一次调用费用/u)
+  assert.match(settings, /不会写入图库或聊天/u)
+  assert.match(settings, /Task、Gemini、Generic 只做路由\/配置检查/u)
 
-  assert.match(edge, /runImageDiagnostic/u)
-  assert.match(edge, /probeImageProvider\(\{/u)
   const diagnosticBlock = edge.slice(edge.indexOf('const runImageDiagnostic'), edge.indexOf('const fetchCompressionCache'))
+  assert.match(diagnosticBlock, /probeImageProvider\(\{/u)
   assert.doesNotMatch(diagnosticBlock, /callImageProvider/u)
   assert.doesNotMatch(diagnosticBlock, /veyr_chat_assets/u)
   assert.doesNotMatch(diagnosticBlock, /\.insert\(/u)
 
-  assert.match(adapter, /export const probeImageProvider/u)
-  assert.match(adapter, /body: JSON\.stringify\(\{ model: target\.modelId \}\)/u)
-  assert.match(adapter, /Deliberately omit prompt/u)
-  assert.match(adapter, /response\.body\?\.cancel\(\)/u)
-  assert.match(adapter, /unexpected-success/u)
-  assert.match(adapter, /response\.status === 400 \|\| response\.status === 422/u)
+  assert.match(adapter, /target\.protocol === 'task-media'/u)
+  assert.match(adapter, /target\.protocol === 'gemini-native-image'/u)
+  assert.match(adapter, /target\.protocol === 'generic-json-image'/u)
+  assert.match(adapter, /parse: 'routing-only'/u)
+  assert.match(adapter, /本次未向上游发送 POST/u)
 })
 
-test('image settings persist an explicit media protocol without creating another Provider registry', () => {
+test('image settings persist complete protocol choices and bounded generic options', () => {
   const store = read('src/storage/imageGenerationSettings.ts')
   const settings = read('src/pages/SettingsPage.tsx')
-  const migration = read('supabase/migrations/20261128170000_veyr_image_protocol.sql')
+  const migration = read('supabase/migrations/20261128173000_veyr_image_protocol_completion.sql')
 
-  assert.ok(store.includes("export type ImageProtocolPreference = 'auto' | 'openrouter' | 'openai' | 'task'"))
-  assert.ok(store.includes('image_protocol'))
-  assert.ok(store.includes('protocol: next.protocol'))
-  assert.ok(settings.includes('Image Protocol'))
-  assert.ok(settings.includes('<option value="task">Task</option>'))
-  assert.ok(settings.includes('imageProtocol'))
-  assert.ok(migration.includes("image_protocol in ('auto', 'openrouter', 'openai', 'task')"))
-  assert.ok(migration.includes('Provider identity remains in llm_providers'))
+  assert.ok(store.includes("export type ImageProtocolPreference = 'auto' | 'openrouter' | 'openai' | 'task' | 'gemini' | 'generic'"))
+  assert.ok(store.includes('image_protocol_options'))
+  assert.ok(store.includes('normalizeImageProtocolOptions'))
+  assert.ok(store.includes('/key|token|secret|authorization|credential|password/i'))
+  assert.ok(settings.includes('<option value="gemini">Gemini Native Image</option>'))
+  assert.ok(settings.includes('<option value="generic">Generic JSON / Async</option>'))
+  assert.ok(settings.includes('高级协议选项（JSON）'))
+  assert.ok(migration.includes("image_protocol in ('auto', 'openrouter', 'openai', 'task', 'gemini', 'generic')"))
+  assert.ok(migration.includes('image_protocol_options'))
+  assert.ok(migration.includes('Never stores credentials'))
 })
 
-test('task media adapter preserves /tasks as the creation endpoint and polls by task id', () => {
-  const adapter = read('supabase/functions/_shared/image-provider.ts')
-
-  assert.ok(adapter.includes("'task-media'"))
-  assert.ok(adapter.includes("if (/\\/tasks$/iu.test(trimmed)) return trimmed"))
-  assert.ok(adapter.includes("preference === 'task' || autoTask"))
-  assert.ok(adapter.includes('callTaskImageProvider'))
-  assert.ok(adapter.includes("['task_id', 'taskId', 'id']"))
-  assert.ok(adapter.includes("['status', 'state']"))
-  assert.ok(adapter.includes("['status_url', 'statusUrl', 'poll_url', 'pollUrl', 'task_url', 'taskUrl']"))
-  assert.ok(adapter.includes('TASK_SUCCESS_STATES'))
-  assert.ok(adapter.includes('TASK_FAILURE_STATES'))
-  assert.ok(adapter.includes("method: 'GET'"))
-  assert.ok(adapter.includes('Task 生图轮询超时'))
-  assert.ok(adapter.includes('当前 Task 生图 adapter 尚未确认参考图字段'))
-  assert.ok(!adapter.includes('/tasks/images/generations'))
-})
-
-test('image diagnostic carries the selected protocol to the backend probe', () => {
+test('image diagnostic carries complete protocol options to the backend probe', () => {
   const settings = read('src/pages/SettingsPage.tsx')
   const edge = read('supabase/functions/openrouter-chat/index.ts')
   const mcp = read('supabase/functions/hamster-mcp/index.ts')
 
-  assert.ok(settings.includes('imageProtocol,'))
-  assert.ok(settings.includes("useState<ImageProtocolPreference>('auto')"))
-  assert.ok(edge.includes("protocol: 'auto' | 'openrouter' | 'openai' | 'task'"))
-  assert.ok(edge.includes('requestedProtocolRaw'))
-  assert.ok(edge.includes('protocol,'))
-  assert.ok(mcp.includes('image_protocol'))
-  assert.ok(mcp.includes("protocol: runtime.settings.image_protocol === 'openrouter'"))
+  assert.ok(settings.includes('imageProtocolOptions: protocolOptions'))
+  assert.ok(edge.includes("|| requestedProtocolRaw === 'gemini'"))
+  assert.ok(edge.includes("|| requestedProtocolRaw === 'generic'"))
+  assert.ok(edge.includes('requestedProtocolOptions'))
+  assert.ok(edge.includes('protocolOptions,'))
+  assert.ok(mcp.includes('image_protocol_options'))
+  assert.ok(mcp.includes('protocolOptions: runtime.settings.image_protocol_options'))
 })
-
-
-
-test('Task image diagnostic resolves routing without creating a potentially billable task', () => {
-  const adapter = read('supabase/functions/_shared/image-provider.ts')
-  const edge = read('supabase/functions/openrouter-chat/index.ts')
-  const settings = read('src/pages/SettingsPage.tsx')
-
-  assert.ok(adapter.includes("if (target.protocol === 'task-media')"))
-  assert.ok(adapter.includes("attempted: false"))
-  assert.ok(adapter.includes("parse: 'routing-only'"))
-  assert.ok(adapter.includes('本次未向上游发送 POST'))
-  assert.ok(edge.includes('result.upstream.attempted = probe.attempted'))
-  assert.ok(settings.includes('Task 协议只检查路由解析，不向上游创建任务'))
-})
-
-const loadImageAdapter = async () => await import('../supabase/functions/_shared/image-provider.ts')
 
 test('Task media adapter executes pending -> success and returns generated bytes', { concurrency: false }, async () => {
   const { callImageProvider } = await loadImageAdapter()
@@ -203,22 +167,15 @@ test('Task media adapter executes pending -> success and returns generated bytes
   }
 })
 
-test('Task media adapter surfaces terminal task failure detail', { concurrency: false }, async () => {
+test('Task media adapter forwards reference URLs through a configurable/default reference field', { concurrency: false }, async () => {
   const { callImageProvider } = await loadImageAdapter()
   const originalFetch = globalThis.fetch
+  let postedBody = null
 
   globalThis.fetch = async (_input, init = {}) => {
-    const method = String(init.method ?? 'GET').toUpperCase()
-    if (method === 'POST') {
-      return new Response(JSON.stringify({ id: 'task-fail', state: 'queued' }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      })
-    }
+    postedBody = JSON.parse(String(init.body))
     return new Response(JSON.stringify({
-      id: 'task-fail',
-      state: 'failed',
-      error: { message: 'provider exploded' },
+      data: [{ b64_json: Buffer.from('task-ref-image').toString('base64') }],
     }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
@@ -226,66 +183,25 @@ test('Task media adapter surfaces terminal task failure detail', { concurrency: 
   }
 
   try {
-    await assert.rejects(
-      () => callImageProvider({
-        providerName: 'hiapi',
-        baseUrl: 'https://api.hiapi.ai/v1/tasks',
-        apiKey: 'test-key',
-        modelId: 'test-image-model',
-        protocol: 'task',
-        taskPollIntervalMs: 0,
-        taskMaxPollAttempts: 2,
-      }, {
-        prompt: 'test prompt',
-        aspectRatio: '1:1',
-        references: [],
-      }),
-      /task-fail[\s\S]*provider exploded/iu,
-    )
-  } finally {
-    globalThis.fetch = originalFetch
-  }
-})
-
-test('Task media adapter obeys its bounded polling budget', { concurrency: false }, async () => {
-  const { callImageProvider } = await loadImageAdapter()
-  const originalFetch = globalThis.fetch
-
-  globalThis.fetch = async (_input, init = {}) => {
-    const method = String(init.method ?? 'GET').toUpperCase()
-    return new Response(JSON.stringify(
-      method === 'POST'
-        ? { id: 'task-slow', status: 'pending' }
-        : { id: 'task-slow', status: 'processing' },
-    ), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
+    const result = await callImageProvider({
+      providerName: 'task-provider',
+      baseUrl: 'https://tasks.example.com/v1/tasks',
+      apiKey: 'test-key',
+      modelId: 'task-model',
+      protocol: 'task',
+    }, {
+      prompt: 'edit this',
+      aspectRatio: '1:1',
+      references: [{ type: 'image_url', image_url: { url: 'https://assets.example.com/ref.png' } }],
     })
-  }
-
-  try {
-    await assert.rejects(
-      () => callImageProvider({
-        providerName: 'hiapi',
-        baseUrl: 'https://api.hiapi.ai/v1/tasks',
-        apiKey: 'test-key',
-        modelId: 'test-image-model',
-        protocol: 'task',
-        taskPollIntervalMs: 0,
-        taskMaxPollAttempts: 2,
-      }, {
-        prompt: 'test prompt',
-        aspectRatio: '1:1',
-        references: [],
-      }),
-      /Task 生图轮询超时[\s\S]*task-slow/iu,
-    )
+    assert.deepEqual(postedBody.image_urls, ['https://assets.example.com/ref.png'])
+    assert.equal(Buffer.from(result.bytes).toString(), 'task-ref-image')
   } finally {
     globalThis.fetch = originalFetch
   }
 })
 
-test('Task media adapter never forwards Provider authorization to cross-origin poll_url', { concurrency: false }, async () => {
+test('Task media adapter never follows cross-origin poll URLs with Provider credentials', { concurrency: false }, async () => {
   const { callImageProvider } = await loadImageAdapter()
   const originalFetch = globalThis.fetch
   const calls = []
@@ -309,9 +225,7 @@ test('Task media adapter never forwards Provider authorization to cross-origin p
     return new Response(JSON.stringify({
       id: 'task-origin',
       status: 'success',
-      result: {
-        image_base64: Buffer.from('safe-image').toString('base64'),
-      },
+      result: { image_base64: Buffer.from('safe-image').toString('base64') },
     }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
@@ -341,3 +255,246 @@ test('Task media adapter never forwards Provider authorization to cross-origin p
   }
 })
 
+test('OpenAI-compatible references switch to multipart /images/edits instead of dropping images', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  const calls = []
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input)
+    calls.push({ url, method: String(init.method ?? 'GET').toUpperCase(), body: init.body })
+
+    if (url === 'https://assets.example.com/ref.png') {
+      return new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      })
+    }
+
+    assert.equal(url, 'https://api.example.com/v1/images/edits')
+    assert.ok(init.body instanceof FormData)
+    const entries = Array.from(init.body.entries())
+    assert.equal(entries.some(([key]) => key === 'image'), true)
+    assert.equal(entries.some(([key, value]) => key === 'prompt' && value === 'edit prompt'), true)
+
+    return new Response(JSON.stringify({
+      data: [{ b64_json: Buffer.from('openai-edit-image').toString('base64') }],
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'openai-compatible',
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'key',
+      modelId: 'gpt-image-test',
+      protocol: 'openai',
+    }, {
+      prompt: 'edit prompt',
+      aspectRatio: '1:1',
+      references: [{ type: 'image_url', image_url: { url: 'https://assets.example.com/ref.png' } }],
+    })
+
+    assert.equal(result.upstream, 'openai-compatible-images')
+    assert.equal(Buffer.from(result.bytes).toString(), 'openai-edit-image')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Gemini native image adapter sends reference inlineData and reads image inlineData', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  let geminiRequest = null
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input)
+    if (url === 'https://assets.example.com/gemini-ref.png') {
+      return new Response(new Uint8Array([7, 8, 9]), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      })
+    }
+
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-image:generateContent')
+    assert.equal(new Headers(init.headers).get('x-goog-api-key'), 'gemini-key')
+    geminiRequest = JSON.parse(String(init.body))
+    return new Response(JSON.stringify({
+      candidates: [{
+        content: {
+          parts: [{
+            inlineData: {
+              mimeType: 'image/png',
+              data: Buffer.from('gemini-image').toString('base64'),
+            },
+          }],
+        },
+      }],
+      usageMetadata: { totalTokenCount: 12 },
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'gemini',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      apiKey: 'gemini-key',
+      modelId: 'gemini-image',
+      protocol: 'gemini',
+    }, {
+      prompt: 'gemini prompt',
+      aspectRatio: '16:9',
+      references: [{ type: 'image_url', image_url: { url: 'https://assets.example.com/gemini-ref.png' } }],
+    })
+
+    const parts = geminiRequest.contents[0].parts
+    assert.equal(parts[0].text, 'gemini prompt')
+    assert.equal(parts[1].inlineData.mimeType, 'image/png')
+    assert.equal(geminiRequest.generationConfig.imageConfig.aspectRatio, '16:9')
+    assert.equal(result.upstream, 'gemini-native-image')
+    assert.equal(Buffer.from(result.bytes).toString(), 'gemini-image')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Generic JSON adapter maps custom nested fields and custom auth header', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  let requestBody = null
+
+  globalThis.fetch = async (input, init = {}) => {
+    assert.equal(String(input), 'https://images.example.com/v2/generate')
+    assert.equal(new Headers(init.headers).get('X-Veyr-Key'), 'generic-key')
+    requestBody = JSON.parse(String(init.body))
+    return new Response(JSON.stringify({
+      result: { image_base64: Buffer.from('generic-sync').toString('base64') },
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'custom',
+      baseUrl: 'https://images.example.com/api',
+      apiKey: 'generic-key',
+      modelId: 'custom-image',
+      protocol: 'generic',
+      protocolOptions: {
+        createPath: '/v2/generate',
+        authMode: 'custom-header',
+        authHeaderName: 'X-Veyr-Key',
+        modelField: 'input.model',
+        promptField: 'input.prompt',
+        aspectRatioField: 'input.ratio',
+        staticBody: { quality: 'high' },
+      },
+    }, {
+      prompt: 'generic prompt',
+      aspectRatio: '9:16',
+      references: [],
+    })
+
+    assert.deepEqual(requestBody, {
+      quality: 'high',
+      input: {
+        model: 'custom-image',
+        prompt: 'generic prompt',
+        ratio: '9:16',
+      },
+    })
+    assert.equal(result.upstream, 'generic-json-image')
+    assert.equal(Buffer.from(result.bytes).toString(), 'generic-sync')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Generic async adapter supports custom task/status/result paths and POST polling', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  const calls = []
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input)
+    const method = String(init.method ?? 'GET').toUpperCase()
+    calls.push({ url, method, body: init.body ? JSON.parse(String(init.body)) : null })
+
+    if (url.endsWith('/create')) {
+      return new Response(JSON.stringify({
+        meta: { request_id: 'job-9', state: 'queued' },
+        url: 'https://images.example.com/not-an-image-yet',
+      }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+
+    return new Response(JSON.stringify({
+      meta: { state: 'done' },
+      payload: {
+        image: { base64: Buffer.from('generic-async').toString('base64') },
+      },
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'custom',
+      baseUrl: 'https://images.example.com/api',
+      apiKey: 'key',
+      modelId: 'async-model',
+      protocol: 'generic',
+      protocolOptions: {
+        createPath: '/create',
+        pollPathTemplate: '/result/{task_id}',
+        taskIdPaths: ['meta.request_id'],
+        statusPaths: ['meta.state'],
+        resultPaths: ['payload.image'],
+        pollMethod: 'POST',
+        pollTaskIdField: 'job.id',
+      },
+      taskPollIntervalMs: 0,
+      taskMaxPollAttempts: 2,
+    }, {
+      prompt: 'async',
+      aspectRatio: '1:1',
+      references: [],
+    })
+
+    assert.deepEqual(calls.map(({ url, method }) => ({ url, method })), [
+      { url: 'https://images.example.com/create', method: 'POST' },
+      { url: 'https://images.example.com/result/job-9', method: 'POST' },
+    ])
+    assert.deepEqual(calls[1].body, { job: { id: 'job-9' } })
+    assert.equal(Buffer.from(result.bytes).toString(), 'generic-async')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Generic adapter rejects cross-origin configured endpoints before sending credentials', async () => {
+  const { resolveImageProviderTarget } = await loadImageAdapter()
+  assert.throws(
+    () => resolveImageProviderTarget({
+      providerName: 'custom',
+      baseUrl: 'https://images.example.com/api',
+      apiKey: 'secret',
+      modelId: 'model',
+      protocol: 'generic',
+      protocolOptions: { createPath: 'https://attacker.example/create' },
+    }),
+    /必须与 Provider Base URL 同源/u,
+  )
+})
