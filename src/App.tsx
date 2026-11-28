@@ -230,7 +230,12 @@ const IMAGE_ASSET_SEARCH_TOOL_NAME = 'search_image_assets'
 const PRESENT_ASSET_TOOL_NAME = 'present_asset'
 const CHAT_ASSET_TEXT_TOOL_NAME = 'read_chat_asset_text'
 const WIKI_SEARCH_TOOL_NAME = 'search_wiki'
-const WIKI_RELATIONSHIP_TOOL_NAME = 'set_wiki_relationship'
+const WIKI_RELATIONSHIP_REVIEW_TOOL_NAME = 'open_wiki_relationship_review'
+const WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME = 'record_wiki_relationship_signal'
+const GATED_WIKI_RELATIONSHIP_TOOL_NAMES = new Set([
+  WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
+  WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME,
+])
 const SEARCH_TOOL_NAMES = new Set([
   'web_search',
   'search_wiki',
@@ -1566,15 +1571,19 @@ const App = () => {
           // similarly exposed only when the user enabled it. The legacy-named main MCP toolbox still
           // remains opt-in via the existing one-turn “工具” toggle, so normal chat token cost stays bounded.
           let mcpTools: McpToolDefinition[] | null = null
+          let wikiRelationshipSignalTool: McpToolDefinition | null = null
+          const openedWikiRelationshipIds = new Set<string>()
           const modelToolFused = isModelToolFused(effectiveModel)
           if (!modelToolFused) {
             try {
               const listedTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
+              const wikiRelationshipReviewTool = listedTools.find(
+                (tool) => tool.function.name === WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
+              ) ?? null
+              wikiRelationshipSignalTool = listedTools.find(
+                (tool) => tool.function.name === WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME,
+              ) ?? null
               const alwaysOnNames = new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
-              if (socialWikiReminder) {
-                alwaysOnNames.add(WIKI_SEARCH_TOOL_NAME)
-                alwaysOnNames.add(WIKI_RELATIONSHIP_TOOL_NAME)
-              }
               alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
               alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
               if (currentTurnHasTextFileAsset) alwaysOnNames.add(CHAT_ASSET_TEXT_TOOL_NAME)
@@ -1588,7 +1597,8 @@ const App = () => {
               }
               const imageToolEnabled = alwaysOnNames.has(IMAGE_GENERATION_TOOL_NAME)
               const eligibleTools = listedTools.filter((tool) =>
-                tool.function.name !== IMAGE_GENERATION_TOOL_NAME || imageToolEnabled,
+                (tool.function.name !== IMAGE_GENERATION_TOOL_NAME || imageToolEnabled)
+                && !GATED_WIKI_RELATIONSHIP_TOOL_NAMES.has(tool.function.name),
               )
 
               const selectedTools = new Map<string, McpToolDefinition>()
@@ -1596,6 +1606,9 @@ const App = () => {
                 if (alwaysOnNames.has(tool.function.name)) {
                   selectedTools.set(tool.function.name, tool)
                 }
+              }
+              if (socialWikiReminder && wikiRelationshipReviewTool) {
+                selectedTools.set(WIKI_RELATIONSHIP_REVIEW_TOOL_NAME, wikiRelationshipReviewTool)
               }
 
               if (injectionOptions?.toolsEnabled) {
@@ -1999,6 +2012,29 @@ const App = () => {
                     ok: false,
                     text: '本轮已经成功生成过一张图片。为避免重复调用和额外费用，请先把这张图交给用户；下一轮再继续生成。',
                   }
+                } else if (call.name === WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME) {
+                  let relationshipId = ''
+                  try {
+                    const parsed = effectiveArgumentsText.trim()
+                      ? JSON.parse(effectiveArgumentsText) as { id?: unknown }
+                      : {}
+                    relationshipId = typeof parsed.id === 'string' ? parsed.id : ''
+                  } catch {
+                    // Let the local gate return the same clear error for malformed arguments.
+                  }
+                  if (!relationshipId || !openedWikiRelationshipIds.has(relationshipId)) {
+                    result = {
+                      ok: false,
+                      text: '本轮尚未主动打开这个人物的关系复评。先调用 open_wiki_relationship_review，再决定是否记录方向。',
+                    }
+                  } else {
+                    result = await callMcpTool(
+                      { accessToken, anonKey },
+                      call.name,
+                      effectiveArgumentsText,
+                      controller.signal,
+                    )
+                  }
                 } else {
                   result = await callMcpTool(
                     { accessToken, anonKey },
@@ -2014,6 +2050,41 @@ const App = () => {
                 throw error
               }
               statusEntry.status = result.ok ? 'done' : 'error'
+              if (result.ok && call.name === WIKI_RELATIONSHIP_REVIEW_TOOL_NAME) {
+                try {
+                  const parsed = effectiveArgumentsText.trim()
+                    ? JSON.parse(effectiveArgumentsText) as { id?: unknown }
+                    : {}
+                  const relationshipId = typeof parsed.id === 'string' ? parsed.id : ''
+                  if (relationshipId) {
+                    openedWikiRelationshipIds.add(relationshipId)
+                    if (
+                      wikiRelationshipSignalTool
+                      && !(mcpTools ?? []).some((tool) => tool.function.name === WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME)
+                    ) {
+                      mcpTools = [...(mcpTools ?? []), wikiRelationshipSignalTool]
+                    }
+                  }
+                } catch {
+                  // The MCP tool already validated arguments; malformed JSON cannot unlock the write gate.
+                }
+              }
+              if (result.ok && call.name === WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME) {
+                try {
+                  const parsed = effectiveArgumentsText.trim()
+                    ? JSON.parse(effectiveArgumentsText) as { id?: unknown }
+                    : {}
+                  const relationshipId = typeof parsed.id === 'string' ? parsed.id : ''
+                  if (relationshipId) openedWikiRelationshipIds.delete(relationshipId)
+                  if (openedWikiRelationshipIds.size === 0) {
+                    mcpTools = (mcpTools ?? []).filter(
+                      (tool) => tool.function.name !== WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME,
+                    )
+                  }
+                } catch {
+                  // Keep the gate conservative if a provider emits malformed arguments.
+                }
+              }
               if (result.ok && (call.name === IMAGE_GENERATION_TOOL_NAME || call.name === PRESENT_ASSET_TOOL_NAME)) {
                 try {
                   const parsedResult = JSON.parse(result.text) as { asset_id?: unknown }
