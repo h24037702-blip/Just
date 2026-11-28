@@ -1,7 +1,9 @@
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
 import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider, resolveLlmProviderById, type RuntimeLlmProvider } from '../_shared/llm-provider.ts'
+
+type UserClient = SupabaseClient<any, 'public', any>
 
 type MessageInput = {
   role: 'user' | 'assistant' | 'system'
@@ -307,7 +309,7 @@ const shouldUseModelMerge = (items: string[], existingTokenSets: Set<string>[]) 
 }
 
 const saveTaskCheckpoints = async (
-  supabase: ReturnType<typeof createClient>,
+  supabase: UserClient,
   userId: string,
   sessionId: string | undefined,
   checkpoints: TaskCheckpoint[],
@@ -348,7 +350,7 @@ const saveTaskCheckpoints = async (
   }
 }
 
-const enforcePendingCap = async (supabase: ReturnType<typeof createClient>, userId: string) => {
+const enforcePendingCap = async (supabase: UserClient, userId: string) => {
   const { data: pendingRows, error: pendingError } = await supabase
     .from('memory_entries')
     .select('id')
