@@ -2874,7 +2874,7 @@ const SettingsPage = ({
                 {imageSettingsStatus === 'saved' ? <span className="system-prompt-status">生图模型已更新</span> : null}
                 {imageSettingsStatus === 'error' && imageSettingsError ? <span className="field-error">{imageSettingsError}</span> : null}
               </div>
-              <p className="field-hint">连接测试只发送一个故意缺少 prompt 的验证请求；正常兼容端会在生成前返回结构化 400/422。不会主动生成测试图，也不会写入图库或聊天。</p>
+              <p className="field-hint">OpenAI/OpenRouter 连接测试会发送一个故意缺少 prompt 的验证请求；Task 协议只检查路由解析，不向上游创建任务。测试不会主动生成测试图，也不会写入图库或聊天。</p>
               {imageDiagnostic ? (
                 <div className="field-group">
                   <p className="field-hint"><strong>生图诊断：{imageDiagnostic.ok ? '通过' : '未通过'}</strong></p>
