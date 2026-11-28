@@ -23,6 +23,7 @@ type UserSettingsRow = {
   compression_enabled: boolean | null
   compression_trigger_ratio: number | null
   compression_keep_recent_messages: number | null
+  compression_refresh_messages: number | null
   summarizer_model: string | null
   memory_merge_enabled: boolean | null
   memory_auto_extract_enabled: boolean | null
@@ -129,6 +130,7 @@ export const createDefaultSettings = (userId: string): UserSettings => ({
   compressionEnabled: true,
   compressionTriggerRatio: 0.65,
   compressionKeepRecentMessages: 20,
+  compressionRefreshMessages: 12,
   summarizerModel: 'openai/gpt-4o-mini',
   memoryExtractModel: null,
   memoryMergeEnabled: true,
@@ -162,6 +164,7 @@ const mapSettingsRow = (row: UserSettingsRow): UserSettings => ({
   compressionEnabled: row.compression_enabled ?? true,
   compressionTriggerRatio: row.compression_trigger_ratio ?? 0.65,
   compressionKeepRecentMessages: row.compression_keep_recent_messages ?? 20,
+  compressionRefreshMessages: row.compression_refresh_messages ?? 12,
   summarizerModel: row.summarizer_model?.trim() ? row.summarizer_model : null,
   memoryExtractModel: row.memory_extract_model?.trim() ? row.memory_extract_model : null,
   memoryMergeEnabled: row.memory_merge_enabled ?? true,
@@ -243,7 +246,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
   let { data, error } = await supabase
     .from('user_settings')
     .select(
-      'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,chat_reasoning_effort,rp_reasoning_effort,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+      'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,compression_refresh_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,chat_reasoning_effort,rp_reasoning_effort,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
     )
     .eq('user_id', userId)
     .maybeSingle()
@@ -251,7 +254,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
     const legacyReasoning = await supabase
       .from('user_settings')
       .select(
-        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,compression_refresh_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
       )
       .eq('user_id', userId)
       .maybeSingle()
@@ -264,7 +267,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
     const legacyCooldown = await supabase
       .from('user_settings')
       .select(
-        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,compression_refresh_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
       )
       .eq('user_id', userId)
       .maybeSingle()
@@ -277,7 +280,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
     const legacy = await supabase
       .from('user_settings')
       .select(
-        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,compression_refresh_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,temperature,top_p,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
       )
       .eq('user_id', userId)
       .maybeSingle()
@@ -302,6 +305,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
         compression_enabled: defaults.compressionEnabled,
         compression_trigger_ratio: defaults.compressionTriggerRatio,
         compression_keep_recent_messages: defaults.compressionKeepRecentMessages,
+        compression_refresh_messages: defaults.compressionRefreshMessages,
         summarizer_model: defaults.summarizerModel,
         memory_merge_enabled: defaults.memoryMergeEnabled,
         memory_auto_extract_enabled: defaults.memoryAutoExtractEnabled,
@@ -328,7 +332,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
         updated_at: now,
       })
       .select(
-        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,chat_reasoning_effort,rp_reasoning_effort,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,compression_refresh_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,chat_reasoning_effort,rp_reasoning_effort,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
       )
       .single()
     if (insertError || !inserted) {
@@ -355,6 +359,7 @@ export const updateUserSettings = async (settings: UserSettings): Promise<void> 
       compression_enabled: settings.compressionEnabled,
       compression_trigger_ratio: settings.compressionTriggerRatio,
       compression_keep_recent_messages: settings.compressionKeepRecentMessages,
+      compression_refresh_messages: settings.compressionRefreshMessages,
       summarizer_model: settings.summarizerModel,
       memory_merge_enabled: settings.memoryMergeEnabled,
       memory_auto_extract_enabled: settings.memoryAutoExtractEnabled,
