@@ -1029,12 +1029,13 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 
 ## P1 — App simplification / legacy-original-author surfaces
 
-### APP-01 Retire unused original-author surfaces without dropping historical data first
+### APP-01 Retire unused original-author surfaces without dropping historical data first — RESOLVED 2026-11-29
 - Candidate high-value removals/deactivation: Travel, Forum, Snacks, Syzygy Feed.
 - Novel is already lazy-loaded, so removing it helps product cleanliness more than initial bundle size.
 - Letters appears retired in UI but still has runtime/chat-context plumbing and deserves dependency audit.
 - Prefer: remove active route/import/tool/runtime cost first; preserve database tables/migrations until confidence is high.
 - Low-frequency diagnostics/admin pages should be lazy-loaded rather than deleted if still useful.
+- Implemented first-pass retirement: Forum, Letters, Snacks, Syzygy Feed, Agent Feed, Travel and Lounge routes remain available for historical/optional access but are lazy-loaded out of the main app bundle; GameMode Snacks/Syzygy panels are also lazy. Default home retirement remains intact, Letters boot-time unread I/O stays disabled, and no historical database tables/migrations were dropped.
 
 ## P1 — Library/R2
 
