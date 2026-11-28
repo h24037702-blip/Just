@@ -66,3 +66,14 @@ test('chat responses expose the actual Provider transport and client persists it
   assert.match(app, /provider: actualProvider/u)
   assert.match(types, /protocol\?: string/u)
 })
+
+
+test('image provider reuses canonical model normalization and blocks unsafe result URLs', () => {
+  const imageProvider = read('supabase/functions/_shared/image-provider.ts')
+  const mcp = read('supabase/functions/hamster-mcp/index.ts')
+
+  assert.match(imageProvider, /normalizeModelIdForProvider/u)
+  assert.match(imageProvider, /parseSafeProviderBaseUrl/u)
+  assert.match(imageProvider, /const modelId = normalizeModelIdForProvider\(runtime\.modelId, runtime\.providerName\)/u)
+  assert.match(mcp, /Math\.min\(5, Math\.max\(0, Math\.trunc\(configuredMaxReferences\)\)\)/u)
+})
