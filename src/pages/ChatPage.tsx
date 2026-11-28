@@ -882,6 +882,94 @@ const ChatPage = ({
     }
   }
 
+  const currentChatBranchTipMessageId = session.currentMessageId?.trim()
+    || [...messages].reverse().find((message) => !message.pending)?.id
+    || null
+
+  const applyChatSummaryStatus = (status: ChatSummaryStatus) => {
+    setChatSummaryStatus(status)
+    setChatSummaryText(status.summaryText)
+    setChatSummaryNote(status.note)
+  }
+
+  const handleOpenChatSummary = async () => {
+    setOpenHeaderMenu(false)
+    setChatSummaryOpen(true)
+    setChatSummaryLoading(true)
+    setChatSummaryError(null)
+    setChatSummaryNote(null)
+    try {
+      const status = await fetchChatSummaryStatus(session.id, currentChatBranchTipMessageId)
+      applyChatSummaryStatus(status)
+    } catch (error) {
+      setChatSummaryStatus(null)
+      setChatSummaryText('')
+      setChatSummaryError(error instanceof Error ? error.message : '摘要读取失败')
+    } finally {
+      setChatSummaryLoading(false)
+    }
+  }
+
+  const handleSaveChatSummary = async () => {
+    if (!chatSummaryText.trim() || chatSummarySaving) return
+    setChatSummarySaving(true)
+    setChatSummaryError(null)
+    try {
+      const status = await saveChatSummaryText(session.id, chatSummaryText, currentChatBranchTipMessageId)
+      applyChatSummaryStatus(status)
+    } catch (error) {
+      setChatSummaryError(error instanceof Error ? error.message : '保存摘要失败')
+    } finally {
+      setChatSummarySaving(false)
+    }
+  }
+
+  const handleSummarizeChatNow = async () => {
+    if (chatSummarySaving) return
+    setChatSummarySaving(true)
+    setChatSummaryError(null)
+    try {
+      const status = await summarizeChatNow(session.id, currentChatBranchTipMessageId)
+      applyChatSummaryStatus(status)
+    } catch (error) {
+      setChatSummaryError(error instanceof Error ? error.message : '立即摘要失败')
+    } finally {
+      setChatSummarySaving(false)
+    }
+  }
+
+  const handleRestoreChatSummary = async () => {
+    if (chatSummarySaving) return
+    setChatSummarySaving(true)
+    setChatSummaryError(null)
+    try {
+      const status = await restoreChatSummary(session.id, currentChatBranchTipMessageId)
+      applyChatSummaryStatus(status)
+    } catch (error) {
+      setChatSummaryError(error instanceof Error ? error.message : '恢复上一版摘要失败')
+    } finally {
+      setChatSummarySaving(false)
+    }
+  }
+
+  const handleToggleChatSummaryPaused = async () => {
+    if (chatSummarySaving || chatSummaryStatus?.pausedByCadence) return
+    setChatSummarySaving(true)
+    setChatSummaryError(null)
+    try {
+      const status = await setChatSummaryPaused(
+        session.id,
+        !(chatSummaryStatus?.branchPaused ?? false),
+        currentChatBranchTipMessageId,
+      )
+      applyChatSummaryStatus(status)
+    } catch (error) {
+      setChatSummaryError(error instanceof Error ? error.message : '切换摘要状态失败')
+    } finally {
+      setChatSummarySaving(false)
+    }
+  }
+
   const handleOpenContextInspector = async () => {
     setOpenHeaderMenu(false)
     setContextInspectorOpen(true)
