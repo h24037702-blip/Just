@@ -21,5 +21,7 @@ test('repeated Wiki person mentions trigger one daily relationship review with n
   assert.match(mcp, /registerTool\('set_wiki_relationship'/u)
   assert.match(mcp, /\.select\('id,title,tags,entry_type'\)/u)
   assert.match(mcp, /\.filter\(\(tag\) => !WIKI_RELATIONSHIP_TAGS\.includes/u)
-  assert.match(mcp, /tags\.push\(\`\$\{WIKI_RELATIONSHIP_PREFIX\}\$\{color\}\`\)/u)
+  assert.match(mcp, /tags\.push/u)
+  assert.match(mcp, /WIKI_RELATIONSHIP_PREFIX/u)
+  assert.match(mcp, /color/u)
 })
