@@ -369,6 +369,101 @@
 - Never exclude by initials/name prefix; use stable entity UUID/category.
 - Unknown-person discovery, nickname resolution, pronoun inheritance, and high candidate threshold remain to be finalized.
 
+## COST / TOKEN EFFICIENCY AUDIT — 2026-11-28
+
+### COST-01 Measure by module/provider/model before adding synthetic traffic
+- Existing `llm_usage` / `llm_usage_daily` already records prompt, completion, cached, cache-write and provider cost fields when upstream usage is available.
+- Add a read-only Cost Inspector/dashboard before speculative optimizations:
+  - module/surface;
+  - Provider + model;
+  - successful calls vs failed/unknown-cost calls;
+  - prompt/completion tokens;
+  - cached/cache-write tokens;
+  - estimated uncached input = prompt - cached;
+  - cost per successful visible reply;
+  - number of model rounds caused by tools;
+  - summarizer/memory/vision/background-worker cost separated from visible Chat.
+- This should make no model call.
+
+### COST-02 Keep expensive conversational models; route background work to cheaper role models
+- Canonical role routing already supports separate Summarizer / Memory Extract / Vision / Image / Embedding model roles.
+- Do not spend the flagship Chat model on deterministic/background jobs when a cheaper compatible model is sufficient.
+- Reasoning should normally be off/low for summarization, memory extraction, OCR cleanup and other worker jobs unless a task proves it needs more.
+- Preserve the user's preferred high-quality model for visible Chat/RP where quality matters.
+
+### COST-03 Tool-loop calls are a major multiplicative cost
+- Ordinary Chat currently allows up to `MAX_TOOL_LOOP_ROUNDS = 5`.
+- Every tool round can require another model inference over much of the same context.
+- Add adaptive tool-loop budgets:
+  - ordinary one-tool tasks: 2 rounds by default;
+  - research/multi-step mode: allow higher explicit budget;
+  - detect repeated same tool+arguments and stop the loop;
+  - if a tool returns a terminal answer/error, avoid another model round unless synthesis is needed;
+  - expose tool-round count in Cost/Runtime Inspector.
+- Do not globally hard-cap all research to 2; the budget should depend on task/surface.
+
+### COST-04 Memory extraction is a controllable background cost
+- Current auto memory extraction, when enabled, runs every 12 user turns, reads the latest 24 messages, has a default 15-minute cooldown, and stops when pending candidates reach 50.
+- Keep auto extraction off until a cheap dedicated Memory Extract model is configured.
+- Once configured, consider a less chatty policy such as session/checkpoint-triggered extraction or a larger turn interval instead of blindly extracting every 12 user turns.
+- Memory quality is important; change frequency only after measuring candidate yield and cost rather than deleting extraction outright.
+
+### COST-05 Compression should be tuned per surface, not made globally aggressive
+- Current defaults: compression enabled, trigger ratio 0.65, Chat keeps 20 recent messages; RP has its own 5–20 recent-message range and context limit.
+- Compression saves repeated long-input cost but each re-summary itself costs a model call and can lose continuity.
+- Keep the separate cheap Summarizer role.
+- Use Context Inspector token estimates to tune thresholds by surface:
+  - ordinary Chat can compress earlier if the branch is very long;
+  - RP should retain more exact recent turns and use the future RP-specific state/canon summary;
+  - short conversations should not summarize at all.
+- Do not simply lower the trigger ratio everywhere.
+
+### COST-06 Retrieval beats dumping whole archives into every request
+- Prefer FTS/Library/Chat-archive retrieval followed by top relevant chunks over full-file/full-history injection.
+- Once Library works, send only matched chunks + neighbor expansion, not entire novels/rulebooks.
+- Cross-thread search is already working; use it as retrieval rather than auto-injecting unrelated old threads.
+- Forum currently has a full `memory_entries` injection path; if Forum is kept, replace that with bounded retrieval.
+- Lounge currently keeps up to 60 recent messages without runtime compression; if Lounge is kept, audit this separately.
+
+### COST-07 Preserve cacheable prefixes
+- Keep Veyr Base/Core, tool schemas and stable system layers byte-stable across turns.
+- Keep volatile values (time, per-turn diagnostics, current caller IDs) after the stable prefix.
+- Avoid editing/publishing unchanged Prompt text, because even semantically identical text changes can destroy cache reuse.
+- The planned depth-injected Veyr Base should use a stable canonical text and stable insertion policy per surface.
+
+### COST-08 Reasoning effort is a direct cost/latency control
+- After the five-level adapter is implemented:
+  - background workers: Off/Low by default;
+  - routine visible conversation: Auto rather than forced Medium/High;
+  - High/XHigh should be explicit for hard tasks rather than sticky global defaults.
+- Requested/resolved effort must be visible so intermediaries cannot silently turn Auto into Medium or XHigh into another level.
+
+### COST-09 Images should not be re-visioned unnecessarily
+- Current chat asset storage is durable even though automatic vision injection is currently only one turn.
+- Future multi-turn image visibility should distinguish:
+  - “image still relevant” from
+  - “send the full image to the vision model again”.
+- For ordinary follow-up discussion, reuse a stored visual digest/caption when exact pixel reinspection is unnecessary.
+- Re-send the actual image only for explicit visual reinspection, precise image reasoning, or generation/edit reference.
+- Keep content-hash dedup so repeated local uploads reuse the same stored asset.
+
+### COST-10 Search-provider calls should have a freshness-aware result cache
+- Web search can cost money independently of model tokens.
+- Cache normalized query/provider/result sets for a bounded TTL.
+- Bypass/shorten cache for explicitly time-sensitive requests.
+- Local Wiki/Library/Chat retrieval should run before paid web search when the user asks about owned/local material.
+
+### COST-11 Surface-specific output caps are good; do not shrink main Chat just to save tokens
+- Existing Bubble Chat already has a small dedicated output cap and several legacy social surfaces use constrained output.
+- Preserve the user's desired long-form Chat/RP quality.
+- Apply tight output caps only to surfaces whose UX is inherently short (bubble, feed, status, classification/background workers).
+- Avoid global `max_tokens` cuts as a cost strategy.
+
+### COST-12 R2 is not primarily an LLM-token optimization
+- R2 may reduce storage/egress pain for large files, but it does not by itself lower model input tokens.
+- LLM savings come from parse-once, chunk/index once, retrieval top-k, dedup, and avoiding repeated full-document injection.
+
+
 ### CACHE-01 Do not add prompt-cache heartbeat yet
 - Decision: no automatic heartbeat/keep-warm requests for now.
 - Current Veyr already has structural prompt-caching support:
