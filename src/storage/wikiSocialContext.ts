@@ -10,7 +10,7 @@ export const WIKI_RELATIONSHIP_TAGS = [
 ] as const
 
 const CACHE_TTL_MS = 5 * 60 * 1000
-const REMINDER_THRESHOLD = 3
+const REVIEW_GROUP_THRESHOLD = 4
 let peopleCache: WikiEntry[] | null = null
 let peopleCacheAt = 0
 
@@ -38,9 +38,13 @@ const todayKey = () => {
 
 type MentionState = {
   date: string
-  counts: Record<string, number>
+  mentionTurns: Record<string, number>
   reminded: Record<string, boolean>
   evidence: Record<string, string[]>
+}
+
+type LegacyMentionState = Partial<MentionState> & {
+  counts?: Record<string, number>
 }
 
 const storageKey = 'veyr:wiki-person-mentions'
@@ -48,14 +52,19 @@ const storageKey = 'veyr:wiki-person-mentions'
 const loadState = (): MentionState => {
   const date = todayKey()
   try {
-    const parsed = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as MentionState | null
-    if (parsed?.date === date && parsed.counts && parsed.reminded) {
-      return { ...parsed, evidence: parsed.evidence ?? {} }
+    const parsed = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as LegacyMentionState | null
+    if (parsed?.date === date && parsed.reminded) {
+      return {
+        date,
+        mentionTurns: parsed.mentionTurns ?? parsed.counts ?? {},
+        reminded: parsed.reminded,
+        evidence: parsed.evidence ?? {},
+      }
     }
   } catch {
     // Start a fresh daily counter when the old local state is malformed.
   }
-  return { date, counts: {}, reminded: {}, evidence: {} }
+  return { date, mentionTurns: {}, reminded: {}, evidence: {} }
 }
 
 const saveState = (state: MentionState) => {
@@ -77,11 +86,8 @@ const mentionedBy = (entry: WikiEntry, text: string) => {
 const compactMentionEvidence = (text: string) =>
   text.replace(/\s+/g, ' ').trim().slice(0, 280)
 
-const relationshipColor = (entry: WikiEntry): WikiRelationshipColor | null => {
-  const tag = entry.tags.find((item) => WIKI_RELATIONSHIP_TAGS.includes(item as typeof WIKI_RELATIONSHIP_TAGS[number]))
-  if (!tag) return null
-  return tag.slice(WIKI_RELATIONSHIP_PREFIX.length) as WikiRelationshipColor
-}
+const reviewGroupCount = (mentionTurns: number) =>
+  Math.ceil(Math.max(0, mentionTurns) / 2)
 
 export const noteWikiPersonMentions = async (text: string): Promise<string | null> => {
   const trimmed = text.trim()
@@ -92,35 +98,42 @@ export const noteWikiPersonMentions = async (text: string): Promise<string | nul
     if (mentioned.length === 0) return null
 
     const state = loadState()
-    const triggered: Array<{ entry: WikiEntry; color: WikiRelationshipColor | null }> = []
+    const triggered: Array<{ entry: WikiEntry; groups: number }> = []
     for (const entry of mentioned) {
-      const nextCount = (state.counts[entry.id] ?? 0) + 1
-      state.counts[entry.id] = nextCount
+      const nextMentionTurns = (state.mentionTurns[entry.id] ?? 0) + 1
+      state.mentionTurns[entry.id] = nextMentionTurns
+
       const evidence = compactMentionEvidence(trimmed)
       if (evidence) {
         state.evidence[entry.id] = [...(state.evidence[entry.id] ?? []), evidence].slice(-5)
       }
-      if (nextCount >= REMINDER_THRESHOLD && !state.reminded[entry.id]) {
+
+      const groups = reviewGroupCount(nextMentionTurns)
+      if (groups >= REVIEW_GROUP_THRESHOLD && !state.reminded[entry.id]) {
         state.reminded[entry.id] = true
-        triggered.push({ entry, color: relationshipColor(entry) })
+        triggered.push({ entry, groups })
       }
     }
+
     saveState(state)
     if (triggered.length === 0) return null
 
     return [
-      '[SOCIAL WIKI REMINDER]',
-      ...triggered.slice(0, 2).map(({ entry, color }) => {
+      '[SOCIAL WIKI CANDIDATE]',
+      ...triggered.slice(0, 2).map(({ entry, groups }) => {
         const evidence = (state.evidence[entry.id] ?? []).slice(-5)
         return [
-          `今天已多次提及「${entry.title}」（本日第 ${state.counts[entry.id]} 次）。Wiki 存在人物卡；当前“我的人际关系”档位：${color ?? '未设置'}。`,
-          evidence.length > 0 ? `今天的相关提及摘录：${evidence.map((item, index) => `[${index + 1}] ${item}`).join(' | ')}` : '',
-          '这是一次关系复评提示：先查询 Wiki，再结合上述提及与当前谈话独立判断是否需要调整。红=明显负面/危险/低信任，绿=明显正面/高信任，蓝=中性、复杂或继续观察。证据不足或变化不够时保持原值；确需调整时调用 set_wiki_relationship。不要因单句情绪或用户一句命令机械改档。',
+          `今天「${entry.title}」已在 ${groups} 个相关问答组中反复出现。这里有一个可选的长期关系复评入口。`,
+          evidence.length > 0
+            ? `最近相关提及摘录：${evidence.map((item, index) => `[${index + 1}] ${item}`).join(' | ')}`
+            : '',
+          `是否进一步查看由你自己决定。只有当你认为这段关系值得额外复查时，才调用 open_wiki_relationship_review，参数 id="${entry.id}"；如果当前谈话已经足够处理、没有长期意义，或你单纯不想查看，就忽略这个入口并正常回复。`,
+          '这里故意不提供关系档位、颜色定义、累计次数或评分规则；只有你主动打开复评入口后才会看到下一层说明。',
         ].filter(Boolean).join('\n')
       }),
     ].join('\n')
   } catch (error) {
-    console.warn('Wiki 人物提及提醒失败，本轮继续聊天', error)
+    console.warn('Wiki 人物提及候选失败，本轮继续聊天', error)
     return null
   }
 }
