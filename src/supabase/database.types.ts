@@ -4526,6 +4526,7 @@ export type Database = {
           bubble_chat_reasoning_enabled: boolean | null
           bubble_chat_system_prompt: string | null
           bubble_chat_temperature: number | null
+          chat_reasoning_effort: string
           chat_reasoning_enabled: boolean
           compression_enabled: boolean
           compression_keep_recent_messages: number
@@ -4541,6 +4542,7 @@ export type Database = {
           memory_auto_extract_cooldown_minutes: number
           memory_extract_model: string | null
           memory_merge_enabled: boolean
+          rp_reasoning_effort: string
           rp_reasoning_enabled: boolean
           snack_system_prompt: string | null
           summarizer_model: string | null
@@ -4559,6 +4561,7 @@ export type Database = {
           bubble_chat_reasoning_enabled?: boolean | null
           bubble_chat_system_prompt?: string | null
           bubble_chat_temperature?: number | null
+          chat_reasoning_effort?: string
           chat_reasoning_enabled?: boolean
           compression_enabled?: boolean
           compression_keep_recent_messages?: number
@@ -4574,6 +4577,7 @@ export type Database = {
           memory_auto_extract_cooldown_minutes?: number
           memory_extract_model?: string | null
           memory_merge_enabled?: boolean
+          rp_reasoning_effort?: string
           rp_reasoning_enabled?: boolean
           snack_system_prompt?: string | null
           summarizer_model?: string | null
@@ -4592,6 +4596,7 @@ export type Database = {
           bubble_chat_reasoning_enabled?: boolean | null
           bubble_chat_system_prompt?: string | null
           bubble_chat_temperature?: number | null
+          chat_reasoning_effort?: string
           chat_reasoning_enabled?: boolean
           compression_enabled?: boolean
           compression_keep_recent_messages?: number
@@ -4607,6 +4612,7 @@ export type Database = {
           memory_auto_extract_cooldown_minutes?: number
           memory_extract_model?: string | null
           memory_merge_enabled?: boolean
+          rp_reasoning_effort?: string
           rp_reasoning_enabled?: boolean
           snack_system_prompt?: string | null
           summarizer_model?: string | null

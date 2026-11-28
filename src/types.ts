@@ -1,3 +1,5 @@
+export type ReasoningEffort = 'auto' | 'low' | 'medium' | 'high' | 'xhigh'
+
 export type ChatSession = {
   id: string
   title: string
@@ -76,6 +78,8 @@ export type UserSettings = {
   letterReplySystemPrompt: string
   chatReasoningEnabled: boolean
   rpReasoningEnabled: boolean
+  chatReasoningEffort: ReasoningEffort
+  rpReasoningEffort: ReasoningEffort
   chatHighThinkingEnabled: boolean
   rpHighThinkingEnabled: boolean
   bubbleChatModel: string | null

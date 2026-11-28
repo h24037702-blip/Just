@@ -1,4 +1,4 @@
-import type { UserSettings } from '../types'
+import type { ReasoningEffort, UserSettings } from '../types'
 import { supabase } from '../supabase/client'
 import {
   DEFAULT_SNACK_SYSTEM_OVERLAY,
@@ -39,6 +39,8 @@ type UserSettingsRow = {
   enable_reasoning: boolean | null
   chat_reasoning_enabled: boolean | null
   rp_reasoning_enabled: boolean | null
+  chat_reasoning_effort: string | null
+  rp_reasoning_effort: string | null
   bubble_chat_model: string | null
   bubble_chat_system_prompt: string | null
   bubble_chat_max_tokens: number | null
@@ -65,6 +67,22 @@ const isMissingFrequencyPenaltyColumn = (error: unknown) => {
     .filter((value): value is string => typeof value === 'string')
     .join(' ')
   return /frequency_penalty|column.*not found|schema cache/i.test(text)
+}
+
+const REASONING_EFFORTS = new Set<ReasoningEffort>(['auto', 'low', 'medium', 'high', 'xhigh'])
+
+const normalizeReasoningEffort = (value: unknown): ReasoningEffort =>
+  typeof value === 'string' && REASONING_EFFORTS.has(value as ReasoningEffort)
+    ? value as ReasoningEffort
+    : 'auto'
+
+const isMissingReasoningEffortColumn = (error: unknown) => {
+  if (!error || typeof error !== 'object') return false
+  const record = error as Record<string, unknown>
+  const text = [record.message, record.details, record.hint, record.code]
+    .filter((value): value is string => typeof value === 'string')
+    .join(' ')
+  return /chat_reasoning_effort|rp_reasoning_effort|column.*not found|schema cache/i.test(text)
 }
 
 const HIGH_THINKING_STORAGE_KEY_PREFIX = 'hamster-high-thinking:'
@@ -138,6 +156,8 @@ export const createDefaultSettings = (userId: string): UserSettings => ({
   loungeScenePrompt: DEFAULT_LOUNGE_SCENE_PROMPT,
   chatReasoningEnabled: true,
   rpReasoningEnabled: false,
+  chatReasoningEffort: 'auto',
+  rpReasoningEffort: 'auto',
   chatHighThinkingEnabled: false,
   rpHighThinkingEnabled: false,
   updatedAt: new Date().toISOString(),
@@ -173,6 +193,8 @@ const mapSettingsRow = (row: UserSettingsRow): UserSettings => {
   loungeScenePrompt: resolveLoungeScenePrompt(row.lounge_scene_prompt),
   chatReasoningEnabled: row.chat_reasoning_enabled ?? row.enable_reasoning ?? true,
   rpReasoningEnabled: row.rp_reasoning_enabled ?? false,
+  chatReasoningEffort: localHighThinking.chatHighThinkingEnabled ? 'high' : normalizeReasoningEffort(row.chat_reasoning_effort),
+  rpReasoningEffort: localHighThinking.rpHighThinkingEnabled ? 'high' : normalizeReasoningEffort(row.rp_reasoning_effort),
   chatHighThinkingEnabled: localHighThinking.chatHighThinkingEnabled,
   rpHighThinkingEnabled: localHighThinking.rpHighThinkingEnabled,
   updatedAt: row.updated_at,
@@ -186,10 +208,23 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
   let { data, error } = await supabase
     .from('user_settings')
     .select(
-      'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+      'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,chat_reasoning_effort,rp_reasoning_effort,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
     )
     .eq('user_id', userId)
     .maybeSingle()
+  if (error && isMissingReasoningEffortColumn(error)) {
+    const legacyReasoning = await supabase
+      .from('user_settings')
+      .select(
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+      )
+      .eq('user_id', userId)
+      .maybeSingle()
+    data = legacyReasoning.data
+      ? ({ ...legacyReasoning.data, chat_reasoning_effort: null, rp_reasoning_effort: null } as typeof data)
+      : null
+    error = legacyReasoning.error
+  }
   if (error && isMissingMemoryCooldownColumn(error)) {
     const legacyCooldown = await supabase
       .from('user_settings')
@@ -253,10 +288,12 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
         enable_reasoning: defaults.chatReasoningEnabled,
         chat_reasoning_enabled: defaults.chatReasoningEnabled,
         rp_reasoning_enabled: defaults.rpReasoningEnabled,
+        chat_reasoning_effort: defaults.chatReasoningEffort,
+        rp_reasoning_effort: defaults.rpReasoningEffort,
         updated_at: now,
       })
       .select(
-        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,chat_reasoning_effort,rp_reasoning_effort,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
       )
       .single()
     if (insertError || !inserted) {
@@ -302,10 +339,13 @@ export const updateUserSettings = async (settings: UserSettings): Promise<void> 
       enable_reasoning: settings.chatReasoningEnabled,
       chat_reasoning_enabled: settings.chatReasoningEnabled,
       rp_reasoning_enabled: settings.rpReasoningEnabled,
+      chat_reasoning_effort: settings.chatReasoningEffort,
+      rp_reasoning_effort: settings.rpReasoningEffort,
       updated_at: now,
     })
     .eq('user_id', settings.userId)
-  if (error && (isMissingMemoryCooldownColumn(error) || isMissingFrequencyPenaltyColumn(error))) {
+  const reasoningEffortColumnsMissing = Boolean(error && isMissingReasoningEffortColumn(error))
+  if (error && (reasoningEffortColumnsMissing || isMissingMemoryCooldownColumn(error) || isMissingFrequencyPenaltyColumn(error))) {
     const { error: legacyError } = await supabase
       .from('user_settings')
       .update({

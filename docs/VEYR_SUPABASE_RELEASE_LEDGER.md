@@ -27,6 +27,7 @@
 - `20261128033000_veyr_wiki_relationship_signal_rpc.sql` — 原子记录一次关系方向信号并同步 Wiki 当前颜色；每天同一人物只累计一次，隐藏次数/score 不作为工具返回值。
 - `20261128090000_veyr_web_search_provider_expand.sql` — Web Search provider CHECK 扩展为 Brave / Tavily / Exa / DuckDuckGo；不新增表或列。
 - `20261128100000_veyr_retire_legacy_feed_lounge_background.sql` — 停止旧 Feed 通知与 Lounge 恢复器的每分钟 pg_cron；移除 Feed 通知 outbox trigger；保留历史页面、数据表与函数。
+- `20261128110000_veyr_reasoning_effort_settings.sql` — 新增账号级 Chat / RP 思考强度字段：Auto / Low / Medium / High / XHigh。
 
 如后续又新增 Supabase migration，必须先追加到本清单与 `scripts/veyr-remote-release.sh` allowlist，再视为可上线。
 
