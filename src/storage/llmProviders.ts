@@ -15,6 +15,24 @@ export type LlmProvider = {
 
 export type ModelCapabilities = Record<string, boolean>
 
+export type ProviderDependencyReport = {
+  activeChat: boolean
+  enabledModels: number
+  modelRoles: string[]
+  imageGeneration: boolean
+  embeddingProfiles: number
+  historicalChatAssets: number
+}
+
+export type ProviderTrashEntry = {
+  id: string
+  userId: string
+  originalProviderId: string
+  providerName: string
+  displayName: string
+  trashedAt: string
+}
+
 
 const BUILTIN_PROVIDER_SECRET_NAMES = new Set([
   'OPENROUTER_API_KEY',
@@ -226,14 +244,103 @@ export const setActiveProvider = async (userId: string, providerId: string) => {
   }
 }
 
-export const deleteProviderAndModels = async (userId: string, providerId: string) => {
+const mapProviderDependencyReport = (value: unknown): ProviderDependencyReport => {
+  const row = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+  return {
+    activeChat: row.active_chat === true,
+    enabledModels: Number(row.enabled_models ?? 0) || 0,
+    modelRoles: Array.isArray(row.model_roles)
+      ? row.model_roles.filter((item): item is string => typeof item === 'string')
+      : [],
+    imageGeneration: row.image_generation === true,
+    embeddingProfiles: Number(row.embedding_profiles ?? 0) || 0,
+    historicalChatAssets: Number(row.historical_chat_assets ?? 0) || 0,
+  }
+}
+
+export const fetchProviderDependencyReport = async (
+  providerId: string,
+): Promise<ProviderDependencyReport> => {
   if (!supabase) throw new Error('Supabase client unavailable')
-  const { error } = await supabase.rpc('veyr_delete_provider', { p_provider_id: providerId })
+  // RPC types can lag additive migrations; keep the cast at the SDK boundary only.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any
+  const { data, error } = await client.rpc('veyr_provider_dependency_report', {
+    p_provider_id: providerId,
+  })
+  if (error) throw error
+  return mapProviderDependencyReport(data)
+}
+
+export const stopUsingProvider = async (
+  providerId: string,
+): Promise<ProviderDependencyReport> => {
+  if (!supabase) throw new Error('Supabase client unavailable')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any
+  const { data, error } = await client.rpc('veyr_detach_provider_usage', {
+    p_provider_id: providerId,
+  })
+  if (error) throw error
+  return mapProviderDependencyReport(data)
+}
+
+export const deleteProviderAndModels = async (userId: string, providerId: string): Promise<string> => {
+  if (!supabase) throw new Error('Supabase client unavailable')
+  // Safe default: "delete" means move to the recoverable Provider trash.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any
+  const { data, error } = await client.rpc('veyr_trash_provider', { p_provider_id: providerId })
   if (error) throw error
   const remaining = await fetchLlmProviders(userId)
   if (remaining.some((provider) => provider.id === providerId)) {
-    throw new Error('Provider delete state did not persist')
+    throw new Error('Provider trash state did not persist')
   }
+  return String(data ?? '')
+}
+
+export const fetchProviderTrash = async (userId: string): Promise<ProviderTrashEntry[]> => {
+  if (!supabase) return []
+  const { data, error } = await supabase
+    .from('veyr_provider_trash')
+    .select('id,user_id,original_provider_id,provider_name,display_name,trashed_at')
+    .eq('user_id', userId)
+    .order('trashed_at', { ascending: false })
+  if (error) throw error
+  return (data ?? []).map((row) => ({
+    id: String(row.id ?? ''),
+    userId: String(row.user_id ?? ''),
+    originalProviderId: String(row.original_provider_id ?? ''),
+    providerName: String(row.provider_name ?? ''),
+    displayName: String(row.display_name ?? row.provider_name ?? ''),
+    trashedAt: String(row.trashed_at ?? ''),
+  }))
+}
+
+export const restoreProviderFromTrash = async (
+  userId: string,
+  trashId: string,
+): Promise<LlmProvider> => {
+  if (!supabase) throw new Error('Supabase client unavailable')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any
+  const { data, error } = await client.rpc('veyr_restore_provider', { p_trash_id: trashId })
+  if (error) throw error
+  const restoredId = String(data ?? '')
+  const providers = await fetchLlmProviders(userId)
+  const restored = providers.find((provider) => provider.id === restoredId)
+  if (!restored) throw new Error('Provider restore state did not persist')
+  return restored
+}
+
+export const purgeProviderTrash = async (trashId: string) => {
+  if (!supabase) throw new Error('Supabase client unavailable')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any
+  const { error } = await client.rpc('veyr_purge_provider_trash', { p_trash_id: trashId })
+  if (error) throw error
 }
 
 export const fetchEnabledModelsWithProviders = async (userId: string): Promise<EnabledModelRecord[]> => {

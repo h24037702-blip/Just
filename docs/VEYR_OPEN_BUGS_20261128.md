@@ -1021,10 +1021,11 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 
 ## P1 — Provider/settings safety
 
-### PRV-01 Provider/image-key deletion protection still pending
+### PRV-01 Provider/image-key deletion protection — RESOLVED 2026-11-29
 - User previously accidentally deleted an image-generation key/provider binding.
 - Desired future protection: clear confirmation, dependency warning, disable-vs-delete distinction, and undo/soft-delete where practical.
 - Do not implement opportunistically in unrelated changes.
+- Implemented: explicit dependency report; separate “stop using” action that preserves Provider/API Key/models; recoverable Provider trash with snapshots for models/roles/image/embedding/history provenance; restore; and a separately confirmed permanent trash purge. Legacy delete RPC now routes through recoverable trash, and direct authenticated table DELETE is revoked.
 
 ## P1 — App simplification / legacy-original-author surfaces
 

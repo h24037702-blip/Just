@@ -131,6 +131,7 @@ approved_migrations=(
   20261128170000_veyr_image_protocol.sql
   20261128173000_veyr_image_protocol_completion.sql
   20261129001000_veyr_chat_summary_v2.sql
+  20261129010000_veyr_provider_trash_safety.sql
 )
 
 release_dir=".veyr-release"

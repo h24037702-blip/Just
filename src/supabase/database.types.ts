@@ -5304,6 +5304,51 @@ export type Database = {
           },
         ]
       }
+      veyr_provider_trash: {
+        Row: {
+          chat_asset_ids: Json
+          display_name: string
+          embedding_profiles_snapshot: Json
+          enabled_models_snapshot: Json
+          id: string
+          image_settings_snapshot: Json | null
+          original_provider_id: string
+          provider_name: string
+          provider_snapshot: Json
+          role_settings_snapshot: Json
+          trashed_at: string
+          user_id: string
+        }
+        Insert: {
+          chat_asset_ids?: Json
+          display_name: string
+          embedding_profiles_snapshot?: Json
+          enabled_models_snapshot?: Json
+          id?: string
+          image_settings_snapshot?: Json | null
+          original_provider_id: string
+          provider_name: string
+          provider_snapshot: Json
+          role_settings_snapshot?: Json
+          trashed_at?: string
+          user_id?: string
+        }
+        Update: {
+          chat_asset_ids?: Json
+          display_name?: string
+          embedding_profiles_snapshot?: Json
+          enabled_models_snapshot?: Json
+          id?: string
+          image_settings_snapshot?: Json | null
+          original_provider_id?: string
+          provider_name?: string
+          provider_snapshot?: Json
+          role_settings_snapshot?: Json
+          trashed_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       veyr_parse_jobs: {
         Row: {
           completed_units: number
