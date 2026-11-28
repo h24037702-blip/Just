@@ -4,6 +4,7 @@ import test from 'node:test'
 
 const api = readFileSync(new URL('../supabase/functions/veyr-library-files/index.ts', import.meta.url), 'utf8')
 const adapter = readFileSync(new URL('../supabase/functions/_shared/library_storage.ts', import.meta.url), 'utf8')
+const client = readFileSync(new URL('../src/storage/libraryFiles.ts', import.meta.url), 'utf8')
 const config = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8')
 
 test('library API re-verifies the real user session and never accepts an owner id from the browser', () => {
@@ -36,4 +37,15 @@ test('browser cannot inject bridge credentials and storage provider override is 
 
 test('new Edge Function is handler-authenticated in Supabase config', () => {
   assert.match(config, /\[functions\.veyr-library-files\][\s\S]*?verify_jwt = false/)
+})
+
+
+test('Supabase Library fallback uploads directly from the authenticated browser instead of proxying the file through Edge', () => {
+  assert.match(api, /url\.searchParams\.get\('op'\) === 'provider'/u)
+  assert.match(api, /getDefaultLibraryStorageProvider\(\)/u)
+  assert.match(client, /resolveLibraryUploadProvider/u)
+  assert.match(client, /provider === 'supabase'/u)
+  assert.match(client, /client\.storage\.from\('veyr-library'\)\.upload\(storageKey, blob/u)
+  assert.match(client, /storageKey = key\.startsWith/u)
+  assert.match(client, /'x-veyr-storage-provider': 'r2'/u)
 })
