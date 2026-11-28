@@ -28,6 +28,14 @@ export type ChatInjectionOptions = {
   referenceAssetIds?: string[]
 }
 
+export type ChatInspectionOptions = {
+  searchEnabled?: boolean
+  toolsEnabled?: boolean
+  attachmentIds?: string[]
+  referenceAssetIds?: string[]
+  draftText?: string
+}
+
 export type ChatPageProps = {
   session: ChatSession
   messages: ChatMessage[]
@@ -40,7 +48,7 @@ export type ChatPageProps = {
   onEditMessage: (messageId: string, nextContent: string) => Promise<void>
   onBranchFromMessage: (messageId: string, nextContent: string) => Promise<void>
   onRegenerateMessage: (assistantMessageId: string) => Promise<void>
-  onInspectContext: () => Promise<ContextInspectorResult>
+  onInspectContext: (options?: ChatInspectionOptions) => Promise<ContextInspectorResult>
   onSetSessionSkills: (skillNames: string[]) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
   onSwitchBranch: (messageId: string, direction: -1 | 1) => Promise<void>
@@ -873,7 +881,13 @@ const ChatPage = ({
     setContextInspectorError(null)
     setContextInspectorExportStatus(null)
     try {
-      const result = await onInspectContext()
+      const result = await onInspectContext({
+        searchEnabled: searchToggle,
+        toolsEnabled: toolsToggle,
+        attachmentIds: pendingAssets.map((asset) => asset.id),
+        referenceAssetIds: referenceAssets.map((asset) => asset.id),
+        draftText: draft,
+      })
       setContextInspectorResult(result)
     } catch (error) {
       setContextInspectorResult(null)
