@@ -4540,6 +4540,7 @@ export type Database = {
           bubble_chat_temperature: number | null
           chat_reasoning_effort: string
           chat_reasoning_enabled: boolean
+          chat_summary_max_tokens: number
           compression_enabled: boolean
           compression_keep_recent_messages: number
           compression_refresh_messages: number
@@ -4557,6 +4558,7 @@ export type Database = {
           memory_merge_enabled: boolean
           rp_reasoning_effort: string
           rp_reasoning_enabled: boolean
+          rp_summary_max_tokens: number
           snack_system_prompt: string | null
           summarizer_model: string | null
           system_prompt: string
@@ -4576,6 +4578,7 @@ export type Database = {
           bubble_chat_temperature?: number | null
           chat_reasoning_effort?: string
           chat_reasoning_enabled?: boolean
+          chat_summary_max_tokens?: number
           compression_enabled?: boolean
           compression_keep_recent_messages?: number
           compression_refresh_messages?: number
@@ -4593,6 +4596,7 @@ export type Database = {
           memory_merge_enabled?: boolean
           rp_reasoning_effort?: string
           rp_reasoning_enabled?: boolean
+          rp_summary_max_tokens?: number
           snack_system_prompt?: string | null
           summarizer_model?: string | null
           system_prompt?: string
@@ -4612,6 +4616,7 @@ export type Database = {
           bubble_chat_temperature?: number | null
           chat_reasoning_effort?: string
           chat_reasoning_enabled?: boolean
+          chat_summary_max_tokens?: number
           compression_enabled?: boolean
           compression_keep_recent_messages?: number
           compression_refresh_messages?: number
@@ -4629,6 +4634,7 @@ export type Database = {
           memory_merge_enabled?: boolean
           rp_reasoning_effort?: string
           rp_reasoning_enabled?: boolean
+          rp_summary_max_tokens?: number
           snack_system_prompt?: string | null
           summarizer_model?: string | null
           system_prompt?: string
