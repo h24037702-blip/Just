@@ -9,7 +9,7 @@ test('Library storage keys stay ASCII-safe while display filenames remain unchan
   assert.match(client, /const libraryStorageObjectName/u)
   assert.match(client, /`source\$\{safeStorageExtension\(displayFileName\)\}`/u)
   assert.match(client, /libraryStorageObjectName\(name\)/u)
-  assert.match(client, /fileName,\s*metadata/u)
+  assert.match(client, /fileName,\s*sizeBytes:\s*blob\.size,\s*metadata/u)
   assert.doesNotMatch(client, /uploads\/\$\{Date\.now\(\)\}-\$\{crypto\.randomUUID\(\)\}\/\$\{name\}/u)
 })
 
