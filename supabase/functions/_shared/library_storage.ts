@@ -148,7 +148,8 @@ export const headLibraryObject = async (args: {
   bucket?: string
 }): Promise<LibraryObjectHead | null> => {
   const provider = args.provider || getDefaultLibraryStorageProvider()
-  const key = normalizeLibraryObjectKey(args.userId, args.key)
+  const owner = requireUserId(args.userId)
+  const key = normalizeLibraryObjectKey(owner, args.key)
 
   if (provider === 'r2') {
     const response = await r2Request(args.userId, `/v1/object?key=${encodeURIComponent(key)}`, { method: 'HEAD' })
