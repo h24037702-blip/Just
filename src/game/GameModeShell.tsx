@@ -13,8 +13,6 @@ import GameMenuOverlay, { type GameFeatureId } from "./ui/GameMenuOverlay";
 import GameSettingsOverlay from "./ui/GameSettingsOverlay";
 import GameFeatureShell from "./ui/GameFeatureShell";
 import SpeechBubbleOverlay from "./ui/SpeechBubbleOverlay";
-import SnacksPage from "../pages/SnacksPage";
-import SyzygyFeedPage from "../pages/SyzygyFeedPage";
 import CheckinPage from "../pages/CheckinPage";
 import ExportPage from "../pages/ExportPage";
 import { supabase } from "../supabase/client";
@@ -27,18 +25,6 @@ import { maybeInjectTimelineContext } from "../utils/timelineAutoInject";
 import { extractLlmUsage, logLlmUsage } from "../utils/llmUsage";
 import type { VeyrBaseSurfaceSetting } from "../storage/veyrBaseInheritance";
 import "./gameHud.css";
-
-type SharedSnackAiConfig = {
-  model: string;
-  reasoning: boolean;
-  temperature: number;
-  topP: number;
-  maxTokens: number;
-  systemPrompt: string;
-  snackSystemOverlay: string;
-  syzygyPostSystemPrompt: string;
-  syzygyReplySystemPrompt: string;
-};
 
 type BubbleChatConfig = {
   model: string;
@@ -54,8 +40,6 @@ type GameModeShellProps = {
   onOpenChat: (npcId: OpenNpcActionsPayload["npcId"]) => void;
   user: User | null;
   hasUnreadLetters: boolean;
-  snackAiConfig: SharedSnackAiConfig;
-  syzygyAiConfig: SharedSnackAiConfig;
   bubbleChatConfig: BubbleChatConfig;
 };
 
@@ -65,8 +49,6 @@ const GAME_FEATURE_META: Record<
   GameFeatureId,
   { title: string; subtitle: string }
 > = {
-  snacks: { title: "留言板", subtitle: "小屋面板 · 留言与回复" },
-  syzygy: { title: "观察日志", subtitle: "小屋面板 · 观察记录" },
   checkin: { title: "打卡", subtitle: "小屋面板 · 每日陪伴记录" },
   export: { title: "数据导出", subtitle: "小屋面板 · 导出数据包" },
 };
@@ -88,8 +70,6 @@ const GameModeShell = ({
   onOpenChat,
   user,
   hasUnreadLetters,
-  snackAiConfig,
-  syzygyAiConfig,
   bubbleChatConfig,
 }: GameModeShellProps) => {
   const [activeNpcMenu, setActiveNpcMenu] = useState<ActiveNpcMenu | null>(
@@ -653,20 +633,6 @@ const GameModeShell = ({
               subtitle={featureMeta.subtitle}
               onBackToGame={() => setActiveFeature(null)}
             >
-              {activeFeature === "snacks" ? (
-                <SnacksPage
-                  user={user}
-                  snackAiConfig={snackAiConfig}
-                  entryMode="game"
-                />
-              ) : null}
-              {activeFeature === "syzygy" ? (
-                <SyzygyFeedPage
-                  user={user}
-                  snackAiConfig={syzygyAiConfig}
-                  entryMode="game"
-                />
-              ) : null}
               {activeFeature === "checkin" ? (
                 <CheckinPage user={user} entryMode="game" />
               ) : null}
