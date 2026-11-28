@@ -8,7 +8,6 @@ import ReasoningPanel from '../components/ReasoningPanel'
 import FileArtifactDialog from '../components/FileArtifactDialog'
 import { useEnabledModels } from '../hooks/useEnabledModels'
 import { stripSpeakerPrefix } from '../utils/rpMessage'
-import { isGpt5Auto } from '../utils/modelResolver'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
 import { readSkillImportFile } from '../lib/skillImport'
@@ -26,7 +25,7 @@ import {
   updateRpNpcCard,
   updateRpSessionDashboard,
 } from '../storage/supabaseSync'
-import type { ChatMessage, RpMessage, RpNpcCard, RpSession } from '../types'
+import type { ChatMessage, ReasoningEffort, RpMessage, RpNpcCard, RpSession } from '../types'
 import './ChatPage.css'
 import './RpRoomPage.css'
 
@@ -34,7 +33,7 @@ type RpRoomPageProps = {
   user: User | null
   mode?: 'chat' | 'dashboard'
   rpReasoningEnabled: boolean
-  rpHighThinkingEnabled: boolean
+  rpReasoningEffort: ReasoningEffort
   onDisableRpReasoning: () => Promise<void>
 }
 
@@ -95,7 +94,7 @@ const readRoomContextTokenLimit = (value: unknown) => {
   return Math.min(Math.max(normalized, RP_ROOM_CONTEXT_TOKEN_LIMIT_MIN), RP_ROOM_CONTEXT_TOKEN_LIMIT_MAX)
 }
 
-const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEnabled, onDisableRpReasoning }: RpRoomPageProps) => {
+const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort, onDisableRpReasoning }: RpRoomPageProps) => {
   const { sessionId } = useParams()
   const navigate = useNavigate()
   const [room, setRoom] = useState<RpSession | null>(null)
@@ -536,9 +535,9 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
     onDelta?: (delta: { content?: string; reasoning?: string }) => void
     stream?: boolean
     reasoning?: boolean
+    reasoningEffort?: ReasoningEffort
     rpKeepRecentMessages?: number
     bypassReasoning?: boolean
-    highThinking?: boolean
     tools?: McpToolDefinition[]
   }) => {
     if (!supabase) {
@@ -571,15 +570,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
       requestBody.rpKeepRecentMessages = payload.rpKeepRecentMessages
     }
     if (payload.reasoning && !payload.bypassReasoning) {
-      requestBody.reasoning = payload.highThinking && isGpt5Auto(payload.modelId)
-        ? { effort: 'high' }
-        : true
-      if (/claude|anthropic/i.test(payload.modelId)) {
-        requestBody.thinking = {
-          type: 'enabled',
-          budget_tokens: 1024,
-        }
-      }
+      requestBody.reasoning = { effort: payload.reasoningEffort ?? 'auto' }
     }
 
     const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/openrouter-chat`, {
@@ -868,7 +859,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
             topP,
             messagesPayload: toolLoopMessages,
             reasoning: reasoningEnabled,
-            highThinking: rpHighThinkingEnabled,
+            reasoningEffort: rpReasoningEffort,
             rpKeepRecentMessages: readRoomKeepRecentMessages(room.settings),
             stream: false,
             tools: selectedTools,
@@ -907,7 +898,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
             topP,
             messagesPayload: toolLoopMessages,
             reasoning: reasoningEnabled,
-            highThinking: rpHighThinkingEnabled,
+            reasoningEffort: rpReasoningEffort,
             rpKeepRecentMessages: readRoomKeepRecentMessages(room.settings),
             stream: false,
           })
@@ -923,7 +914,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
             topP,
             messagesPayload: modelMessages,
             reasoning: reasoningEnabled,
-            highThinking: rpHighThinkingEnabled,
+            reasoningEffort: rpReasoningEffort,
             rpKeepRecentMessages: readRoomKeepRecentMessages(room.settings),
             stream: true,
             onDelta: (delta) => {
@@ -955,7 +946,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpHighThinkingEna
             topP,
             messagesPayload: modelMessages,
             reasoning: reasoningEnabled,
-            highThinking: rpHighThinkingEnabled,
+            reasoningEffort: rpReasoningEffort,
             rpKeepRecentMessages: readRoomKeepRecentMessages(room.settings),
             stream: false,
           })

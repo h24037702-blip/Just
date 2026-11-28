@@ -170,15 +170,21 @@ const injectMemoryBlock = (messages: OpenAiMessage[], memoryMessage: OpenAiMessa
 
 const shouldInjectSnackFeedMemory = (payload: OpenRouterPayload) => payload.module === 'snack-feed'
 
-const resolveReasoningPayload = (reasoning: OpenRouterPayload['reasoning']) => {
-  if (reasoning === true) {
-    return { effort: 'medium' }
-  }
+type ReasoningEffortIntent = 'auto' | 'low' | 'medium' | 'high' | 'xhigh'
+
+const resolveReasoningEffort = (reasoning: OpenRouterPayload['reasoning']): ReasoningEffortIntent => {
+  if (reasoning === true) return 'medium'
   if (reasoning && typeof reasoning === 'object' && !Array.isArray(reasoning)) {
-    return reasoning
+    const effort = reasoning.effort
+    if (effort === 'auto' || effort === 'low' || effort === 'medium' || effort === 'high' || effort === 'xhigh') {
+      return effort
+    }
   }
-  return null
+  return 'auto'
 }
+
+const reasoningRequested = (reasoning: OpenRouterPayload['reasoning']) =>
+  reasoning === true || Boolean(reasoning && typeof reasoning === 'object' && !Array.isArray(reasoning))
 
 type RuntimeProviderConfig = {
   provider: string
@@ -265,16 +271,37 @@ const modelReasoningCapabilities = (provider: RuntimeProviderConfig, modelId: st
   )
 }
 
-const resolveReasoningEffort = (reasoning: OpenRouterPayload['reasoning']): 'low' | 'medium' | 'high' => {
-  if (reasoning && typeof reasoning === 'object' && !Array.isArray(reasoning)) {
-    const effort = reasoning.effort
-    if (effort === 'low' || effort === 'medium' || effort === 'high') return effort
+const resolveProviderReasoningEffort = (
+  requested: ReasoningEffortIntent,
+  providerName: string,
+  upstreamModelId: string,
+  capabilities: Set<string>,
+): Exclude<ReasoningEffortIntent, 'auto'> | undefined => {
+  if (requested === 'auto') return undefined
+  if (requested !== 'xhigh') return requested
+  if (
+    providerName === 'openrouter'
+    || capabilities.has('reasoning_effort_xhigh')
+    || capabilities.has('xhigh')
+    || /(^|[/_-])gpt-5\.6(?:$|[/_.-])/i.test(upstreamModelId)
+  ) {
+    return 'xhigh'
   }
-  return 'medium'
+  return 'high'
 }
 
-const reasoningRequested = (reasoning: OpenRouterPayload['reasoning']) =>
-  reasoning === true || Boolean(reasoning && typeof reasoning === 'object' && !Array.isArray(reasoning))
+const resolveReasoningPayload = (
+  reasoning: OpenRouterPayload['reasoning'],
+  resolvedEffort: Exclude<ReasoningEffortIntent, 'auto'> | undefined,
+) => {
+  if (reasoning === true) return { effort: 'medium' }
+  if (!reasoning || typeof reasoning !== 'object' || Array.isArray(reasoning)) return {}
+  const next: Record<string, unknown> = { ...reasoning }
+  delete next.enabled
+  if (resolvedEffort) next.effort = resolvedEffort
+  else delete next.effort
+  return next
+}
 
 const applyChatReasoningPayload = (
   payload: Record<string, unknown>,
@@ -287,8 +314,9 @@ const applyChatReasoningPayload = (
   const providerName = normalizeProviderName(provider.provider)
   const upstreamModelId = normalizeModelIdForProvider(options.resolvedModelId, provider.provider)
   const capabilities = modelReasoningCapabilities(provider, options.resolvedModelId)
-  const effort = resolveReasoningEffort(options.reasoning)
-  const reasoningPayload = resolveReasoningPayload(options.reasoning) ?? { effort }
+  const requestedEffort = resolveReasoningEffort(options.reasoning)
+  const effort = resolveProviderReasoningEffort(requestedEffort, providerName, upstreamModelId, capabilities)
+  const reasoningPayload = resolveReasoningPayload(options.reasoning, effort)
   const isOpenRouter = providerName === 'openrouter'
   const isAiHubMix = providerName === 'aihubmix'
   const isClaude = isClaudeModelId(upstreamModelId)
@@ -297,7 +325,7 @@ const applyChatReasoningPayload = (
 
   // OpenRouter exposes one normalized reasoning request shape across vendors.
   if (isOpenRouter) {
-    payload.reasoning = reasoningPayload
+    payload.reasoning = { exclude: false, ...reasoningPayload }
     return
   }
 
@@ -313,10 +341,12 @@ const applyChatReasoningPayload = (
       || capabilities.has('extended_thinking')
     )
   ) {
-    const maxBudget = Math.max(256, Math.min(4096, options.max_tokens ?? 1024))
+    if (!effort) return
+    const budgetCeiling = Math.max(256, Math.min(4096, options.max_tokens ?? 1024))
+    const ratio = effort === 'low' ? 0.25 : effort === 'medium' ? 0.5 : effort === 'high' ? 0.75 : 1
     payload.thinking = {
       type: 'enabled',
-      budget_tokens: maxBudget,
+      budget_tokens: Math.max(256, Math.floor(budgetCeiling * ratio)),
     }
     return
   }
@@ -327,7 +357,7 @@ const applyChatReasoningPayload = (
     isOpenAiFamily
     || capabilities.has('reasoning_effort')
   ) {
-    payload.reasoning_effort = effort
+    if (effort) payload.reasoning_effort = effort
     return
   }
 
@@ -338,7 +368,7 @@ const applyChatReasoningPayload = (
     || capabilities.has('reasoning_request')
     || capabilities.has('reasoning_param')
   ) {
-    payload.reasoning = reasoningPayload
+    payload.reasoning = effort ? reasoningPayload : true
   }
 }
 
@@ -360,7 +390,14 @@ const applyResponsesReasoningPayload = (
     || capabilities.has('reasoning_effort')
     || capabilities.has('reasoning_request')
   if (!knownResponsesReasoning) return
-  payload.reasoning = resolveReasoningPayload(options.reasoning) ?? { effort: resolveReasoningEffort(options.reasoning) }
+  const effort = resolveProviderReasoningEffort(
+    resolveReasoningEffort(options.reasoning),
+    providerName,
+    upstreamModelId,
+    capabilities,
+  )
+  if (!effort) return
+  payload.reasoning = { effort }
 }
 
 const parseInlineImageDataUrl = (url: string): { mediaType: string; data: string } | null => {

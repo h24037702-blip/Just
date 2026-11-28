@@ -395,6 +395,38 @@
   gap: 8px;
 }
 
+.reasoning-effort-label {
+  font-size: 13px;
+  color: #ded9da;
+}
+.reasoning-effort-control {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  width: min(100%, 520px);
+}
+.reasoning-effort-button {
+  border: 1px solid #514b63;
+  border-radius: 10px;
+  min-width: 0;
+  padding: 9px 4px;
+  background: #24222f;
+  color: #bdb8c4;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.reasoning-effort-button.is-active {
+  border-color: #77708f;
+  background: #3f3951;
+  color: #f0eee7;
+  font-weight: 600;
+}
+@media (max-width: 420px) {
+  .reasoning-effort-control { gap: 4px; }
+  .reasoning-effort-button { padding-inline: 2px; font-size: 11px; }
+}
+
 .toggle-control {
   display: inline-flex;
   align-items: center;

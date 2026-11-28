@@ -5,7 +5,7 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import EmbeddingSettingsPanel from '../components/EmbeddingSettingsPanel'
 import WebSearchSettingsPanel from '../components/WebSearchSettingsPanel'
 import RoleProviderQuickAdd from '../components/RoleProviderQuickAdd'
-import type { UserSettings } from '../types'
+import type { ReasoningEffort, UserSettings } from '../types'
 import { supabase, supabasePublicConfig } from '../supabase/client'
 import {
   DEFAULT_SNACK_SYSTEM_OVERLAY,
@@ -50,6 +50,14 @@ import {
 } from '../storage/imageGenerationSettings'
 import { fetchModelRoleSetting, saveModelRoleSetting } from '../storage/modelRoleSettings'
 import { describeError } from '../utils/errorDetails'
+
+const REASONING_EFFORT_OPTIONS: Array<{ value: ReasoningEffort; label: string }> = [
+  { value: 'auto', label: '自动' },
+  { value: 'low', label: '低' },
+  { value: 'medium', label: '中' },
+  { value: 'high', label: '高' },
+  { value: 'xhigh', label: 'XHigh' },
+]
 
 type OpenRouterModel = {
   id: string
@@ -239,8 +247,8 @@ const SettingsPage = ({
   const [draftDefaultModel, setDraftDefaultModel] = useState(defaultModelId)
   const [draftChatReasoning, setDraftChatReasoning] = useState(true)
   const [draftRpReasoning, setDraftRpReasoning] = useState(false)
-  const [draftChatHighThinking, setDraftChatHighThinking] = useState(false)
-  const [draftRpHighThinking, setDraftRpHighThinking] = useState(false)
+  const [draftChatReasoningEffort, setDraftChatReasoningEffort] = useState<ReasoningEffort>('auto')
+  const [draftRpReasoningEffort, setDraftRpReasoningEffort] = useState<ReasoningEffort>('auto')
   const [draftMemoryExtractModel, setDraftMemoryExtractModel] = useState<string | null>(null)
   const [modelStatus, setModelStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [modelError, setModelError] = useState<string | null>(null)
@@ -372,8 +380,8 @@ const SettingsPage = ({
       setDraftMemoryExtractModel(settings.memoryExtractModel)
       setDraftChatReasoning(settings.chatReasoningEnabled)
       setDraftRpReasoning(settings.rpReasoningEnabled)
-      setDraftChatHighThinking(settings.chatHighThinkingEnabled)
-      setDraftRpHighThinking(settings.rpHighThinkingEnabled)
+      setDraftChatReasoningEffort(settings.chatReasoningEffort)
+      setDraftRpReasoningEffort(settings.rpReasoningEffort)
     }, 0)
     return () => {
       window.clearTimeout(timer)
@@ -867,8 +875,8 @@ const SettingsPage = ({
       (settings.summarizerModel ?? '') !== (draftSummarizerModel ?? '') ||
       settings.chatReasoningEnabled !== draftChatReasoning ||
       settings.rpReasoningEnabled !== draftRpReasoning ||
-      settings.chatHighThinkingEnabled !== draftChatHighThinking ||
-      settings.rpHighThinkingEnabled !== draftRpHighThinking
+      settings.chatReasoningEffort !== draftChatReasoningEffort ||
+      settings.rpReasoningEffort !== draftRpReasoningEffort
     : false
   const hasUnsavedSystemPrompt = settings ? draftSystemPrompt !== settings.systemPrompt : false
   const hasUnsavedSnackOverlay = settings
@@ -1246,13 +1254,13 @@ const SettingsPage = ({
     setGenerationStatus('idle')
   }
 
-  const handleChatHighThinkingToggle = (enabled: boolean) => {
-    setDraftChatHighThinking(enabled)
+  const handleChatReasoningEffortChange = (effort: ReasoningEffort) => {
+    setDraftChatReasoningEffort(effort)
     setGenerationStatus('idle')
   }
 
-  const handleRpHighThinkingToggle = (enabled: boolean) => {
-    setDraftRpHighThinking(enabled)
+  const handleRpReasoningEffortChange = (effort: ReasoningEffort) => {
+    setDraftRpReasoningEffort(effort)
     setGenerationStatus('idle')
   }
 
@@ -1435,8 +1443,8 @@ const SettingsPage = ({
       summarizerModel: draftSummarizerModel,
       chatReasoningEnabled: draftChatReasoning,
       rpReasoningEnabled: draftRpReasoning,
-      chatHighThinkingEnabled: draftChatHighThinking,
-      rpHighThinkingEnabled: draftRpHighThinking,
+      chatReasoningEffort: draftChatReasoningEffort,
+      rpReasoningEffort: draftRpReasoningEffort,
     })
     if (!nextSettings) {
       return
@@ -1639,8 +1647,8 @@ const SettingsPage = ({
       setDraftMemoryExtractModel(settings.memoryExtractModel)
       setDraftChatReasoning(settings.chatReasoningEnabled)
       setDraftRpReasoning(settings.rpReasoningEnabled)
-      setDraftChatHighThinking(settings.chatHighThinkingEnabled)
-      setDraftRpHighThinking(settings.rpHighThinkingEnabled)
+      setDraftChatReasoningEffort(settings.chatReasoningEffort)
+      setDraftRpReasoningEffort(settings.rpReasoningEffort)
       setModelStatus('idle')
       setModelError(null)
       setDraftSystemPrompt(settings.systemPrompt)
@@ -3176,29 +3184,38 @@ const SettingsPage = ({
               </label>
             </div>
             <div className="field-group">
-              <label htmlFor="chatHighThinkingEnabled">聊天：高触发 Thinking（仅 GPT-5.1/5.2）</label>
-              <label className="toggle-control">
-                <input
-                  id="chatHighThinkingEnabled"
-                  type="checkbox"
-                  checked={draftChatHighThinking}
-                  onChange={(event) => handleChatHighThinkingToggle(event.target.checked)}
-                />
-                <span>{draftChatHighThinking ? '已开启' : '已关闭'}</span>
-              </label>
+              <span className="reasoning-effort-label">日常聊天思考强度</span>
+              <div className="reasoning-effort-control" role="radiogroup" aria-label="日常聊天思考强度">
+                {REASONING_EFFORT_OPTIONS.map((option) => (
+                  <button
+                    key={`chat-${option.value}`}
+                    type="button"
+                    className={draftChatReasoningEffort === option.value ? 'reasoning-effort-button is-active' : 'reasoning-effort-button'}
+                    aria-pressed={draftChatReasoningEffort === option.value}
+                    onClick={() => handleChatReasoningEffortChange(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <p className="field-hint">自动：不发送固定 effort，由当前 Provider / 模型使用自己的默认强度。</p>
             </div>
             <div className="field-group">
-              <label htmlFor="rpHighThinkingEnabled">RP：高触发 Thinking（仅 GPT-5.1/5.2）</label>
-              <label className="toggle-control">
-                <input
-                  id="rpHighThinkingEnabled"
-                  type="checkbox"
-                  checked={draftRpHighThinking}
-                  onChange={(event) => handleRpHighThinkingToggle(event.target.checked)}
-                />
-                <span>{draftRpHighThinking ? '已开启' : '已关闭'}</span>
-              </label>
-              <p className="field-hint">仅对 GPT-5.1 / GPT-5.2 生效；其他模型自动忽略。开启后会更积极触发思考（可能更慢/更耗费）。</p>
+              <span className="reasoning-effort-label">RP 思考强度</span>
+              <div className="reasoning-effort-control" role="radiogroup" aria-label="RP 思考强度">
+                {REASONING_EFFORT_OPTIONS.map((option) => (
+                  <button
+                    key={`rp-${option.value}`}
+                    type="button"
+                    className={draftRpReasoningEffort === option.value ? 'reasoning-effort-button is-active' : 'reasoning-effort-button'}
+                    aria-pressed={draftRpReasoningEffort === option.value}
+                    onClick={() => handleRpReasoningEffortChange(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <p className="field-hint">XHigh 会在支持它的上游原样发送；其余协议保守降到可安全表达的最高档。</p>
             </div>
           </div>
         ) : null}

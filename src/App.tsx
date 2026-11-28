@@ -94,7 +94,7 @@ import {
   resolveLetterReplyPrompt,
   resolveBubbleChatPrompt,
 } from './constants/aiOverlays'
-import { isGpt5Auto, resolveModelId } from './utils/modelResolver'
+import { resolveModelId } from './utils/modelResolver'
 import { extractLlmUsage, logLlmUsage } from './utils/llmUsage'
 import { buildMemoInjectionBlock, buildMemoInjectionFromToggle } from './utils/memoRetrieval'
 import { resolveTimelineFromToggle } from './utils/timelineManualRetrieval'
@@ -957,7 +957,7 @@ const App = () => {
       const activeSettings = settingsRef.current ?? fallbackSettings
       const effectiveModel = resolveSessionModel(sessionId)
       const reasoningEnabled = resolveSessionReasoning(sessionId)
-      const highThinkingEnabled = activeSettings.chatHighThinkingEnabled
+      const reasoningEffort = activeSettings.chatReasoningEffort
       const modelCapabilities =
         enabledModelRecords.find((row) => row.modelId === effectiveModel)?.capabilities ?? {}
       const paramsSnapshot: {
@@ -1494,7 +1494,6 @@ const App = () => {
               console.warn('读取当前附件清单失败，本轮仍继续聊天', error)
             }
           }
-          const isClaudeModel = (model: string) => /claude|anthropic/i.test(model)
           const requestBody: Record<string, unknown> = {
             model: effectiveModel,
             modelId: effectiveModel,
@@ -1514,16 +1513,7 @@ const App = () => {
             requestBody.visionAssetIds = currentTurnImageAssetIds
           }
           if (reasoningEnabled) {
-            requestBody.reasoning = highThinkingEnabled && isGpt5Auto(effectiveModel)
-              ? { effort: 'high' }
-              : true
-          }
-          if (reasoningEnabled && isClaudeModel(effectiveModel)) {
-            const maxTokens = paramsSnapshot.max_tokens ?? 1024
-            requestBody.thinking = {
-              type: 'enabled',
-              budget_tokens: Math.max(256, Math.min(1024, maxTokens)),
-            }
+            requestBody.reasoning = { effort: reasoningEffort }
           }
           const controller = new AbortController()
           streamingControllerRef.current?.abort()
@@ -3048,7 +3038,7 @@ const App = () => {
           path="/rp/:sessionId"
           element={
             <RequireAuth ready={authReady} user={user}>
-              <RpRoomPage user={user} mode="chat" rpReasoningEnabled={activeSettings.rpReasoningEnabled} rpHighThinkingEnabled={activeSettings.rpHighThinkingEnabled} onDisableRpReasoning={handleDisableRpReasoning} />
+              <RpRoomPage user={user} mode="chat" rpReasoningEnabled={activeSettings.rpReasoningEnabled} rpReasoningEffort={activeSettings.rpReasoningEffort} onDisableRpReasoning={handleDisableRpReasoning} />
             </RequireAuth>
           }
         />
@@ -3056,7 +3046,7 @@ const App = () => {
           path="/rp/:sessionId/dashboard"
           element={
             <RequireAuth ready={authReady} user={user}>
-              <RpRoomPage user={user} mode="dashboard" rpReasoningEnabled={activeSettings.rpReasoningEnabled} rpHighThinkingEnabled={activeSettings.rpHighThinkingEnabled} onDisableRpReasoning={handleDisableRpReasoning} />
+              <RpRoomPage user={user} mode="dashboard" rpReasoningEnabled={activeSettings.rpReasoningEnabled} rpReasoningEffort={activeSettings.rpReasoningEffort} onDisableRpReasoning={handleDisableRpReasoning} />
             </RequireAuth>
           }
         />
