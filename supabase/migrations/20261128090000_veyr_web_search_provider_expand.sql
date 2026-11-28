@@ -1,6 +1,7 @@
 -- Expand the existing thin Web Search adapter selector.
 -- No new tables/columns and no credential duplication.
 -- Selector-only migration: runtime adapters remain in the existing veyr-web-search-mcp.
+-- Release-order regression list updated in the same release line.
 
 alter table public.veyr_web_search_settings
   drop constraint if exists veyr_web_search_settings_provider_check;
