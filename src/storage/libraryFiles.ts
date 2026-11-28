@@ -228,6 +228,7 @@ const uploadBlob = async (blob: Blob, key: string, fileName: string, metadata: R
       key: upload.key,
       provider: upload.provider,
       fileName,
+      sizeBytes: blob.size,
       metadata,
     }),
   })
