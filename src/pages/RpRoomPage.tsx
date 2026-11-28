@@ -385,6 +385,31 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
   }, [room, user])
 
   useEffect(() => {
+    if (!user || !room) {
+      setLibraryFiles([])
+      return
+    }
+    let active = true
+    setLibraryLoading(true)
+    setLibraryNotice(null)
+    void listLibraryFileStatuses()
+      .then((rows) => {
+        if (active) setLibraryFiles(rows)
+      })
+      .catch((loadError) => {
+        if (!active) return
+        console.warn('加载 RP 固定资料库失败', loadError)
+        setLibraryNotice(loadError instanceof Error ? loadError.message : '加载资料库失败')
+      })
+      .finally(() => {
+        if (active) setLibraryLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [room?.id, user])
+
+  useEffect(() => {
     if (!user || linkedChatMessageIds.length === 0) {
       setLinkedChatMessages([])
       return
@@ -650,6 +675,75 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       console.warn('移除 RP 聊天引用失败', saveError)
       setError('移除聊天引用失败。')
     }
+  }
+
+  const handleTogglePinnedLibraryFile = async (fileId: string) => {
+    if (!room) return
+    const alreadyPinned = pinnedLibraryFileIds.includes(fileId)
+    if (!alreadyPinned && pinnedLibraryFileIds.length >= RP_PINNED_LIBRARY_MAX) {
+      setLibraryNotice(`每个 RP 房间最多固定 ${RP_PINNED_LIBRARY_MAX} 个资料库文件。`)
+      return
+    }
+    const next = alreadyPinned
+      ? pinnedLibraryFileIds.filter((id) => id !== fileId)
+      : [...pinnedLibraryFileIds, fileId]
+    setLibraryNotice(null)
+    try {
+      await persistRoomSettingsPatch({ rp_library_file_ids: next })
+      setLibraryNotice(alreadyPinned ? '已从这个 RP 房间取消固定。' : '已固定到这个 RP 房间。')
+    } catch (saveError) {
+      console.warn('保存 RP 固定资料库失败', saveError)
+      setLibraryNotice(saveError instanceof Error ? saveError.message : '保存固定资料库失败')
+    }
+  }
+
+  const loadPinnedLibraryContext = async () => {
+    if (!pinnedLibraryFileIds.length) return [] as string[]
+    if (!supabase) throw new Error('Supabase 客户端未配置')
+    const { data } = await supabase.auth.getSession()
+    const accessToken = data.session?.access_token
+    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+    if (!accessToken || !anonKey) throw new Error('固定资料库读取认证信息缺失')
+
+    return await Promise.all(pinnedLibraryFileIds.map(async (fileId) => {
+      const knownFile = pinnedLibraryFiles.find((file) => file.id === fileId)
+      const result = await callMcpTool(
+        { accessToken, anonKey },
+        'library_read',
+        JSON.stringify({
+          file_id: fileId,
+          start_chunk: 0,
+          limit: RP_PINNED_LIBRARY_PREVIEW_CHUNKS,
+        }),
+      )
+      if (!result.ok) {
+        throw new Error(`固定资料库「${knownFile?.fileName ?? fileId}」读取失败：${result.text}`)
+      }
+
+      let parsed: {
+        file?: { file_name?: unknown }
+        chunks?: Array<{ content?: unknown }>
+      }
+      try {
+        parsed = JSON.parse(result.text) as typeof parsed
+      } catch {
+        throw new Error(`固定资料库「${knownFile?.fileName ?? fileId}」返回了无法解析的内容`)
+      }
+
+      const fileName = typeof parsed.file?.file_name === 'string'
+        ? parsed.file.file_name
+        : knownFile?.fileName ?? fileId
+      const excerpt = (Array.isArray(parsed.chunks) ? parsed.chunks : [])
+        .map((chunk) => typeof chunk.content === 'string' ? chunk.content.trim() : '')
+        .filter(Boolean)
+        .join('\n\n')
+        .slice(0, RP_PINNED_LIBRARY_PREVIEW_CHARS)
+
+      if (!excerpt) {
+        throw new Error(`固定资料库「${fileName}」目前没有可读正文；请先完成解析或取消固定。`)
+      }
+      return `【固定资料库：${fileName}｜file_id: ${fileId}】\n${excerpt}`
+    }))
   }
 
   const discussRpMessageInChat = (message: RpMessage) => {
@@ -1014,9 +1108,28 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     setMessages((current) => [...current, streamingMessage])
 
     try {
+      if (pinnedLibraryFileIds.length) {
+        const pinnedContextBlocks = await loadPinnedLibraryContext()
+        if (pinnedContextBlocks.length) {
+          const insertAt = Math.max(0, modelMessages.length - 1)
+          modelMessages.splice(insertAt, 0, {
+            role: 'system',
+            content: [
+              '【当前房间固定资料库上下文】',
+              '以下文件由用户明确固定到本 RP 房间。每轮自动读取其开头摘录作为稳定上下文；需要更深内容时，可使用 Library 工具，并优先用对应 file_id 限定检索范围。',
+              '',
+              pinnedContextBlocks.join('\n\n'),
+            ].join('\n'),
+          })
+        }
+      }
+
       let result: Awaited<ReturnType<typeof requestNpcReply>>
       const selectedTools = rpToolsEnabled
-        ? availableTools.filter((tool) => selectedToolNames.includes(tool.function.name))
+        ? availableTools.filter((tool) => (
+            selectedToolNames.includes(tool.function.name)
+            || (pinnedLibraryFileIds.length > 0 && RP_LIBRARY_TOOL_NAMES.has(tool.function.name))
+          ))
         : []
       const toolLoopMessages: Array<Record<string, unknown>> = [...modelMessages]
       const { data: authData } = await supabase!.auth.getSession()
@@ -1768,6 +1881,51 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       <section className="rp-dashboard-section rp-context-section">
         <div className="rp-section-heading">
           <div>
+            <h3 className="ui-title">固定资料库上下文</h3>
+            <p className="rp-dashboard-helper">
+              最多固定 {RP_PINNED_LIBRARY_MAX} 个已经解析的文件。NPC 每轮都会自动读取每个文件开头 {RP_PINNED_LIBRARY_PREVIEW_CHUNKS} 个 chunk（每文件最多 {RP_PINNED_LIBRARY_PREVIEW_CHARS} 字符），避免依赖模型临时决定是否搜索。
+            </p>
+          </div>
+          <span className="rp-dashboard-helper">已固定 {pinnedLibraryFileIds.length} / {RP_PINNED_LIBRARY_MAX}</span>
+        </div>
+        {libraryNotice ? <p className="tips">{libraryNotice}</p> : null}
+        {libraryLoading ? <p className="tips">正在读取资料库…</p> : null}
+        {!libraryLoading && libraryFiles.length === 0 ? <p className="tips">资料库里还没有可固定的文件。</p> : null}
+        <div className="rp-tool-grid">
+          {libraryFiles.map((file) => {
+            const selected = pinnedLibraryFileIds.includes(file.id)
+            const readable = (file.parseStatus === 'ready' || file.parseStatus === 'partial') && file.chunkCount > 0
+            const disabled = !selected && (!readable || pinnedLibraryFileIds.length >= RP_PINNED_LIBRARY_MAX)
+            return (
+              <label key={file.id} className={`rp-tool-item${selected ? ' is-active' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={selected}
+                  disabled={disabled}
+                  onChange={() => void handleTogglePinnedLibraryFile(file.id)}
+                />
+                <span>
+                  <strong>{file.fileName}</strong>
+                  <small>
+                    {selected
+                      ? '已固定'
+                      : readable
+                        ? `${file.parseStatus} · ${file.chunkCount} chunks`
+                        : `${file.parseStatus} · 暂不可固定`}
+                  </small>
+                </span>
+              </label>
+            )
+          })}
+        </div>
+        <p className="rp-dashboard-helper">
+          房间开启工具调用时，固定资料库会自动暴露 library_read / library_search / library_neighbors，供角色在需要时继续读取更深内容；关闭工具时，固定的开头摘录仍会照常进入上下文。
+        </p>
+      </section>
+
+      <section className="rp-dashboard-section rp-context-section">
+        <div className="rp-section-heading">
+          <div>
             <h3 className="ui-title">文风与 Skills</h3>
             <p className="rp-dashboard-helper">从同一套 Skill Library 复用文风、写作规则和 RP 约束。导入后会直接启用到这个房间。</p>
           </div>
@@ -1820,15 +1978,20 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
         {!toolLoading && availableTools.length === 0 ? <p className="tips">暂时没有发现可用工具；房间仍可正常 RP。</p> : null}
         <div className="rp-tool-grid">
           {availableTools.map((tool) => {
-            const selected = selectedToolNames.includes(tool.function.name)
+            const pinnedLibraryTool = pinnedLibraryFileIds.length > 0 && RP_LIBRARY_TOOL_NAMES.has(tool.function.name)
+            const selected = selectedToolNames.includes(tool.function.name) || pinnedLibraryTool
             return (
               <label key={tool.function.name} className={`rp-tool-item${selected ? ' is-active' : ''}`}>
                 <input
                   type="checkbox"
                   checked={selected}
+                  disabled={pinnedLibraryTool}
                   onChange={() => void handleToggleRpToolName(tool.function.name)}
                 />
-                <span><strong>{tool.function.name}</strong><small>{tool.function.description || '工具'}</small></span>
+                <span>
+                  <strong>{tool.function.name}</strong>
+                  <small>{pinnedLibraryTool ? '固定资料库自动启用' : tool.function.description || '工具'}</small>
+                </span>
               </label>
             )
           })}

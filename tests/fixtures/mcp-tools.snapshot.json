@@ -86,6 +86,7 @@
     "read_todos",
     "read_trip",
     "recent_timeline",
+    "roll_dice",
     "search_chat_archive",
     "search_image_assets",
     "search_timeline",

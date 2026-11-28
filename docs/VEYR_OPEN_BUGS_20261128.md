@@ -88,21 +88,23 @@
 - This isolation prevents ordinary Chat Prompt repairs from overwriting RP character cards, Worldbook or RP Skills.
 - It also means a “Veyr NPC” does not automatically inherit the ordinary Chat Veyr CORE. If desired, this needs an explicit reusable Veyr RP base/Skill rather than relying on USS or accidental inheritance.
 
-### RP-02 Rule files and Library files are two distinct paths
-- RP Dashboard already supports importing `.txt/.md/.json` as a Skill. Imported instructions are published into the shared versioned Skill Library and immediately enabled for that room; the full Skill is then injected as a system layer on NPC turns.
-- This is the correct path for a stable rule document that should always govern the room.
-- Arbitrary Library files are not automatically injected as rules. RP can read them through MCP only when:
-  - the file uploaded and parsed successfully;
-  - RP tools are enabled;
-  - the relevant `library_list/library_search/library_read/library_neighbors` tools are selected;
-  - the chosen model supports tool calls.
-- A future room-level “pin Library file/section as RP rules/context” control would make “read the first line/rules before continuing” reliable without depending on the model deciding to search every turn.
+### RP-02 Rule files and Library files are two distinct paths — PINNING IMPLEMENTED
+- RP Dashboard supports importing `.txt/.md/.json` as a Skill. Imported instructions are published into the shared versioned Skill Library and immediately enabled for that room; the full Skill is injected as a system layer on NPC turns.
+- This remains the correct path for a stable rule document that should always govern the room in full.
+- RP now also supports room-level pinned Library files:
+  - up to 6 parsed Library files can be pinned per room;
+  - every NPC turn reads the first 2 chunks of each pinned file, capped at 3500 characters per file, and injects those excerpts as stable room context;
+  - a pinned file that cannot be read fails closed instead of silently letting the NPC answer without the promised context;
+  - when RP tool calling is enabled, `library_read/library_search/library_neighbors` are automatically exposed while files are pinned, so the model can continue deeper using the explicit file id;
+  - when tool calling is disabled, the pinned opening excerpts still enter context.
+- Arbitrary unpinned Library files remain on-demand MCP material and are not automatically injected.
 
-### RP-03 No native dice/random/code-execution tool currently exists
-- Repository audit found no registered `roll_dice`, dice, random, calculator or Python/code-execution tool.
-- Asking the RP model to “write code and roll” currently produces model text unless the external Provider itself supplies an execution environment; Veyr does not provide an auditable executor for that request.
-- A plugin is not inherently required. The smallest native solution is a dedicated MCP dice tool using real runtime randomness, with structured expressions/results and optional advantage/disadvantage/pools.
-- Arbitrary code execution should remain a separate capability; ordinary TRPG checks do not require a full Python sandbox.
+### RP-03 Native dice tool — IMPLEMENTED
+- The main MCP now registers `roll_dice` as a local native tool.
+- It uses `crypto.getRandomValues` rather than model-generated numbers.
+- Supported expressions include ordinary `NdM`, `kh/kl`, positive/negative modifiers, labels and bounded repeats.
+- Results return individual dice, kept/dropped dice, subtotal, modifier and total.
+- Arbitrary code execution remains a separate capability; ordinary TRPG checks do not require a full Python sandbox.
 
 ### RP-04 RP currently has no branch/edit/regenerate parity
 - Ordinary Chat has parent-linked message branches, edit-and-branch, assistant sibling regenerate, branch switching and branch-aware compression.
