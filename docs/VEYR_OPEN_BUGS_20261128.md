@@ -624,24 +624,25 @@ Implementation note:
   - requested/resolved reasoning effort.
 - This inspector must be read-only and make no paid model call.
 
-## MASTER EXECUTION ORDER — after storage/search reprioritization
+## MASTER EXECUTION ORDER — reconciled against main on 2026-11-28
 
-| Order | Work package | Why this order | Main risk / gate |
+| Original order | Status | Work package | Verified current state |
 | --- | --- | --- | --- |
-| 1 | **Read-only database relation-size audit + legacy dependency audit** | The user reports roughly 40MB / 500MB used and K wants database growth reduced. We need actual byte rankings before deleting old-author features | No destructive SQL; measure table/index sizes, row counts, FK/runtime references first |
-| 2 | **Retire confirmed legacy runtime baggage, beginning with Letters; decide data cleanup only from size audit** | Stops old unused features from consuming context/runtime and identifies real DB reclamation candidates early | Preserve/export meaningful user rows; route removal alone does not reclaim DB space |
-| 3 | **Add DuckDuckGo + Exa adapters to the existing Web Search MCP** | Search is already working, so this is a small isolated extension that can reduce paid search use without touching Chat runtime | DDG is best-effort HTML; Exa needs a key; keep Brave/Tavily unchanged |
-| 4 | **Reasoning adapter normalization + Auto/Low/Medium/High/XHigh account settings** | Cross-cutting runtime behavior is already half-implemented and currently contains fake-Auto/XHigh downgrade risks | Never silently switch Provider/model; expose requested vs resolved effort |
-| 5 | **Effective Prompt/Runtime Inspector + depth-controlled Veyr Base inheritance** | Gives free diagnostics before identity is activated across visible surfaces | Base-only inheritance; RP NPC/background workers stay off by default; Claude depth translation must be visible |
-| 6 | **Library fallback upload/parse/Reader/FTS repair** | RP file rules, Library MCP and long-document retrieval depend on a reliable base path | Reproduce the few-hundred-KB failure before R2 |
-| 7 | **Image P0 repair bundle** | Current image generation has concrete non-JSON/error-propagation failures and weak diagnostics | Fix MCP `isError`, parser diagnostics and image health test before provider expansion |
-| 8 | **RP continuity package A**: RP-specific summary, manual summarize/pause, canon/state, native dice, Library pin/read | Improves long campaigns without changing message topology | Keep fictional canon separate from personal Memory |
-| 9 | **RP continuity package B**: edit/regenerate/branch tree + branch-aware compression | Requires stable RP state/summary semantics first | Storage/current-tip/branch reconstruction/cache must change together |
-| 10 | **Relationship observer semantic rewrite** | Important but independent of current Provider/Prompt/Search foundations | Migrate away from interim weighted-push semantics without losing deployed data |
-| 11 | **R2 deployment/integration** | Large-file storage optimization comes after Supabase fallback and DB-space picture are known | Keep Supabase fallback; isolate infrastructure changes |
-| 12 | **Remaining optional cleanup**: Forum/Snacks/Feed decisions, advanced regex, per-session effort override, possible search Auto mode | Lowest dependency priority | Avoid expanding legacy surfaces before deciding they stay |
+| 1 | ✅ COMPLETE | **Read-only database relation-size audit + legacy dependency audit** | Production audit completed: PostgreSQL 24.09 MiB; public relations 5.66 MiB. Legacy families are small, so destructive cleanup is not justified by space alone. |
+| 2 | ◐ FIRST PASS COMPLETE | **Retire confirmed legacy runtime baggage** | Letters was removed from ordinary Chat/runtime context without deleting history. Active WeChat polling and legacy Feed/Lounge background jobs were also retired. Remaining Travel/Forum/Snacks/Feed route/data decisions move to optional cleanup rather than blocking core work. |
+| 3 | ✅ COMPLETE | **DuckDuckGo + Exa Web Search adapters** | Brave/Tavily preserved; Exa and keyless DuckDuckGo are wired through the existing Web Search MCP, settings UI, migration and regression tests. |
+| 4 | ✅ COMPLETE | **Reasoning adapter normalization + Auto/Low/Medium/High/XHigh** | Account settings, visible UI, provider translation and compatibility tests are present. Auto omits effort; XHigh is translated per provider dialect instead of silently forcing one spelling. |
+| 5 | ✅ COMPLETE | **Effective Prompt/Runtime Inspector + depth-controlled Veyr Base inheritance** | Chat inspector shows Prompt layers, Skills, effective tools and reasoning. Lounge/Game Bubble support depth-controlled Veyr Base inheritance with free runtime preview; RP NPC remains isolated by design. |
+| 6 | ✅ COMPLETE | **Library fallback upload/parse/Reader/FTS repair** | Unicode object keys, upload-vs-parse error separation and direct Supabase Storage fallback were repaired and regression-covered. The former few-hundred-KB Edge-body bottleneck is no longer the intended upload path. |
+| 7 | ✅ COMPLETE | **Image P0 repair bundle** | Non-JSON provider diagnostics, MCP isError propagation, Drawing Studio decoding, generation-free health diagnostic, reference-aware gallery deletion, multi-turn image carry and content-hash dedup are implemented and covered. |
+| 8 | ✅ COMPLETE | **RP continuity package A** | RP-specific summary semantics, manual summarize/pause/restore, canon/state controls, native dice and pinned Library context/read tools are implemented. |
+| 9 | ⬜ NEXT | **RP continuity package B: edit/regenerate/branch tree + branch-aware compression** | Still genuinely missing. Must change RP storage topology, current-tip reconstruction, UI actions and summary cache semantics together. |
+| 10 | ⬜ PENDING | **Relationship observer semantic rewrite** | Interim weighted implementation remains; preserve deployed data during rewrite. |
+| 11 | ⬜ PENDING | **R2 deployment/integration** | Keep Supabase fallback. R2 remains isolated infrastructure work after core RP topology is stable. |
+| 12 | ⬜ OPTIONAL | **Remaining cleanup**: Travel/Forum/Snacks/Feed decisions, advanced regex, per-session effort override, possible Search Auto mode | Non-blocking. Do not let legacy cleanup delay the branch-safe RP runtime. |
 
-**Next-thread start:** begin at Order 1. Do not reopen Prompt repair or cross-thread search unless they regress.
+**Current next package:** Order 9, RP branch/edit/regenerate with branch-aware compression. Orders 1 and 3–8 must not be reopened unless a regression is reproduced. Order 2's remaining route/data cleanup is optional and evidence-driven.
+
 
 ## P0 — Image generation / attachments
 
@@ -1064,12 +1065,10 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 - Any remaining provider compatibility gaps across nonstandard multi-vendor gateways.
 
 ## NEXT THREAD ENTRY POINT
-- Prompt/runtime repair is complete and remotely verified. Do not reopen this diagnosis unless the post-release verification changes.
-- First action next thread: read-only relation-size SQL audit, then rank legacy feature cleanup by actual database bytes; no destructive cleanup before that result.
-- Web Search follow-up is DuckDuckGo direct + Exa on the existing `web_search` MCP; Brave/Tavily remain intact.
-- Immediate functional test target: Library upload/parse/Reader/FTS, especially the unexplained few-hundred-KB upload failure. Cross-surface Prompt/RP audit above is now part of the handoff and should not be reconstructed from chat history.
-- After Library fallback is usable: return to image P0 bugs (non-JSON provider responses, MCP isError, DrawingStudio parser, image health test, gallery delete, multi-turn image visibility/dedup).
-- Then address RP parity in dependency order (RP-specific summary/canon design, dice tool, Library pin/read workflow, then branch/edit/regenerate with branch-aware compression), decide legacy-surface retirement (Travel + Letters first; Novel currently kept), followed by relationship-observer semantic rewrite and R2 deployment.
-- Prompt personality/content tuning remains needed after core functions are stable; current three-layer stack is deliberately functional/minimal, not the final Veyr personality package.
-- Cross-thread retrieval is now confirmed working by the user; do not spend time re-debugging that path unless it regresses.
-- Follow the MASTER EXECUTION ORDER above unless a newly reproduced blocking bug changes dependencies.
+- Reconciliation against current main is complete. Orders 1 and 3–8 are already implemented; Order 2 first-pass runtime retirement is complete.
+- **Next engineering target: RP continuity package B** — parent-linked RP messages, room current-tip, edit-and-branch, assistant regenerate as sibling, branch switching, branch-safe deletion and branch-aware compression cache.
+- Implement storage/schema and branch reconstruction first, then UI actions, then compression/cache migration. Do not bolt a regenerate button onto the current linear table.
+- Keep existing RP Package A behavior intact: RP-specific summary/canon controls, native dice and pinned Library context.
+- Relationship observer rewrite follows RP Package B. R2 remains later and must keep Supabase Storage fallback.
+- Prompt personality/content tuning remains needed after core functions are stable; the current functional Prompt stack should not be reopened as a bug.
+- Cross-thread retrieval is confirmed working; do not re-debug it unless it regresses.
