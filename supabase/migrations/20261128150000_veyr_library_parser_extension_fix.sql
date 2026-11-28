@@ -2,6 +2,7 @@
 -- The original registration function used an over-escaped regular expression,
 -- so filenames such as *.epub could fall through to the unknown parser.
 -- Keep this additive: production has already applied the historical migration.
+-- Release retrigger: this migration previously never reached preflight because an unrelated workflow test failed.
 
 create or replace function public.veyr_register_library_file(
   p_storage_provider text,
