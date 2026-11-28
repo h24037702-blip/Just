@@ -38,7 +38,7 @@ type OpenAiMessage = {
 
 type OpenRouterPayload = {
   messages: OpenAiMessage[]
-  mode?: 'context_inspector' | 'vision_diagnostic' | 'image_diagnostic' | 'rp_summary_control' | 'rp_summary'
+  mode?: 'context_inspector' | 'vision_diagnostic' | 'image_diagnostic' | 'rp_summary'
   model?: string
   modelId?: string
   conversationId?: string
@@ -97,24 +97,6 @@ type RpSummaryPreviousSnapshot = {
   summary_text: string
   compressed_up_to_message_id: string
   saved_at: string
-}
-
-type RpSummaryControlAction = 'get' | 'summarize' | 'save' | 'restore' | 'set_paused'
-
-type RpSummaryControlResult = {
-  mode: 'rp_summary_control'
-  action: RpSummaryControlAction
-  summaryText: string
-  compressedUpToMessageId: string | null
-  updatedAt: string | null
-  paused: boolean
-  previous: {
-    summaryText: string
-    compressedUpToMessageId: string
-    savedAt: string
-  } | null
-  changed: boolean
-  message: string | null
 }
 
 type AuthUserResponse = {
@@ -1707,121 +1689,6 @@ const snapshotRpSummaryBeforeOverwrite = async (
   })
 }
 
-const buildRpSummaryControlResult = async (
-  userId: string,
-  conversationId: string,
-  action: RpSummaryControlAction,
-  options?: { changed?: boolean; message?: string | null },
-): Promise<RpSummaryControlResult> => {
-  const [session, cache] = await Promise.all([
-    loadOwnedRpSummarySession(userId, conversationId),
-    fetchCompressionCache('rp', conversationId, userId),
-  ])
-  const previous = parseRpSummaryPrevious(session.settings?.rp_summary_previous)
-  return {
-    mode: 'rp_summary_control',
-    action,
-    summaryText: cache?.summary_text ?? '',
-    compressedUpToMessageId: cache?.compressed_up_to_message_id ?? null,
-    updatedAt: cache?.updated_at ?? null,
-    paused: session.settings?.rp_summary_paused === true,
-    previous: previous ? {
-      summaryText: previous.summary_text,
-      compressedUpToMessageId: previous.compressed_up_to_message_id,
-      savedAt: previous.saved_at,
-    } : null,
-    changed: options?.changed ?? false,
-    message: options?.message ?? null,
-  }
-}
-
-const runRpSummaryControlWithoutModel = async (
-  userId: string,
-  conversationId: string,
-  action: Exclude<RpSummaryControlAction, 'summarize'>,
-  extra: Record<string, unknown> | undefined,
-): Promise<RpSummaryControlResult> => {
-  await loadOwnedRpSummarySession(userId, conversationId)
-  const currentCache = await fetchCompressionCache('rp', conversationId, userId)
-
-  if (action === 'get') {
-    return buildRpSummaryControlResult(userId, conversationId, action)
-  }
-
-  if (action === 'set_paused') {
-    if (typeof extra?.paused !== 'boolean') throw new Error('暂停状态格式无效。')
-    await patchOwnedRpSummarySettings(userId, conversationId, {
-      rp_summary_paused: extra.paused,
-    })
-    return buildRpSummaryControlResult(userId, conversationId, action, {
-      changed: true,
-      message: extra.paused
-        ? '自动剧情摘要已暂停；未摘要的后续 RP 原文会继续完整保留。'
-        : '自动剧情摘要已恢复。',
-    })
-  }
-
-  if (action === 'save') {
-    const summaryText = typeof extra?.summaryText === 'string' ? extra.summaryText.trim() : ''
-    const boundary = currentCache?.compressed_up_to_message_id?.trim() ?? ''
-    if (!currentCache || !boundary) throw new Error('当前还没有可编辑的剧情摘要，请先执行“现在总结”。')
-    if (!summaryText) throw new Error('剧情摘要不能为空。')
-    await snapshotRpSummaryBeforeOverwrite(userId, conversationId, currentCache)
-    const { error } = await upsertCompressionCache(
-      'rp',
-      conversationId,
-      userId,
-      boundary,
-      summaryText,
-      null,
-    )
-    if (error) throw new Error(`剧情摘要保存失败：${error.message}`)
-    return buildRpSummaryControlResult(userId, conversationId, action, {
-      changed: true,
-      message: '人工编辑已保存；下一次自动更新会把这版内容作为连续性基线。',
-    })
-  }
-
-  const session = await loadOwnedRpSummarySession(userId, conversationId)
-  const previous = parseRpSummaryPrevious(session.settings?.rp_summary_previous)
-  if (!previous) throw new Error('当前没有可恢复的上一版剧情摘要。')
-  const history = await buildSupabaseServiceRoleClient()
-    .from('rp_messages')
-    .select('id')
-    .eq('session_id', conversationId)
-    .eq('user_id', userId)
-  if (history.error) throw new Error(`RP 历史校验失败：${history.error.message}`)
-  const validIds = new Set((history.data ?? []).map((row) => String(row.id)))
-  if (!validIds.has(previous.compressed_up_to_message_id)) {
-    throw new Error('上一版摘要的历史边界已不存在，已停止恢复以避免吞掉剧情。')
-  }
-
-  const currentSnapshot = currentCache?.summary_text?.trim() && currentCache.compressed_up_to_message_id
-    ? {
-        summary_text: currentCache.summary_text.trim(),
-        compressed_up_to_message_id: currentCache.compressed_up_to_message_id,
-        saved_at: new Date().toISOString(),
-      }
-    : null
-
-  const { error } = await upsertCompressionCache(
-    'rp',
-    conversationId,
-    userId,
-    previous.compressed_up_to_message_id,
-    previous.summary_text,
-    null,
-  )
-  if (error) throw new Error(`恢复剧情摘要失败：${error.message}`)
-  await patchOwnedRpSummarySettings(userId, conversationId, {
-    rp_summary_previous: currentSnapshot,
-  })
-  return buildRpSummaryControlResult(userId, conversationId, action, {
-    changed: true,
-    message: '已恢复上一版摘要及其对应历史边界；刚才那版保留为新的“上一版”。',
-  })
-}
-
 const formatHistoryMessagesForCompression = (
   compressionModule: 'chat' | 'rp',
   fullHistory: StoredMessageRow[],
@@ -2056,6 +1923,8 @@ type RpSummaryControlResult = {
   historyMessageCount: number
   updated: boolean
   note: string | null
+  previousAvailable: boolean
+  previousSavedAt: string | null
 }
 
 const runRpSummaryControl = async (
@@ -2085,6 +1954,7 @@ const runRpSummaryControl = async (
   const canonState = typeof settings.rp_canon_state === 'string'
     ? settings.rp_canon_state
     : ''
+  const previous = parseRpSummaryPrevious(settings.rp_summary_previous)
 
   const history = await fetchRpConversationMessages(
     origin,
@@ -2118,17 +1988,68 @@ const runRpSummaryControl = async (
   const targetBoundaryIndex = history.length - keepRecent - 1
   const action = typeof payload.extra?.action === 'string' ? payload.extra.action : 'status'
 
+  const buildResult = (
+    nextSummary: string,
+    boundaryId: string | null,
+    updated: boolean,
+    note: string | null,
+    nextPrevious = previous,
+  ): RpSummaryControlResult => ({
+    summaryText: nextSummary,
+    compressedUpToMessageId: boundaryId,
+    paused,
+    customPrompt,
+    canonState,
+    historyMessageCount: history.length,
+    updated,
+    note,
+    previousAvailable: Boolean(nextPrevious),
+    previousSavedAt: nextPrevious?.saved_at ?? null,
+  })
+
   if (action === 'status') {
-    return {
+    return buildResult(
       summaryText,
-      compressedUpToMessageId: cacheBoundaryIndex >= 0 ? history[cacheBoundaryIndex]?.id ?? null : null,
-      paused,
-      customPrompt,
-      canonState,
-      historyMessageCount: history.length,
-      updated: false,
-      note: null,
+      cacheBoundaryIndex >= 0 ? history[cacheBoundaryIndex]?.id ?? null : null,
+      false,
+      null,
+    )
+  }
+
+  if (action === 'restore') {
+    if (!previous) throw new Error('当前没有可恢复的上一版剧情摘要。')
+    const validIds = new Set(history.map((message) => message.id))
+    if (!validIds.has(previous.compressed_up_to_message_id)) {
+      throw new Error('上一版摘要的历史边界已不存在，已停止恢复以避免吞掉剧情。')
     }
+
+    const currentSnapshot: RpSummaryPreviousSnapshot | null =
+      cache?.summary_text?.trim() && cache.compressed_up_to_message_id
+        ? {
+            summary_text: cache.summary_text.trim(),
+            compressed_up_to_message_id: cache.compressed_up_to_message_id,
+            saved_at: new Date().toISOString(),
+          }
+        : null
+
+    const { error } = await upsertCompressionCache(
+      'rp',
+      conversationId,
+      userId,
+      previous.compressed_up_to_message_id,
+      previous.summary_text,
+    )
+    if (error) throw new Error(`恢复 RP 摘要失败：${error.message}`)
+    await patchOwnedRpSummarySettings(userId, conversationId, {
+      rp_summary_previous: currentSnapshot,
+    })
+    return buildResult(
+      previous.summary_text,
+      previous.compressed_up_to_message_id,
+      true,
+      '已恢复上一版摘要及对应历史边界；刚才那版保留为新的上一版。',
+      currentSnapshot,
+    )
   }
 
   if (action === 'save') {
@@ -2141,6 +2062,8 @@ const runRpSummaryControl = async (
       : Math.max(targetBoundaryIndex, history.length - 1)
     const boundaryId = history[boundaryIndex]?.id
     if (!boundaryId) throw new Error('当前 RP 还没有可绑定摘要的消息')
+
+    await snapshotRpSummaryBeforeOverwrite(userId, conversationId, cache)
     const { error } = await upsertCompressionCache(
       'rp',
       conversationId,
@@ -2149,45 +2072,36 @@ const runRpSummaryControl = async (
       nextSummary,
     )
     if (error) throw new Error(`保存 RP 摘要失败：${error.message}`)
-    return {
-      summaryText: nextSummary,
-      compressedUpToMessageId: boundaryId,
-      paused,
-      customPrompt,
-      canonState,
-      historyMessageCount: history.length,
-      updated: true,
-      note: '已保存手工摘要；后续自动更新会以此为已有摘要继续。',
-    }
+    const savedSession = await loadOwnedRpSummarySession(userId, conversationId)
+    const savedPrevious = parseRpSummaryPrevious(savedSession.settings?.rp_summary_previous)
+    return buildResult(
+      nextSummary,
+      boundaryId,
+      true,
+      '已保存手工摘要；后续自动更新会以此为已有摘要继续。',
+      savedPrevious,
+    )
   }
 
   if (action !== 'summarize') throw new Error('未知 RP 摘要操作')
 
   if (targetBoundaryIndex < 0) {
-    return {
+    return buildResult(
       summaryText,
-      compressedUpToMessageId: cacheBoundaryIndex >= 0 ? history[cacheBoundaryIndex]?.id ?? null : null,
-      paused,
-      customPrompt,
-      canonState,
-      historyMessageCount: history.length,
-      updated: false,
-      note: `当前消息数不足以在保留最近 ${keepRecent} 条的同时生成压缩摘要。`,
-    }
+      cacheBoundaryIndex >= 0 ? history[cacheBoundaryIndex]?.id ?? null : null,
+      false,
+      `当前消息数不足以在保留最近 ${keepRecent} 条的同时生成压缩摘要。`,
+    )
   }
 
   const newChunkStart = Math.max(cacheBoundaryIndex + 1, 0)
   if (newChunkStart > targetBoundaryIndex && summaryText) {
-    return {
+    return buildResult(
       summaryText,
-      compressedUpToMessageId: history[cacheBoundaryIndex]?.id ?? null,
-      paused,
-      customPrompt,
-      canonState,
-      historyMessageCount: history.length,
-      updated: false,
-      note: '当前没有新的可压缩消息。',
-    }
+      history[cacheBoundaryIndex]?.id ?? null,
+      false,
+      '当前没有新的可压缩消息。',
+    )
   }
 
   let summarizerProvider = await resolveActiveProviderConfig(userId)
@@ -2230,6 +2144,7 @@ const runRpSummaryControl = async (
 
   const boundaryId = history[targetBoundaryIndex]?.id
   if (!boundaryId) throw new Error('无法确定 RP 摘要边界')
+  await snapshotRpSummaryBeforeOverwrite(userId, conversationId, cache)
   const { error } = await upsertCompressionCache(
     'rp',
     conversationId,
@@ -2238,106 +2153,16 @@ const runRpSummaryControl = async (
     refreshedSummary,
   )
   if (error) throw new Error(`写入 RP 摘要失败：${error.message}`)
+  const savedSession = await loadOwnedRpSummarySession(userId, conversationId)
+  const savedPrevious = parseRpSummaryPrevious(savedSession.settings?.rp_summary_previous)
 
-  return {
-    summaryText: refreshedSummary,
-    compressedUpToMessageId: boundaryId,
-    paused,
-    customPrompt,
-    canonState,
-    historyMessageCount: history.length,
-    updated: true,
-    note: `已保留最近 ${keepRecent} 条消息原文。`,
-  }
-}
-
-
-const runManualRpSummary = async (
-  userId: string,
-  conversationId: string,
-  reqUrl: string,
-  authHeader: string,
-  apiKeyHeader: string,
-  fallbackProvider: RuntimeProviderConfig,
-): Promise<RpSummaryControlResult> => {
-  const session = await loadOwnedRpSummarySession(userId, conversationId)
-  const [userSettings, fullHistory, cache] = await Promise.all([
-    fetchUserCompressionSettings(new URL(reqUrl).origin, authHeader, apiKeyHeader, userId),
-    fetchRpConversationMessages(new URL(reqUrl).origin, authHeader, apiKeyHeader, conversationId),
-    fetchCompressionCache('rp', conversationId, userId),
-  ])
-  const keepRecentMessages = Math.min(
-    Math.max(
-      session.rp_keep_recent_messages
-        ?? (typeof session.settings?.compression_keep_recent_messages === 'number'
-          ? session.settings.compression_keep_recent_messages
-          : null)
-        ?? userSettings?.compression_keep_recent_messages
-        ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_RP,
-      MIN_RECENT_UNCOMPRESSED_MESSAGES_RP,
-    ),
-    MAX_RECENT_UNCOMPRESSED_MESSAGES_RP,
+  return buildResult(
+    refreshedSummary,
+    boundaryId,
+    true,
+    `已保留最近 ${keepRecent} 条消息原文。`,
+    savedPrevious,
   )
-  const targetBoundaryIndex = fullHistory.length - keepRecentMessages - 1
-  if (targetBoundaryIndex < 0) {
-    return buildRpSummaryControlResult(userId, conversationId, 'summarize', {
-      message: `当前消息还不足以压缩；会继续保留最近 ${keepRecentMessages} 条原文。`,
-    })
-  }
-
-  let cacheBoundaryIndex = cache?.compressed_up_to_message_id
-    ? fullHistory.findIndex((message) => message.id === cache.compressed_up_to_message_id)
-    : -1
-  let existingSummary = cacheBoundaryIndex >= 0 ? (cache?.summary_text ?? '') : ''
-  if (cache && cacheBoundaryIndex < 0) {
-    existingSummary = ''
-    cacheBoundaryIndex = -1
-  }
-  const targetBoundaryId = fullHistory[targetBoundaryIndex]?.id
-  if (!targetBoundaryId) throw new Error('无法确定 RP 摘要边界。')
-  const newMessages = fullHistory.slice(Math.max(0, cacheBoundaryIndex + 1), targetBoundaryIndex + 1)
-  if (newMessages.length === 0 && existingSummary.trim()) {
-    return buildRpSummaryControlResult(userId, conversationId, 'summarize', {
-      message: '当前没有新的可压缩剧情；摘要保持不变。',
-    })
-  }
-
-  let summarizerProvider = fallbackProvider
-  let summarizerModel = userSettings?.summarizer_model?.trim()
-    || userSettings?.default_model?.trim()
-    || fallbackProvider.defaultModelId
-    || DEFAULT_SUMMARIZER_MODEL
-  const summarizerRole = await resolveModelRole(userId, 'summarizer')
-  if (summarizerRole) {
-    const roleProvider = await resolveProviderConfigById(userId, summarizerRole.providerId)
-    if (roleProvider) {
-      summarizerProvider = roleProvider
-      summarizerModel = summarizerRole.modelId
-    }
-  }
-
-  const refreshed = await summarizeCompressedWindow(
-    summarizerProvider,
-    summarizerModel,
-    'rp',
-    existingSummary,
-    newMessages,
-  )
-  if (!refreshed.trim()) throw new Error('Summarizer 返回了空摘要。')
-  await snapshotRpSummaryBeforeOverwrite(userId, conversationId, cache)
-  const { error } = await upsertCompressionCache(
-    'rp',
-    conversationId,
-    userId,
-    targetBoundaryId,
-    refreshed.trim(),
-    null,
-  )
-  if (error) throw new Error(`剧情摘要写入失败：${error.message}`)
-  return buildRpSummaryControlResult(userId, conversationId, 'summarize', {
-    changed: true,
-    message: `已总结到第 ${targetBoundaryIndex + 1} 条历史消息，最近 ${keepRecentMessages} 条继续保留原文。`,
-  })
 }
 
 
