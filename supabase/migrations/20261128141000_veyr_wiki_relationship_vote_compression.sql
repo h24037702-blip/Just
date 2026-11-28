@@ -1,6 +1,7 @@
 -- Veyr Wiki relationship observer long-history compression.
 -- Keeps direct red/green/blue category counts responsive to new evidence.
 -- Legacy push/hold/score history remains untouched.
+-- Release retry follows the updated semantic observer regression contract.
 
 create or replace function public.veyr_record_wiki_relationship_vote(
   p_user_id uuid,
