@@ -272,7 +272,7 @@ const extensionForMediaType = (mediaType: string) => {
 const resolveImageRuntime = async () => {
   const { data: settings, error: settingsError } = await supabase
     .from('veyr_image_settings')
-    .select('enabled,provider_id,model_id,default_aspect_ratio,allow_auto_tool,max_reference_images')
+    .select('enabled,provider_id,model_id,image_protocol,default_aspect_ratio,allow_auto_tool,max_reference_images')
     .eq('user_id', USER_ID)
     .maybeSingle()
   if (settingsError) throw settingsError
@@ -685,6 +685,11 @@ serveMcp('hamster-mcp', (server) => {
         baseUrl: runtime.baseUrl,
         apiKey: runtime.apiKey,
         modelId: runtime.modelId,
+        protocol: runtime.settings.image_protocol === 'openrouter'
+          || runtime.settings.image_protocol === 'openai'
+          || runtime.settings.image_protocol === 'task'
+          ? runtime.settings.image_protocol
+          : 'auto',
       }, {
         prompt: compiledPrompt,
         aspectRatio: aspect_ratio?.trim() || runtime.settings.default_aspect_ratio || '1:1',
