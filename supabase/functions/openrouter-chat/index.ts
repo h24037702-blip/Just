@@ -922,8 +922,12 @@ const resolveVeyrBaseRole = (
   if (preferredRole === 'user') return 'user'
   const providerName = normalizeProviderName(provider.provider)
   const upstreamModelId = normalizeModelIdForProvider(modelId, provider.provider)
+  // OpenRouter preserves a normalized chat message sequence. Direct Anthropic,
+  // AiHubMix Claude, and unknown/custom Claude-compatible transports may hoist
+  // every system message to top-level system, which would destroy in-chat depth.
+  // Use an invisible application-context user message for those Claude paths.
   const claudeNeedsContextRole = isClaudeModelId(upstreamModelId)
-    && (providerName === 'anthropic' || providerName === 'aihubmix')
+    && providerName !== 'openrouter'
   return claudeNeedsContextRole ? 'user' : 'system'
 }
 
