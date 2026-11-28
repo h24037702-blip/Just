@@ -54,6 +54,8 @@ export type ChatPageProps = {
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
   onSwitchBranch: (messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => void | Promise<void>
+  onPreviewDeleteBranch: (messageId: string) => Promise<{ sessionId: string; deleteCount: number; siblingCount: number; currentInsideBranch: boolean }>
+  onDeleteBranch: (messageId: string) => Promise<void>
   isStreaming: boolean
   onStopStreaming: () => void
   enabledModels: string[]
@@ -82,7 +84,7 @@ const buildLetterPreview = (content: string) => {
 }
 
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
-const MESSAGE_ACTIONS_MENU_HEIGHT = 380
+const MESSAGE_ACTIONS_MENU_HEIGHT = 420
 const VIEWPORT_MARGIN = 12
 const POPOVER_GAP = 6
 
@@ -191,6 +193,8 @@ const ChatPage = ({
   onSetMessageContextExcluded,
   onSwitchBranch,
   onDeleteMessage,
+  onPreviewDeleteBranch,
+  onDeleteBranch,
   isStreaming,
   onStopStreaming,
   enabledModels,
@@ -248,6 +252,12 @@ const ChatPage = ({
   const [openInjectionMenu, setOpenInjectionMenu] = useState(false)
   const [injectionMenuPosition, setInjectionMenuPosition] = useState({ bottom: 0, left: 0 })
   const [pendingDelete, setPendingDelete] = useState<ChatMessage | null>(null)
+  const [pendingBranchDelete, setPendingBranchDelete] = useState<{
+    message: ChatMessage
+    deleteCount: number
+    siblingCount: number
+  } | null>(null)
+  const [branchDeletePreparingId, setBranchDeletePreparingId] = useState<string | null>(null)
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null)
   const [editMode, setEditMode] = useState<'inline' | 'branch' | null>(null)
   const [branchDraft, setBranchDraft] = useState('')
@@ -482,6 +492,42 @@ const ChatPage = ({
     }
     onDeleteMessage(pendingDelete.id)
     setPendingDelete(null)
+  }
+
+  const handleRequestBranchDelete = async (message: ChatMessage) => {
+    if (message.pending || isStreaming || !message.parentMessageId || branchDeletePreparingId) {
+      return
+    }
+    setOpenActionsId(null)
+    setActionsMenuPosition(null)
+    setBranchDeletePreparingId(message.id)
+    try {
+      const preview = await onPreviewDeleteBranch(message.id)
+      setPendingBranchDelete({
+        message,
+        deleteCount: preview.deleteCount,
+        siblingCount: preview.siblingCount,
+      })
+    } catch (error) {
+      console.warn('计算分支删除范围失败', error)
+      window.alert(error instanceof Error ? error.message : '无法计算分支删除范围')
+    } finally {
+      setBranchDeletePreparingId(null)
+    }
+  }
+
+  const handleConfirmBranchDelete = async () => {
+    if (!pendingBranchDelete || isStreaming) {
+      return
+    }
+    const messageId = pendingBranchDelete.message.id
+    setPendingBranchDelete(null)
+    try {
+      await onDeleteBranch(messageId)
+    } catch (error) {
+      console.warn('删除整个分支失败', error)
+      window.alert(error instanceof Error ? error.message : '删除整个分支失败')
+    }
   }
 
   const actionsLabel = useMemo(() => {
@@ -1461,6 +1507,20 @@ const ChatPage = ({
               >
                 加入 RP 上下文
               </button>
+              {messages.find((message) => message.id === openActionsId)?.parentMessageId ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="danger"
+                  disabled={isStreaming || branchDeletePreparingId !== null}
+                  onClick={() => {
+                    const targetMessage = messages.find((message) => message.id === openActionsId)
+                    if (targetMessage) void handleRequestBranchDelete(targetMessage)
+                  }}
+                >
+                  删除此分支
+                </button>
+              ) : null}
               <button
                 type="button"
                 role="menuitem"
@@ -2036,6 +2096,16 @@ const ChatPage = ({
             document.body,
           )
         : null}
+      <ConfirmDialog
+        open={pendingBranchDelete !== null}
+        title="删除从这里开始的整个分支？"
+        description={pendingBranchDelete
+          ? `起点：“${buildLetterPreview(pendingBranchDelete.message.content || '（空消息）')}”。这条消息本身和它后面的所有分支共 ${pendingBranchDelete.deleteCount} 条会删除。${pendingBranchDelete.siblingCount > 0 ? `同级其他分支 ${pendingBranchDelete.siblingCount} 条会保留。` : '这里没有同级分支，删除后会回到上一条消息。'}它之前的消息会保留。`
+          : undefined}
+        confirmLabel={pendingBranchDelete ? `删除这 ${pendingBranchDelete.deleteCount} 条` : '删除整个分支'}
+        onCancel={() => setPendingBranchDelete(null)}
+        onConfirm={() => void handleConfirmBranchDelete()}
+      />
       <ConfirmDialog
         open={pendingDelete !== null}
         title="删除这条消息？"
