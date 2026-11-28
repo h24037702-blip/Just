@@ -4610,6 +4610,21 @@ export const updateWikiEntry = async (
   }
 }
 
+export const deleteWikiEntry = async (entryId: string): Promise<void> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const userId = await requireAuthenticatedUserId()
+  const { error } = await supabase
+    .from('wiki_entries')
+    .delete()
+    .eq('id', entryId)
+    .eq('user_id', userId)
+  if (error) {
+    throw error
+  }
+}
+
 export const listAgentCouncilMessages = async (): Promise<AgentCouncilMessage[]> => {
   if (!supabase) {
     return []
