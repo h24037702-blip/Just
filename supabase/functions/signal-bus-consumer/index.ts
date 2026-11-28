@@ -3,7 +3,9 @@ import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supa
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 import { isAllowedBrowserOrigin } from '../_shared/cors.ts'
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
 type UserClient = SupabaseClient<any, 'public', any>
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 type SignalStatus = 'pending' | 'processing' | 'processed' | 'failed' | 'expired'
 type SignalType = 'sleep_alert' | 'hydration_boost' | 'calendar_aware' | 'mood_check' | 'custom'
