@@ -136,7 +136,7 @@ const sortMessages = (messages: ChatMessage[]) =>
   )
 
 const VISION_CARRY_USER_TURNS = 3
-const VISION_CARRY_MAX_ASSETS = 3
+const VISION_CARRY_MAX_ASSETS = 4
 
 const collectVisionCarryAssetIds = (
   branchMessages: ChatMessage[],
@@ -151,14 +151,30 @@ const collectVisionCarryAssetIds = (
     ordered.push(value)
   }
 
+  // Current-turn attachments/references always win and also restart visual lifetime.
   explicitAssetIds.forEach(add)
-  const userMessages = branchMessages.filter((message) => message.role === 'user')
-  const previousUserMessages = userMessages.slice(0, -1).slice(-VISION_CARRY_USER_TURNS).reverse()
-  for (const message of previousUserMessages) {
+
+  // Walk the current branch itself, not only user messages. This keeps assistant-generated
+  // images visually available too. The latest user message is the turn currently being sent,
+  // so it is skipped; then we retain assets from the previous N user-turn groups.
+  let skippedCurrentUser = false
+  let previousUserTurns = 0
+  for (let index = branchMessages.length - 1; index >= 0; index -= 1) {
+    const message = branchMessages[index]
+    if (message.role === 'user' && !skippedCurrentUser) {
+      skippedCurrentUser = true
+      continue
+    }
+
     for (const id of message.meta?.referenceAssetIds ?? []) add(id)
     for (const id of message.meta?.attachmentIds ?? []) add(id)
+
+    if (message.role === 'user') {
+      previousUserTurns += 1
+      if (previousUserTurns >= VISION_CARRY_USER_TURNS) break
+    }
   }
-  return ordered.slice(0, VISION_CARRY_MAX_ASSETS)
+  return ordered
 }
 
 const selectMostRecentSession = (sessions: ChatSession[]) => {
@@ -1536,7 +1552,9 @@ const App = () => {
               const rows = await fetchChatAssets(assetLookupIds)
               const byId = new Map(rows.map((asset) => [asset.id, asset]))
               currentTurnHasTextFileAsset = explicitAssetIds.some((id) => byId.get(id)?.kind === 'file')
-              currentTurnImageAssetIds = visionCandidateIds.filter((id) => byId.get(id)?.kind === 'image')
+              currentTurnImageAssetIds = visionCandidateIds
+                .filter((id) => byId.get(id)?.kind === 'image')
+                .slice(0, VISION_CARRY_MAX_ASSETS)
               const attached = new Set(injectionOptions?.attachmentIds ?? [])
               const referenced = new Set(injectionOptions?.referenceAssetIds ?? [])
               const carried = new Set(currentTurnImageAssetIds.filter((id) => !attached.has(id) && !referenced.has(id)))
