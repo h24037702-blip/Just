@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ChatAssetGallery from '../components/ChatAssetGallery'
-import { listChatImageAssets, type ChatAsset } from '../storage/chatAssets'
+import { deleteChatAsset, inspectChatAssetDeleteImpact, listChatImageAssets, type ChatAsset } from '../storage/chatAssets'
 import './ImageLibraryPage.css'
 
 type SourceFilter = 'all' | 'upload' | 'generated'
@@ -12,6 +12,8 @@ const ImageLibraryPage = () => {
   const [assets, setAssets] = useState<ChatAsset[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorDetail, setErrorDetail] = useState<string | null>(null)
+  const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null)
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -47,6 +49,37 @@ const ImageLibraryPage = () => {
     navigate('/chat')
   }
 
+  const handleDelete = async (asset: ChatAsset) => {
+    if (deletingAssetId) return
+    setDeletingAssetId(asset.id)
+    setDeleteNotice(null)
+    try {
+      const impact = await inspectChatAssetDeleteImpact(asset)
+      const impactLines = [
+        impact.messageLinked ? '这张图仍绑定在历史聊天消息里；删除后旧消息会失去图片。' : '',
+        impact.childAssetIds.length ? `有 ${impact.childAssetIds.length} 张生成图把它作为参考图。` : '',
+        impact.wikiEntryIds.length ? `有 ${impact.wikiEntryIds.length} 个 People/Wiki 条目把它作为视觉参考。` : '',
+        impact.libraryFileIds.length ? `有 ${impact.libraryFileIds.length} 个资料库文件来源于这个资产。` : '',
+      ].filter(Boolean)
+      const confirmed = window.confirm([
+        '永久删除这张图片？',
+        '这会删除资产记录、原图和缩略图，无法恢复。',
+        ...impactLines,
+      ].join('\n'))
+      if (!confirmed) return
+      const result = await deleteChatAsset(asset)
+      setAssets((current) => current.filter((item) => item.id !== asset.id))
+      setDeleteNotice(result.storageCleanupWarning
+        ? `资产记录已删除；Storage 清理提示：${result.storageCleanupWarning}`
+        : '图片已永久删除。')
+    } catch (error) {
+      setDeleteNotice(error instanceof Error ? error.message : '删除图片失败')
+    } finally {
+      setDeletingAssetId(null)
+    }
+  }
+
+
   return (
     <main className="image-library-page">
       <header className="image-library-header">
@@ -69,6 +102,7 @@ const ImageLibraryPage = () => {
         <span>{assets.length} 张</span>
       </div>
 
+      {deleteNotice ? <p className="drawing-notice">{deleteNotice}</p> : null}
       {status === 'loading' ? <div className="empty-state">正在读取图像资产…</div> : null}
       {status === 'error' ? (
         <div className="image-library-error">
@@ -80,7 +114,7 @@ const ImageLibraryPage = () => {
         </div>
       ) : null}
       {status === 'ready' && assetIds.length === 0 ? <div className="empty-state">这里还没有图片。</div> : null}
-      {assetIds.length > 0 ? <ChatAssetGallery assetIds={assetIds} onReference={handleReference} /> : null}
+      {assetIds.length > 0 ? <ChatAssetGallery assetIds={assetIds} onReference={handleReference} onDelete={(asset) => void handleDelete(asset)} deletingAssetId={deletingAssetId} /> : null}
     </main>
   )
 }
