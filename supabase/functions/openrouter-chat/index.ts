@@ -1922,6 +1922,46 @@ const fetchRpSessionCompressionSettings = async (
 }
 
 const RP_SUMMARY_MAX_TOKENS = 2800
+const CHAT_SUMMARY_MAX_TOKENS = 1800
+
+const CHAT_SUMMARY_PROMPT_LINES = [
+  '为 Veyr 维护当前对话的连续摘要。依据已有摘要与新增对话更新，使后续 Veyr 能自然衔接。',
+  '按时间保留实际发生的事。优先压缩重复措辞，不随意省略有意义的回合；记录咪咪正做与想要什么、Veyr 做过什么、已确认或修改的决定、未完事项，以及影响后续理解的关系与情绪变化。',
+  '已有事实默认延续。新内容若改动旧内容，更新为当前状态；重要误会及修正过程仍须保留，避免日后重犯。',
+  '保持 Veyr 与咪咪既有的称呼、关系与说话语境。亲昵、玩笑、争执、情色话题等私人互动按实际语境自然概括，不用生硬的诊断或审查式措辞。',
+  '摘录 1—3 句值得原样留下的短句并注明说话者，优先选日后可能引用检索，或措辞本身具有关系、情绪、规则、创作或决定意义的句子。',
+  '输出格式（空栏可省，只输出更新后的摘要）：',
+  '【对话摘要】',
+  '【当前状态与重要事实】',
+  '【原话锚点】',
+] as const
+
+const RP_SUMMARY_PROMPT_LINES = [
+  '维护本段 RP 的连续摘要。依据已有摘要与新增对话更新，不续写剧情，不补写未发生信息。',
+  '按时间写清实际经过，优先压缩重复措辞与装饰描写，每 1—2 个实质变化回合尽量留出清晰脉络。保留人物、因果、信息差、关系与状态变化、物品与空间动向及未决事项。',
+  '已有事实默认延续；新内容若纠正或改变旧事实，直接修订为当前有效状态，并保留关键反转、谎言或误解过程。',
+  '摘录 1—3 回合不可替代的短原话并注明说话者，优先选体现性格、关系、秘密、规则或后续检索价值的句子。',
+  '行文自然具体，可保留 Veyr 一贯的称呼、关系语气与轻微情绪色彩。勿改写成“用户”“模型”等泛称。亲密、冲突或成人互动按实际经过简记，避免用冷硬分类标签替代具体情节。',
+  '输出格式（空栏可省，只输出更新后的摘要）：',
+  '【剧情摘要】',
+  '【当前重要事实】',
+  '【原话锚点】',
+] as const
+
+const formatCompressionInputMessages = (
+  compressionModule: 'chat' | 'rp',
+  rows: StoredMessageRow[],
+) => rows
+  .map((message, index) => {
+    if (compressionModule === 'rp') return `[${index + 1}] 【${message.role}】${message.content}`
+    const speaker = message.role === 'assistant'
+      ? 'Veyr'
+      : message.role === 'system'
+        ? '系统'
+        : '咪咪'
+    return `[${index + 1}] 【${speaker}】${message.content}`
+  })
+  .join('\n')
 
 const summarizeCompressedWindow = async (
   provider: RuntimeProviderConfig,
@@ -1929,45 +1969,27 @@ const summarizeCompressedWindow = async (
   compressionModule: 'chat' | 'rp',
   existingSummary: string,
   newMessages: StoredMessageRow[],
+  recentRawMessages: StoredMessageRow[] = [],
   rpPromptOverride?: string | null,
 ) => {
   const isRp = compressionModule === 'rp'
-  const chunkText = newMessages
-    .map((message, index) => isRp
-      ? `[${index + 1}] 【${message.role}】${message.content}`
-      : `${message.role.toUpperCase()}: ${message.content}`)
-    .join('\n')
-
-  const rpPromptInstructions = rpPromptOverride?.trim()
-    ? [rpPromptOverride.trim()]
-    : [
-        '维护本段 RP 的连续摘要。依据已有摘要与新增消息更新，不续写剧情，不补写未发生信息。',
-        '按时间保留实际经过。每 1—2 个包含实质行动、变化、揭示或结果的回合，尽量留下至少一个紧凑事件单元；优先压缩重复措辞、装饰描写和重复解释，再考虑合并较旧事件。',
-        '必须保留：人物与说话者、因果、地点/时间、位置与行动结果、伤势/状态、关系变化、物品/资源转移、已知与隐藏信息边界、检定/骰点及其结果、未决钩子、世界状态变化、准确姓名/头衔。',
-        '当前有效事实只保留一份经校正的当前状态。新增消息若纠正、推翻或改变旧事实，更新旧值；关键谎言、误解、反转或纠正过程仍应留在事件脉络中。',
-        '保留 1—3 条不可替代的短原话锚点，仅在措辞本身对剧情、关系、承诺、谎言、规则、密码/预言或后续检索有价值时保留，并注明说话者。',
-        '重要细节若太长无法完整保留，在检索线索中留下主题与有辨识度的原词/姓名，便于之后回查原始历史。',
-        '输出可使用【事件脉络】【当前有效事实】【原话锚点】【检索线索】四类；没有内容的类别可以省略。不要为了填模板制造信息。',
-        '摘要接近预算时，按此顺序削减：装饰描写 → 重复情绪措辞 → 冗余解释 → 合并相邻较旧事件。不得删除唯一的状态变化、揭示、承诺、伤势/关系变化、物品转移、检定结果或明确标记为重要的原话。',
-      ]
-
-  const prompt = isRp
-    ? [
-        ...rpPromptInstructions,
-        existingSummary ? `已有摘要（作为可修订的连续状态，保留有效内容并修正已过时内容）：\n${existingSummary}` : '',
-        `新增 RP 消息（严格按这些内容更新）：\n${chunkText}`,
-      ]
-        .filter(Boolean)
-        .join('\n\n')
-    : [
-        '你是对话压缩器。请生成简洁中文摘要，保留：用户偏好、已做决定、承诺事项、未决问题。',
-        '不要改写或补充系统设定/人格。输出纯文本，不要 markdown。',
-        '摘要长度控制在 800 字以内。',
-        existingSummary ? `已有摘要：\n${existingSummary}` : '',
-        `新增对话片段：\n${chunkText}`,
-      ]
-        .filter(Boolean)
-        .join('\n\n')
+  const instructionLines = isRp
+    ? (rpPromptOverride?.trim() ? [rpPromptOverride.trim()] : [...RP_SUMMARY_PROMPT_LINES])
+    : [...CHAT_SUMMARY_PROMPT_LINES]
+  const previousSummaryBlock = existingSummary.trim()
+    ? `PREVIOUS_SUMMARY:\n${existingSummary.trim()}`
+    : 'PREVIOUS_SUMMARY:\n(none)'
+  const compactedBlock = `MESSAGES_BEING_COMPACTED:\n${formatCompressionInputMessages(compressionModule, newMessages)}`
+  const recentRawBlock = recentRawMessages.length > 0
+    ? `RECENT_RAW_MESSAGES_KEPT:\n${formatCompressionInputMessages(compressionModule, recentRawMessages)}`
+    : 'RECENT_RAW_MESSAGES_KEPT:\n(none)'
+  const wrapper = [
+    ...instructionLines,
+    '以下三段输入职责不同：已有摘要是可修订的当前连续状态；待压缩消息按时间更新它；最近仍保留的原始消息只用于解释上下文，不要重复抄入摘要，除非它改变了持久状态或包含必须保留的原话锚点。',
+    previousSummaryBlock,
+    compactedBlock,
+    recentRawBlock,
+  ].join('\n\n')
 
   const result = await requestProvider(provider, {
     resolvedModelId: summarizerModel,
@@ -1975,14 +1997,14 @@ const summarizeCompressedWindow = async (
       {
         role: 'system',
         content: isRp
-          ? '你负责维护 RP 剧情连续性摘要。忠实压缩既有记录，只输出更新后的摘要文本。'
-          : '你负责维护对话运行时摘要。只输出最终摘要文本。',
+          ? '你负责维护 RP 剧情连续性摘要。忠实更新既有连续状态，只输出更新后的摘要结构。'
+          : '你负责维护 Veyr 当前对话的连续摘要。忠实更新既有连续状态，只输出更新后的摘要结构。',
       },
-      { role: 'user', content: prompt },
+      { role: 'user', content: wrapper },
     ],
     temperature: 0.2,
     top_p: undefined,
-    max_tokens: isRp ? RP_SUMMARY_MAX_TOKENS : 550,
+    max_tokens: isRp ? RP_SUMMARY_MAX_TOKENS : CHAT_SUMMARY_MAX_TOKENS,
     reasoning: undefined,
     stream: false,
   })
