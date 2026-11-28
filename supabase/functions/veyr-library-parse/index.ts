@@ -80,7 +80,9 @@ const parserVersionFor = (parser: string) =>
 const isBinaryParser = (parser: string): parser is BinaryParserName =>
   parser === 'pdf' || parser === 'docx' || parser === 'epub'
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
 type UserClient = SupabaseClient<any, 'public', any>
+/* eslint-enable @typescript-eslint/no-explicit-any */
 type ParseJobRow = {
   id: string
   user_id: string
