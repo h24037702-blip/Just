@@ -76,9 +76,9 @@ test('image settings persist complete protocol choices and bounded generic optio
   assert.ok(store.includes("export type ImageProtocolPreference = 'auto' | 'openrouter' | 'openai' | 'task' | 'gemini' | 'generic'"))
   assert.ok(store.includes('image_protocol_options'))
   assert.ok(store.includes('normalizeImageProtocolOptions'))
-  assert.ok(store.includes('/key|token|secret|authorization|credential|password/i'))
+  assert.ok(store.includes('/key|token|secret|authorization|credential|password|cookie/i'))
   assert.ok(settings.includes('<option value="gemini">Gemini Native Image</option>'))
-  assert.ok(settings.includes('<option value="generic">Generic JSON / Async</option>'))
+  assert.ok(settings.includes('<option value="generic">Generic HTTP / Async</option>'))
   assert.ok(settings.includes('高级协议选项（JSON）'))
   assert.ok(migration.includes("image_protocol in ('auto', 'openrouter', 'openai', 'task', 'gemini', 'generic')"))
   assert.ok(migration.includes('image_protocol_options'))
@@ -498,3 +498,135 @@ test('Generic adapter rejects cross-origin configured endpoints before sending c
     /必须与 Provider Base URL 同源/u,
   )
 })
+
+test('Generic HTTP supports multipart references and direct binary image responses', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  let postedForm = null
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input)
+    if (url === 'https://assets.example.com/ref.webp') {
+      return new Response(new Uint8Array([1, 3, 3, 7]), {
+        status: 200,
+        headers: { 'content-type': 'image/webp' },
+      })
+    }
+
+    assert.equal(url, 'https://images.example.com/v1/render')
+    assert.ok(init.body instanceof FormData)
+    postedForm = init.body
+    return new Response(new Uint8Array([9, 8, 7, 6]), {
+      status: 200,
+      headers: { 'content-type': 'image/webp' },
+    })
+  }
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'multipart-provider',
+      baseUrl: 'https://images.example.com/api',
+      apiKey: 'key',
+      modelId: 'multipart-model',
+      protocol: 'generic',
+      protocolOptions: {
+        createPath: '/v1/render',
+        requestMode: 'multipart',
+        responseMode: 'binary',
+        promptField: 'text_prompt',
+        modelField: 'engine',
+        aspectRatioField: 'size',
+        aspectRatioFormat: 'openai_size',
+        referenceField: 'init_image',
+        referenceShape: 'files',
+        staticBody: { output_format: 'webp' },
+      },
+    }, {
+      prompt: 'paint this',
+      aspectRatio: '16:9',
+      references: [{ type: 'image_url', image_url: { url: 'https://assets.example.com/ref.webp' } }],
+    })
+
+    assert.equal(postedForm.get('text_prompt'), 'paint this')
+    assert.equal(postedForm.get('engine'), 'multipart-model')
+    assert.equal(postedForm.get('size'), '1536x1024')
+    assert.equal(postedForm.get('output_format'), 'webp')
+    assert.ok(postedForm.get('init_image') instanceof Blob)
+    assert.equal(result.mediaType, 'image/webp')
+    assert.deepEqual(Array.from(result.bytes), [9, 8, 7, 6])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Generic HTTP parses SSE data events without requiring a provider-specific adapter', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+
+  globalThis.fetch = async () => new Response([
+    'event: progress',
+    'data: {"status":"processing"}',
+    '',
+    'event: result',
+    `data: {"status":"success","result":{"image_base64":"${Buffer.from('sse-image').toString('base64')}"}}`,
+    '',
+    'data: [DONE]',
+    '',
+  ].join('\n'), {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  })
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'sse-provider',
+      baseUrl: 'https://images.example.com/generate',
+      apiKey: 'key',
+      modelId: 'sse-model',
+      protocol: 'generic',
+      protocolOptions: {
+        responseMode: 'sse',
+      },
+    }, {
+      prompt: 'stream me',
+      aspectRatio: '1:1',
+      references: [],
+    })
+
+    assert.equal(result.upstream, 'generic-json-image')
+    assert.equal(Buffer.from(result.bytes).toString(), 'sse-image')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Generic HTTP strips credential-like static headers and nested secret fields before persistence/runtime use', async () => {
+  const { resolveImageProviderTarget } = await loadImageAdapter()
+  const target = resolveImageProviderTarget({
+    providerName: 'custom',
+    baseUrl: 'https://images.example.com/api',
+    apiKey: 'real-key',
+    modelId: 'model',
+    protocol: 'generic',
+    protocolOptions: {
+      staticHeaders: {
+        'X-Client': 'Veyr',
+        Authorization: 'must-not-survive',
+        Cookie: 'must-not-survive',
+      },
+      staticBody: {
+        quality: 'high',
+        nested: {
+          style: 'ink',
+          api_key: 'must-not-survive',
+        },
+      },
+    },
+  })
+  assert.deepEqual(target.options.staticHeaders, { 'X-Client': 'Veyr' })
+  assert.deepEqual(target.options.staticBody, {
+    quality: 'high',
+    nested: { style: 'ink' },
+  })
+})
+
