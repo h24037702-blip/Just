@@ -19,6 +19,9 @@ const STASH_ADDER_SCHEMA = z.enum(STASH_ADDERS)
 const STASH_STATUS_SCHEMA = z.enum(STASH_STATUSES)
 const STASH_METADATA_SCHEMA = z.record(z.string(), z.unknown())
 const textResult = (text: string) => ({ content: [{ type: 'text' as const, text }] })
+const WIKI_RELATIONSHIP_TAGS = ['关系:红', '关系:绿', '关系:蓝'] as const
+const WIKI_RELATIONSHIP_PREFIX = '关系:'
+
 
 
 // 服务器级使用说明：跨工具的共性约定统一放这里，工具描述只写"做什么"。
@@ -135,6 +138,39 @@ serveMcp('hamster-knowledge-mcp', (server) => {
       }).select('id,title,category,tags,status,entry_type,aliases,machine_keys,primary_asset_id,secondary_asset_id,visual_profile,image_prompt_notes,created_at,updated_at').single()
       if (error) return errorResult(error)
       return textResult(`Wiki 条目已创建: ${JSON.stringify(data)}`)
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('set_wiki_relationship', {
+    title: 'Set Wiki Relationship',
+    description: '只调整人物卡的人际关系档位，保留全部普通标签与其他字段。红=明显负面/危险/低信任，绿=明显正面/高信任，蓝=中性、复杂或继续观察；证据不足时保持原值，不调用此工具。',
+    inputSchema: {
+      id: z.string().uuid().describe('人物 Wiki 条目 UUID（先用 search_wiki 获取）'),
+      color: z.enum(['红', '绿', '蓝']).describe('新的关系档位'),
+    },
+  }, async ({ id, color }) => {
+    try {
+      const { data: current, error: readError } = await supabase.from('wiki_entries')
+        .select('id,title,tags,entry_type')
+        .eq('user_id', USER_ID)
+        .eq('id', id)
+        .maybeSingle()
+      if (readError) return errorResult(readError)
+      if (!current) return textResult(`Error: 未找到 Wiki 条目: ${id}`)
+      if (current.entry_type !== 'person') return textResult('Error: 关系档位只适用于人物卡')
+      const tags = ((current.tags ?? []) as string[])
+        .filter((tag) => !WIKI_RELATIONSHIP_TAGS.includes(tag as typeof WIKI_RELATIONSHIP_TAGS[number]))
+      tags.push(`${WIKI_RELATIONSHIP_PREFIX}${color}`)
+      const { data, error } = await supabase.from('wiki_entries')
+        .update({ tags, updated_at: new Date().toISOString() })
+        .eq('user_id', USER_ID)
+        .eq('id', id)
+        .select('id,title,tags,updated_at')
+        .single()
+      if (error) return errorResult(error)
+      return textResult(`Wiki 人际关系已更新: ${JSON.stringify(data)}`)
     } catch (err) {
       return errorResult(err)
     }
