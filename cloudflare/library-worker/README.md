@@ -1,6 +1,6 @@
 # Veyr Library R2 bridge
 
-Optional private object bridge for the Veyr library. Veyr can run with Supabase Storage first; this Worker becomes active only after an R2 bucket is available.
+Private object bridge for the Veyr document Library. Supabase Storage remains the fallback, so the Library keeps working when the R2 bridge is absent or has not completed deployment.
 
 ## Security model
 
@@ -9,14 +9,18 @@ Optional private object bridge for the Veyr library. Veyr can run with Supabase 
 - Every call also carries the authenticated Veyr user id in `x-veyr-owner`.
 - Object keys are forced under `<user-id>/...`.
 - R2 remains private. No public bucket URL is required.
+- The bridge secret stays in deployment secrets and is never committed to source.
 
-## Later deployment steps
+## Deployment
 
-1. Create an R2 bucket named `veyr-library`.
-2. Deploy this Worker with the `LIBRARY` R2 binding from `wrangler.jsonc`.
-3. Set the Worker secret `VEYR_LIBRARY_BRIDGE_SECRET`.
-4. Set the same secret plus the Worker URL in Supabase Edge Function secrets:
-   - `VEYR_LIBRARY_R2_URL`
-   - `VEYR_LIBRARY_R2_SECRET`
+`.github/workflows/deploy-library-worker.yml` remains manually runnable and also runs when the isolated R2 bridge workflow, Worker, or smoke test changes.
 
-Until those values exist, Veyr keeps using the Supabase Storage fallback.
+The workflow is fail-closed:
+
+1. verify Cloudflare credentials, the dedicated bridge secret, and the existing Veyr Supabase deployment token;
+2. create `veyr-library` if needed, then require `r2 bucket info` to succeed;
+3. deploy the Worker with the private `LIBRARY` binding and bridge secret;
+4. run a temporary-object smoke test covering PUT / HEAD / GET / LIST / DELETE;
+5. only after the smoke test succeeds, write `VEYR_LIBRARY_R2_URL` and `VEYR_LIBRARY_R2_SECRET` into Supabase Edge Function secrets.
+
+If a required secret or Cloudflare R2 permission is missing, the workflow stops before Supabase is switched to R2. Existing Supabase Storage uploads therefore remain the active path.
