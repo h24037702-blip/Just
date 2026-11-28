@@ -2,7 +2,7 @@
 import { McpServer } from 'npm:@modelcontextprotocol/sdk@1.25.3/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from 'npm:@modelcontextprotocol/sdk@1.25.3/server/webStandardStreamableHttp.js'
 import { Hono } from 'npm:hono@^4.9.7'
-import { createClient } from 'npm:@supabase/supabase-js@2.110.8'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.110.8'
 import { isMcpKeyAuthorized } from './mcp_key_auth.ts'
 import { getVerifiedUserJwtId, timingSafeEqual } from './auth.ts'
 import { getOwnerUserId } from './owner.ts'
@@ -29,7 +29,12 @@ const readSupabaseUrl = () => {
   return 'https://invalid.local'
 }
 
-export const supabase = createClient(
+// Supabase's generated schema generic is intentionally erased at this shared MCP boundary;
+// MCP tool contracts provide the narrow row shapes above it.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type McpSupabaseClient = SupabaseClient<any, 'public', 'public', any, any>
+
+export const supabase: McpSupabaseClient = createClient(
   readSupabaseUrl(),
   readAdminKey(),
 )

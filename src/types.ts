@@ -29,6 +29,7 @@ export type ChatMessage = {
   clientCreatedAt: string | null
   meta?: {
     provider?: string
+    protocol?: string
     model?: string
     streaming?: boolean
     reasoning?: string
@@ -109,6 +110,7 @@ export type SnackReply = {
   isDeleted: boolean
   meta?: {
     provider?: string
+    protocol?: string
     model?: string
     reasoning_text?: string
   }

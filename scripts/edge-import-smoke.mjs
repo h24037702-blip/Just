@@ -1,5 +1,6 @@
-// Load actual Edge entrypoints without a server or access to production services.
-// Run with Deno and conversation-dispatch/deno.json for its existing import alias.
+// Runtime-smoke the entrypoints whose unauthenticated 401 contract is stable.
+// Full Edge module/type validation is handled separately by scripts/edge-check-all.sh,
+// because std/http serve() starts a real listener during module evaluation.
 const fixtures = {
   HAMSTER_OWNER_USER_ID: '11111111-1111-4111-8111-111111111111',
   AAB_USER_ID: '22222222-2222-4222-8222-222222222222',
@@ -13,10 +14,17 @@ let handler
 Object.defineProperty(Deno, 'serve', { value: (callback) => { handler = callback } })
 globalThis.fetch = () => { throw new Error('Unauthenticated smoke must not use the network') }
 
-for (const name of [
-  'conversation-dispatch', 'conversation-task-cancel', 'runtime-control',
-  'tts-generate', 'device-sync', 'health-sync', 'hamster-reading-mcp',
-]) {
+const authSmokeFunctions = [
+  'conversation-dispatch',
+  'conversation-task-cancel',
+  'runtime-control',
+  'tts-generate',
+  'device-sync',
+  'health-sync',
+  'hamster-reading-mcp',
+]
+
+for (const name of authSmokeFunctions) {
   handler = undefined
   await import(new URL(`../supabase/functions/${name}/index.ts`, import.meta.url).href)
   if (typeof handler !== 'function') throw new Error(`${name}: no handler registered`)

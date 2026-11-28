@@ -266,6 +266,8 @@ const LoungeRoomPage = ({ user, aiConfig, onSaveLoungeScenePrompt }: LoungeRoomP
       streamControllerRef.current = controller
       let assistantContent = ''
       let actualModel = aiConfig.model
+      let actualProvider = 'unknown'
+      let actualProtocol: string | null = null
       let usagePayload: Record<string, unknown> | null = null
 
       const updateStreaming = () => {
@@ -275,7 +277,11 @@ const LoungeRoomPage = ({ user, aiConfig, onSaveLoungeScenePrompt }: LoungeRoomP
           sender: API_SYZYGY_SENDER,
           content: stripThinkSegments(assistantContent),
           mentions: [],
-          meta: { model: actualModel, provider: 'openrouter' },
+          meta: {
+            model: actualModel,
+            provider: actualProvider,
+            ...(actualProtocol ? { protocol: actualProtocol } : {}),
+          },
           createdAt: placeholderCreatedAt,
           streaming: true,
         })
@@ -338,6 +344,17 @@ const LoungeRoomPage = ({ user, aiConfig, onSaveLoungeScenePrompt }: LoungeRoomP
         )
         if (!response.ok) {
           throw new Error((await response.text()) || '请求失败')
+        }
+
+        const providerHeader = response.headers.get('x-veyr-provider')
+        const protocolHeader = response.headers.get('x-veyr-provider-protocol')
+        const modelHeader = response.headers.get('x-veyr-model')
+        if (providerHeader) {
+          try { actualProvider = decodeURIComponent(providerHeader) } catch { actualProvider = providerHeader }
+        }
+        if (protocolHeader) actualProtocol = protocolHeader
+        if (modelHeader) {
+          try { actualModel = decodeURIComponent(modelHeader) } catch { actualModel = modelHeader }
         }
 
         const contentType = response.headers.get('content-type') ?? ''
@@ -407,7 +424,8 @@ const LoungeRoomPage = ({ user, aiConfig, onSaveLoungeScenePrompt }: LoungeRoomP
         if (finalContent.length > 0) {
           const saved = await addLoungeMessage(sofaId, API_SYZYGY_SENDER, finalContent, [], {
             model: actualModel,
-            provider: 'openrouter',
+            provider: actualProvider,
+            ...(actualProtocol ? { protocol: actualProtocol } : {}),
           })
           appendMessage(saved)
         }

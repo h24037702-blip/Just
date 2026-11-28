@@ -126,7 +126,7 @@ const isAllowedOrigin = (origin: string | null) => {
 const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Allow-Origin': origin ?? '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
-  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error',
+  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Max-Age': '86400',
 })
@@ -221,7 +221,7 @@ type BuildProviderRequestOptions = {
   messages: OpenAiMessage[]
   temperature: number | undefined
   top_p: number | undefined
-  frequency_penalty: number | undefined
+  frequency_penalty?: number
   max_tokens: number | undefined
   reasoning: OpenRouterPayload['reasoning']
   tools?: unknown[]
@@ -1218,7 +1218,7 @@ const fetchCompressionCache = async (
       // are ancestors on the currently selected branch. Sibling summaries never match.
       return branchPathIds.has(cachedTip) && branchPathIds.has(cachedBoundary)
     })
-    return reusable ? { module: 'chat', ...reusable } : null
+    return reusable ? { ...reusable, module: 'chat' } : null
   }
 
   const { data, error } = await supabase
@@ -2341,6 +2341,12 @@ serve(async (req) => {
     }
   }
 
+  const buildProviderTraceHeaders = (protocol: ProviderProtocol): Record<string, string> => ({
+    'x-veyr-provider': encodeURIComponent(runtimeProvider.provider),
+    'x-veyr-provider-protocol': protocol,
+    'x-veyr-model': encodeURIComponent(normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider)),
+  })
+
   const buildRpCompressionDebugHeaders = (): Record<string, string> => {
     if (!debugEnabled || compressionModule !== 'rp') {
       return {}
@@ -2411,6 +2417,7 @@ serve(async (req) => {
         headers: {
           ...buildCorsHeaders(origin),
           ...buildRpCompressionDebugHeaders(),
+          ...buildProviderTraceHeaders(providerResult.protocol),
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
           Connection: 'keep-alive',
@@ -2492,6 +2499,7 @@ serve(async (req) => {
           headers: {
             ...buildCorsHeaders(origin),
             ...buildRpCompressionDebugHeaders(),
+            ...buildProviderTraceHeaders(providerResult.protocol),
             'Content-Type': 'application/json',
           },
         })
@@ -2510,6 +2518,7 @@ serve(async (req) => {
       headers: {
         ...buildCorsHeaders(origin),
         ...buildRpCompressionDebugHeaders(),
+        ...buildProviderTraceHeaders(providerResult.protocol),
         'Content-Type': 'application/json',
       },
     })

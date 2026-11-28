@@ -452,12 +452,26 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       throw new Error(await response.text())
     }
 
+    const providerHeader = response.headers.get('x-veyr-provider')
+    const protocolHeader = response.headers.get('x-veyr-provider-protocol')
+    const modelHeader = response.headers.get('x-veyr-model')
+    let actualProvider = 'unknown'
+    let actualProtocol: string | undefined
+    let headerModel: string | undefined
+    if (providerHeader) {
+      try { actualProvider = decodeURIComponent(providerHeader) } catch { actualProvider = providerHeader }
+    }
+    if (protocolHeader) actualProtocol = protocolHeader
+    if (modelHeader) {
+      try { headerModel = decodeURIComponent(modelHeader) } catch { headerModel = modelHeader }
+    }
+
     const payload = (await response.json()) as Record<string, unknown>
     logLlmUsage(
       {
         module: 'snack-feed',
         conversationId: null,
-        model: typeof payload.model === 'string' ? payload.model : snackAiConfig.model,
+        model: headerModel ?? (typeof payload.model === 'string' ? payload.model : snackAiConfig.model),
       },
       extractLlmUsage(payload),
     )
@@ -489,7 +503,9 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     return {
       content: content || '（空回复）',
       reasoningText: reasoningText || undefined,
-      model: typeof payload.model === 'string' ? payload.model : snackAiConfig.model,
+      model: headerModel ?? (typeof payload.model === 'string' ? payload.model : snackAiConfig.model),
+      provider: actualProvider,
+      protocol: actualProtocol,
     }
   }
 
@@ -558,7 +574,8 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       }))
 
       await createSnackReply(post.id, 'assistant', result.content, {
-        provider: 'openrouter',
+        provider: result.provider,
+        protocol: result.protocol,
         model: result.model,
         reasoning_text: result.reasoningText,
       })

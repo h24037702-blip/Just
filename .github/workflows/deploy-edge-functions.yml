@@ -6,15 +6,13 @@ on:
     paths:
       - 'supabase/functions/**'
       - 'supabase/config.toml'
-      - 'supabase/migrations/20261125*_veyr_*.sql'
-      - 'supabase/migrations/20261126*_veyr_*.sql'
-      - 'supabase/migrations/20261127*_veyr_*.sql'
+      - 'supabase/migrations/*_veyr_*.sql'
       - 'scripts/veyr-remote-release.sh'
       - 'scripts/veyr-batch02-remote-release.sh'
-      - 'tests/edge-auth.test.mjs'
+      - 'tests/**/*.test.mjs'
       - 'scripts/edge-import-smoke.mjs'
+      - 'scripts/edge-check-all.sh'
       - 'scripts/deploy-edge-functions.sh'
-      - 'tests/edge-deploy.test.mjs'
       - '.github/workflows/deploy-edge-functions.yml'
   workflow_dispatch:
 
@@ -34,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -47,7 +45,10 @@ jobs:
       - name: Run Edge regression tests
         run: npm test
 
-      - name: Smoke-test Edge entrypoints without network access
+      - name: Check every Edge entrypoint without executing servers
+        run: bash scripts/edge-check-all.sh
+
+      - name: Runtime-smoke selected authenticated Edge entrypoints
         run: >-
           npx --yes deno@2.5.6 run --no-check --no-lock --node-modules-dir=none
           --config supabase/functions/conversation-dispatch/deno.json
@@ -56,11 +57,18 @@ jobs:
       - name: Detect Veyr migration changes
         id: migration_changes
         shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
         run: |
           changed=false
           if [[ "${{ github.event_name }}" == "push" ]]; then
-            files=$(git diff-tree --no-commit-id --name-only -r HEAD)
-            if grep -Eq '^supabase/migrations/2026112(5|6|7)[0-9]{6}_veyr_' <<< "$files"; then
+            if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+              files=$(git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA")
+            else
+              files=$(git diff-tree --no-commit-id --name-only -r "$CURRENT_SHA")
+            fi
+            if grep -Eq '^supabase/migrations/[0-9]{14}_veyr_.*\.sql$' <<< "$files"; then
               changed=true
             fi
           fi
@@ -69,7 +77,7 @@ jobs:
             {
               echo '### Veyr database migration gate'
               echo
-              echo 'Veyr migration files changed in this commit. Edge deployment is intentionally held until the remote database delta is reconciled.'
+              echo 'Veyr migration files changed in this push. Edge deployment is intentionally held until the remote database delta is reconciled.'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 

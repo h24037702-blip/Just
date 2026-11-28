@@ -1,7 +1,13 @@
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 import { isAllowedBrowserOrigin } from '../_shared/cors.ts'
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Local schema generics are erased only at the SDK-version boundary.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type UserClient = SupabaseClient<any, 'public', any>
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 type SignalStatus = 'pending' | 'processing' | 'processed' | 'failed' | 'expired'
 type SignalType = 'sleep_alert' | 'hydration_boost' | 'calendar_aware' | 'mood_check' | 'custom'
@@ -236,7 +242,7 @@ const routeSignal = async (signal: SyzygySignalRow, webhookUrl: string) => {
 }
 
 const markSignalProcessed = async (
-  supabase: ReturnType<typeof createClient>,
+  supabase: UserClient,
   signalId: string,
 ) => {
   const { error } = await supabase
@@ -252,7 +258,7 @@ const markSignalProcessed = async (
 }
 
 const markSignalFailed = async (
-  supabase: ReturnType<typeof createClient>,
+  supabase: UserClient,
   signalId: string,
 ) => {
   const { error } = await supabase
@@ -267,7 +273,7 @@ const markSignalFailed = async (
 }
 
 const markSignalExpired = async (
-  supabase: ReturnType<typeof createClient>,
+  supabase: UserClient,
   signalId: string,
 ) => {
   const { error } = await supabase
@@ -283,7 +289,7 @@ const markSignalExpired = async (
 }
 
 const pollPendingSignals = async (
-  supabase: ReturnType<typeof createClient>,
+  supabase: UserClient,
   userId: string | null,
   limit: number,
 ) => {
@@ -304,7 +310,7 @@ const pollPendingSignals = async (
 }
 
 const claimSignal = async (
-  supabase: ReturnType<typeof createClient>,
+  supabase: UserClient,
   signalId: string,
 ) => {
   const { data, error } = await supabase

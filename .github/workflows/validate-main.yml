@@ -26,6 +26,13 @@ jobs:
         run: npm ci
       - name: TypeScript and ESLint
         run: npm run check
+      - name: Check every Edge entrypoint without executing servers
+        run: bash scripts/edge-check-all.sh
+      - name: Runtime-smoke selected authenticated Edge entrypoints
+        run: >-
+          npx --yes deno@2.5.6 run --no-check --no-lock --node-modules-dir=none
+          --config supabase/functions/conversation-dispatch/deno.json
+          --allow-env --allow-read=supabase/functions scripts/edge-import-smoke.mjs
       - name: Regression tests
         run: npm test
       - name: Production build for Cloudflare

@@ -7,6 +7,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { verifyOwnerOrMachine } from '../_shared/auth.ts'
 import { getBeijingDate } from '../_shared/time.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
+import { getOwnerUserId } from '../_shared/owner.ts'
+
+const USER_ID = getOwnerUserId()
 
 const buildServiceClient = () => {
   const url = Deno.env.get('SUPABASE_URL')!
