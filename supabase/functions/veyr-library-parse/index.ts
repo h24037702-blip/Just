@@ -66,6 +66,28 @@ const json = (payload: unknown, status = 200) => new Response(JSON.stringify(pay
   headers: { 'content-type': 'application/json; charset=utf-8', ...corsBase },
 })
 
+const describeParseError = (error: unknown): string => {
+  if (error instanceof Error) return error.message || error.name || 'Unknown parser error'
+  if (typeof error === 'string') return error
+  if (error && typeof error === 'object') {
+    const row = error as Record<string, unknown>
+    const keys = ['name', 'message', 'code', 'details', 'hint', 'reason', 'error']
+    const parts = keys
+      .map((key) => row[key])
+      .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+      .map((value) => value.trim())
+    if (parts.length) return [...new Set(parts)].join(' · ')
+    try {
+      const serialized = JSON.stringify(error)
+      if (serialized && serialized !== '{}') return serialized.slice(0, 1000)
+    } catch {
+      // Fall through to the generic label below.
+    }
+  }
+  const fallback = String(error)
+  return fallback === '[object Object]' ? 'Unknown structured parser error' : fallback
+}
+
 const sha256Hex = async (text: string): Promise<string> => {
   const bytes = encoder.encode(text)
   const digest = await crypto.subtle.digest('SHA-256', bytes)
@@ -1001,7 +1023,7 @@ serve(async (request) => {
       nextByteOffset: completed ? null : nextByteOffset,
     }))
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = describeParseError(error)
     let markedFailed = false
     if (jobId) {
       try {
