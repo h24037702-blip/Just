@@ -1589,9 +1589,13 @@ const fetchCompressionCache = async (
     ? 'veyr_branch_compression_cache'
     : 'veyr_rp_branch_compression_cache'
 
+  const selectColumns = module === 'chat'
+    ? 'conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,summary_paused,previous_summary_text,previous_compressed_up_to_message_id,previous_saved_at,updated_at'
+    : 'conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,updated_at'
+
   const { data, error } = await supabase
     .from(table)
-    .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,summary_paused,previous_summary_text,previous_compressed_up_to_message_id,previous_saved_at,updated_at')
+    .select(selectColumns)
     .eq('user_id', userId)
     .eq('conversation_id', conversationId)
     .order('updated_at', { ascending: false })
