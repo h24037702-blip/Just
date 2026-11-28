@@ -391,7 +391,7 @@ const WikiPage = () => {
               <section className="wiki-person-editor">
                 <div className="wiki-relationship-picker">
                   <strong>我的人际关系</strong>
-                  <span className="tips">红 / 绿 / 蓝记录关系档位；重复提及触发复评时模型可自行调整，你也可以手动修改。</span>
+                  <span className="tips">红 / 绿 / 蓝显示累计关系档位；人物反复出现在对话中时，模型可自行决定是否打开复评并提交一次方向推动，你也可以手动修改。</span>
                   <div className="wiki-relationship-buttons">
                     {(['红','绿','蓝'] as WikiRelationshipColor[]).map((color) => {
                       const tag = `关系:${color}`
