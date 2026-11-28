@@ -388,6 +388,10 @@ const SettingsPage = ({
     () => providers.find((provider) => provider.id === pendingProviderSafetyId) ?? null,
     [pendingProviderSafetyId, providers],
   )
+  const pendingPurgeTrash = useMemo(
+    () => providerTrash.find((entry) => entry.id === pendingPurgeTrashId) ?? null,
+    [pendingPurgeTrashId, providerTrash],
+  )
   const pendingProviderLocalUses = useMemo(() => {
     if (!pendingProviderSafetyId) return []
     const uses: string[] = []
@@ -2879,7 +2883,26 @@ const SettingsPage = ({
                             <button type="button" className="ghost" onClick={() => void handleToggleProviderActive(provider.id)}>设为聊天服务</button>
                           ) : null}
                           <button type="button" className="ghost" onClick={() => beginEditProvider(provider)}>编辑 / 查看 Key</button>
-                          <button type="button" className="ghost danger" onClick={() => setPendingDeleteProviderId(provider.id)}>删除</button>
+                          <button
+                            type="button"
+                            className="ghost"
+                            onClick={() => {
+                              setProviderSafetyNotice(null)
+                              setPendingDetachProviderId(provider.id)
+                            }}
+                          >
+                            停止使用
+                          </button>
+                          <button
+                            type="button"
+                            className="ghost danger"
+                            onClick={() => {
+                              setProviderSafetyNotice(null)
+                              setPendingDeleteProviderId(provider.id)
+                            }}
+                          >
+                            移到回收站
+                          </button>
                         </div>
                       </>
                     )}
@@ -2919,6 +2942,49 @@ const SettingsPage = ({
                 {providerStatus === 'error' && providerError ? <span className="field-error">{providerError}</span> : null}
               </div>
             </div>
+
+            {providerSafetyNotice ? <p className="settings-helper-text">{providerSafetyNotice}</p> : null}
+            <details className="provider-advanced">
+              <summary>Provider 回收站{providerTrash.length ? ` · ${providerTrash.length}` : ''}</summary>
+              <p className="settings-helper-text">
+                移到回收站会让 Provider 暂时退出运行时，但保留 API Key、已启用模型和可恢复绑定的快照。恢复时不会覆盖你后来新设置的角色绑定。
+              </p>
+              {providerTrashLoading ? <p className="settings-helper-text">正在读取回收站…</p> : null}
+              {!providerTrashLoading && providerTrash.length === 0 ? (
+                <p className="settings-helper-text">回收站为空。</p>
+              ) : null}
+              <ul className="catalog-results">
+                {providerTrash.map((entry) => (
+                  <li key={entry.id} className="catalog-result-item provider-card">
+                    <div className="catalog-meta">
+                      <strong>{entry.displayName}</strong>
+                      <span className="model-id">{entry.providerName}</span>
+                      <span className="context-length">
+                        移入时间：{entry.trashedAt ? new Date(entry.trashedAt).toLocaleString() : '未知'}
+                      </span>
+                    </div>
+                    <div className="catalog-actions">
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={providerStatus === 'saving'}
+                        onClick={() => void handleRestoreProvider(entry.id)}
+                      >
+                        恢复
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost danger"
+                        disabled={providerStatus === 'saving'}
+                        onClick={() => setPendingPurgeTrashId(entry.id)}
+                      >
+                        永久清除
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </details>
 
             <div className="model-role-card">
               <div className="section-title nested-prompt-title">
@@ -4058,19 +4124,55 @@ const SettingsPage = ({
       </div>
 
       <ConfirmDialog
-        open={pendingDeleteProviderId !== null}
-        title="删除这个 Provider？"
+        open={pendingDetachProviderId !== null}
+        title="停止使用这个 Provider？"
         description={
-          pendingDeleteProvider
-            ? pendingDeleteProviderUses.length > 0
-              ? `「${pendingDeleteProvider.displayName}」目前还被这些功能引用：${pendingDeleteProviderUses.join('、')}。删除会同时移除这个 Provider 下已登记的模型，并让这些功能失去对应服务。这个操作无法撤销。`
-              : `「${pendingDeleteProvider.displayName}」及其已登记模型将被永久删除。API Key 也会从 Veyr 的 Provider 记录中消失。这个操作无法撤销。`
-            : '这个 Provider 及其已登记模型将被永久删除。'
+          pendingProviderSafety
+            ? `「${pendingProviderSafety.displayName}」会解除当前用途${pendingProviderUses.length ? `（${pendingProviderUses.join('、')}）` : ''}，Provider、API Key 和已登记模型都会保留。以后可以重新选择。若它是唯一可切换的聊天 Provider，系统会保留现状并给出错误提示。`
+            : '停止使用只解除运行时绑定，Provider、API Key 和模型都会保留。'
         }
-        confirmLabel={pendingDeleteProviderUses.length > 0 ? '仍然删除' : '确认删除'}
+        confirmLabel={providerDependencyLoading ? '正在检查…' : '停止使用'}
         cancelLabel="取消"
-        onCancel={() => setPendingDeleteProviderId(null)}
-        onConfirm={() => void handleDeleteProvider()}
+        onCancel={() => {
+          setPendingDetachProviderId(null)
+          setProviderDependencyReport(null)
+        }}
+        onConfirm={() => {
+          if (!providerDependencyLoading) void handleStopUsingProvider()
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingDeleteProviderId !== null}
+        title="移到 Provider 回收站？"
+        description={
+          pendingProviderSafety
+            ? `「${pendingProviderSafety.displayName}」会从当前运行时移除${pendingProviderUses.length ? `，并暂时解除：${pendingProviderUses.join('、')}` : ''}。API Key、已启用模型和可恢复绑定会保存在回收快照中，可以恢复。${providerDependencyReport?.historicalChatAssets ? ` 另有 ${providerDependencyReport.historicalChatAssets} 个历史图片资产会保留来源快照。` : ''}`
+            : 'Provider、API Key、模型和可恢复绑定会进入回收站，可以恢复。'
+        }
+        confirmLabel={providerDependencyLoading ? '正在检查…' : '移到回收站'}
+        cancelLabel="取消"
+        onCancel={() => {
+          setPendingDeleteProviderId(null)
+          setProviderDependencyReport(null)
+        }}
+        onConfirm={() => {
+          if (!providerDependencyLoading) void handleDeleteProvider()
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingPurgeTrashId !== null}
+        title="永久清除这个 Provider 回收快照？"
+        description={
+          pendingPurgeTrash
+            ? `「${pendingPurgeTrash.displayName}」的回收快照、API Key 和恢复信息会被永久清除。这个动作无法从 Veyr 回收站恢复。`
+            : '这个 Provider 回收快照会被永久清除。'
+        }
+        confirmLabel="永久清除"
+        cancelLabel="取消"
+        onCancel={() => setPendingPurgeTrashId(null)}
+        onConfirm={() => void handlePurgeProviderTrash()}
       />
 
       <ConfirmDialog
