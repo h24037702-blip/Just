@@ -339,7 +339,112 @@ const loadReferenceImageUrls = async (assetIds: string[], maxReferences: number)
   return references
 }
 
+type ParsedDiceExpression = {
+  count: number
+  sides: number
+  keepMode: 'high' | 'low' | null
+  keepCount: number
+  modifier: number
+  normalized: string
+}
+
+const parseDiceExpression = (raw: string): ParsedDiceExpression => {
+  const compact = raw.trim().toLowerCase().replace(/\s+/gu, '')
+  const match = /^(\d{0,3})d(\d{1,7})(?:(kh|kl)(\d{1,3}))?([+-]\d{1,8})?$/u.exec(compact)
+  if (!match) {
+    throw new Error('骰子表达式格式无效。支持例如 1d20、2d20kh1+5、4d6kl3-2。')
+  }
+  const count = Number(match[1] || '1')
+  const sides = Number(match[2])
+  const keepMode = match[3] === 'kh' ? 'high' : match[3] === 'kl' ? 'low' : null
+  const keepCount = match[4] ? Number(match[4]) : count
+  const modifier = match[5] ? Number(match[5]) : 0
+
+  if (!Number.isInteger(count) || count < 1 || count > 100) {
+    throw new Error('单次骰池数量需在 1 到 100 之间。')
+  }
+  if (!Number.isInteger(sides) || sides < 2 || sides > 1_000_000) {
+    throw new Error('骰面数需在 2 到 1000000 之间。')
+  }
+  if (!Number.isInteger(keepCount) || keepCount < 1 || keepCount > count) {
+    throw new Error('kh/kl 保留数量必须在 1 到骰池数量之间。')
+  }
+
+  const keepSuffix = keepMode ? `${keepMode === 'high' ? 'kh' : 'kl'}${keepCount}` : ''
+  const modifierSuffix = modifier === 0 ? '' : modifier > 0 ? `+${modifier}` : String(modifier)
+  return {
+    count,
+    sides,
+    keepMode,
+    keepCount,
+    modifier,
+    normalized: `${count}d${sides}${keepSuffix}${modifierSuffix}`,
+  }
+}
+
+const secureDie = (sides: number): number => {
+  const range = 0x1_0000_0000
+  const ceiling = Math.floor(range / sides) * sides
+  const buffer = new Uint32Array(1)
+  let value = 0
+  do {
+    crypto.getRandomValues(buffer)
+    value = buffer[0]
+  } while (value >= ceiling)
+  return (value % sides) + 1
+}
+
+const rollParsedDice = (parsed: ParsedDiceExpression) => {
+  const dice = Array.from({ length: parsed.count }, () => secureDie(parsed.sides))
+  const ranked = dice
+    .map((value, index) => ({ value, index }))
+    .sort((left, right) => parsed.keepMode === 'low'
+      ? left.value - right.value || left.index - right.index
+      : right.value - left.value || left.index - right.index)
+  const keptIndexes = new Set(
+    (parsed.keepMode ? ranked.slice(0, parsed.keepCount) : ranked)
+      .map((item) => item.index),
+  )
+  const kept = dice.filter((_, index) => keptIndexes.has(index))
+  const dropped = dice.filter((_, index) => !keptIndexes.has(index))
+  const subtotal = kept.reduce((sum, value) => sum + value, 0)
+  return {
+    dice,
+    kept,
+    dropped,
+    subtotal,
+    modifier: parsed.modifier,
+    total: subtotal + parsed.modifier,
+  }
+}
+
 serveMcp('hamster-mcp', (server) => {
+  server.registerTool('roll_dice', {
+    title: 'Roll Dice',
+    description: '本地原生骰子，不调用语言模型。支持 NdM、kh/kl 与正负修正，例如 1d20、2d20kh1+5、4d6kl3-2；返回每颗骰、保留/丢弃结果与总值。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      expression: z.string().min(2).max(40).describe('骰子表达式，例如 1d20、2d20kh1+5'),
+      repeat: z.number().int().min(1).max(20).optional().describe('重复掷几次，默认 1，最多 20'),
+      label: z.string().max(200).optional().describe('可选：这次检定/伤害/随机表的简短说明'),
+    },
+  }, async ({ expression, repeat, label }) => {
+    try {
+      const parsed = parseDiceExpression(expression)
+      const times = repeat ?? 1
+      const results = Array.from({ length: times }, () => rollParsedDice(parsed))
+      return jsonResult({
+        expression: parsed.normalized,
+        label: label?.trim() || null,
+        repeat: times,
+        random_source: 'crypto.getRandomValues',
+        results,
+      })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
   server.registerTool('consult_voss', {
     title: 'Consult Voss',
     description: '查询 Voss（用户的父亲）的既有建议。仅在用户要求或你确实拿不准时调用；来源模型以每条 Advice 的元数据为准，用户当前明确说法优先。',
