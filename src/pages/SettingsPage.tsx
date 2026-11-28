@@ -47,6 +47,7 @@ import {
 import {
   fetchImageGenerationSettings,
   saveImageGenerationSettings,
+  type ImageMediaProtocol,
 } from '../storage/imageGenerationSettings'
 import { fetchModelRoleSetting, saveModelRoleSetting } from '../storage/modelRoleSettings'
 import { describeError } from '../utils/errorDetails'
@@ -85,6 +86,7 @@ type ImageDiagnosticResult = {
     enabled?: boolean
     providerId?: string | null
     modelId?: string | null
+    mediaProtocol?: string
     aspectRatio?: string
     source?: string
   }
@@ -108,6 +110,8 @@ type ImageDiagnosticResult = {
     savedAsset?: boolean
     bodyPreview?: string | null
     error?: string | null
+    taskId?: string | null
+    taskStatus?: string | null
   }
 }
 
@@ -356,6 +360,7 @@ const SettingsPage = ({
   const [imageEnabled, setImageEnabled] = useState(false)
   const [imageProviderId, setImageProviderId] = useState('')
   const [imageModelId, setImageModelId] = useState('')
+  const [imageMediaProtocol, setImageMediaProtocol] = useState<ImageMediaProtocol>('auto')
   const [imageAspectRatio, setImageAspectRatio] = useState('1:1')
   const [imageAllowAutoTool, setImageAllowAutoTool] = useState(true)
   const [imageMaxReferences, setImageMaxReferences] = useState(3)
@@ -700,6 +705,7 @@ const SettingsPage = ({
         setImageEnabled(row.enabled)
         setImageProviderId(row.providerId ?? '')
         setImageModelId(row.modelId)
+        setImageMediaProtocol(row.mediaProtocol)
         setImageAspectRatio(row.defaultAspectRatio)
         setImageAllowAutoTool(row.allowAutoTool)
         setImageMaxReferences(row.maxReferenceImages)
@@ -1208,6 +1214,7 @@ const SettingsPage = ({
         enabled: imageEnabled,
         providerId: imageProviderId || null,
         modelId: imageModelId.trim(),
+        mediaProtocol: imageMediaProtocol,
         defaultAspectRatio: imageAspectRatio,
         allowAutoTool: imageAllowAutoTool,
         maxReferenceImages: imageMaxReferences,
@@ -1255,6 +1262,7 @@ const SettingsPage = ({
           extra: {
             imageProviderId,
             imageModelId: imageModelId.trim(),
+            imageMediaProtocol,
             imageAspectRatio,
           },
         }),
@@ -2820,6 +2828,20 @@ const SettingsPage = ({
                 </select>
               </div>
               <div className="field-group">
+                <label htmlFor="imageMediaProtocolQuick">媒体协议</label>
+                <select
+                  id="imageMediaProtocolQuick"
+                  value={imageMediaProtocol}
+                  onChange={(event) => { setImageMediaProtocol(event.target.value as ImageMediaProtocol); setImageSettingsStatus('idle'); setImageDiagnostic(null) }}
+                >
+                  <option value="auto">自动</option>
+                  <option value="openrouter">OpenRouter Unified Images</option>
+                  <option value="openai_compatible">OpenAI Compatible Images</option>
+                  <option value="task">Task（异步图像 / 视频任务通道）</option>
+                </select>
+                <p className="field-hint">Task 会把以 /tasks 结尾的 Base URL 直接当作任务入口，不再追加 /images/generations。</p>
+              </div>
+              <div className="field-group">
                 <label htmlFor="imageModelQuick">Image Model</label>
                 <select
                   id="imageModelQuick"
@@ -2861,6 +2883,7 @@ const SettingsPage = ({
                   <p className="field-hint">
                     Provider：{imageDiagnostic.provider?.loaded ? (imageDiagnostic.provider.name || '已读取') : '未读取'}
                     {' · '}模型：{imageDiagnostic.settings?.modelId || imageModelId || '未配置'}
+                    {' · '}协议设置：{imageDiagnostic.settings?.mediaProtocol || imageMediaProtocol}
                     {' · '}画幅：{imageDiagnostic.settings?.aspectRatio || imageAspectRatio}
                   </p>
                   <p className="field-hint">
@@ -2871,6 +2894,7 @@ const SettingsPage = ({
                     {' · '}图库写入：{imageDiagnostic.upstream?.savedAsset ? '有' : '无'}
                   </p>
                   {imageDiagnostic.upstream?.endpoint ? <p className="field-hint">请求端点：{imageDiagnostic.upstream.endpoint}</p> : null}
+                  {imageDiagnostic.upstream?.taskId ? <p className="field-hint">Task：{imageDiagnostic.upstream.taskId} · 状态：{imageDiagnostic.upstream.taskStatus || '未知'}</p> : null}
                   {imageDiagnostic.upstream?.contentType ? <p className="field-hint">响应类型：{imageDiagnostic.upstream.contentType}</p> : null}
                   {imageDiagnostic.upstream?.bodyPreview ? <p className="field-hint">验证响应：{imageDiagnostic.upstream.bodyPreview}</p> : null}
                   {imageDiagnostic.provider?.error ? <p className="field-error">{imageDiagnostic.provider.error}</p> : null}
