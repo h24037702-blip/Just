@@ -154,10 +154,11 @@ export const headLibraryObject = async (args: {
     const response = await r2Request(args.userId, `/v1/object?key=${encodeURIComponent(key)}`, { method: 'HEAD' })
     if (response.status === 404) return null
     if (!response.ok) throw new Error(`R2 head failed (${response.status})`)
-    const size = Number(response.headers.get('content-length'))
+    const sizeHeader = response.headers.get('content-length')
+    const parsedSize = sizeHeader === null || sizeHeader.trim() === '' ? null : Number(sizeHeader)
     return {
       key,
-      size: Number.isFinite(size) ? size : null,
+      size: parsedSize !== null && Number.isFinite(parsedSize) ? parsedSize : null,
       etag: response.headers.get('etag'),
       contentType: response.headers.get('content-type'),
       lastModified: response.headers.get('last-modified'),
