@@ -83,10 +83,10 @@ test('Wiki people expose relationship colors and repeated mention reminders stay
   const social = read('src/storage/wikiSocialContext.ts')
   assert.match(page, /我的人际关系/u)
   assert.match(page, /关系:\$\{color\}/u)
-  assert.match(social, /REMINDER_THRESHOLD = 3/u)
+  assert.match(social, /REVIEW_GROUP_THRESHOLD = 4/u)
   assert.match(social, /WIKI_RELATIONSHIP_TAGS/u)
   assert.match(social, /localStorage/u)
-  assert.match(social, /\[SOCIAL WIKI REMINDER\]/u)
+  assert.match(social, /\[SOCIAL WIKI CANDIDATE\]/u)
 })
 
 
