@@ -48,6 +48,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261128032000_veyr_wiki_relationship_weights.sql',
   '20261128033000_veyr_wiki_relationship_signal_rpc.sql',
   '20261128034000_veyr_app_chat_prompt_repair.sql',
+  '20261128090000_veyr_web_search_provider_expand.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
