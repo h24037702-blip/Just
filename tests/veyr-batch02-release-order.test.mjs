@@ -58,6 +58,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261128150000_veyr_library_parser_extension_fix.sql',
   '20261128153000_veyr_library_vector_operator_fix.sql',
   '20261128160000_veyr_library_false_zero_size_fix.sql',
+  '20261128170000_veyr_image_media_protocol.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
