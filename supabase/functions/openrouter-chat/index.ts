@@ -221,7 +221,7 @@ type BuildProviderRequestOptions = {
   messages: OpenAiMessage[]
   temperature: number | undefined
   top_p: number | undefined
-  frequency_penalty: number | undefined
+  frequency_penalty?: number
   max_tokens: number | undefined
   reasoning: OpenRouterPayload['reasoning']
   tools?: unknown[]
@@ -1218,7 +1218,7 @@ const fetchCompressionCache = async (
       // are ancestors on the currently selected branch. Sibling summaries never match.
       return branchPathIds.has(cachedTip) && branchPathIds.has(cachedBoundary)
     })
-    return reusable ? { module: 'chat', ...reusable } : null
+    return reusable ? { ...reusable, module: 'chat' } : null
   }
 
   const { data, error } = await supabase
