@@ -52,3 +52,17 @@ test('Embedding model normalization imports from the module that actually export
     /normalizeModelIdForProvider \} from '\.\/llm-provider\.ts'/u,
   )
 })
+
+
+test('chat responses expose the actual Provider transport and client persists it', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  const app = read('src/App.tsx')
+  const types = read('src/types.ts')
+
+  assert.match(edge, /x-veyr-provider/u)
+  assert.match(edge, /x-veyr-provider-protocol/u)
+  assert.match(edge, /x-veyr-model/u)
+  assert.match(app, /response\.headers\.get\('x-veyr-provider'\)/u)
+  assert.match(app, /provider: actualProvider/u)
+  assert.match(types, /protocol\?: string/u)
+})
