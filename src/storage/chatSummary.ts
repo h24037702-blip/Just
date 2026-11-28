@@ -6,6 +6,7 @@ export type ChatSummaryStatus = {
   summaryText: string
   compressedUpToMessageId: string | null
   paused: boolean
+  branchPaused: boolean
   pausedByCadence: boolean
   historyMessageCount: number
   updated: boolean
