@@ -9,6 +9,9 @@ type WebSearchSettingsRow = {
   api_key: string
 }
 
+const normalizeProvider = (value: unknown): WebSearchProvider =>
+  value === 'tavily' || value === 'exa' || value === 'duckduckgo' ? value : 'brave'
+
 const loadSettings = async (): Promise<WebSearchSettingsRow> => {
   const { data, error } = await supabase
     .from('veyr_web_search_settings')
@@ -18,7 +21,7 @@ const loadSettings = async (): Promise<WebSearchSettingsRow> => {
   if (error) throw error
   return {
     enabled: data?.enabled === true,
-    provider: data?.provider === 'tavily' ? 'tavily' : 'brave',
+    provider: normalizeProvider(data?.provider),
     max_results: Math.min(Math.max(Number(data?.max_results ?? 5), 1), 10),
     api_key: typeof data?.api_key === 'string' ? data.api_key : '',
   }
@@ -42,7 +45,7 @@ serveMcp('veyr-web-search-mcp', async (server) => {
       query: z.string().min(1).max(500).describe('搜索查询'),
       count: z.number().int().min(1).max(10).optional().describe('返回数量；默认使用设置中的数量，最多10'),
       freshness: z.enum(['day', 'week', 'month', 'year']).optional().describe('可选时间范围'),
-      search_lang: z.string().min(2).max(12).optional().describe('可选搜索语言代码；Brave 支持，其他适配器可能忽略'),
+      search_lang: z.string().min(2).max(12).optional().describe('可选搜索语言代码；Brave / DuckDuckGo 可利用，其他适配器可能忽略'),
     },
   }, async ({ query, count, freshness, search_lang }) => {
     try {
