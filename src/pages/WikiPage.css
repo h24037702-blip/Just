@@ -165,6 +165,7 @@
   gap: 10px;
   margin-bottom: 14px;
 }
+.wiki-reader-actions { display: flex; align-items: center; gap: 8px; }
 .wiki-reader-title { margin: 0; color: #5c4152; }
 .wiki-entry-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
 .wiki-entry-tags .pill { padding: 4px 9px; font-size: 11px; }
