@@ -15,22 +15,6 @@ alter table public.veyr_branch_compression_cache
   add column if not exists previous_compressed_up_to_message_id uuid,
   add column if not exists previous_saved_at timestamptz;
 
-do $$
-begin
-  if not exists (
-    select 1 from pg_constraint
-    where conname = 'veyr_branch_cache_previous_progress_fkey'
-      and conrelid = 'public.veyr_branch_compression_cache'::regclass
-  ) then
-    alter table public.veyr_branch_compression_cache
-      add constraint veyr_branch_cache_previous_progress_fkey
-      foreign key (user_id, conversation_id, previous_compressed_up_to_message_id)
-      references public.messages(user_id, session_id, id)
-      on delete set null;
-  end if;
-end
-$$;
-
 comment on column public.user_settings.compression_refresh_messages is
   'Number of newly compressible messages before refreshing an existing runtime summary; 0 pauses interval refresh while manual summary remains available.';
 comment on column public.veyr_branch_compression_cache.summary_paused is
