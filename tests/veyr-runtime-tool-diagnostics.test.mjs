@@ -71,3 +71,19 @@ test('Web search is a Search source, not its own chat toggle', () => {
   assert.doesNotMatch(chat, /webSearchEnabled/u)
   assert.doesNotMatch(chat, /label: '网络搜索'/u)
 })
+
+test('Improvement Room module inbox summarizes existing diagnostics without a paid model call', () => {
+  const page = read('src/pages/ImprovementRoomPage.tsx')
+  const css = read('src/pages/ImprovementRoomPage.css')
+  assert.match(page, /模块收件箱/u)
+  for (const label of ['模型 / Provider', 'MCP 工具', '聊天工具链', '记忆召回', '时间轴召回', '工具熔断']) {
+    assert.ok(page.includes(label), `missing module inbox signal: ${label}`)
+  }
+  assert.match(page, /moduleStatusLabel/u)
+  assert.match(page, /diagnostics\.toolFuses\.length/u)
+  assert.match(page, /navigate\(signal\.route\)/u)
+  assert.doesNotMatch(page, /openrouter-chat|conversation-dispatch/u)
+  assert.match(css, /\.improvement-signal-list/u)
+  assert.match(css, /@media\(max-width:700px\)[\s\S]*\.improvement-signal-list\{grid-template-columns:1fr\}/u)
+})
+
