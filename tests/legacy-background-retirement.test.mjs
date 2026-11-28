@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import test from 'node:test'
 
 const migration = fs.readFileSync(
-  'supabase/migrations/20261128100000_retire_legacy_feed_lounge_background.sql',
+  'supabase/migrations/20261128100000_veyr_retire_legacy_feed_lounge_background.sql',
   'utf8',
 )
 
