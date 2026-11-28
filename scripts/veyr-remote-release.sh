@@ -126,6 +126,7 @@ approved_migrations=(
   20261128140000_veyr_wiki_relationship_votes.sql
   20261128141000_veyr_wiki_relationship_vote_compression.sql
   20261128150000_veyr_library_parser_extension_fix.sql
+  20261128153000_veyr_library_vector_operator_fix.sql
 )
 
 release_dir=".veyr-release"
