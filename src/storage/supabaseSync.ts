@@ -361,6 +361,8 @@ type RpMessageRow = {
   created_at: string
   client_id: string | null
   client_created_at: string | null
+  parent_message_id: string | null
+  branch_position: number | null
   meta: Record<string, unknown> | null
 }
 
@@ -843,6 +845,8 @@ const mapRpMessageRow = (row: RpMessageRow): RpMessage => ({
   createdAt: row.created_at,
   clientId: row.client_id,
   clientCreatedAt: row.client_created_at,
+  parentMessageId: row.parent_message_id ?? null,
+  branchPosition: row.branch_position ?? null,
   meta: row.meta ?? undefined,
 })
 
@@ -1514,58 +1518,69 @@ export const updateRpSessionDashboard = async (
   return mapRpSessionRow(data as RpSessionRow)
 }
 
+const RP_MESSAGE_SELECT_FIELDS =
+  'id,session_id,user_id,role,content,created_at,client_id,client_created_at,parent_message_id,branch_position,meta'
+
+const RP_MESSAGE_SELECT_FIELDS_LEGACY =
+  'id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta'
+
+const isMissingRpBranchingError = (error: unknown) => {
+  if (!error || typeof error !== 'object') return false
+  const candidate = error as { code?: unknown; message?: unknown }
+  const message = typeof candidate.message === 'string' ? candidate.message.toLowerCase() : ''
+  return candidate.code === '42703'
+    || candidate.code === 'PGRST202'
+    || message.includes('parent_message_id')
+    || message.includes('branch_position')
+    || message.includes('veyr_append_rp_message')
+    || message.includes('veyr_switch_rp_sibling')
+    || message.includes('veyr_delete_rp_message')
+}
+
+const withLegacyRpMessageFields = (
+  row: Omit<RpMessageRow, 'parent_message_id' | 'branch_position'>,
+): RpMessageRow => ({
+  ...row,
+  parent_message_id: null,
+  branch_position: null,
+})
+
 export const fetchRpMessages = async (sessionId: string, userId: string): Promise<RpMessage[]> => {
-  if (!supabase) {
-    return []
-  }
+  if (!supabase) return []
+
   const { data, error } = await supabase
     .from('rp_messages')
-    .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta')
+    .select(RP_MESSAGE_SELECT_FIELDS)
     .eq('session_id', sessionId)
     .eq('user_id', userId)
     .order('created_at', { ascending: true })
-  if (error) {
-    throw error
-  }
-  return (data ?? []).map((row) => mapRpMessageRow(row as RpMessageRow))
+
+  if (!error) return (data ?? []).map((row) => mapRpMessageRow(row as RpMessageRow))
+  if (!isMissingRpBranchingError(error)) throw error
+
+  const { data: legacyData, error: legacyError } = await supabase
+    .from('rp_messages')
+    .select(RP_MESSAGE_SELECT_FIELDS_LEGACY)
+    .eq('session_id', sessionId)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: true })
+  if (legacyError) throw legacyError
+  return (legacyData ?? []).map((row) =>
+    mapRpMessageRow(withLegacyRpMessageFields(
+      row as Omit<RpMessageRow, 'parent_message_id' | 'branch_position'>,
+    )))
 }
 
-export const fetchRpMessageCounts = async (
-  userId: string,
-  sessionIds: string[],
-  signal?: AbortSignal,
-): Promise<Record<string, number>> => {
-  if (!supabase || sessionIds.length === 0) {
-    return {}
-  }
+export type RpBranchMutationState = {
+  currentMessageId: string | null
+  rootMessageId: string | null
+}
 
-  let query = supabase
-    .from('rp_messages')
-    .select('session_id')
-    .eq('user_id', userId)
-    .in('session_id', sessionIds)
-
-  if (signal) {
-    query = query.abortSignal(signal)
-  }
-
-  const { data, error } = await query
-
-  if (error) {
-    throw error
-  }
-
-  const counts = sessionIds.reduce<Record<string, number>>((accumulator, sessionId) => {
-    accumulator[sessionId] = 0
-    return accumulator
-  }, {})
-
-  const rows = (data ?? []) as Array<{ session_id: string }>
-  rows.forEach((row) => {
-    counts[row.session_id] = (counts[row.session_id] ?? 0) + 1
-  })
-
-  return counts
+export type RpSiblingSwitchResult = {
+  selectedMessageId: string
+  tipMessageId: string
+  siblingIndex: number
+  siblingCount: number
 }
 
 export const createRpMessage = async (
@@ -1576,11 +1591,25 @@ export const createRpMessage = async (
   options?: {
     createdAt?: string
     meta?: Record<string, unknown>
+    parentMessageId?: string | null
+    useCurrentParent?: boolean
   },
 ): Promise<RpMessage> => {
-  if (!supabase) {
-    throw new Error('Supabase 客户端未配置')
-  }
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+
+  const { data: rpcData, error: rpcError } = await supabase.rpc('veyr_append_rp_message', {
+    p_session_id: sessionId,
+    p_role: role,
+    p_content: content,
+    p_meta: (options?.meta ?? {}) as Json,
+    p_created_at: options?.createdAt,
+    p_parent_message_id: options?.parentMessageId ?? undefined,
+    p_use_current_parent: options?.useCurrentParent ?? true,
+  })
+  const rpcRow = rpcData?.[0]
+  if (!rpcError && rpcRow) return mapRpMessageRow(rpcRow as unknown as RpMessageRow)
+  if (rpcError && !isMissingRpBranchingError(rpcError)) throw rpcError
+
   const now = options?.createdAt ?? new Date().toISOString()
   const { data, error } = await supabase
     .from('rp_messages')
@@ -1592,27 +1621,63 @@ export const createRpMessage = async (
       created_at: now,
       meta: (options?.meta ?? {}) as Json,
     })
-    .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta')
+    .select(RP_MESSAGE_SELECT_FIELDS_LEGACY)
     .single()
-  if (error || !data) {
-    throw error ?? new Error('发送 RP 消息失败')
-  }
-  return mapRpMessageRow(data as RpMessageRow)
+  if (error || !data) throw error ?? new Error('发送 RP 消息失败')
+  return mapRpMessageRow(withLegacyRpMessageFields(
+    data as Omit<RpMessageRow, 'parent_message_id' | 'branch_position'>,
+  ))
 }
 
-export const deleteRpMessage = async (messageId: string): Promise<void> => {
-  if (!supabase) {
-    throw new Error('Supabase 客户端未配置')
+export const switchRpMessageSibling = async (
+  messageId: string,
+  direction: -1 | 1,
+): Promise<RpSiblingSwitchResult> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const { data, error } = await supabase.rpc('veyr_switch_rp_sibling', {
+    p_message_id: messageId,
+    p_direction: direction,
+  })
+  if (error) throw error
+  const row = data?.[0]
+  if (!row) throw new Error('RP 分支切换没有返回结果')
+  return {
+    selectedMessageId: row.selected_message_id,
+    tipMessageId: row.tip_message_id,
+    siblingIndex: row.sibling_index,
+    siblingCount: row.sibling_count,
   }
+}
+
+export const setCurrentRpBranch = async (sessionId: string, tipMessageId: string): Promise<void> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const { error } = await supabase.rpc('veyr_set_current_rp_branch', {
+    p_session_id: sessionId,
+    p_tip_message_id: tipMessageId,
+  })
+  if (error) throw error
+}
+
+export const deleteRpMessage = async (messageId: string): Promise<RpBranchMutationState> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const { data, error } = await supabase.rpc('veyr_delete_rp_message', { p_message_id: messageId })
+  if (!error) {
+    const row = data?.[0]
+    return {
+      currentMessageId: row?.current_message_id ?? null,
+      rootMessageId: row?.root_message_id ?? null,
+    }
+  }
+  if (!isMissingRpBranchingError(error)) throw error
+
   const userId = await requireAuthenticatedUserId()
-  const { error } = await supabase
+  const { error: legacyError } = await supabase
     .from('rp_messages')
     .delete()
     .eq('id', messageId)
     .eq('user_id', userId)
-  if (error) {
-    throw error
-  }
+  if (legacyError) throw legacyError
+  return { currentMessageId: null, rootMessageId: null }
 }
 
 export const fetchRpNpcCards = async (sessionId: string, userId: string): Promise<RpNpcCard[]> => {

@@ -186,6 +186,8 @@ export type RpMessage = {
   createdAt: string
   clientId: string | null
   clientCreatedAt: string | null
+  parentMessageId: string | null
+  branchPosition: number | null
   meta?: Record<string, unknown>
 }
 

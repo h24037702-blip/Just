@@ -3392,34 +3392,40 @@ export type Database = {
       }
       rp_messages: {
         Row: {
+          branch_position: number | null
           client_created_at: string | null
           client_id: string | null
           content: string
           created_at: string
           id: string
           meta: Json
+          parent_message_id: string | null
           role: string
           session_id: string
           user_id: string
         }
         Insert: {
+          branch_position?: number | null
           client_created_at?: string | null
           client_id?: string | null
           content: string
           created_at?: string
           id?: string
           meta?: Json
+          parent_message_id?: string | null
           role: string
           session_id: string
           user_id: string
         }
         Update: {
+          branch_position?: number | null
           client_created_at?: string | null
           client_id?: string | null
           content?: string
           created_at?: string
           id?: string
           meta?: Json
+          parent_message_id?: string | null
           role?: string
           session_id?: string
           user_id?: string
@@ -4621,6 +4627,33 @@ export type Database = {
           syzygy_reply_system_prompt?: string | null
           temperature?: number
           top_p?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_rp_branch_compression_cache: {
+        Row: {
+          branch_tip_message_id: string
+          compressed_up_to_message_id: string
+          conversation_id: string
+          summary_text: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          branch_tip_message_id: string
+          compressed_up_to_message_id: string
+          conversation_id: string
+          summary_text: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          branch_tip_message_id?: string
+          compressed_up_to_message_id?: string
+          conversation_id?: string
+          summary_text?: string
           updated_at?: string
           user_id?: string
         }
@@ -6635,6 +6668,71 @@ export type Database = {
       veyr_set_active_provider: {
         Args: { p_provider_id: string }
         Returns: undefined
+      }
+      veyr_append_rp_message: {
+        Args: {
+          p_content: string
+          p_created_at?: string
+          p_meta?: Json
+          p_parent_message_id?: string
+          p_role: string
+          p_session_id: string
+          p_use_current_parent?: boolean
+        }
+        Returns: {
+          branch_position: number
+          client_created_at: string | null
+          client_id: string
+          content: string
+          created_at: string
+          current_message_id: string
+          id: string
+          meta: Json
+          parent_message_id: string | null
+          role: string
+          root_message_id: string | null
+          session_id: string
+          user_id: string
+        }[]
+      }
+      veyr_delete_rp_message: {
+        Args: { p_message_id: string }
+        Returns: {
+          current_message_id: string | null
+          root_message_id: string | null
+          session_id: string
+        }[]
+      }
+      veyr_rp_branch_path: {
+        Args: { p_session_id: string; p_tip_message_id?: string }
+        Returns: {
+          branch_position: number | null
+          client_created_at: string | null
+          client_id: string | null
+          content: string
+          created_at: string
+          depth: number
+          id: string
+          meta: Json
+          parent_message_id: string | null
+          role: string
+          session_id: string
+          user_id: string
+        }[]
+      }
+      veyr_set_current_rp_branch: {
+        Args: { p_session_id: string; p_tip_message_id: string }
+        Returns: boolean
+      }
+      veyr_switch_rp_sibling: {
+        Args: { p_direction: number; p_message_id: string }
+        Returns: {
+          selected_message_id: string
+          session_id: string
+          sibling_count: number
+          sibling_index: number
+          tip_message_id: string
+        }[]
       }
       veyr_set_current_chat_branch: {
         Args: { p_session_id: string; p_tip_message_id: string }

@@ -15,3 +15,20 @@ test('RP branching migration preserves linear rooms and adds branch-safe primiti
   assert.match(sql, /veyr_rp_branch_compression_cache/u)
   assert.match(sql, /delete from public\.veyr_rp_branch_compression_cache/u)
 })
+
+test('RP storage exposes branch metadata and atomic mutation RPCs', () => {
+  const types = read('src/types.ts')
+  const storage = read('src/storage/supabaseSync.ts')
+  assert.match(types, /parentMessageId: string \| null/u)
+  assert.match(types, /branchPosition: number \| null/u)
+  assert.match(storage, /rpc\('veyr_append_rp_message'/u)
+  assert.match(storage, /rpc\('veyr_switch_rp_sibling'/u)
+  assert.match(storage, /rpc\('veyr_delete_rp_message'/u)
+  assert.match(storage, /isMissingRpBranchingError/u)
+})
+
+test('RP summary client can address the current branch tip', () => {
+  const source = read('src/storage/rpContinuity.ts')
+  assert.match(source, /branchTipMessageId/u)
+  assert.match(source, /branchTipMessageId \? \{ branchTipMessageId \} : \{\}/u)
+})

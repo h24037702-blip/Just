@@ -21,6 +21,7 @@ const invokeRpSummary = async (
   sessionId: string,
   action: RpSummaryAction,
   summaryText?: string,
+  branchTipMessageId?: string | null,
 ): Promise<RpSummaryStatus> => {
   if (!supabase || !supabasePublicConfig) {
     throw new Error('Supabase 客户端未配置')
@@ -41,6 +42,7 @@ const invokeRpSummary = async (
       mode: 'rp_summary',
       module: 'rp-room',
       conversationId: sessionId,
+      ...(branchTipMessageId ? { branchTipMessageId } : {}),
       messages: [],
       stream: false,
       extra: {
@@ -68,15 +70,17 @@ const invokeRpSummary = async (
   return payload as unknown as RpSummaryStatus
 }
 
-export const fetchRpSummaryStatus = async (sessionId: string) =>
-  invokeRpSummary(sessionId, 'status')
+export const fetchRpSummaryStatus = async (sessionId: string, branchTipMessageId?: string | null) =>
+  invokeRpSummary(sessionId, 'status', undefined, branchTipMessageId)
 
-export const saveRpSummaryText = async (sessionId: string, summaryText: string) =>
-  invokeRpSummary(sessionId, 'save', summaryText)
+export const saveRpSummaryText = async (
+  sessionId: string,
+  summaryText: string,
+  branchTipMessageId?: string | null,
+) => invokeRpSummary(sessionId, 'save', summaryText, branchTipMessageId)
 
-export const summarizeRpNow = async (sessionId: string) =>
-  invokeRpSummary(sessionId, 'summarize')
+export const summarizeRpNow = async (sessionId: string, branchTipMessageId?: string | null) =>
+  invokeRpSummary(sessionId, 'summarize', undefined, branchTipMessageId)
 
-
-export const restoreRpSummary = async (sessionId: string) =>
-  invokeRpSummary(sessionId, 'restore')
+export const restoreRpSummary = async (sessionId: string, branchTipMessageId?: string | null) =>
+  invokeRpSummary(sessionId, 'restore', undefined, branchTipMessageId)
