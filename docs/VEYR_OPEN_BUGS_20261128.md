@@ -163,6 +163,36 @@
   - output only narrative summary + current important facts.
 - Prompt-token shaving is secondary. The current generic instruction is already small; the meaningful savings come from carrying forward a compact reconciled fact state and avoiding repeated raw-history reconstruction.
 
+### RP-06B RP compression must preserve turn-level chronology before semantic merging
+- The current free-form instruction ("summarize concisely; keep preferences/decisions/commitments/open questions; <=800 Chinese characters") gives the summarizer too much editorial freedom and is unsuitable for long RP.
+- RP compression should be **turn-preserving first, abstraction second**.
+- First-stage compression rule:
+  - preserve chronological order;
+  - every 1-2 conversational turns that contain a meaningful change/action/revelation should leave at least one compact event unit;
+  - compress wording, repeated emotional phrasing, redundant description and duplicate exposition before dropping events;
+  - preserve speaker attribution, action-result causality and who knows what;
+  - do not silently omit an entire meaningful turn merely because the model judges it lower priority.
+- Each event unit should capture the delta of that turn: what changed from the prior state.
+- Suggested event-unit shape:
+  - `[turn/range] speaker/action -> consequence/state change`
+  - optional exact quote anchor only when wording itself matters.
+- Old summary compaction is hierarchical:
+  1. raw recent messages remain uncompressed;
+  2. first compressed layer keeps 1-2-turn granularity;
+  3. only when the summary itself exceeds its token budget may adjacent older event units be merged into coarser scene/arc units;
+  4. current state facts and exact quote anchors survive such older-layer merging unless superseded.
+- Do not use a fixed character count as the primary retention policy. Use a token budget plus mandatory retention rules.
+- The summary budget should be larger than the current ~550-output-token call. Initial target for RP: roughly 2k-3k tokens total, with narrative/event chronology + reconciled current facts + 1-3 quote anchors.
+- If the budget is exceeded, reduce verbosity in this order:
+  1. ornamental description;
+  2. repeated affect wording;
+  3. redundant explanation;
+  4. merge adjacent old event units;
+  5. never drop a unique state change, revelation, commitment, injury/status change, relationship change, item transfer, check/die outcome, or exact wording explicitly marked as important.
+- Manual edits to the summary must be treated as canonical summary-state input for the next update and must not be casually overwritten by the summarizer.
+- This turn-preserving policy is more important than shaving a few prompt tokens from the summarizer instruction itself.
+
+
 ### RP-07 SillyTavern patterns worth borrowing, without copying its whole architecture
 - Public SillyTavern audit found mature separation between global vs scoped regex scripts and several application targets (user input, AI output, World Info, reasoning).
 - Especially useful is ephemerality: regex can alter display or outgoing Prompt without permanently rewriting stored canonical chat.
