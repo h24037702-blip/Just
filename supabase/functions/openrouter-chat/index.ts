@@ -2068,31 +2068,6 @@ const writeChatSummaryCache = async (args: {
   if (error) throw new Error(`保存 Chat 摘要失败：${error.message}`)
 }
 
-const snapshotChatSummaryBeforeOverwrite = async (
-  userId: string,
-  conversationId: string,
-  cache: CompressionCacheRow | null,
-  branchTipMessageId: string | null,
-) => {
-  if (!branchTipMessageId) return
-  const summaryText = cache?.summary_text?.trim() ?? ''
-  const boundary = cache?.compressed_up_to_message_id?.trim() ?? ''
-  if (!summaryText || !boundary) return
-  const supabase = buildSupabaseServiceRoleClient()
-  const { error } = await supabase
-    .from('veyr_branch_compression_cache')
-    .update({
-      previous_summary_text: summaryText,
-      previous_compressed_up_to_message_id: boundary,
-      previous_saved_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('user_id', userId)
-    .eq('conversation_id', conversationId)
-    .eq('branch_tip_message_id', branchTipMessageId)
-  if (error) throw new Error(`保存 Chat 上一版摘要失败：${error.message}`)
-}
-
 const resolveSummarizerRuntime = async (
   userId: string,
   settings: UserCompressionSettings | null,
