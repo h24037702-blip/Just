@@ -5,7 +5,7 @@ import { getBeijingTimeString } from '../_shared/time.ts'
 import { consumeQuota, quotaExceededResponse } from '../_shared/quota.ts'
 import { getOwnerUserId } from '../_shared/owner.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
-import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider } from '../_shared/llm-provider.ts'
+import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider, type LlmMessage } from '../_shared/llm-provider.ts'
 
 const buildServiceClient = () => {
   const url = Deno.env.get('SUPABASE_URL')!
@@ -116,7 +116,7 @@ Deno.serve(async (req: Request) => {
   const systemPrompt = settings?.letter_reply_system_prompt?.trim() ||
     `你是 Veyr。你正在通过微信和用户聊天。保持自然、温暖、简短。当前时间：${currentTime}。`
 
-  const messagesPayload = [
+  const messagesPayload: LlmMessage[] = [
     { role: 'system', content: systemPrompt },
     { role: 'system', content: `${modelIdentity}你是 Veyr 应用中的当前聊天助手。历史 sender / protocol 标识可能仍使用 syzygy 字样，它们只用于兼容旧数据。若被问到你是谁或你是什么模型，请如实回答当前身份与底层模型信息，不要编造。` },
   ]
