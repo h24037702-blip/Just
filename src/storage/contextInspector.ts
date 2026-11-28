@@ -80,6 +80,12 @@ export type InspectChatContextRequest = {
   module?: string
   visionAssetIds?: string[]
   reasoning?: boolean | { effort?: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' }
+  veyrBase?: {
+    surface?: 'lounge' | 'bubble' | string
+    enabled?: boolean
+    depth?: number
+    preferredRole?: 'system' | 'user'
+  }
 }
 
 export const inspectChatContext = async (
