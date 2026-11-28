@@ -130,6 +130,252 @@
 - RP history preserves speaker labels as `【speaker】content`, but all compressed history is structurally passed through the summarizer rather than a richer state schema.
 - Current RP cache is room-wide `compression_cache(module='rp', conversation_id)`; it is not branch-aware.
 
+## SUMMARY / MEMORY RESEARCH FOUNDATION — 2026-11-28
+
+This section records the external design audit requested before implementing the Veyr summary rewrite. It is a design synthesis, not a copy of any single vendor prompt.
+
+### RESEARCH-01 OpenAI public material
+- No public source was found that exposes ChatGPT's current internal production Memory prompt verbatim.
+- OpenAI does publicly document the current product-level distinction between a high-level memory summary and the underlying sources/history; the visible memory summary can be corrected by the user.
+- OpenAI's official Agents SDK / Cookbook publishes a concrete conversation-summarization example with several principles directly useful to Veyr:
+  - preserve complete turn boundaries rather than trimming arbitrary individual messages;
+  - keep a recent tail verbatim and summarize the older prefix;
+  - perform contradiction/reversal checks;
+  - preserve temporal ordering and let the newest valid state supersede stale state;
+  - mark uncertainty instead of inventing;
+  - use structured sections specific to the task;
+  - preserve tool outcomes/errors/codes when they matter;
+  - trim bulky tool output before sending it to the summarizer;
+  - choose the summarizer model based on quality/cost needs rather than automatically using the visible chat model.
+- OpenAI Sandbox Agent memory docs also use progressive disclosure: a small top-level memory summary/index, more detailed memory notes below it, and rollout/session summaries opened only when needed. Veyr already has analogous raw Chat Archive + Memory + summary/checkpoint layers and should keep them distinct.
+
+### RESEARCH-02 Anthropic public material
+- Anthropic explicitly describes good compaction as high-fidelity distillation and warns that aggressive compaction can lose details whose importance only becomes clear later.
+- Their recommended tuning direction is recall-first: maximize retention of relevant information first, then remove proven redundancy.
+- Current Anthropic compaction supports:
+  - a recent verbatim tail;
+  - threshold or on-demand compaction;
+  - custom compaction instructions;
+  - a separate cheaper summarizer model;
+  - continued access to external memory/search after compaction.
+- Anthropic's documented default structured continuation summary tracks task overview, current state, important discoveries, next steps, and context to preserve.
+- Their docs explicitly call precise early-detail recall / exact multi-variable state a weaker fit for aggressive compaction. This reinforces Veyr's requirement that raw history remains searchable and that summary compression is conservative for RP.
+- Anthropic's newer memory research also uses a hierarchy: a small always-injected top layer acts as an index; deeper notes/transcripts are searched only when relevant.
+
+### RESEARCH-03 Google / Gemini Memory Bank
+- Google's managed Memory Bank does not expose a single universal internal extraction prompt, but it exposes the important control surface:
+  - memory topics define what is worth persisting;
+  - few-shot examples teach expected phrasing/selection;
+  - memory perspective can be configured;
+  - consolidation updates/removes stale memories instead of only appending;
+  - memory revisions preserve how a memory changed;
+  - similarity retrieval injects only relevant memories.
+- Default managed topics distinguish user information, preferences, key conversation/task outcomes, and explicit remember/forget instructions.
+- For Veyr this supports explicit type-specific retention rules and revision/reconciliation rather than a vague "summarize what matters" instruction.
+
+### RESEARCH-04 SillyTavern Summarize extension
+Source paths audited:
+- `public/scripts/extensions/memory/index.js`
+- `public/scripts/extensions/memory/settings.html`
+
+Useful mechanics:
+- the current summary is directly editable in a textarea;
+- Restore Previous exists;
+- Summarize Now exists;
+- automatic updates can be paused while manual update remains available;
+- update interval is user-configurable; current upstream default is 10 messages and 0 disables interval-triggered auto-summary;
+- optional word-count trigger;
+- target summary length and response token limit are separately configurable;
+- raw mode can summarize only messages not yet summarized;
+- maximum messages per summary request is configurable;
+- summary injection position, in-chat depth and role are configurable.
+- The default conceptual update is "existing summary as base + new facts", not full-history re-summarization every time.
+
+Veyr should borrow the controls and incremental semantics, not SillyTavern's exact default prompt.
+
+### RESEARCH-05 Open WebUI context compaction
+Source audited:
+- `backend/open_webui/utils/context_compaction.py`
+
+Its default compaction input explicitly separates:
+1. previous summary;
+2. messages being compacted;
+3. recent messages that remain in context.
+
+Its prompt asks to preserve decisions, user preferences/constraints, files/artifacts/tool results/code changes, current task state, unresolved questions and next steps, while staying factual.
+It stores a compaction checkpoint on a whole-turn user boundary.
+This three-part input shape is a strong fit for Veyr because the summarizer can avoid duplicating recent raw messages while still understanding what comes immediately after the compressed prefix.
+
+### RESEARCH-06 Letta / Letta Code
+Source paths audited:
+- `letta-ai/letta-code/src/skills/builtin/self-configuration/references/compaction-prompt-patterns.md`
+- `letta-ai/letta-code/src/agent/prompts/letta.md`
+
+Useful patterns:
+- sliding-window compaction is the default recommendation: summarize older messages, keep recent raw messages;
+- companion-specific prompt patterns explicitly preserve names, dates, projects, preferences, commitments, stories, recurring references and exact phrasing when wording has relationship/emotional significance;
+- user feedback/corrections and tone shifts are first-class continuity data;
+- when details cannot fit, the summary stores lookup hints / search terms for later recall;
+- all raw conversation history remains recallable/searchable outside the active context;
+- memory/in-context blocks are kept lean while details live in searchable external context;
+- compaction model can be separate/cheaper;
+- summary hard limits exist as guardrails, not as the primary semantic retention rule.
+
+This is the closest public reference found to the user's Veyr/companion continuity requirements.
+
+### RESEARCH-07 Mem0
+Source audited:
+- `mem0ai/mem0/mem0/configs/prompts.py`
+
+Useful pattern:
+- memory reconciliation is explicitly modeled as ADD / UPDATE / DELETE / NONE rather than endless append-only notes;
+- a new fact is compared with existing memory before changing state;
+- equivalent facts remain unchanged; richer valid facts can update a prior entry; contradictions can delete/replace stale state;
+- user-memory and assistant/agent-memory extraction are separate prompt surfaces.
+
+Veyr should borrow this operation model for the "current important facts" block and for long-term Memory cleanup. It directly supports the user's requirement that Veyr identity/attribution must not collapse into generic "model/user" wording.
+
+## SUMMARY-ARCH-01 Final Veyr summary architecture
+
+### Canonical data layers
+1. **Raw history**: immutable canonical evidence, always searchable. Compaction never deletes it.
+2. **Current runtime summary**: compact model-facing continuity state for the current branch.
+3. **Long-term Memory**: confirmed + pending cross-thread facts/preferences/identity continuity.
+4. **Session checkpoint**: tiny task-progress marker, separate from both summary and Memory.
+
+Do not merge these layers.
+
+### Current summary format
+For RP, store one current summary with four compact sections:
+
+1. **Chronology / scene events**
+   - preserve order;
+   - first-level compression keeps roughly one event unit per 1-2 meaningful turns;
+   - each unit records the delta: who did/said what, consequence, and what state changed;
+   - compress wording/repetition before dropping events.
+
+2. **Current effective facts**
+   - one reconciled current-state list only;
+   - update using ADD / UPDATE / DELETE / NONE semantics;
+   - prior facts are carry-forward candidates, not a second visible block;
+   - newer canonical events amend/supersede stale values while preserving the fact that an important reversal/lie/correction occurred when relevant.
+
+3. **Exact quote anchors**
+   - normally 1-3 short verbatim quotes;
+   - retain only when wording itself carries plot, relationship, promise, lie, boundary, rule, password/prophecy, or search value;
+   - preserve speaker attribution;
+   - these anchors also provide high-quality keywords for Chat Archive recall.
+
+4. **Lookup hints**
+   - for important detail too large to retain verbatim;
+   - include topic + distinctive exact search terms/names;
+   - raw history remains the source of truth.
+
+Empty sections/fields should not be emitted merely to satisfy a template.
+
+### Summary budget
+- Retire the current fixed "800 Chinese characters / 550 output tokens" RP policy.
+- Initial RP target: approximately 2k-3k summary tokens, not a mandatory filled size.
+- If the summary exceeds budget, reduce in this order:
+  1. ornamental prose;
+  2. repeated affect/emotion phrasing;
+  3. redundant explanations;
+  4. merge adjacent older event units into scene/arc units;
+  5. retain unique state changes, revelations, relationships, injuries/status, item transfers, checks/dice outcomes, commitments and exact quote anchors.
+- Only older layers become coarser; recent compressed history retains finer turn-level chronology.
+
+### Incremental update input
+Each refresh should give the summarizer three explicitly separated blocks:
+- `PREVIOUS_SUMMARY`
+- `MESSAGES_BEING_COMPACTED`
+- `RECENT_RAW_MESSAGES_KEPT`
+
+The recent raw tail is context for interpretation and MUST NOT be redundantly copied into the summary unless it changes persistent state or contains a quote anchor.
+
+### Update logic
+Before output:
+1. read the previous summary as current state;
+2. process new compacted messages chronologically;
+3. detect contradictions, corrections, lies revealed as lies, reversals and superseded states;
+4. reconcile the current-facts block;
+5. retain unchanged facts without re-deriving them from old raw history;
+6. add new durable facts/events;
+7. keep uncertain claims explicitly uncertain;
+8. never invent a missing event or attribution.
+
+## SUMMARY-UI-01 Expose the current summary for direct user editing
+Borrow the useful SillyTavern controls:
+- Current Summary textarea/editor;
+- Save;
+- Summarize Now;
+- Pause / Resume automatic refresh;
+- configurable update interval;
+- optional Restore Previous single-step backup if inexpensive to implement.
+
+Manual edits become authoritative input for the next incremental refresh. The summarizer may amend them only when newer source messages actually change the underlying state.
+
+### Explicitly rejected Operit-style UI
+Do NOT render every historical summary inline while the user scrolls backward through the original conversation.
+Reason:
+- the user reports this UI is difficult to render reliably and can crash/flash;
+- Veyr already keeps searchable raw history;
+- current-summary editing provides the useful control without duplicating historical summary surfaces.
+
+A single lightweight previous-summary backup/restore is sufficient; no summary timeline is required.
+
+## SUMMARY-CADENCE-01 Make refresh cadence configurable
+- Current Veyr hard-codes `MIN_NEW_MESSAGES_BEFORE_RESUMMARIZE = 5`.
+- Replace the hard-coded refresh cadence with a setting.
+- Proposed default for long-form RP: 12 new compressible messages.
+- UI range can follow the SillyTavern lesson: allow a reasonable integer range and allow 0 to pause automatic interval refresh.
+- Pause must not disable manual Summarize Now.
+- Keep the existing context/token threshold as the primary trigger for first compaction.
+- Optional later enhancement: a token/word-growth trigger in addition to message count; do not require it for the first implementation.
+
+## SUMMARY-PROMPT-01 Prompt family, not one universal prompt
+Do not use one generic "conversation compressor" prompt for all surfaces.
+
+### RP prompt must prioritize
+- chronology and 1-2-turn event granularity at the first compressed layer;
+- speaker attribution;
+- world/scene state;
+- relationships;
+- injuries/status;
+- inventory/resources;
+- known vs hidden information;
+- lies, corrections and revelations;
+- checks/dice outcomes;
+- unresolved hooks;
+- exact quote anchors;
+- lookup hints.
+
+### Ordinary Chat / engineering prompt must prioritize
+- user's explicit request and constraints;
+- chronological milestones;
+- decisions + rationale;
+- files/paths/IDs/configuration values;
+- tool calls and results that affect next work;
+- errors/fixes/failed approaches;
+- current state/blockers;
+- pending work;
+- important exact wording/corrections;
+- lookup hints.
+
+Both prompts share:
+- contradiction/reversal check;
+- temporal ordering;
+- newest valid state wins;
+- uncertainty marking;
+- no invention;
+- previous summary + new compacted messages + recent raw tail;
+- output only the summary structure.
+
+## SUMMARY-COST-01 Cost policy
+- Use a dedicated cheap Summarizer role with reasoning off/low by default.
+- Preserve the high-quality visible Chat/RP model for user-facing replies.
+- Fewer, higher-quality summary refreshes are preferable to frequent 5-message refreshes for the user's long-form style.
+- Raw Archive retrieval is for exact verification or details outside quote anchors, not a routine substitute for an under-specified summary.
+
 ### RP-06A Replace generic RP summary with editable two-layer state summary
 - Current generic summarizer prompt is too work-chat-oriented:
   - keep preferences / decisions / commitments / open questions;
