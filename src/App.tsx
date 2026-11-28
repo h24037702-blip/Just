@@ -55,8 +55,6 @@ import {
 import { supabase } from './supabase/client'
 import './App.css'
 import SettingsPage from './pages/SettingsPage'
-import SnacksPage from './pages/SnacksPage'
-import SyzygyFeedPage from './pages/SyzygyFeedPage'
 import AgentFeedPage from './pages/AgentFeedPage'
 import MemoryVaultPage from './pages/MemoryVaultPage'
 import CheckinPage from './pages/CheckinPage'
@@ -65,10 +63,6 @@ import RpRoomsPage from './pages/RpRoomsPage'
 import RpRoomPage from './pages/RpRoomPage'
 import HomePage from './pages/HomePage'
 import HomeLayoutSettingsPage from './pages/HomeLayoutSettingsPage'
-import ForumPage from './pages/ForumPage'
-import ForumNewThreadPage from './pages/ForumNewThreadPage'
-import ForumThreadPage from './pages/ForumThreadPage'
-import ForumSettingsPage from './pages/ForumSettingsPage'
 import LettersPage from './pages/LettersPage'
 import StoryGroupPage from './pages/StoryGroupPage'
 import MemoPage from './pages/MemoPage'
@@ -78,8 +72,6 @@ import EventThreadPage from './pages/EventThreadPage'
 import DiaryPage from './pages/DiaryPage'
 import DiaryDayPage from './pages/DiaryDayPage'
 import StashPage from './pages/StashPage'
-import TravelPage from './pages/TravelPage'
-import TravelTripPage from './pages/TravelTripPage'
 import TodoPage from './pages/TodoPage'
 import VeyrConsolePage from './pages/VeyrConsolePage'
 import LoungePage from './pages/LoungePage'
@@ -87,13 +79,7 @@ import LoungeRoomPage, { type LoungeAiConfig } from './pages/LoungeRoomPage'
 import ConversationCanaryPage from './pages/ConversationCanaryPage'
 import RuntimeControlCanaryPage from './pages/RuntimeControlCanaryPage'
 import { loadHomeSettings } from './storage/homeLayout'
-import {
-  resolveSnackSystemOverlay,
-  resolveSyzygyPostPrompt,
-  resolveSyzygyReplyPrompt,
-  resolveLetterReplyPrompt,
-  resolveBubbleChatPrompt,
-} from './constants/aiOverlays'
+import { resolveBubbleChatPrompt } from './constants/aiOverlays'
 import { resolveModelId } from './utils/modelResolver'
 import { extractLlmUsage, logLlmUsage } from './utils/llmUsage'
 import { buildMemoInjectionBlock, buildMemoInjectionFromToggle } from './utils/memoRetrieval'
@@ -453,25 +439,6 @@ const App = () => {
 
   const latestSession = useMemo(() => selectMostRecentSession(sessions), [sessions])
 
-  const feedAiConfigBase = useMemo(() => ({
-    reasoning: latestSession?.overrideReasoning ?? activeSettings.chatReasoningEnabled,
-    temperature: activeSettings.temperature,
-    topP: activeSettings.topP,
-    maxTokens: activeSettings.maxTokens,
-    systemPrompt: activeSettings.systemPrompt,
-    snackSystemOverlay: resolveSnackSystemOverlay(activeSettings.snackSystemOverlay),
-    syzygyPostSystemPrompt: resolveSyzygyPostPrompt(activeSettings.syzygyPostSystemPrompt),
-    syzygyReplySystemPrompt: resolveSyzygyReplyPrompt(activeSettings.syzygyReplySystemPrompt),
-    letterReplySystemPrompt: resolveLetterReplyPrompt(activeSettings.letterReplySystemPrompt),
-  }), [activeSettings, latestSession])
-  const snackAiConfig = useMemo(() => ({
-    ...feedAiConfigBase,
-    model: resolveModelId('snack', { defaultModelId }),
-  }), [defaultModelId, feedAiConfigBase])
-  const syzygyAiConfig = useMemo(() => ({
-    ...feedAiConfigBase,
-    model: resolveModelId('syzygy', { defaultModelId }),
-  }), [defaultModelId, feedAiConfigBase])
   // Lounge keeps its own scene rules and inherits only the minimal Veyr Base identity.
   const loungeAiConfig = useMemo<LoungeAiConfig>(() => ({
     model: resolveModelId('chitchat', { defaultModelId }),
@@ -2963,8 +2930,6 @@ const App = () => {
             onOpenChat={openChatFromGameMode}
             user={user}
             hasUnreadLetters={hasUnreadLetters}
-            snackAiConfig={snackAiConfig}
-            syzygyAiConfig={syzygyAiConfig}
             bubbleChatConfig={bubbleChatConfig}
           />
         </Suspense>
@@ -3057,38 +3022,7 @@ const App = () => {
             </RequireAuth>
           }
         />
-        <Route
-          path="/forum"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <ForumPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/forum/new"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <ForumNewThreadPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/forum/thread/:id"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <ForumThreadPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/forum/settings"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <ForumSettingsPage user={user} />
-            </RequireAuth>
-          }
-        />
+        <Route path="/forum/*" element={<Navigate to="/" replace />} />
         <Route
           path="/letters"
           element={
@@ -3262,14 +3196,7 @@ const App = () => {
             </RequireAuth>
           }
         />
-        <Route
-          path="/snacks"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <SnacksPage user={user} snackAiConfig={snackAiConfig} />
-            </RequireAuth>
-          }
-        />
+        <Route path="/snacks" element={<Navigate to="/" replace />} />
 
         <Route
           path="/memory-vault"
@@ -3290,14 +3217,7 @@ const App = () => {
             </RequireAuth>
           }
         />
-        <Route
-          path="/syzygy"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <SyzygyFeedPage user={user} snackAiConfig={syzygyAiConfig} />
-            </RequireAuth>
-          }
-        />
+        <Route path="/syzygy" element={<Navigate to="/" replace />} />
         <Route
           path="/feed"
           element={
@@ -3406,22 +3326,7 @@ const App = () => {
             </RequireAuth>
           }
         />
-        <Route
-          path="/travel"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <TravelPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/travel/:tripId"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <TravelTripPage />
-            </RequireAuth>
-          }
-        />
+        <Route path="/travel/*" element={<Navigate to="/" replace />} />
         <Route
           path="/todo"
           element={
