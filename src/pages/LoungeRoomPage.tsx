@@ -21,17 +21,18 @@ import {
 } from '../constants/loungeRoles'
 import { useLoungeReplyStatus, type LoungeReplyStatus } from '../hooks/useLoungeReplyStatus'
 import type { LoungeMember, LoungeMessage, LoungeSofa, ReasoningEffort } from '../types'
+import type { VeyrBaseSurfaceSetting } from '../storage/veyrBaseInheritance'
 import './LoungePage.css'
 
 export type LoungeAiConfig = {
   model: string
-  systemPrompt: string
   loungeScenePrompt: string
   temperature: number
   topP: number
   maxTokens: number
   reasoningEnabled: boolean
   reasoningEffort: ReasoningEffort
+  veyrBase: VeyrBaseSurfaceSetting
 }
 
 type LoungeRoomPageProps = {
@@ -295,14 +296,10 @@ const LoungeRoomPage = ({ user, aiConfig, onSaveLoungeScenePrompt }: LoungeRoomP
           throw new Error('登录状态异常，请重新登录')
         }
 
-        // 与日常聊天一致：人格 Prompt + 囤囤库手动检索块拼成第一层系统提示；
-        // 服务端 module=chitchat 会继续注入确认/待定记忆块。
+        // Scene rules stay local; Veyr identity is injected separately at a controlled depth.
         const memoInjectionBlock = await buildMemoInjectionBlock(latestContent)
-        const personaLayer = [aiConfig.systemPrompt, memoInjectionBlock]
-          .filter((item): item is string => Boolean(item?.trim()))
-          .join('\n\n')
         const sceneLayer = buildSceneSystemLayer(sofa.name, membersRef.current)
-        const systemLayers = [personaLayer, sceneLayer].filter((layer) => layer.trim().length > 0)
+        const systemLayers = [memoInjectionBlock, sceneLayer].filter((layer) => layer.trim().length > 0)
         const messagesPayload = buildModelMessages(messagesRef.current, systemLayers)
 
         const requestBody: Record<string, unknown> = {
@@ -314,6 +311,12 @@ const LoungeRoomPage = ({ user, aiConfig, onSaveLoungeScenePrompt }: LoungeRoomP
           top_p: aiConfig.topP,
           max_tokens: aiConfig.maxTokens,
           stream: true,
+          veyrBase: {
+            surface: 'lounge',
+            enabled: aiConfig.veyrBase.enabled,
+            depth: aiConfig.veyrBase.depth,
+            preferredRole: 'system',
+          },
         }
         if (aiConfig.reasoningEnabled) {
           requestBody.reasoning = { effort: aiConfig.reasoningEffort }

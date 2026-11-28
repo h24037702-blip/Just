@@ -114,6 +114,12 @@ import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { setSessionSkillPromptNames } from './storage/skills'
+import {
+  DEFAULT_VEYR_BASE_INHERITANCE,
+  loadVeyrBaseInheritance,
+  VEYR_BASE_INHERITANCE_UPDATED_EVENT,
+  type VeyrBaseInheritanceConfig,
+} from './storage/veyrBaseInheritance'
 import { noteWikiPersonMentions } from './storage/wikiSocialContext'
 
 const sortSessions = (sessions: ChatSession[]) =>
@@ -364,6 +370,7 @@ const App = () => {
   const [syncing, setSyncing] = useState(false)
   const [isStreaming, setIsStreaming] = useState(false)
   const [userSettings, setUserSettings] = useState<UserSettings | null>(null)
+  const [veyrBaseInheritance, setVeyrBaseInheritance] = useState<VeyrBaseInheritanceConfig>(DEFAULT_VEYR_BASE_INHERITANCE)
   const [settingsReady, setSettingsReady] = useState(false)
   const [sessionsReady, setSessionsReady] = useState(false)
   const [activeChatSessionId, setActiveChatSessionId] = useState<string | null>(null)
@@ -423,23 +430,50 @@ const App = () => {
     ...feedAiConfigBase,
     model: resolveModelId('syzygy', { defaultModelId }),
   }), [defaultModelId, feedAiConfigBase])
-  // 客厅复用日常聊天的默认模型与人格 Prompt：保持同一会话身份与行为边界。
+  // Lounge keeps its own scene rules and inherits only the minimal Veyr Base identity.
   const loungeAiConfig = useMemo<LoungeAiConfig>(() => ({
     model: resolveModelId('chitchat', { defaultModelId }),
-    systemPrompt: activeSettings.systemPrompt,
     loungeScenePrompt: activeSettings.loungeScenePrompt,
     temperature: activeSettings.temperature,
     topP: activeSettings.topP,
     maxTokens: activeSettings.maxTokens,
     reasoningEnabled: activeSettings.chatReasoningEnabled,
     reasoningEffort: activeSettings.chatReasoningEffort,
-  }), [activeSettings, defaultModelId])
+    veyrBase: veyrBaseInheritance.lounge,
+  }), [activeSettings, defaultModelId, veyrBaseInheritance.lounge])
   const bubbleChatConfig = useMemo(() => ({
     model: activeSettings.bubbleChatModel?.trim() || resolveModelId('snack', { defaultModelId }),
     systemPrompt: resolveBubbleChatPrompt(activeSettings.bubbleChatSystemPrompt),
     temperature: activeSettings.bubbleChatTemperature,
     maxTokens: activeSettings.bubbleChatMaxTokens,
-  }), [activeSettings.bubbleChatModel, activeSettings.bubbleChatSystemPrompt, activeSettings.bubbleChatTemperature, activeSettings.bubbleChatMaxTokens, defaultModelId])
+    veyrBase: veyrBaseInheritance.bubble,
+  }), [activeSettings.bubbleChatModel, activeSettings.bubbleChatSystemPrompt, activeSettings.bubbleChatTemperature, activeSettings.bubbleChatMaxTokens, defaultModelId, veyrBaseInheritance.bubble])
+
+  useEffect(() => {
+    if (!user) {
+      setVeyrBaseInheritance(DEFAULT_VEYR_BASE_INHERITANCE)
+      return
+    }
+    let cancelled = false
+    const load = async () => {
+      try {
+        const loaded = await loadVeyrBaseInheritance(user.id)
+        if (!cancelled) setVeyrBaseInheritance(loaded)
+      } catch (error) {
+        console.warn('读取 Veyr Base 继承设置失败', error)
+      }
+    }
+    const handleUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<VeyrBaseInheritanceConfig>).detail
+      if (detail) setVeyrBaseInheritance(detail)
+    }
+    void load()
+    window.addEventListener(VEYR_BASE_INHERITANCE_UPDATED_EVENT, handleUpdated)
+    return () => {
+      cancelled = true
+      window.removeEventListener(VEYR_BASE_INHERITANCE_UPDATED_EVENT, handleUpdated)
+    }
+  }, [user])
 
   useEffect(() => {
     window.localStorage.setItem(APP_DISPLAY_MODE_STORAGE_KEY, displayMode)

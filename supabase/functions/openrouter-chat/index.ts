@@ -55,6 +55,12 @@ type OpenRouterPayload = {
   debug?: boolean
   extra?: Record<string, unknown>
   visionAssetIds?: string[]
+  veyrBase?: {
+    surface?: 'lounge' | 'bubble' | string
+    enabled?: boolean
+    depth?: number
+    preferredRole?: 'system' | 'user'
+  }
 }
 
 type StoredMessageRow = {
@@ -855,6 +861,98 @@ const buildSupabaseServiceRoleClient = () => {
   }
 
   return createClient(supabaseUrl, getSupabaseAdminKey())
+}
+
+type VeyrBaseInjectionDiagnostic = {
+  enabled: boolean
+  applied: boolean
+  surface: string | null
+  requestedDepth: number | null
+  resolvedDepth: number | null
+  preferredRole: 'system' | 'user' | null
+  resolvedRole: 'system' | 'user' | null
+  promptName: string | null
+  promptVersion: number | null
+  note: string | null
+}
+const VEYR_BASE_PROMPT_NAME = 'syzygy_base'
+const VEYR_BASE_MAX_DEPTH = 20
+
+const normalizeVeyrBaseRequest = (payload: OpenRouterPayload['veyrBase']) => {
+  if (!payload || payload.enabled !== true) return null
+  const rawDepth = typeof payload.depth === 'number' && Number.isFinite(payload.depth) ? Math.floor(payload.depth) : 4
+  return {
+    surface: typeof payload.surface === 'string' && payload.surface.trim() ? payload.surface.trim() : 'unknown',
+    depth: Math.min(VEYR_BASE_MAX_DEPTH, Math.max(0, rawDepth)),
+    preferredRole: payload.preferredRole === 'user' ? 'user' as const : 'system' as const,
+  }
+}
+
+const loadActiveVeyrBasePrompt = async (userId: string) => {
+  const client = buildSupabaseServiceRoleClient()
+  const { data, error } = await client
+    .from('prompt_templates')
+    .select('name,content,version')
+    .eq('user_id', userId)
+    .eq('name', VEYR_BASE_PROMPT_NAME)
+    .eq('active', true)
+    .order('version', { ascending: false })
+    .limit(1)
+    .maybeSingle<{ name: string; content: string; version: number }>()
+  if (error) {
+    console.warn('[openrouter-chat] Veyr Base prompt lookup failed', error.message)
+    return null
+  }
+  return data?.content?.trim() ? data : null
+}
+
+const resolveSafeDepthInsertionIndex = (messages: OpenAiMessage[], depth: number) => {
+  let systemPrefix = 0
+  while (systemPrefix < messages.length && messages[systemPrefix]?.role === 'system') systemPrefix += 1
+  let index = Math.max(systemPrefix, messages.length - depth)
+  while (index < messages.length && messages[index]?.role === 'tool') index += 1
+  return Math.min(messages.length, index)
+}
+
+const resolveVeyrBaseRole = (
+  preferredRole: 'system' | 'user',
+  provider: RuntimeProviderConfig,
+  modelId: string,
+): 'system' | 'user' => {
+  if (preferredRole === 'user') return 'user'
+  const providerName = normalizeProviderName(provider.provider)
+  const upstreamModelId = normalizeModelIdForProvider(modelId, provider.provider)
+  const claudeNeedsContextRole = isClaudeModelId(upstreamModelId)
+    && (providerName === 'anthropic' || providerName === 'aihubmix')
+  return claudeNeedsContextRole ? 'user' : 'system'
+}
+
+const applyVeyrBaseInjection = async (
+  messages: OpenAiMessage[],
+  request: OpenRouterPayload['veyrBase'],
+  userId: string,
+  provider: RuntimeProviderConfig,
+  modelId: string,
+): Promise<{ messages: OpenAiMessage[]; diagnostic: VeyrBaseInjectionDiagnostic }> => {
+  const normalized = normalizeVeyrBaseRequest(request)
+  if (!normalized) {
+    return { messages, diagnostic: { enabled:false, applied:false, surface:null, requestedDepth:null, resolvedDepth:null, preferredRole:null, resolvedRole:null, promptName:null, promptVersion:null, note:null } }
+  }
+  const prompt = await loadActiveVeyrBasePrompt(userId)
+  if (!prompt) {
+    return { messages, diagnostic: { enabled:true, applied:false, surface:normalized.surface, requestedDepth:normalized.depth, resolvedDepth:null, preferredRole:normalized.preferredRole, resolvedRole:null, promptName:VEYR_BASE_PROMPT_NAME, promptVersion:null, note:'当前没有可用的 active Veyr Base；本轮未注入。' } }
+  }
+  const resolvedRole = resolveVeyrBaseRole(normalized.preferredRole, provider, modelId)
+  const insertionIndex = resolveSafeDepthInsertionIndex(messages, normalized.depth)
+  const resolvedDepth = messages.length - insertionIndex
+  const tag = resolvedRole === 'user' ? '[APPLICATION CONTEXT: VEYR BASE]' : '[VEYR BASE]'
+  const noteParts: string[] = []
+  if (resolvedRole !== normalized.preferredRole) noteParts.push('Provider 不保留 mid-chat system 语义，已转换为不可见的应用上下文 user 消息。')
+  if (resolvedDepth !== normalized.depth) noteParts.push(`为避免切断 tool 调用链，depth 从 ${normalized.depth} 调整为 ${resolvedDepth}。`)
+  return {
+    messages: [...messages.slice(0,insertionIndex), { role:resolvedRole, content:`${tag}\n${prompt.content.trim()}` }, ...messages.slice(insertionIndex)],
+    diagnostic: { enabled:true, applied:true, surface:normalized.surface, requestedDepth:normalized.depth, resolvedDepth, preferredRole:normalized.preferredRole, resolvedRole, promptName:prompt.name, promptVersion:prompt.version, note:noteParts.length?noteParts.join(' '):null },
+  }
 }
 
 const VISION_ASSET_BUCKET = 'veyr-chat-assets'
@@ -2341,6 +2439,9 @@ serve(async (req) => {
       runtimeProvider,
       userId,
     )
+    const veyrBaseInspection = await applyVeyrBaseInjection(
+      inspection.messages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
+    )
     const capabilities = runtimeProvider.capabilitiesByModel[resolvedModelId] ?? { text: true }
     const visionRequested = Array.isArray(payload.visionAssetIds) ? payload.visionAssetIds.length : 0
     const reasoningEnabled = reasoningRequested(payload.reasoning)
@@ -2381,11 +2482,12 @@ serve(async (req) => {
           ? 'Auto 不发送固定 effort；resolved 为空表示交给当前 Provider / 模型默认。'
           : null,
       },
-      tokenEstimate: inspection.tokenEstimate,
+      veyrBase: veyrBaseInspection.diagnostic,
+      tokenEstimate: estimateTotalTokens(veyrBaseInspection.messages),
       historyMessageCount: inspection.historyMessageCount,
       branchTipMessageId: inspection.branchTipMessageId,
       compression: inspection.compression,
-      messages: inspection.messages.map((message, index) => ({
+      messages: veyrBaseInspection.messages.map((message, index) => ({
         index,
         role: message.role,
         content: chatMessageContentText(message.content),
@@ -2449,6 +2551,13 @@ serve(async (req) => {
         runtimeProvider,
       )
     }
+  }
+
+  if (userId && !internalLounge) {
+    const veyrBaseResult = await applyVeyrBaseInjection(
+      messages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
+    )
+    messages = veyrBaseResult.messages
   }
 
   const buildProviderTraceHeaders = (protocol: ProviderProtocol): Record<string, string> => ({
