@@ -730,14 +730,6 @@ const callJsonTaskProvider = async (
     redirect: 'error',
   })
   const created = await readImageJsonResponse(createResponse, target.endpoint)
-  const immediate = await parseFlexibleImagePayload(
-    created.payload,
-    target.protocol,
-    created.request,
-    target.options.resultPaths ?? [],
-  )
-  if (immediate) return immediate
-
   const taskId = readFirstPath(
     created.payload,
     target.options.taskIdPaths ?? [],
@@ -748,6 +740,16 @@ const callJsonTaskProvider = async (
     target.options.statusPaths ?? [],
     ['status', 'state'],
   ).toLowerCase()
+
+  if (!taskId || TASK_SUCCESS_STATES.has(initialStatus) || !initialStatus) {
+    const immediate = await parseFlexibleImagePayload(
+      created.payload,
+      target.protocol,
+      created.request,
+      target.options.resultPaths ?? [],
+    )
+    if (immediate) return immediate
+  }
 
   if (!taskId) {
     throw new Error(`${target.protocol} 创建响应没有 task id，也没有图片结果 · body=${compactBodyPreview(JSON.stringify(created.payload))}`)
@@ -880,7 +882,7 @@ const callOpenAiImageEdit = async (
   target: ReturnType<typeof resolveImageProviderTarget>,
   request: ImageGenerationRequest,
 ): Promise<ImageGenerationResult> => {
-  const endpoint = sameOriginEndpoint(runtime.baseUrl, target.options.editPath, 'images/edits')
+  const endpoint = sameOriginEndpoint(getImageApiRoot(runtime.baseUrl), target.options.editPath, 'images/edits')
   const form = new FormData()
   form.append('model', target.modelId)
   form.append('prompt', request.prompt)
