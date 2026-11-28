@@ -225,24 +225,51 @@
 - The shared layer should establish identity/continuity only. Surface-specific rules and output formats remain authoritative for the task.
 - This avoids the current strange state where ordinary Chat is Veyr but another visible Veyr surface can become an unrelated generic model.
 
-### IDENTITY-02 “Lower weight” must be implemented by scope/composition, not a fake priority number
-- Provider APIs generally do not expose a reliable numeric priority between multiple system messages.
-- Implement a minimal `veyr_identity_base` (name tentative) whose text explicitly limits its own scope to identity continuity.
-- Compose it before the surface-specific system layer and state that surface role/format/rules control task behavior and style where they conflict.
-- Do not duplicate the full ordinary Chat CORE/BEHAVIOR/CONSTRAINTS into every feature.
-- Keep one canonical prompt row/reference so future edits do not fork into stale copies.
+### IDENTITY-02 Shared Veyr identity should use SillyTavern-style in-chat depth, not a fake numeric weight
+- Follow-up correction after checking current SillyTavern implementation: it supports Prompt position plus an explicit in-chat depth. Its UI semantics are effectively `depth 0 = after the last message, 1 = before the last message, ...`, and depth injections can carry a system/user/assistant role.
+- Desired Veyr behavior is therefore:
+  - ordinary Chat keeps the full versioned Chat stack;
+  - other conversational surfaces optionally inherit ONLY the minimal Veyr Base identity;
+  - when enabled, that Base is injected at a configurable in-chat depth so it remains present without replacing the surface's own stronger task/character rules;
+  - no Chat BEHAVIOR / CONSTRAINTS / user_background / Chat Skills are inherited merely because Base inheritance is on.
+- A reasonable initial borrowed default is depth 4, but keep the depth configurable rather than baking “4” into semantics.
+- Keep one canonical Base Prompt row/reference so future edits do not fork into stale copies.
+- This is insertion-position control, not a guaranteed mathematical “weight”. Recency/placement changes influence but the provider/model still decides how to follow messages.
 
-### IDENTITY-03 Inheritance should be switchable per conversational surface
+### IDENTITY-03 Depth injection needs a provider-compatibility adapter
+- Important current-main risk: Anthropic-native / AiHubMix-Claude handling in `openrouter-chat` hoists system-role messages to the top-level `system` field and removes them from the message sequence.
+- Therefore a naive in-chat `system` Base injection would silently lose its requested depth on Claude transports.
+- Required internal abstraction: `{ content, position: 'in_chat', depth, preferredRole }` rather than directly splicing an arbitrary system message in every caller.
+- Provider resolution:
+  - protocols that preserve in-chat system messages: keep the Base at the requested depth as system;
+  - protocols that forbid mid-chat system messages: preserve depth using an invisible contextual user-role injection (clearly tagged as application context, never persisted/displayed as user speech), or another provider-native equivalent;
+  - diagnostics must show requested depth/role and resolved depth/role so a provider translation is visible.
+- Do not silently hoist a depth-controlled identity Base to top-level system and then claim depth was honored.
+
+### IDENTITY-04 Inheritance is a per-surface “Veyr Base” switch
+- The user's intended control is explicit: visible Veyr identity inheritance can be turned off per surface (“外遇开关” in the user's joke); when off, that surface receives no Veyr identity layer.
+- When on, inherit ONLY Veyr Base. Do not inherit the full ordinary Chat personality stack.
 - Target surface policy:
-  - ordinary Chat: identity inheritance on by definition;
-  - Lounge / Game Bubble / other visible Veyr conversation surfaces: on by default, with a surface setting to disable when needed;
-  - RP NPC calls: off by default because the model is speaking as the selected NPC, not as Veyr;
-  - RP “Veyr GM/assistant” mode: explicit on;
-  - Forum AI slots: per-slot toggle, default off unless that slot represents Veyr;
-  - Novel/background generation and hidden worker calls: off.
-- Do not spend engineering time wiring identity into Letters/Travel if those surfaces are being retired.
+  - ordinary Chat: full Chat stack, no special Base-only mode required;
+  - Lounge / Game Bubble / other visible Veyr conversational surfaces: Veyr Base toggle, on by default;
+  - RP NPC calls: Veyr Base off by default because the model is speaking as the selected NPC;
+  - RP “Veyr GM/assistant” mode: Base toggle on by default;
+  - Forum AI slots: per-slot Base toggle, default off unless that slot represents Veyr;
+  - Novel/background generation and hidden worker calls: Base off;
+  - retired candidates such as Letters/Travel: do not spend migration work unless they are kept.
+- Surface-specific prompt/role/worldbook/format rules remain independent and are not replaced by Base inheritance.
 
-### IDENTITY-04 Prompt Library is not yet a universal view of effective identity
+### IDENTITY-05 Prompt Library / Inspector must expose depth inheritance
+- Effective Prompt/Runtime Inspector should show, without a paid call:
+  - surface;
+  - Veyr Base inheritance on/off;
+  - requested Base depth and preferred role;
+  - provider-resolved depth/role behavior when knowable from the selected transport;
+  - ordered surface Prompt layers and versions;
+  - active Skills/tools;
+  - requested/resolved reasoning effort.
+
+### IDENTITY-06 Prompt Library is not yet a universal view of effective identity
 - Prompt Library currently exposes versioned `prompt_templates` bindings but several surfaces still have separate prompt stores.
 - Add an Effective Prompt/Runtime Inspector before or alongside identity inheritance rollout:
   - surface;
