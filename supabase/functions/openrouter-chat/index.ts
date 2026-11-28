@@ -1531,8 +1531,6 @@ const runImageDiagnostic = async (
     baseUrl: provider.baseUrl,
     error: null,
   }
-  result.upstream.attempted = true
-
   const probe = await probeImageProvider({
     providerName: provider.provider,
     baseUrl: provider.baseUrl,
@@ -1540,6 +1538,7 @@ const runImageDiagnostic = async (
     modelId,
     protocol,
   })
+  result.upstream.attempted = probe.attempted
   result.upstream.status = probe.status
   result.upstream.protocol = probe.protocol
   result.upstream.endpoint = probe.endpoint
