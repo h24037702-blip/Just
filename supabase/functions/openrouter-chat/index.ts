@@ -171,6 +171,7 @@ const injectMemoryBlock = (messages: OpenAiMessage[], memoryMessage: OpenAiMessa
 const shouldInjectSnackFeedMemory = (payload: OpenRouterPayload) => payload.module === 'snack-feed'
 
 type ReasoningEffortIntent = 'auto' | 'low' | 'medium' | 'high' | 'xhigh'
+type ProviderReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 const resolveReasoningEffort = (reasoning: OpenRouterPayload['reasoning']): ReasoningEffortIntent => {
   if (reasoning === true) return 'medium'
@@ -276,9 +277,25 @@ const resolveProviderReasoningEffort = (
   providerName: string,
   upstreamModelId: string,
   capabilities: Set<string>,
-): Exclude<ReasoningEffortIntent, 'auto'> | undefined => {
+): ProviderReasoningEffort | undefined => {
   if (requested === 'auto') return undefined
   if (requested !== 'xhigh') return requested
+
+  // Some upstreams call their highest reasoning tier "max" rather than
+  // "xhigh". Capability flags win; the GPT-6 Astra OpenAI spelling is a
+  // narrow compatibility fallback matching established multi-provider clients.
+  if (
+    capabilities.has('reasoning_effort_max')
+    || capabilities.has('max_reasoning_effort')
+    || (providerName === 'openai' && /(^|[/_-])gpt-6-astra(?:$|[/_.-])/i.test(upstreamModelId))
+  ) {
+    return 'max'
+  }
+
+  // Claude transports do not receive the literal label. Keeping xhigh here
+  // lets the Anthropic adapter translate it to the largest safe token budget.
+  if (isClaudeModelId(upstreamModelId)) return 'xhigh'
+
   if (
     providerName === 'openrouter'
     || capabilities.has('reasoning_effort_xhigh')
@@ -292,7 +309,7 @@ const resolveProviderReasoningEffort = (
 
 const resolveReasoningPayload = (
   reasoning: OpenRouterPayload['reasoning'],
-  resolvedEffort: Exclude<ReasoningEffortIntent, 'auto'> | undefined,
+  resolvedEffort: ProviderReasoningEffort | undefined,
 ) => {
   if (reasoning === true) return { effort: 'medium' }
   if (!reasoning || typeof reasoning !== 'object' || Array.isArray(reasoning)) return {}
