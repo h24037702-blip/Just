@@ -230,6 +230,7 @@ const IMAGE_ASSET_SEARCH_TOOL_NAME = 'search_image_assets'
 const PRESENT_ASSET_TOOL_NAME = 'present_asset'
 const CHAT_ASSET_TEXT_TOOL_NAME = 'read_chat_asset_text'
 const WIKI_SEARCH_TOOL_NAME = 'search_wiki'
+const WIKI_RELATIONSHIP_TOOL_NAME = 'set_wiki_relationship'
 const SEARCH_TOOL_NAMES = new Set([
   'web_search',
   'search_wiki',
@@ -1570,7 +1571,10 @@ const App = () => {
             try {
               const listedTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
               const alwaysOnNames = new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
-              if (socialWikiReminder) alwaysOnNames.add(WIKI_SEARCH_TOOL_NAME)
+              if (socialWikiReminder) {
+                alwaysOnNames.add(WIKI_SEARCH_TOOL_NAME)
+                alwaysOnNames.add(WIKI_RELATIONSHIP_TOOL_NAME)
+              }
               alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
               alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
               if (currentTurnHasTextFileAsset) alwaysOnNames.add(CHAT_ASSET_TEXT_TOOL_NAME)
