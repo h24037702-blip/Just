@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
-import ChatPage, { type ChatInjectionOptions } from './pages/ChatPage'
+import ChatPage, { type ChatInjectionOptions, type ChatInspectionOptions } from './pages/ChatPage'
 import AuthPage from './pages/AuthPage'
 import SessionsDrawer from './components/SessionsDrawer'
 import type { ChatMessage, ChatSession, ChatToolCallStatus, ExtractMessageInput, UserSettings } from './types'
@@ -2349,7 +2349,7 @@ const App = () => {
   )
 
   const inspectSessionContext = useCallback(
-    async (sessionId: string): Promise<ContextInspectorResult> => {
+    async (sessionId: string, inspectionOptions?: ChatInspectionOptions): Promise<ContextInspectorResult> => {
       let systemPrompt = activeSettings.systemPrompt
       let runtimePrompt: Awaited<ReturnType<typeof resolveConversationRuntimePrompt>> | null = null
       try {
@@ -2379,14 +2379,87 @@ const App = () => {
         ?? null
 
       const reasoningEnabled = resolveSessionReasoning(sessionId)
+      const effectiveModel = resolveSessionModel(sessionId)
       const inspection = await inspectChatContext({
         messages: messagesPayload,
-        modelId: resolveSessionModel(sessionId),
+        modelId: effectiveModel,
         conversationId: sessionId,
         branchTipMessageId,
         module: 'chitchat',
         reasoning: reasoningEnabled ? { effort: activeSettings.chatReasoningEffort } : false,
       })
+
+      let toolNames: string[] = []
+      let toolsNote: string | null = '只读预览当前下一轮发送会暴露的工具；关系观察类临时门控工具需在实际发送文本经过社交扫描后才能确定。'
+      try {
+        if (!user || !supabase) {
+          toolsNote = '未登录，无法读取当前工具目录。'
+        } else if (isModelToolFused(effectiveModel)) {
+          toolsNote = '当前模型已触发工具熔断；下一轮不会附带工具。'
+        } else {
+          const { data, error } = await supabase.auth.getSession()
+          if (error) throw error
+          const accessToken = data.session?.access_token
+          const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+          if (!accessToken || !anonKey) {
+            toolsNote = '登录状态或 Supabase 环境变量不完整，无法读取工具目录。'
+          } else {
+            const listedTools = await listMcpTools({ accessToken, anonKey })
+            const explicitAssetIds = [...new Set([
+              ...(inspectionOptions?.attachmentIds ?? []),
+              ...(inspectionOptions?.referenceAssetIds ?? []),
+            ])]
+            let currentTurnHasTextFileAsset = false
+            if (explicitAssetIds.length > 0) {
+              const rows = await fetchChatAssets(explicitAssetIds)
+              currentTurnHasTextFileAsset = rows.some((asset) => asset.kind === 'file')
+            }
+
+            const alwaysOnNames = new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
+            alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
+            alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
+            if (currentTurnHasTextFileAsset) alwaysOnNames.add(CHAT_ASSET_TEXT_TOOL_NAME)
+            try {
+              const imageSettings = await fetchImageGenerationSettings(user.id)
+              if (imageSettings.enabled && imageSettings.allowAutoTool && imageSettings.modelId.trim()) {
+                alwaysOnNames.add(IMAGE_GENERATION_TOOL_NAME)
+              }
+            } catch (error) {
+              console.warn('Inspector 读取生图设置失败，本次预览不显示 generate_image', error)
+            }
+
+            const imageToolEnabled = alwaysOnNames.has(IMAGE_GENERATION_TOOL_NAME)
+            const eligibleTools = listedTools.filter((tool) =>
+              (tool.function.name !== IMAGE_GENERATION_TOOL_NAME || imageToolEnabled)
+              && !GATED_WIKI_RELATIONSHIP_TOOL_NAMES.has(tool.function.name),
+            )
+            const selectedTools = new Map<string, McpToolDefinition>()
+            for (const tool of eligibleTools) {
+              if (alwaysOnNames.has(tool.function.name)) selectedTools.set(tool.function.name, tool)
+            }
+            if (inspectionOptions?.toolsEnabled) {
+              for (const tool of eligibleTools) {
+                if (!SEARCH_TOOL_NAMES.has(tool.function.name)) selectedTools.set(tool.function.name, tool)
+              }
+            }
+            if (inspectionOptions?.searchEnabled) {
+              for (const tool of eligibleTools) {
+                if (SEARCH_TOOL_NAMES.has(tool.function.name)) selectedTools.set(tool.function.name, tool)
+              }
+            }
+            if (requestsChatArchiveRecall(inspectionOptions?.draftText ?? '')) {
+              for (const tool of eligibleTools) {
+                if (CHAT_ARCHIVE_TOOL_NAMES.has(tool.function.name)) selectedTools.set(tool.function.name, tool)
+              }
+            }
+            toolNames = Array.from(selectedTools.keys())
+          }
+        }
+      } catch (error) {
+        console.warn('Context Inspector 读取工具目录失败', error)
+        toolsNote = `工具目录读取失败：${error instanceof Error ? error.message : String(error)}`
+      }
+
       return {
         ...inspection,
         runtime: {
@@ -2399,12 +2472,12 @@ const App = () => {
             source: 'legacy_system_prompt',
           }],
           skillNames: runtimePrompt?.skillPromptNames ?? session?.skillPromptNames ?? [],
-          toolNames: [],
-          toolsNote: '当前 Inspector 不触发工具目录读取；普通聊天的工具仍由发送当轮的“工具/搜索/图像”等开关决定。',
+          toolNames,
+          toolsNote,
         },
       }
     },
-    [activeSettings.chatReasoningEffort, activeSettings.systemPrompt, resolveSessionModel, resolveSessionReasoning],
+    [activeSettings.chatReasoningEffort, activeSettings.systemPrompt, resolveSessionModel, resolveSessionReasoning, user],
   )
 
   const setSessionSkills = useCallback(
@@ -3476,7 +3549,7 @@ const ChatRoute = ({
   onEditMessage: (messageId: string, nextContent: string) => Promise<void>
   onBranchFromMessage: (sessionId: string, messageId: string, nextContent: string) => Promise<void>
   onRegenerateMessage: (sessionId: string, assistantMessageId: string) => Promise<void>
-  onInspectContext: (sessionId: string) => Promise<ContextInspectorResult>
+  onInspectContext: (sessionId: string, options?: ChatInspectionOptions) => Promise<ContextInspectorResult>
   onSetSessionSkills: (sessionId: string, skillNames: string[]) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
   onSwitchBranch: (sessionId: string, messageId: string, direction: -1 | 1) => Promise<void>
@@ -3593,7 +3666,7 @@ const ChatRoute = ({
         onEditMessage={onEditMessage}
         onBranchFromMessage={(messageId, nextContent) => onBranchFromMessage(activeSession.id, messageId, nextContent)}
         onRegenerateMessage={(assistantMessageId) => onRegenerateMessage(activeSession.id, assistantMessageId)}
-        onInspectContext={() => onInspectContext(activeSession.id)}
+        onInspectContext={(options) => onInspectContext(activeSession.id, options)}
         onSetSessionSkills={(skillNames) => onSetSessionSkills(activeSession.id, skillNames)}
         onSetMessageContextExcluded={onSetMessageContextExcluded}
         onSwitchBranch={(messageId, direction) => onSwitchBranch(activeSession.id, messageId, direction)}
