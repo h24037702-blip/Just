@@ -84,12 +84,13 @@ export const resolveLlmProviderById = async (
     .select('id,name,display_name,base_url,secret_name,api_key')
     .eq('user_id', userId)
     .eq('id', providerId)
-    .maybeSingle<ProviderRow>()
+    .maybeSingle()
 
-  if (error || !data) return null
-  const rawBaseUrl = data.base_url?.trim() ?? ''
-  const secretName = data.secret_name?.trim() ?? ''
-  const visibleApiKey = data.api_key?.trim() ?? ''
+  const providerRow = data as ProviderRow | null
+  if (error || !providerRow) return null
+  const rawBaseUrl = providerRow.base_url?.trim() ?? ''
+  const secretName = providerRow.secret_name?.trim() ?? ''
+  const visibleApiKey = providerRow.api_key?.trim() ?? ''
   let baseUrl = ''
   try {
     baseUrl = visibleApiKey
@@ -98,11 +99,11 @@ export const resolveLlmProviderById = async (
   } catch { return null }
   const apiKey = visibleApiKey || resolveProviderApiKey(secretName)
   if (!baseUrl || !apiKey) return null
-  const models = await fetchEnabledModels(supabase, userId, data.id)
+  const models = await fetchEnabledModels(supabase, userId, providerRow.id)
   return {
-    id: data.id,
-    name: data.name?.trim() || 'custom',
-    displayName: data.display_name?.trim() || data.name?.trim() || 'Custom Provider',
+    id: providerRow.id,
+    name: providerRow.name?.trim() || 'custom',
+    displayName: providerRow.display_name?.trim() || providerRow.name?.trim() || 'Custom Provider',
     baseUrl,
     secretName,
     apiKey,
@@ -128,8 +129,8 @@ export const resolveActiveLlmProvider = async (
   if (error) return null
   if (data) {
     const rawBaseUrl = data.base_url?.trim() ?? ''
-    const secretName = data.secret_name?.trim() ?? ''
-    const visibleApiKey = data.api_key?.trim() ?? ''
+    const secretName = providerRow.secret_name?.trim() ?? ''
+    const visibleApiKey = providerRow.api_key?.trim() ?? ''
     let baseUrl = ''
     try {
       baseUrl = visibleApiKey
@@ -138,11 +139,11 @@ export const resolveActiveLlmProvider = async (
     } catch { return null }
     const apiKey = visibleApiKey || resolveProviderApiKey(secretName)
     if (!baseUrl || !apiKey) return null
-    const models = await fetchEnabledModels(supabase, userId, data.id)
+    const models = await fetchEnabledModels(supabase, userId, providerRow.id)
     return {
-      id: data.id,
-      name: data.name?.trim() || 'custom',
-      displayName: data.display_name?.trim() || data.name?.trim() || 'Custom Provider',
+      id: providerRow.id,
+      name: providerRow.name?.trim() || 'custom',
+      displayName: providerRow.display_name?.trim() || providerRow.name?.trim() || 'Custom Provider',
       baseUrl,
       secretName,
       apiKey,
