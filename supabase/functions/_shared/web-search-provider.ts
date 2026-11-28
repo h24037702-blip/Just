@@ -1,4 +1,4 @@
-export type WebSearchProvider = 'brave' | 'tavily'
+export type WebSearchProvider = 'brave' | 'tavily' | 'exa' | 'duckduckgo'
 
 export type WebSearchNormalizedResult = {
   title: string
@@ -15,14 +15,17 @@ export type WebSearchOptions = {
   searchLang?: string
 }
 
-const PROVIDER_SECRETS: Record<WebSearchProvider, string> = {
+const PROVIDER_SECRETS: Partial<Record<WebSearchProvider, string>> = {
   brave: 'BRAVE_SEARCH_API_KEY',
   tavily: 'TAVILY_API_KEY',
+  exa: 'EXA_API_KEY',
 }
 
 const PROVIDER_ENDPOINTS: Record<WebSearchProvider, string> = {
   brave: 'https://api.search.brave.com/res/v1/web/search',
   tavily: 'https://api.tavily.com/search',
+  exa: 'https://api.exa.ai/search',
+  duckduckgo: 'https://html.duckduckgo.com/html/',
 }
 
 const timeoutSignal = (timeoutMs = 15_000) => AbortSignal.timeout(timeoutMs)
@@ -56,10 +59,17 @@ const braveFreshness = (freshness?: WebSearchOptions['freshness']) => {
   return null
 }
 
+const exaStartPublishedDate = (freshness?: WebSearchOptions['freshness']) => {
+  const days = freshness === 'day' ? 1 : freshness === 'week' ? 7 : freshness === 'month' ? 30 : freshness === 'year' ? 365 : 0
+  if (!days) return null
+  return new Date(Date.now() - days * 24 * 60 * 60 * 1_000).toISOString()
+}
+
 const requireSecret = (provider: WebSearchProvider, visibleApiKey?: string) => {
   const direct = visibleApiKey?.trim() ?? ''
   if (direct) return direct
   const name = PROVIDER_SECRETS[provider]
+  if (!name) throw new Error(`${provider} 不需要 API Key`)
   const value = Deno.env.get(name)?.trim() ?? ''
   if (!value) throw new Error(`${name} 未配置`)
   return value
@@ -147,6 +157,135 @@ const searchTavily = async (
   })
 }
 
+const searchExa = async (
+  query: string,
+  options: WebSearchOptions,
+): Promise<WebSearchNormalizedResult[]> => {
+  const startPublishedDate = exaStartPublishedDate(options.freshness)
+  const response = await fetch(PROVIDER_ENDPOINTS.exa, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${requireSecret('exa', options.apiKey)}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      query,
+      type: 'lite',
+      numResults: clampCount(options.count),
+      ...(startPublishedDate ? { startPublishedDate } : {}),
+      contents: {
+        highlights: {
+          maxCharacters: 1_200,
+        },
+      },
+    }),
+    redirect: 'error',
+    signal: timeoutSignal(),
+  })
+  if (!response.ok) {
+    const body = await response.text()
+    throw new Error(`Exa Search HTTP ${response.status}: ${body.slice(0, 240)}`)
+  }
+  const payload = await response.json() as { results?: Array<Record<string, unknown>> }
+  return (payload.results ?? []).flatMap((row) => {
+    const url = safeHttpUrl(row.url)
+    if (!url) return []
+    const highlights = Array.isArray(row.highlights)
+      ? row.highlights.map((value) => cleanText(value, 1_200)).filter(Boolean)
+      : []
+    const numericScore = typeof row.score === 'number' && Number.isFinite(row.score) ? row.score : null
+    return [{
+      title: cleanText(row.title, 500) || url,
+      url,
+      snippet: cleanText(highlights.join(' '), 3_000),
+      publishedAt: cleanText(row.publishedDate, 200) || null,
+      score: numericScore,
+    }]
+  })
+}
+
+const decodeHtmlEntities = (value: string) =>
+  value
+    .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_match, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replaceAll('&amp;', '&')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+
+const stripHtml = (value: string) =>
+  cleanText(decodeHtmlEntities(value.replace(/<[^>]*>/g, ' ')), 3_000)
+
+const unwrapDuckDuckGoUrl = (value: string): string | null => {
+  const candidate = decodeHtmlEntities(value)
+  const absolute = candidate.startsWith('//') ? `https:${candidate}` : candidate
+  try {
+    const parsed = new URL(absolute)
+    if (parsed.hostname.endsWith('duckduckgo.com') && parsed.pathname.startsWith('/l/')) {
+      const target = parsed.searchParams.get('uddg')
+      return safeHttpUrl(target)
+    }
+    return safeHttpUrl(parsed.toString())
+  } catch {
+    return null
+  }
+}
+
+const searchDuckDuckGo = async (
+  query: string,
+  options: WebSearchOptions,
+): Promise<WebSearchNormalizedResult[]> => {
+  const endpoint = new URL(PROVIDER_ENDPOINTS.duckduckgo)
+  endpoint.searchParams.set('q', query)
+  if (options.searchLang?.trim()) {
+    const language = options.searchLang.trim().toLowerCase()
+    if (language === 'zh' || language.startsWith('zh-')) endpoint.searchParams.set('kl', 'cn-zh')
+    else if (language === 'en' || language.startsWith('en-')) endpoint.searchParams.set('kl', 'wt-wt')
+  }
+
+  const response = await fetch(endpoint, {
+    method: 'GET',
+    headers: {
+      Accept: 'text/html,application/xhtml+xml',
+      'User-Agent': 'Veyr/1.0 (+private personal search client)',
+    },
+    redirect: 'error',
+    signal: timeoutSignal(),
+  })
+  if (!response.ok) {
+    const body = await response.text()
+    throw new Error(`DuckDuckGo HTML Search HTTP ${response.status}: ${body.slice(0, 240)}`)
+  }
+  const html = await response.text()
+  const blocks = html.split(/<div[^>]+class=["'][^"']*result\b[^"']*["'][^>]*>/i).slice(1)
+  const results: WebSearchNormalizedResult[] = []
+
+  for (const block of blocks) {
+    if (results.length >= clampCount(options.count)) break
+    const link = block.match(/<a[^>]+class=["'][^"']*result__a[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
+    if (!link) continue
+    const url = unwrapDuckDuckGoUrl(link[1])
+    if (!url) continue
+    const snippetMatch =
+      block.match(/<a[^>]+class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/a>/i)
+      ?? block.match(/<div[^>]+class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)
+    results.push({
+      title: stripHtml(link[2]) || url,
+      url,
+      snippet: snippetMatch ? stripHtml(snippetMatch[1]) : '',
+      publishedAt: null,
+      score: null,
+    })
+  }
+
+  if (results.length === 0) {
+    throw new Error('DuckDuckGo HTML Search 未解析到结果；页面结构可能已变化或请求被限流')
+  }
+  return results
+}
+
 export const searchWeb = async (
   provider: WebSearchProvider,
   query: string,
@@ -156,7 +295,9 @@ export const searchWeb = async (
   if (!cleanQuery) return []
   if (provider === 'brave') return searchBrave(cleanQuery, options)
   if (provider === 'tavily') return searchTavily(cleanQuery, options)
+  if (provider === 'exa') return searchExa(cleanQuery, options)
+  if (provider === 'duckduckgo') return searchDuckDuckGo(cleanQuery, options)
   throw new Error('不支持的 Web Search Provider')
 }
 
-export const webSearchSecretName = (provider: WebSearchProvider) => PROVIDER_SECRETS[provider]
+export const webSearchSecretName = (provider: WebSearchProvider) => PROVIDER_SECRETS[provider] ?? null
