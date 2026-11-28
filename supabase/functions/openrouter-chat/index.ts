@@ -89,6 +89,8 @@ type UserCompressionSettings = {
   compression_trigger_ratio: number | null
   compression_keep_recent_messages: number | null
   compression_refresh_messages: number | null
+  chat_summary_max_tokens: number | null
+  rp_summary_max_tokens: number | null
   summarizer_model: string | null
 }
 
@@ -713,10 +715,7 @@ const shouldInjectBubbleChatMemory = (payload: OpenRouterPayload) => payload.mod
 
 const DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT = 20
 const DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_RP = 10
-const MIN_RECENT_UNCOMPRESSED_MESSAGES_RP = 5
-const MIN_DYNAMIC_KEEP_RECENT_MESSAGES_RP = 3
-const MAX_RECENT_UNCOMPRESSED_MESSAGES_RP = 20
-const MIN_EXTRA_MESSAGES_FOR_COMPRESSION = 25
+const MIN_DYNAMIC_KEEP_RECENT_MESSAGES_RP = 1
 const DEFAULT_SUMMARY_REFRESH_MESSAGES = 12
 const DEFAULT_CONTEXT_TRIGGER_RATIO = 0.65
 const DEFAULT_RP_CONTEXT_TOKEN_LIMIT = 32000
@@ -1985,7 +1984,7 @@ const fetchUserCompressionSettings = async (
 ): Promise<UserCompressionSettings | null> => {
   const query = new URLSearchParams({
     select:
-      'default_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,compression_refresh_messages,summarizer_model',
+      'default_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,compression_refresh_messages,chat_summary_max_tokens,rp_summary_max_tokens,summarizer_model',
     user_id: `eq.${userId}`,
     limit: '1',
   })
@@ -2036,8 +2035,18 @@ const fetchRpSessionCompressionSettings = async (
   }
 }
 
-const RP_SUMMARY_MAX_TOKENS = 2800
-const CHAT_SUMMARY_MAX_TOKENS = 1800
+const resolveSummaryMaxTokens = (
+  settings: UserCompressionSettings | null,
+  module: 'chat' | 'rp',
+) => {
+  const raw = module === 'rp'
+    ? settings?.rp_summary_max_tokens
+    : settings?.chat_summary_max_tokens
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
+    throw new Error(`${module.toUpperCase()} 摘要输出预算未配置`)
+  }
+  return Math.trunc(raw)
+}
 
 const CHAT_SUMMARY_PROMPT_LINES = [
   '为 Veyr 维护当前对话的连续摘要。依据已有摘要与新增对话更新，使后续 Veyr 能自然衔接。',
@@ -2085,6 +2094,7 @@ const summarizeCompressedWindow = async (
   existingSummary: string,
   newMessages: StoredMessageRow[],
   recentRawMessages: StoredMessageRow[] = [],
+  summaryMaxTokens: number,
   rpPromptOverride?: string | null,
 ) => {
   const isRp = compressionModule === 'rp'
@@ -2119,7 +2129,7 @@ const summarizeCompressedWindow = async (
     ],
     temperature: 0.2,
     top_p: undefined,
-    max_tokens: isRp ? RP_SUMMARY_MAX_TOKENS : CHAT_SUMMARY_MAX_TOKENS,
+    max_tokens: summaryMaxTokens,
     reasoning: undefined,
     stream: false,
   })
@@ -2246,6 +2256,7 @@ const runChatSummaryControl = async (
     : -1
   const validCache = cache && cacheBoundaryIndex >= 0 ? cache : null
   const userSettings = await fetchUserCompressionSettings(origin, authHeader, apiKeyHeader, userId)
+  const summaryMaxTokens = resolveSummaryMaxTokens(userSettings, 'chat')
   const keepRecent = Math.min(
     200,
     Math.max(1, Math.trunc(userSettings?.compression_keep_recent_messages ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT)),
@@ -2443,6 +2454,7 @@ const runChatSummaryControl = async (
     validCache?.summary_text ?? '',
     compacted,
     recentRaw,
+    summaryMaxTokens,
   )
   if (!refreshed) throw new Error('Summarizer 返回了空摘要')
   const boundaryId = history[targetBoundaryIndex]?.id
@@ -2566,10 +2578,8 @@ const runRpSummaryControl = async (
       : null)
     ?? userSettings?.compression_keep_recent_messages
     ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_RP
-  const keepRecent = Math.min(
-    Math.max(rawKeepRecent, MIN_RECENT_UNCOMPRESSED_MESSAGES_RP),
-    MAX_RECENT_UNCOMPRESSED_MESSAGES_RP,
-  )
+  const keepRecent = Math.max(1, Math.trunc(rawKeepRecent))
+  const summaryMaxTokens = resolveSummaryMaxTokens(userSettings, 'rp')
   const targetBoundaryIndex = history.length - keepRecent - 1
   const action = typeof payload.extra?.action === 'string' ? payload.extra.action : 'status'
 
@@ -2727,6 +2737,7 @@ const runRpSummaryControl = async (
     summaryText,
     newMessages,
     history.slice(targetBoundaryIndex + 1),
+    summaryMaxTokens,
     customPrompt,
   )
   if (!refreshedSummary) throw new Error('Summarizer 返回了空摘要')
@@ -2802,11 +2813,8 @@ const maybeCompressRuntimeContext = async (
       ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_RP
     const keepRecentMessages =
       compressionModule === 'rp'
-        ? Math.min(
-            Math.max(rpKeepRecentMessages, MIN_RECENT_UNCOMPRESSED_MESSAGES_RP),
-            MAX_RECENT_UNCOMPRESSED_MESSAGES_RP,
-          )
-        : (rawKeepRecentMessages ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT)
+        ? Math.max(1, Math.trunc(rpKeepRecentMessages))
+        : Math.max(1, Math.trunc(rawKeepRecentMessages ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT))
     const summaryRefreshMessages = Math.min(
       200,
       Math.max(0, Math.trunc(userSettings?.compression_refresh_messages ?? DEFAULT_SUMMARY_REFRESH_MESSAGES)),
@@ -2856,7 +2864,7 @@ const maybeCompressRuntimeContext = async (
         cacheWriteErrorMessage,
       }
     }
-    if (totalHistoryMessages <= keepRecentMessages + MIN_EXTRA_MESSAGES_FOR_COMPRESSION) {
+    if (totalHistoryMessages <= keepRecentMessages) {
       // The browser intentionally keeps only a bounded page of Chat messages.
       // Rebuild runtime history from the selected database branch so UI paging
       // never truncates the model's current-thread context.
@@ -3010,6 +3018,7 @@ const maybeCompressRuntimeContext = async (
           summaryText,
           newCompressibleMessages,
           fullHistory.slice(refreshBoundaryIndex + 1),
+          resolveSummaryMaxTokens(userSettings, compressionModule),
           compressionModule === 'rp' && typeof rpSessionCompressionSettings?.settings?.rp_summary_prompt === 'string'
             ? rpSessionCompressionSettings.settings.rp_summary_prompt
             : null,
