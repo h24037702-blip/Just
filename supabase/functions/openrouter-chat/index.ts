@@ -1401,6 +1401,7 @@ type ImageDiagnosticResult = {
     enabled: boolean
     providerId: string | null
     modelId: string | null
+    mediaProtocol: string
     aspectRatio: string
     source: 'request' | 'saved' | 'none'
   }
@@ -1423,6 +1424,8 @@ type ImageDiagnosticResult = {
     validationOnly: boolean
     savedAsset: boolean
     bodyPreview: string | null
+    taskId: string | null
+    taskStatus: string | null
     error: string | null
   }
 }
@@ -1434,7 +1437,7 @@ const runImageDiagnostic = async (
   const admin = buildSupabaseServiceRoleClient()
   const { data: savedSettings, error: settingsError } = await admin
     .from('veyr_image_settings')
-    .select('enabled,provider_id,model_id,default_aspect_ratio')
+    .select('enabled,provider_id,model_id,media_protocol,default_aspect_ratio')
     .eq('user_id', userId)
     .maybeSingle()
 
@@ -1444,14 +1447,18 @@ const runImageDiagnostic = async (
   const requestedModelId = typeof extra?.imageModelId === 'string'
     ? extra.imageModelId.trim()
     : ''
+  const requestedMediaProtocol = typeof extra?.imageMediaProtocol === 'string'
+    ? extra.imageMediaProtocol.trim()
+    : ''
   const requestedAspectRatio = typeof extra?.imageAspectRatio === 'string'
     ? extra.imageAspectRatio.trim()
     : ''
 
   const providerId = requestedProviderId || String(savedSettings?.provider_id ?? '').trim()
   const modelId = requestedModelId || String(savedSettings?.model_id ?? '').trim()
+  const mediaProtocol = requestedMediaProtocol || String(savedSettings?.media_protocol ?? '').trim() || 'auto'
   const aspectRatio = requestedAspectRatio || String(savedSettings?.default_aspect_ratio ?? '').trim() || '1:1'
-  const source = requestedProviderId || requestedModelId || requestedAspectRatio
+  const source = requestedProviderId || requestedModelId || requestedMediaProtocol || requestedAspectRatio
     ? 'request' as const
     : savedSettings
       ? 'saved' as const
@@ -1464,6 +1471,7 @@ const runImageDiagnostic = async (
       enabled: Boolean(savedSettings?.enabled),
       providerId: providerId || null,
       modelId: modelId || null,
+      mediaProtocol,
       aspectRatio,
       source,
     },
@@ -1486,6 +1494,8 @@ const runImageDiagnostic = async (
       validationOnly: true,
       savedAsset: false,
       bodyPreview: null,
+      taskId: null,
+      taskStatus: null,
       error: null,
     },
   }
@@ -1521,6 +1531,7 @@ const runImageDiagnostic = async (
     baseUrl: provider.baseUrl,
     apiKey: provider.apiKey,
     modelId,
+    mediaProtocol,
   })
   result.upstream.status = probe.status
   result.upstream.protocol = probe.protocol
@@ -1529,6 +1540,8 @@ const runImageDiagnostic = async (
   result.upstream.parsed = probe.parse === 'json'
   result.upstream.parseKind = probe.parse
   result.upstream.bodyPreview = probe.bodyPreview
+  result.upstream.taskId = probe.taskId ?? null
+  result.upstream.taskStatus = probe.taskStatus ?? null
   result.upstream.error = probe.error
   result.ok = probe.ok
   return result
