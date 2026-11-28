@@ -6,7 +6,29 @@ type ImageReference = {
   image_url: { url: string }
 }
 
-export type ImageProtocolPreference = 'auto' | 'openrouter' | 'openai' | 'task'
+export type ImageProtocolPreference = 'auto' | 'openrouter' | 'openai' | 'task' | 'gemini' | 'generic'
+type ImageAuthMode = 'bearer' | 'x-api-key' | 'custom-header' | 'none'
+type ReferenceShape = 'urls' | 'objects' | 'base64'
+type PollMethod = 'GET' | 'POST'
+
+type ImageProtocolOptions = {
+  createPath?: string
+  editPath?: string
+  pollPathTemplate?: string
+  authMode?: ImageAuthMode
+  authHeaderName?: string
+  promptField?: string
+  modelField?: string
+  aspectRatioField?: string
+  referenceField?: string
+  referenceShape?: ReferenceShape
+  pollMethod?: PollMethod
+  pollTaskIdField?: string
+  taskIdPaths?: string[]
+  statusPaths?: string[]
+  resultPaths?: string[]
+  staticBody?: Record<string, unknown>
+}
 
 export type ImageProviderRuntime = {
   providerName: string
@@ -14,6 +36,7 @@ export type ImageProviderRuntime = {
   apiKey: string
   modelId: string
   protocol?: ImageProtocolPreference
+  protocolOptions?: Record<string, unknown> | null
   taskPollIntervalMs?: number
   taskMaxPollAttempts?: number
 }
@@ -24,11 +47,18 @@ export type ImageGenerationRequest = {
   references: ImageReference[]
 }
 
+export type ImageProviderProtocol =
+  | 'openrouter-unified-images'
+  | 'openai-compatible-images'
+  | 'task-media'
+  | 'gemini-native-image'
+  | 'generic-json-image'
+
 export type ImageGenerationResult = {
   bytes: Uint8Array
   mediaType: string
   usage: Record<string, unknown> | null
-  upstream: 'openrouter-unified-images' | 'openai-compatible-images' | 'task-media'
+  upstream: ImageProviderProtocol
   request: {
     endpoint: string
     status: number
@@ -40,16 +70,188 @@ const normalizeProviderName = (value: string) => value.trim().toLowerCase()
 
 const getImageApiRoot = (baseUrl: string) => getProviderApiRoot(baseUrl)
   .replace(/\/images\/generations$/i, '')
+  .replace(/\/images\/edits$/i, '')
   .replace(/\/images$/i, '')
-
-const getTaskEndpoint = (baseUrl: string) => {
-  const trimmed = baseUrl.trim().replace(/\/+$/u, '')
-  if (/\/tasks$/iu.test(trimmed)) return trimmed
-  return `${getProviderApiRoot(baseUrl).replace(/\/+$/u, '')}/tasks`
-}
 
 const compactBodyPreview = (value: string) =>
   value.replace(/\s+/gu, ' ').trim().slice(0, 800)
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+
+const cleanString = (value: unknown, max = 500) =>
+  typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined
+
+const cleanStringArray = (value: unknown) =>
+  Array.isArray(value)
+    ? value
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .slice(0, 16)
+      .map((item) => item.trim().slice(0, 180))
+    : undefined
+
+const normalizeProtocolOptions = (value: unknown): ImageProtocolOptions => {
+  const row = asRecord(value)
+  if (!row) return {}
+  const authMode: ImageAuthMode | undefined =
+    row.authMode === 'bearer'
+      || row.authMode === 'x-api-key'
+      || row.authMode === 'custom-header'
+      || row.authMode === 'none'
+      ? row.authMode
+      : undefined
+  const referenceShape: ReferenceShape | undefined =
+    row.referenceShape === 'urls'
+      || row.referenceShape === 'objects'
+      || row.referenceShape === 'base64'
+      ? row.referenceShape
+      : undefined
+  const pollMethod: PollMethod | undefined =
+    row.pollMethod === 'POST' ? 'POST' : row.pollMethod === 'GET' ? 'GET' : undefined
+  const staticBodySource = asRecord(row.staticBody)
+  const staticBody: Record<string, unknown> = {}
+  if (staticBodySource) {
+    for (const [key, item] of Object.entries(staticBodySource).slice(0, 32)) {
+      if (/key|token|secret|authorization|credential|password/iu.test(key)) continue
+      if (typeof item === 'string') staticBody[key.slice(0, 80)] = item.slice(0, 1000)
+      else if (typeof item === 'number' || typeof item === 'boolean' || item === null) staticBody[key.slice(0, 80)] = item
+    }
+  }
+  return Object.fromEntries(Object.entries({
+    createPath: cleanString(row.createPath),
+    editPath: cleanString(row.editPath),
+    pollPathTemplate: cleanString(row.pollPathTemplate),
+    authMode,
+    authHeaderName: cleanString(row.authHeaderName, 120),
+    promptField: cleanString(row.promptField, 160),
+    modelField: cleanString(row.modelField, 160),
+    aspectRatioField: cleanString(row.aspectRatioField, 160),
+    referenceField: cleanString(row.referenceField, 160),
+    referenceShape,
+    pollMethod,
+    pollTaskIdField: cleanString(row.pollTaskIdField, 160),
+    taskIdPaths: cleanStringArray(row.taskIdPaths),
+    statusPaths: cleanStringArray(row.statusPaths),
+    resultPaths: cleanStringArray(row.resultPaths),
+    staticBody: Object.keys(staticBody).length ? staticBody : undefined,
+  }).filter(([, item]) => item !== undefined)) as ImageProtocolOptions
+}
+
+const isOpenRouterRuntime = (runtime: ImageProviderRuntime) => {
+  try {
+    const host = new URL(runtime.baseUrl).hostname.toLowerCase().replace(/\.$/, '')
+    return normalizeProviderName(runtime.providerName) === 'openrouter'
+      || host === 'openrouter.ai'
+      || host.endsWith('.openrouter.ai')
+  } catch {
+    return normalizeProviderName(runtime.providerName) === 'openrouter'
+  }
+}
+
+const isOfficialGeminiRuntime = (runtime: ImageProviderRuntime) => {
+  try {
+    const host = new URL(runtime.baseUrl).hostname.toLowerCase().replace(/\.$/, '')
+    return host === 'generativelanguage.googleapis.com'
+      || host.endsWith('.generativelanguage.googleapis.com')
+  } catch {
+    return false
+  }
+}
+
+const sameOriginEndpoint = (
+  baseUrl: string,
+  configuredPath: string | undefined,
+  fallback: string,
+) => {
+  const safeBase = parseSafeProviderBaseUrl(baseUrl)
+  if (!safeBase) throw new Error('生图 Provider Base URL 不是安全的公网 HTTPS 地址。')
+  const base = safeBase.toString().replace(/\/+$/u, '')
+  const raw = configuredPath?.trim() || fallback
+  if (!raw) return base
+  let resolved: URL
+  if (/^https:\/\//iu.test(raw)) resolved = new URL(raw)
+  else if (raw.startsWith('/')) resolved = new URL(raw, safeBase.origin)
+  else resolved = new URL(`${base}/${raw.replace(/^\/+/, '')}`)
+  const safeResolved = parseSafeProviderBaseUrl(resolved.toString())
+  if (!safeResolved || safeResolved.origin !== safeBase.origin) {
+    throw new Error('生图协议自定义端点必须与 Provider Base URL 同源。')
+  }
+  return safeResolved.toString().replace(/\/$/u, '')
+}
+
+const getTaskEndpoint = (baseUrl: string, options: ImageProtocolOptions) => {
+  const trimmed = baseUrl.trim().replace(/\/+$/u, '')
+  if (options.createPath) return sameOriginEndpoint(baseUrl, options.createPath, '')
+  if (/\/tasks$/iu.test(trimmed)) return trimmed
+  return sameOriginEndpoint(baseUrl, undefined, 'tasks')
+}
+
+const getGeminiEndpoint = (baseUrl: string, modelId: string) => {
+  const safeBase = parseSafeProviderBaseUrl(baseUrl)
+  if (!safeBase) throw new Error('Gemini Provider Base URL 不是安全的公网 HTTPS 地址。')
+  const trimmed = safeBase.toString().replace(/\/+$/u, '')
+  if (/:generateContent$/iu.test(trimmed)) return trimmed
+  if (/\/models\/[A-Za-z0-9._:-]+$/u.test(trimmed)) return `${trimmed}:generateContent`
+  if (/\/models$/iu.test(trimmed)) return `${trimmed}/${encodeURIComponent(modelId)}:generateContent`
+  return `${trimmed}/models/${encodeURIComponent(modelId)}:generateContent`
+}
+
+export type ImageProviderProbeResult = {
+  ok: boolean
+  attempted: boolean
+  endpoint: string
+  protocol: ImageProviderProtocol
+  modelId: string
+  status: number | null
+  contentType: string | null
+  parse: 'json' | 'text' | 'empty' | 'unexpected-success' | 'network-error' | 'routing-only'
+  bodyPreview: string | null
+  error: string | null
+}
+
+export const resolveImageProviderTarget = (runtime: ImageProviderRuntime) => {
+  const preference = runtime.protocol ?? 'auto'
+  const options = normalizeProtocolOptions(runtime.protocolOptions)
+  const modelId = normalizeModelIdForProvider(runtime.modelId, runtime.providerName)
+  const autoTask = preference === 'auto' && /\/tasks\/?$/iu.test(runtime.baseUrl.trim())
+  const autoGemini = preference === 'auto' && isOfficialGeminiRuntime(runtime)
+  const protocol: ImageProviderProtocol = preference === 'task' || autoTask
+    ? 'task-media'
+    : preference === 'gemini' || autoGemini
+      ? 'gemini-native-image'
+      : preference === 'generic'
+        ? 'generic-json-image'
+        : preference === 'openrouter'
+          ? 'openrouter-unified-images'
+          : preference === 'openai'
+            ? 'openai-compatible-images'
+            : isOpenRouterRuntime(runtime)
+              ? 'openrouter-unified-images'
+              : 'openai-compatible-images'
+
+  if (protocol === 'task-media') {
+    return { endpoint: getTaskEndpoint(runtime.baseUrl, options), protocol, modelId, options }
+  }
+  if (protocol === 'gemini-native-image') {
+    return { endpoint: getGeminiEndpoint(runtime.baseUrl, modelId), protocol, modelId, options }
+  }
+  if (protocol === 'generic-json-image') {
+    return {
+      endpoint: sameOriginEndpoint(runtime.baseUrl, options.createPath, ''),
+      protocol,
+      modelId,
+      options,
+    }
+  }
+
+  const apiRoot = getImageApiRoot(runtime.baseUrl)
+  const endpoint = protocol === 'openrouter-unified-images'
+    ? `${apiRoot}/images`
+    : `${apiRoot}/images/generations`
+  return { endpoint, protocol, modelId, options }
+}
 
 const readImageJsonResponse = async (
   response: Response,
@@ -67,7 +269,6 @@ const readImageJsonResponse = async (
       `生图上游错误 ${response.status} · endpoint=${endpoint} · content-type=${contentType} · body=${preview}`,
     )
   }
-
   if (!text.trim()) {
     throw new Error(
       `生图上游返回空响应 · status=${response.status} · endpoint=${endpoint} · content-type=${contentType}`,
@@ -83,13 +284,14 @@ const readImageJsonResponse = async (
     )
   }
 
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+  const record = asRecord(payload)
+  if (!record) {
     throw new Error(
       `生图上游 JSON 结构无效 · status=${response.status} · endpoint=${endpoint} · content-type=${contentType} · body=${preview}`,
     )
   }
   return {
-    payload: payload as Record<string, unknown>,
+    payload: record,
     request: {
       endpoint,
       status: response.status,
@@ -98,63 +300,12 @@ const readImageJsonResponse = async (
   }
 }
 
-const isOpenRouterRuntime = (runtime: ImageProviderRuntime) => {
-  try {
-    const host = new URL(runtime.baseUrl).hostname.toLowerCase().replace(/\.$/, '')
-    return normalizeProviderName(runtime.providerName) === 'openrouter'
-      || host === 'openrouter.ai'
-      || host.endsWith('.openrouter.ai')
-  } catch {
-    return normalizeProviderName(runtime.providerName) === 'openrouter'
-  }
-}
-
-
-export type ImageProviderProtocol = 'openrouter-unified-images' | 'openai-compatible-images' | 'task-media'
-export type ImageProviderProbeResult = {
-  ok: boolean
-  attempted: boolean
-  endpoint: string
-  protocol: ImageProviderProtocol
-  modelId: string
-  status: number | null
-  contentType: string | null
-  parse: 'json' | 'text' | 'empty' | 'unexpected-success' | 'network-error' | 'routing-only'
-  bodyPreview: string | null
-  error: string | null
-}
-
-export const resolveImageProviderTarget = (runtime: ImageProviderRuntime) => {
-  const preference = runtime.protocol ?? 'auto'
-  const modelId = normalizeModelIdForProvider(runtime.modelId, runtime.providerName)
-  const autoTask = preference === 'auto' && /\/tasks\/?$/iu.test(runtime.baseUrl.trim())
-  const protocol: ImageProviderProtocol = preference === 'task' || autoTask
-    ? 'task-media'
-    : preference === 'openrouter'
-      ? 'openrouter-unified-images'
-      : preference === 'openai'
-        ? 'openai-compatible-images'
-        : isOpenRouterRuntime(runtime)
-          ? 'openrouter-unified-images'
-          : 'openai-compatible-images'
-  if (protocol === 'task-media') {
-    return { endpoint: getTaskEndpoint(runtime.baseUrl), protocol, modelId }
-  }
-  const apiRoot = getImageApiRoot(runtime.baseUrl)
-  const endpoint = protocol === 'openrouter-unified-images'
-    ? `${apiRoot}/images`
-    : `${apiRoot}/images/generations`
-  return { endpoint, protocol, modelId }
-}
-
 const probeErrorMessage = (payload: Record<string, unknown> | null): string => {
   if (!payload) return ''
   const error = payload.error
   if (typeof error === 'string') return error.trim()
-  if (error && typeof error === 'object' && !Array.isArray(error)) {
-    const row = error as Record<string, unknown>
-    if (typeof row.message === 'string') return row.message.trim()
-  }
+  const errorRow = asRecord(error)
+  if (typeof errorRow?.message === 'string') return errorRow.message.trim()
   for (const key of ['message', 'detail', 'error_description']) {
     const value = payload[key]
     if (typeof value === 'string' && value.trim()) return value.trim()
@@ -166,7 +317,12 @@ export const probeImageProvider = async (
   runtime: ImageProviderRuntime,
 ): Promise<ImageProviderProbeResult> => {
   const target = resolveImageProviderTarget(runtime)
-  if (target.protocol === 'task-media') {
+
+  if (
+    target.protocol === 'task-media'
+    || target.protocol === 'gemini-native-image'
+    || target.protocol === 'generic-json-image'
+  ) {
     return {
       ok: true,
       attempted: false,
@@ -174,10 +330,11 @@ export const probeImageProvider = async (
       status: null,
       contentType: null,
       parse: 'routing-only',
-      bodyPreview: 'Task 协议已解析；为避免验证请求意外创建或计费任务，本次未向上游发送 POST。',
+      bodyPreview: `${target.protocol} 路由已解析；为避免验证请求意外创建或计费图片任务，本次未向上游发送 POST。`,
       error: null,
     }
   }
+
   let response: Response
   try {
     response = await fetch(target.endpoint, {
@@ -186,8 +343,6 @@ export const probeImageProvider = async (
         Authorization: `Bearer ${runtime.apiKey}`,
         'Content-Type': 'application/json',
       },
-      // Deliberately omit prompt. A compatible image endpoint should reject this
-      // before generation, letting us validate routing/auth/protocol without making an image.
       body: JSON.stringify({ model: target.modelId }),
       signal: AbortSignal.timeout(20 * 1000),
       redirect: 'error',
@@ -207,7 +362,7 @@ export const probeImageProvider = async (
 
   const contentType = response.headers.get('content-type')?.trim() || 'unknown'
   if (response.ok) {
-    try { await response.body?.cancel() } catch { /* best effort: never buffer an unexpected image */ }
+    try { await response.body?.cancel() } catch { /* best effort */ }
     return {
       ok: false,
       attempted: true,
@@ -225,12 +380,9 @@ export const probeImageProvider = async (
   let payload: Record<string, unknown> | null = null
   if (text) {
     try {
-      const parsed = JSON.parse(text) as unknown
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        payload = parsed as Record<string, unknown>
-      }
+      payload = asRecord(JSON.parse(text))
     } catch {
-      // A text/HTML error is still useful diagnostics, but not a protocol-level pass.
+      payload = null
     }
   }
   const message = probeErrorMessage(payload)
@@ -254,9 +406,7 @@ export const probeImageProvider = async (
     contentType,
     parse: payload ? 'json' : text ? 'text' : 'empty',
     bodyPreview,
-    error: ok
-      ? null
-      : message || bodyPreview || `生图验证请求返回 HTTP ${response.status}`,
+    error: ok ? null : message || bodyPreview || `生图验证请求返回 HTTP ${response.status}`,
   }
 }
 
@@ -272,6 +422,14 @@ const aspectRatioToOpenAiSize = (value: string) => {
 }
 
 const decodeBase64 = (value: string) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0))
+const encodeBase64 = (bytes: Uint8Array) => {
+  let binary = ''
+  const chunk = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(bytes.length, offset + chunk)))
+  }
+  return btoa(binary)
+}
 
 const fetchImageUrl = async (url: string): Promise<{ bytes: Uint8Array; mediaType: string }> => {
   const parsed = parseSafeProviderBaseUrl(url)
@@ -283,236 +441,28 @@ const fetchImageUrl = async (url: string): Promise<{ bytes: Uint8Array; mediaTyp
   return { bytes: new Uint8Array(await response.arrayBuffer()), mediaType }
 }
 
-const asRecord = (value: unknown): Record<string, unknown> | null =>
-  value && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null
-
-const collectTaskRecords = (payload: Record<string, unknown>) => {
-  const records: Record<string, unknown>[] = [payload]
-  for (const key of ['data', 'result', 'output', 'response', 'task']) {
-    const record = asRecord(payload[key])
-    if (record) records.push(record)
-  }
-  return records
-}
-
-const readTaskId = (payload: Record<string, unknown>) => {
-  for (const record of collectTaskRecords(payload)) {
-    for (const key of ['task_id', 'taskId', 'id']) {
-      const value = record[key]
-      if ((typeof value === 'string' || typeof value === 'number') && String(value).trim()) {
-        return String(value).trim()
-      }
-    }
-  }
-  return ''
-}
-
-const readTaskStatus = (payload: Record<string, unknown>) => {
-  for (const record of collectTaskRecords(payload)) {
-    for (const key of ['status', 'state']) {
-      const value = record[key]
-      if (typeof value === 'string' && value.trim()) return value.trim().toLowerCase()
-    }
-  }
-  return ''
-}
-
-const readTaskPollUrl = (payload: Record<string, unknown>, taskEndpoint: string) => {
-  const taskOrigin = new URL(taskEndpoint).origin
-  for (const record of collectTaskRecords(payload)) {
-    for (const key of ['status_url', 'statusUrl', 'poll_url', 'pollUrl', 'task_url', 'taskUrl']) {
-      const value = record[key]
-      if (typeof value !== 'string' || !value.trim()) continue
-      const parsed = parseSafeProviderBaseUrl(value.trim())
-      if (parsed && parsed.origin === taskOrigin) return parsed.toString()
-    }
-  }
-  return ''
-}
-
-const TASK_SUCCESS_STATES = new Set(['success', 'succeeded', 'completed', 'complete', 'done', 'finished'])
-const TASK_FAILURE_STATES = new Set(['failed', 'failure', 'error', 'cancelled', 'canceled', 'rejected', 'expired'])
-
-const decodeDataUri = (value: string): { bytes: Uint8Array; mediaType: string } | null => {
-  const match = value.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\s]+)$/iu)
-  if (!match) return null
-  return {
-    mediaType: match[1].toLowerCase(),
-    bytes: decodeBase64(match[2].replace(/\s+/gu, '')),
-  }
-}
-
-const findTaskImageValue = (
-  value: unknown,
-  depth = 0,
-): { kind: 'base64' | 'url' | 'data-uri'; value: string; mediaType?: string } | null => {
-  if (depth > 5 || value == null) return null
-  if (typeof value === 'string') {
-    const trimmed = value.trim()
-    if (/^data:image\//iu.test(trimmed)) return { kind: 'data-uri', value: trimmed }
-    if (/^https:\/\//iu.test(trimmed)) return { kind: 'url', value: trimmed }
-    return null
-  }
-  if (Array.isArray(value)) {
-    for (const item of value.slice(0, 20)) {
-      const found = findTaskImageValue(item, depth + 1)
-      if (found) return found
-    }
-    return null
-  }
-  const record = asRecord(value)
-  if (!record) return null
-
-  for (const key of ['b64_json', 'image_base64', 'base64', 'b64']) {
-    const raw = record[key]
-    if (typeof raw === 'string' && raw.trim()) {
-      return {
-        kind: 'base64',
-        value: raw.trim(),
-        mediaType: typeof record.media_type === 'string'
-          ? record.media_type
-          : typeof record.mime_type === 'string'
-            ? record.mime_type
-            : undefined,
-      }
-    }
-  }
-  for (const key of ['image_url', 'output_url', 'result_url', 'url']) {
-    const raw = record[key]
-    if (typeof raw === 'string' && raw.trim()) {
-      const trimmed = raw.trim()
-      if (/^data:image\//iu.test(trimmed)) return { kind: 'data-uri', value: trimmed }
-      if (/^https:\/\//iu.test(trimmed)) return { kind: 'url', value: trimmed }
-    }
-  }
-  for (const key of ['data', 'result', 'output', 'response', 'images', 'image', 'artifacts', 'files']) {
-    const found = findTaskImageValue(record[key], depth + 1)
-    if (found) return found
-  }
-  return null
-}
-
-const parseTaskImagePayload = async (
-  payload: Record<string, unknown>,
-  request: ImageGenerationResult['request'],
-): Promise<ImageGenerationResult | null> => {
-  const found = findTaskImageValue(payload)
-  if (!found) return null
-  const usage = payload.usage && typeof payload.usage === 'object'
-    ? payload.usage as Record<string, unknown>
-    : null
-  if (found.kind === 'url') {
-    const fetched = await fetchImageUrl(found.value)
-    return { ...fetched, usage, upstream: 'task-media', request }
-  }
-  if (found.kind === 'data-uri') {
-    const decoded = decodeDataUri(found.value)
-    if (!decoded) throw new Error('Task 生图返回了无法解析的 data URI。')
-    return { ...decoded, usage, upstream: 'task-media', request }
-  }
-  return {
-    bytes: decodeBase64(found.value),
-    mediaType: found.mediaType?.startsWith('image/') ? found.mediaType : 'image/png',
-    usage,
-    upstream: 'task-media',
-    request,
-  }
-}
-
-const taskPayloadPreview = (payload: Record<string, unknown>) => {
-  try {
-    return compactBodyPreview(JSON.stringify(payload))
-  } catch {
-    return '(unserializable task payload)'
-  }
-}
-
-const callTaskImageProvider = async (
-  runtime: ImageProviderRuntime,
-  target: ReturnType<typeof resolveImageProviderTarget>,
-  request: ImageGenerationRequest,
-): Promise<ImageGenerationResult> => {
-  if (request.references.length > 0) {
-    throw new Error('当前 Task 生图 adapter 尚未确认参考图字段；为避免静默丢图，已停止本次请求。')
-  }
-  const response = await fetch(target.endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${runtime.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: target.modelId,
-      prompt: request.prompt,
-      aspect_ratio: request.aspectRatio,
-    }),
-    signal: AbortSignal.timeout(30 * 1000),
-    redirect: 'error',
-  })
-  const created = await readImageJsonResponse(response, target.endpoint)
-  const taskId = readTaskId(created.payload)
-  const initialStatus = readTaskStatus(created.payload)
-  if (!taskId || TASK_SUCCESS_STATES.has(initialStatus)) {
-    const immediate = await parseTaskImagePayload(created.payload, created.request)
-    if (immediate) return immediate
-  }
-  if (!taskId) {
-    throw new Error(`Task 生图创建响应没有 task id，也没有图片结果 · body=${taskPayloadPreview(created.payload)}`)
-  }
-  if (TASK_FAILURE_STATES.has(initialStatus)) {
-    throw new Error(`Task 生图任务创建后立即失败 · task=${taskId} · status=${initialStatus} · body=${taskPayloadPreview(created.payload)}`)
-  }
-
-  const pollEndpoint = readTaskPollUrl(created.payload, target.endpoint)
-    || `${target.endpoint.replace(/\/+$/u, '')}/${encodeURIComponent(taskId)}`
-  const pollIntervalMs = Number.isFinite(runtime.taskPollIntervalMs)
-    ? Math.max(0, Math.min(10_000, Number(runtime.taskPollIntervalMs)))
-    : 1500
-  const maxPollAttempts = Number.isFinite(runtime.taskMaxPollAttempts)
-    ? Math.max(1, Math.min(120, Math.trunc(Number(runtime.taskMaxPollAttempts))))
-    : 40
-  let lastStatus = initialStatus || 'submitted'
-  for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
-    if (pollIntervalMs > 0) await new Promise((resolve) => setTimeout(resolve, pollIntervalMs))
-    const pollResponse = await fetch(pollEndpoint, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${runtime.apiKey}`,
-        Accept: 'application/json',
-      },
-      signal: AbortSignal.timeout(20 * 1000),
-      redirect: 'error',
-    })
-    const polled = await readImageJsonResponse(pollResponse, pollEndpoint)
-    lastStatus = readTaskStatus(polled.payload) || lastStatus
-    if (TASK_SUCCESS_STATES.has(lastStatus) || !readTaskStatus(polled.payload)) {
-      const image = await parseTaskImagePayload(polled.payload, polled.request)
-      if (image) return image
-    }
-    if (TASK_FAILURE_STATES.has(lastStatus)) {
-      throw new Error(`Task 生图失败 · task=${taskId} · status=${lastStatus} · body=${taskPayloadPreview(polled.payload)}`)
-    }
-    if (TASK_SUCCESS_STATES.has(lastStatus)) {
-      throw new Error(`Task 生图已完成但响应里没有可读取图片 · task=${taskId} · body=${taskPayloadPreview(polled.payload)}`)
-    }
-  }
-  const waitedSeconds = Math.round((maxPollAttempts * pollIntervalMs) / 1000)
-  throw new Error(`Task 生图轮询超时 · task=${taskId} · last_status=${lastStatus} · waited≈${waitedSeconds}s`)
+const fetchReferenceImage = async (reference: ImageReference) => {
+  const url = reference.image_url.url
+  const parsed = parseSafeProviderBaseUrl(url)
+  if (!parsed) throw new Error('参考图地址不是安全的公网 HTTPS 地址。')
+  const response = await fetch(parsed, { redirect: 'error', signal: AbortSignal.timeout(45 * 1000) })
+  if (!response.ok) throw new Error(`读取参考图失败 ${response.status}`)
+  const mediaType = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png'
+  if (!mediaType.startsWith('image/')) throw new Error('参考图地址返回的内容不是图片。')
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  if (bytes.byteLength > 12 * 1024 * 1024) throw new Error('单张参考图超过 12MB 安全上限。')
+  return { bytes, mediaType }
 }
 
 const parseImagePayload = async (
   payload: Record<string, unknown>,
-  upstream: ImageGenerationResult['upstream'],
+  upstream: ImageProviderProtocol,
   request: ImageGenerationResult['request'],
 ): Promise<ImageGenerationResult> => {
   const data = Array.isArray(payload.data) ? payload.data as Array<Record<string, unknown>> : []
   const first = data[0]
   if (!first) throw new Error('生图成功响应里没有 data[0]。')
-  const usage = payload.usage && typeof payload.usage === 'object'
-    ? payload.usage as Record<string, unknown>
-    : null
+  const usage = asRecord(payload.usage)
   const b64 = typeof first.b64_json === 'string' ? first.b64_json : ''
   if (b64) {
     return {
@@ -531,14 +481,441 @@ const parseImagePayload = async (
   throw new Error('生图响应既没有 b64_json，也没有可读取的图片 URL。')
 }
 
+const decodeDataUri = (value: string): { bytes: Uint8Array; mediaType: string } | null => {
+  const match = value.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\s]+)$/iu)
+  if (!match) return null
+  return {
+    mediaType: match[1].toLowerCase(),
+    bytes: decodeBase64(match[2].replace(/\s+/gu, '')),
+  }
+}
+
+const findImageValue = (
+  value: unknown,
+  resultPaths: string[] = [],
+  depth = 0,
+): { kind: 'base64' | 'url' | 'data-uri'; value: string; mediaType?: string } | null => {
+  if (depth === 0) {
+    for (const path of resultPaths) {
+      const candidate = getPath(value, path)
+      const found = findImageValue(candidate, [], 1)
+      if (found) return found
+    }
+  }
+  if (depth > 6 || value == null) return null
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (/^data:image\//iu.test(trimmed)) return { kind: 'data-uri', value: trimmed }
+    if (/^https:\/\//iu.test(trimmed)) return { kind: 'url', value: trimmed }
+    return null
+  }
+  if (Array.isArray(value)) {
+    for (const item of value.slice(0, 30)) {
+      const found = findImageValue(item, [], depth + 1)
+      if (found) return found
+    }
+    return null
+  }
+  const record = asRecord(value)
+  if (!record) return null
+  for (const key of ['b64_json', 'image_base64', 'base64', 'b64', 'data']) {
+    const raw = record[key]
+    if (typeof raw === 'string' && raw.trim() && !/^https?:\/\//iu.test(raw.trim())) {
+      return {
+        kind: 'base64',
+        value: raw.trim(),
+        mediaType: typeof record.media_type === 'string'
+          ? record.media_type
+          : typeof record.mime_type === 'string'
+            ? record.mime_type
+            : undefined,
+      }
+    }
+  }
+  for (const key of ['image_url', 'output_url', 'result_url', 'url', 'uri']) {
+    const raw = record[key]
+    if (typeof raw === 'string' && raw.trim()) {
+      const trimmed = raw.trim()
+      if (/^data:image\//iu.test(trimmed)) return { kind: 'data-uri', value: trimmed }
+      if (/^https:\/\//iu.test(trimmed)) return { kind: 'url', value: trimmed }
+    }
+  }
+  for (const key of ['data', 'result', 'output', 'response', 'images', 'image', 'artifacts', 'files', 'prediction']) {
+    const found = findImageValue(record[key], [], depth + 1)
+    if (found) return found
+  }
+  return null
+}
+
+const parseFlexibleImagePayload = async (
+  payload: Record<string, unknown>,
+  upstream: ImageProviderProtocol,
+  request: ImageGenerationResult['request'],
+  resultPaths: string[] = [],
+): Promise<ImageGenerationResult | null> => {
+  const found = findImageValue(payload, resultPaths)
+  if (!found) return null
+  const usage = asRecord(payload.usage) || asRecord(payload.usageMetadata)
+  if (found.kind === 'url') {
+    const fetched = await fetchImageUrl(found.value)
+    return { ...fetched, usage, upstream, request }
+  }
+  if (found.kind === 'data-uri') {
+    const decoded = decodeDataUri(found.value)
+    if (!decoded) throw new Error('生图返回了无法解析的 data URI。')
+    return { ...decoded, usage, upstream, request }
+  }
+  return {
+    bytes: decodeBase64(found.value),
+    mediaType: found.mediaType?.startsWith('image/') ? found.mediaType : 'image/png',
+    usage,
+    upstream,
+    request,
+  }
+}
+
+const safePathSegments = (path: string) => path
+  .split('.')
+  .map((segment) => segment.trim())
+  .filter(Boolean)
+  .slice(0, 10)
+
+const getPath = (value: unknown, path: string): unknown => {
+  let current: unknown = value
+  for (const segment of safePathSegments(path)) {
+    if (!current || typeof current !== 'object' || Array.isArray(current)) return undefined
+    current = (current as Record<string, unknown>)[segment]
+  }
+  return current
+}
+
+const setPath = (target: Record<string, unknown>, path: string, value: unknown) => {
+  const segments = safePathSegments(path)
+  if (!segments.length) return
+  let current = target
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index]
+    if (segment === '__proto__' || segment === 'constructor' || segment === 'prototype') {
+      throw new Error('Generic image 字段路径包含不安全段。')
+    }
+    if (index === segments.length - 1) {
+      current[segment] = value
+      return
+    }
+    const next = asRecord(current[segment]) ?? {}
+    current[segment] = next
+    current = next
+  }
+}
+
+const readFirstPath = (payload: Record<string, unknown>, paths: string[], fallbackKeys: string[]) => {
+  for (const path of paths) {
+    const value = getPath(payload, path)
+    if ((typeof value === 'string' || typeof value === 'number') && String(value).trim()) return String(value).trim()
+  }
+  const records = [payload]
+  for (const key of ['data', 'result', 'output', 'response', 'task']) {
+    const record = asRecord(payload[key])
+    if (record) records.push(record)
+  }
+  for (const record of records) {
+    for (const key of fallbackKeys) {
+      const value = record[key]
+      if ((typeof value === 'string' || typeof value === 'number') && String(value).trim()) return String(value).trim()
+    }
+  }
+  return ''
+}
+
+const TASK_SUCCESS_STATES = new Set(['success', 'succeeded', 'completed', 'complete', 'done', 'finished'])
+const TASK_FAILURE_STATES = new Set(['failed', 'failure', 'error', 'cancelled', 'canceled', 'rejected', 'expired'])
+
+const buildAuthHeaders = (
+  runtime: ImageProviderRuntime,
+  options: ImageProtocolOptions,
+  defaultMode: ImageAuthMode = 'bearer',
+) => {
+  const mode = options.authMode ?? defaultMode
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (mode === 'none') return headers
+  if (mode === 'x-api-key') {
+    headers['x-api-key'] = runtime.apiKey
+    return headers
+  }
+  if (mode === 'custom-header') {
+    const name = options.authHeaderName?.trim() || ''
+    if (!/^[A-Za-z0-9-]{1,80}$/u.test(name)) throw new Error('Generic image 自定义鉴权 Header 名无效。')
+    headers[name] = runtime.apiKey
+    return headers
+  }
+  headers.Authorization = `Bearer ${runtime.apiKey}`
+  return headers
+}
+
+const buildReferenceValue = async (
+  references: ImageReference[],
+  shape: ReferenceShape,
+) => {
+  if (shape === 'objects') return references
+  if (shape === 'urls') return references.map((reference) => reference.image_url.url)
+  const encoded = []
+  for (const reference of references) {
+    const image = await fetchReferenceImage(reference)
+    encoded.push({
+      data: encodeBase64(image.bytes),
+      media_type: image.mediaType,
+    })
+  }
+  return encoded
+}
+
+const buildJsonImageBody = async (
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  request: ImageGenerationRequest,
+) => {
+  const options = target.options
+  const body: Record<string, unknown> = { ...(options.staticBody ?? {}) }
+  setPath(body, options.modelField ?? 'model', target.modelId)
+  setPath(body, options.promptField ?? 'prompt', request.prompt)
+  setPath(body, options.aspectRatioField ?? 'aspect_ratio', request.aspectRatio)
+  if (request.references.length > 0) {
+    const referenceField = options.referenceField?.trim() || (target.protocol === 'task-media' ? 'image_urls' : '')
+    if (!referenceField) {
+      throw new Error('当前 Generic JSON 生图有参考图，但尚未配置 referenceField；请求已停止，参考图不会被静默丢弃。')
+    }
+    const referenceValue = await buildReferenceValue(request.references, options.referenceShape ?? 'urls')
+    setPath(body, referenceField, referenceValue)
+  }
+  return body
+}
+
+const resolvePollEndpoint = (
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  payload: Record<string, unknown>,
+  taskId: string,
+) => {
+  const baseOrigin = new URL(target.endpoint).origin
+  const responsePaths = ['status_url', 'statusUrl', 'poll_url', 'pollUrl', 'task_url', 'taskUrl']
+  for (const path of responsePaths) {
+    const value = readFirstPath(payload, [path, `data.${path}`, `result.${path}`], [])
+    if (!value) continue
+    const parsed = parseSafeProviderBaseUrl(value)
+    if (parsed && parsed.origin === baseOrigin) return parsed.toString()
+  }
+  if (target.options.pollPathTemplate) {
+    return sameOriginEndpoint(
+      target.endpoint,
+      target.options.pollPathTemplate.replace(/\{task_id\}/gu, encodeURIComponent(taskId)),
+      '',
+    )
+  }
+  return `${target.endpoint.replace(/\/+$/u, '')}/${encodeURIComponent(taskId)}`
+}
+
+const callJsonTaskProvider = async (
+  runtime: ImageProviderRuntime,
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  request: ImageGenerationRequest,
+): Promise<ImageGenerationResult> => {
+  const headers = {
+    ...buildAuthHeaders(runtime, target.options),
+    'Content-Type': 'application/json',
+  }
+  const body = await buildJsonImageBody(target, request)
+  const createResponse = await fetch(target.endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30 * 1000),
+    redirect: 'error',
+  })
+  const created = await readImageJsonResponse(createResponse, target.endpoint)
+  const immediate = await parseFlexibleImagePayload(
+    created.payload,
+    target.protocol,
+    created.request,
+    target.options.resultPaths ?? [],
+  )
+  if (immediate) return immediate
+
+  const taskId = readFirstPath(
+    created.payload,
+    target.options.taskIdPaths ?? [],
+    ['task_id', 'taskId', 'id', 'prediction_id', 'request_id'],
+  )
+  const initialStatus = readFirstPath(
+    created.payload,
+    target.options.statusPaths ?? [],
+    ['status', 'state'],
+  ).toLowerCase()
+
+  if (!taskId) {
+    throw new Error(`${target.protocol} 创建响应没有 task id，也没有图片结果 · body=${compactBodyPreview(JSON.stringify(created.payload))}`)
+  }
+  if (TASK_FAILURE_STATES.has(initialStatus)) {
+    throw new Error(`${target.protocol} 任务创建后立即失败 · task=${taskId} · status=${initialStatus}`)
+  }
+
+  const pollEndpoint = resolvePollEndpoint(target, created.payload, taskId)
+  const pollIntervalMs = Number.isFinite(runtime.taskPollIntervalMs)
+    ? Math.max(0, Math.min(10_000, Number(runtime.taskPollIntervalMs)))
+    : 1500
+  const maxPollAttempts = Number.isFinite(runtime.taskMaxPollAttempts)
+    ? Math.max(1, Math.min(120, Math.trunc(Number(runtime.taskMaxPollAttempts))))
+    : 40
+  let lastStatus = initialStatus || 'submitted'
+
+  for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
+    if (pollIntervalMs > 0) await new Promise((resolve) => setTimeout(resolve, pollIntervalMs))
+    const pollHeaders = buildAuthHeaders(runtime, target.options)
+    const pollMethod = target.options.pollMethod ?? 'GET'
+    const pollInit: RequestInit = {
+      method: pollMethod,
+      headers: pollMethod === 'POST' ? { ...pollHeaders, 'Content-Type': 'application/json' } : pollHeaders,
+      signal: AbortSignal.timeout(20 * 1000),
+      redirect: 'error',
+    }
+    if (pollMethod === 'POST') {
+      const pollBody: Record<string, unknown> = {}
+      setPath(pollBody, target.options.pollTaskIdField ?? 'task_id', taskId)
+      pollInit.body = JSON.stringify(pollBody)
+    }
+    const pollResponse = await fetch(pollEndpoint, pollInit)
+    const polled = await readImageJsonResponse(pollResponse, pollEndpoint)
+    lastStatus = readFirstPath(
+      polled.payload,
+      target.options.statusPaths ?? [],
+      ['status', 'state'],
+    ).toLowerCase() || lastStatus
+
+    const image = await parseFlexibleImagePayload(
+      polled.payload,
+      target.protocol,
+      polled.request,
+      target.options.resultPaths ?? [],
+    )
+    if (image) return image
+
+    if (TASK_FAILURE_STATES.has(lastStatus)) {
+      throw new Error(`${target.protocol} 生图失败 · task=${taskId} · status=${lastStatus} · body=${compactBodyPreview(JSON.stringify(polled.payload))}`)
+    }
+    if (TASK_SUCCESS_STATES.has(lastStatus)) {
+      throw new Error(`${target.protocol} 已完成但响应里没有可读取图片 · task=${taskId} · body=${compactBodyPreview(JSON.stringify(polled.payload))}`)
+    }
+  }
+
+  const waitedSeconds = Math.round((maxPollAttempts * pollIntervalMs) / 1000)
+  throw new Error(`${target.protocol} 轮询超时 · task=${taskId} · last_status=${lastStatus} · waited≈${waitedSeconds}s`)
+}
+
+const parseGeminiImageResponse = (
+  payload: Record<string, unknown>,
+  request: ImageGenerationResult['request'],
+): ImageGenerationResult => {
+  const candidates = Array.isArray(payload.candidates) ? payload.candidates : []
+  for (const candidate of candidates) {
+    const content = asRecord(asRecord(candidate)?.content)
+    const parts = Array.isArray(content?.parts) ? content.parts : []
+    for (const part of parts) {
+      const row = asRecord(part)
+      const inline = asRecord(row?.inlineData) || asRecord(row?.inline_data)
+      const data = typeof inline?.data === 'string' ? inline.data : ''
+      const mediaType = typeof inline?.mimeType === 'string'
+        ? inline.mimeType
+        : typeof inline?.mime_type === 'string'
+          ? inline.mime_type
+          : 'image/png'
+      if (data && mediaType.startsWith('image/')) {
+        return {
+          bytes: decodeBase64(data),
+          mediaType,
+          usage: asRecord(payload.usageMetadata),
+          upstream: 'gemini-native-image',
+          request,
+        }
+      }
+    }
+  }
+  throw new Error(`Gemini 生图响应没有图片 inlineData · body=${compactBodyPreview(JSON.stringify(payload))}`)
+}
+
+const callGeminiImageProvider = async (
+  runtime: ImageProviderRuntime,
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  request: ImageGenerationRequest,
+): Promise<ImageGenerationResult> => {
+  const parts: Array<Record<string, unknown>> = [{ text: request.prompt }]
+  for (const reference of request.references) {
+    const image = await fetchReferenceImage(reference)
+    parts.push({
+      inlineData: {
+        mimeType: image.mediaType,
+        data: encodeBase64(image.bytes),
+      },
+    })
+  }
+  const response = await fetch(target.endpoint, {
+    method: 'POST',
+    headers: {
+      'x-goog-api-key': runtime.apiKey,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        responseModalities: ['TEXT', 'IMAGE'],
+        imageConfig: { aspectRatio: request.aspectRatio },
+      },
+    }),
+    signal: AbortSignal.timeout(110 * 1000),
+    redirect: 'error',
+  })
+  const parsed = await readImageJsonResponse(response, target.endpoint)
+  return parseGeminiImageResponse(parsed.payload, parsed.request)
+}
+
+const callOpenAiImageEdit = async (
+  runtime: ImageProviderRuntime,
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  request: ImageGenerationRequest,
+): Promise<ImageGenerationResult> => {
+  const endpoint = sameOriginEndpoint(runtime.baseUrl, target.options.editPath, 'images/edits')
+  const form = new FormData()
+  form.append('model', target.modelId)
+  form.append('prompt', request.prompt)
+  form.append('size', aspectRatioToOpenAiSize(request.aspectRatio))
+  form.append('n', '1')
+  const multiple = request.references.length > 1
+  for (let index = 0; index < request.references.length; index += 1) {
+    const image = await fetchReferenceImage(request.references[index])
+    const extension = image.mediaType.split('/')[1]?.replace(/[^a-z0-9.+-]/giu, '') || 'png'
+    const blob = new Blob([image.bytes], { type: image.mediaType })
+    form.append(multiple ? 'image[]' : 'image', blob, `reference-${index + 1}.${extension}`)
+  }
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${runtime.apiKey}` },
+    body: form,
+    signal: AbortSignal.timeout(110 * 1000),
+    redirect: 'error',
+  })
+  const parsed = await readImageJsonResponse(response, endpoint)
+  return parseImagePayload(parsed.payload, 'openai-compatible-images', parsed.request)
+}
+
 export const callImageProvider = async (
   runtime: ImageProviderRuntime,
   request: ImageGenerationRequest,
 ): Promise<ImageGenerationResult> => {
   const target = resolveImageProviderTarget(runtime)
   const modelId = target.modelId
-  if (target.protocol === 'task-media') {
-    return callTaskImageProvider(runtime, target, request)
+
+  if (target.protocol === 'task-media' || target.protocol === 'generic-json-image') {
+    return callJsonTaskProvider(runtime, target, request)
+  }
+  if (target.protocol === 'gemini-native-image') {
+    return callGeminiImageProvider(runtime, target, request)
   }
   if (target.protocol === 'openrouter-unified-images') {
     const body: Record<string, unknown> = {
@@ -567,8 +944,9 @@ export const callImageProvider = async (
   }
 
   if (request.references.length > 0) {
-    throw new Error('当前 Provider 已支持独立生图，但参考图编辑仍需要对应 Provider 的 image-edit adapter；请暂时改用 OpenRouter 生图 Provider。')
+    return callOpenAiImageEdit(runtime, target, request)
   }
+
   const endpoint = target.endpoint
   const response = await fetch(endpoint, {
     method: 'POST',
