@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { readSkillImportFile } from '../lib/skillImport'
 import { supabase } from '../supabase/client'
+import { inspectChatContext, type ContextInspectorResult } from '../storage/contextInspector'
+import { resolveModelId } from '../utils/modelResolver'
 import {
   DEFAULT_VEYR_BASE_INHERITANCE,
   loadVeyrBaseInheritance,
@@ -15,6 +17,12 @@ import './PromptLibraryPage.css'
 
 type PromptCategory = 'base' | 'style' | 'scenario'
 type PromptRow = { id:string; name:string; category:PromptCategory; content:string; version:number }
+type BaseRuntimePreview = {
+  status: 'idle' | 'loading' | 'ready' | 'error'
+  result: ContextInspectorResult | null
+  message: string | null
+  modelId: string
+}
 
 const labelFor = (category: PromptCategory) =>
   category === 'base' ? '核心 / 背景' : category === 'style' ? '聊天表达 / 稳定约束' : '行为 / 任务场景'
@@ -45,6 +53,14 @@ const PromptLibraryPage = () => {
   const [baseInheritance,setBaseInheritance]=useState<VeyrBaseInheritanceConfig>(DEFAULT_VEYR_BASE_INHERITANCE)
   const [baseInheritanceStatus,setBaseInheritanceStatus]=useState<'idle'|'saving'|'saved'|'error'>('idle')
   const [baseInheritanceMessage,setBaseInheritanceMessage]=useState<string|null>(null)
+  const [baseRuntimeModels,setBaseRuntimeModels]=useState<Record<VeyrBaseSurfaceKey,string>>({
+    lounge: 'openrouter/auto',
+    bubble: 'openrouter/auto',
+  })
+  const [baseRuntimePreview,setBaseRuntimePreview]=useState<Record<VeyrBaseSurfaceKey,BaseRuntimePreview>>({
+    lounge: { status: 'idle', result: null, message: null, modelId: 'openrouter/auto' },
+    bubble: { status: 'idle', result: null, message: null, modelId: 'openrouter/auto' },
+  })
   const importRef=useRef<HTMLInputElement|null>(null)
 
   const load=async()=>{
@@ -74,9 +90,31 @@ const PromptLibraryPage = () => {
     setRows(next);setStatus('idle')
     try {
       const { data: authData } = await supabase.auth.getUser()
-      if (authData.user) setBaseInheritance(await loadVeyrBaseInheritance(authData.user.id))
+      if (authData.user) {
+        setBaseInheritance(await loadVeyrBaseInheritance(authData.user.id))
+        const { data: settingsRow, error: settingsError } = await supabase
+          .from('user_settings')
+          .select('default_model,bubble_chat_model')
+          .eq('user_id', authData.user.id)
+          .maybeSingle()
+        if (settingsError) throw settingsError
+        const defaultModelId = typeof settingsRow?.default_model === 'string' && settingsRow.default_model.trim()
+          ? settingsRow.default_model.trim()
+          : 'openrouter/auto'
+        const models = {
+          lounge: resolveModelId('chitchat', { defaultModelId }),
+          bubble: typeof settingsRow?.bubble_chat_model === 'string' && settingsRow.bubble_chat_model.trim()
+            ? settingsRow.bubble_chat_model.trim()
+            : resolveModelId('snack', { defaultModelId }),
+        }
+        setBaseRuntimeModels(models)
+        setBaseRuntimePreview((current) => ({
+          lounge: { ...current.lounge, modelId: models.lounge },
+          bubble: { ...current.bubble, modelId: models.bubble },
+        }))
+      }
     } catch (error) {
-      console.warn('Veyr Base 继承设置读取失败', error)
+      console.warn('Veyr Base 继承设置或运行时模型读取失败', error)
     }
   }
   useEffect(()=>{void load()},[])
@@ -120,6 +158,55 @@ const PromptLibraryPage = () => {
     }))
     setBaseInheritanceStatus('idle')
     setBaseInheritanceMessage(null)
+    setBaseRuntimePreview((current) => ({
+      ...current,
+      [surface]: {
+        status: 'idle',
+        result: null,
+        message: null,
+        modelId: baseRuntimeModels[surface],
+      },
+    }))
+  }
+
+  const previewBaseSurface = async (surface: VeyrBaseSurfaceKey) => {
+    const modelId = baseRuntimeModels[surface]
+    setBaseRuntimePreview((current) => ({
+      ...current,
+      [surface]: { status: 'loading', result: null, message: null, modelId },
+    }))
+    try {
+      const result = await inspectChatContext({
+        messages: [
+          { role: 'system', content: '[VEYR SURFACE RUNTIME PREVIEW]' },
+          { role: 'user', content: '（只读运行时预览，不发送给真实模型）' },
+        ],
+        modelId,
+        conversationId: `runtime-preview:${surface}`,
+        module: `runtime-preview-${surface}`,
+        reasoning: false,
+        veyrBase: {
+          surface,
+          enabled: baseInheritance[surface].enabled,
+          depth: baseInheritance[surface].depth,
+          preferredRole: 'system',
+        },
+      })
+      setBaseRuntimePreview((current) => ({
+        ...current,
+        [surface]: { status: 'ready', result, message: null, modelId },
+      }))
+    } catch (error) {
+      setBaseRuntimePreview((current) => ({
+        ...current,
+        [surface]: {
+          status: 'error',
+          result: null,
+          message: error instanceof Error ? error.message : '运行时预览失败',
+          modelId,
+        },
+      }))
+    }
   }
 
   const saveBaseInheritance = async () => {
@@ -174,6 +261,31 @@ const PromptLibraryPage = () => {
               />
             </label>
             <small>0 = 最后一条消息之后；1 = 最后一条之前。遇到 tool 调用链时会自动落到最近安全边界。</small>
+            <button
+              type="button"
+              className="ghost"
+              disabled={baseRuntimePreview[surface].status==='loading'}
+              onClick={()=>void previewBaseSurface(surface)}
+            >
+              {baseRuntimePreview[surface].status==='loading'?'预览中…':'运行时预览'}
+            </button>
+            {baseRuntimePreview[surface].status==='error'?(
+              <p className="field-error">{baseRuntimePreview[surface].message}</p>
+            ):null}
+            {baseRuntimePreview[surface].status==='ready'&&baseRuntimePreview[surface].result?(
+              <div className="veyr-base-runtime-preview">
+                <strong>免费运行时预览</strong>
+                <span>模型：{baseRuntimePreview[surface].modelId}</span>
+                <span>Provider：{baseRuntimePreview[surface].result?.provider.name ?? '—'}</span>
+                <span>Base：{baseRuntimePreview[surface].result?.veyrBase?.enabled
+                  ? (baseRuntimePreview[surface].result?.veyrBase?.applied?'已注入':'未注入')
+                  : '关闭'}</span>
+                <span>Depth：{baseRuntimePreview[surface].result?.veyrBase?.requestedDepth ?? '—'} → {baseRuntimePreview[surface].result?.veyrBase?.resolvedDepth ?? '—'}</span>
+                <span>Role：{baseRuntimePreview[surface].result?.veyrBase?.preferredRole ?? '—'} → {baseRuntimePreview[surface].result?.veyrBase?.resolvedRole ?? '—'}</span>
+                <span>Prompt：{baseRuntimePreview[surface].result?.veyrBase?.promptName ?? '—'}{baseRuntimePreview[surface].result?.veyrBase?.promptVersion!=null?` · v${baseRuntimePreview[surface].result?.veyrBase?.promptVersion}`:''}</span>
+                {baseRuntimePreview[surface].result?.veyrBase?.note?<small>{baseRuntimePreview[surface].result?.veyrBase?.note}</small>:null}
+              </div>
+            ):null}
           </div>
         ))}
       </div>
