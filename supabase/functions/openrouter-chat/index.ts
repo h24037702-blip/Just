@@ -1759,34 +1759,61 @@ const fetchRpSessionCompressionSettings = async (
   }
 }
 
+const RP_SUMMARY_MAX_TOKENS = 2800
+
 const summarizeCompressedWindow = async (
   provider: RuntimeProviderConfig,
   summarizerModel: string,
+  compressionModule: 'chat' | 'rp',
   existingSummary: string,
   newMessages: StoredMessageRow[],
 ) => {
+  const isRp = compressionModule === 'rp'
   const chunkText = newMessages
-    .map((message) => `${message.role.toUpperCase()}: ${message.content}`)
+    .map((message, index) => isRp
+      ? `[${index + 1}] 【${message.role}】${message.content}`
+      : `${message.role.toUpperCase()}: ${message.content}`)
     .join('\n')
-  const prompt = [
-    '你是对话压缩器。请生成简洁中文摘要，保留：用户偏好、已做决定、承诺事项、未决问题。',
-    '不要改写或补充系统设定/人格。输出纯文本，不要 markdown。',
-    '摘要长度控制在 800 字以内。',
-    existingSummary ? `已有摘要：\n${existingSummary}` : '',
-    `新增对话片段：\n${chunkText}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n')
+
+  const prompt = isRp
+    ? [
+        '维护本段 RP 的连续摘要。依据已有摘要与新增消息更新，不续写剧情，不补写未发生信息。',
+        '按时间保留实际经过。每 1—2 个包含实质行动、变化、揭示或结果的回合，尽量留下至少一个紧凑事件单元；优先压缩重复措辞、装饰描写和重复解释，再考虑合并较旧事件。',
+        '必须保留：人物与说话者、因果、地点/时间、位置与行动结果、伤势/状态、关系变化、物品/资源转移、已知与隐藏信息边界、检定/骰点及其结果、未决钩子、世界状态变化、准确姓名/头衔。',
+        '当前有效事实只保留一份经校正的当前状态。新增消息若纠正、推翻或改变旧事实，更新旧值；关键谎言、误解、反转或纠正过程仍应留在事件脉络中。',
+        '保留 1—3 条不可替代的短原话锚点，仅在措辞本身对剧情、关系、承诺、谎言、规则、密码/预言或后续检索有价值时保留，并注明说话者。',
+        '重要细节若太长无法完整保留，在检索线索中留下主题与有辨识度的原词/姓名，便于之后回查原始历史。',
+        '输出可使用【事件脉络】【当前有效事实】【原话锚点】【检索线索】四类；没有内容的类别可以省略。不要为了填模板制造信息。',
+        '摘要接近预算时，按此顺序削减：装饰描写 → 重复情绪措辞 → 冗余解释 → 合并相邻较旧事件。不得删除唯一的状态变化、揭示、承诺、伤势/关系变化、物品转移、检定结果或明确标记为重要的原话。',
+        existingSummary ? `已有摘要（作为可修订的连续状态，保留有效内容并修正已过时内容）：\n${existingSummary}` : '',
+        `新增 RP 消息（严格按这些内容更新）：\n${chunkText}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    : [
+        '你是对话压缩器。请生成简洁中文摘要，保留：用户偏好、已做决定、承诺事项、未决问题。',
+        '不要改写或补充系统设定/人格。输出纯文本，不要 markdown。',
+        '摘要长度控制在 800 字以内。',
+        existingSummary ? `已有摘要：\n${existingSummary}` : '',
+        `新增对话片段：\n${chunkText}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n')
 
   const result = await requestProvider(provider, {
     resolvedModelId: summarizerModel,
     messages: [
-      { role: 'system', content: '你负责维护对话运行时摘要。只输出最终摘要文本。' },
+      {
+        role: 'system',
+        content: isRp
+          ? '你负责维护 RP 剧情连续性摘要。忠实压缩既有记录，只输出更新后的摘要文本。'
+          : '你负责维护对话运行时摘要。只输出最终摘要文本。',
+      },
       { role: 'user', content: prompt },
     ],
     temperature: 0.2,
     top_p: undefined,
-    max_tokens: 550,
+    max_tokens: isRp ? RP_SUMMARY_MAX_TOKENS : 550,
     reasoning: undefined,
     stream: false,
   })
@@ -2004,6 +2031,7 @@ const maybeCompressRuntimeContext = async (
         const refreshedSummary = await summarizeCompressedWindow(
           summarizerProvider,
           summarizerModel,
+          compressionModule,
           summaryText,
           newCompressibleMessages,
         )
