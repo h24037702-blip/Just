@@ -1435,7 +1435,10 @@ const runImageDiagnostic = async (
   extra: Record<string, unknown> | undefined,
 ): Promise<ImageDiagnosticResult> => {
   const admin = buildSupabaseServiceRoleClient()
-  const { data: savedSettings, error: settingsError } = await admin
+  // Additive schema compatibility: media_protocol lands before regenerated database.types.ts.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const imageSettingsDb = admin as any
+  const { data: savedSettings, error: settingsError } = await imageSettingsDb
     .from('veyr_image_settings')
     .select('enabled,provider_id,model_id,media_protocol,default_aspect_ratio')
     .eq('user_id', userId)
