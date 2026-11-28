@@ -13,6 +13,23 @@ import { downloadTextArtifact, saveTextArtifactToLibrary, type ArtifactFormat } 
 import { formatLocalTimestamp } from '../utils/time'
 import './ImprovementRoomPage.css'
 
+type ImprovementModuleStatus = 'ok' | 'warn' | 'error' | 'idle'
+
+type ImprovementModuleSignal = {
+  key: string
+  label: string
+  status: ImprovementModuleStatus
+  detail: string
+  route: string
+}
+
+const moduleStatusLabel: Record<ImprovementModuleStatus, string> = {
+  ok: '正常',
+  warn: '注意',
+  error: '错误',
+  idle: '暂无记录',
+}
+
 const ImprovementRoomPage = ({ user }: { user: User | null }) => {
   const navigate = useNavigate()
   const { enabledModelOptions } = useEnabledModels(user)
@@ -116,6 +133,99 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
     return lines.join('\n')
   }, [diagnostics])
 
+  const moduleInbox = useMemo<ImprovementModuleSignal[]>(() => {
+    const mcp = diagnostics.mcpDiscovery
+    const chat = diagnostics.chat
+    const memo = diagnostics.memo
+    const timeline = diagnostics.timeline
+    const serverErrors = mcp?.servers.filter((server) => server.status === 'error') ?? []
+    const emptyServers = mcp?.servers.filter((server) => server.status === 'empty') ?? []
+    const chatFailed = Boolean(
+      chat?.discoveryError
+      || chat?.fused
+      || (chat?.requestStatus != null && chat.requestStatus >= 400 && !chat.fallbackSucceeded)
+    )
+    const chatWarned = Boolean(
+      chat?.fallbackWithoutTools
+      || (chat?.toolsToggle && chat.eligibleToolNames.length === 0)
+    )
+
+    return [
+      {
+        key: 'models',
+        label: '模型 / Provider',
+        status: enabledModelOptions.length > 0 ? 'ok' : 'warn',
+        detail: enabledModelOptions.length > 0
+          ? `已启用 ${enabledModelOptions.length} 个模型。`
+          : '当前没有可用模型；聊天、识图、生图和后台任务可能无法运行。',
+        route: '/settings',
+      },
+      {
+        key: 'mcp',
+        label: 'MCP 工具',
+        status: !mcp
+          ? (toolStatus === 'error' ? 'error' : 'idle')
+          : serverErrors.length > 0
+            ? 'error'
+            : (mcp.partial || emptyServers.length > 0)
+              ? 'warn'
+              : 'ok',
+        detail: !mcp
+          ? (toolStatus === 'error' ? '最近一次工具探测失败。' : '还没有实时 MCP 探测记录。')
+          : serverErrors.length > 0
+            ? `${serverErrors.length} 个 server 报错；已发现 ${mcp.toolNames.length} 个工具。`
+            : mcp.partial || emptyServers.length > 0
+              ? `部分 server 未返回工具；当前共发现 ${mcp.toolNames.length} 个。`
+              : `发现 ${mcp.toolNames.length} 个工具，server 状态正常。`,
+        route: '/console',
+      },
+      {
+        key: 'chat-tools',
+        label: '聊天工具链',
+        status: !chat ? 'idle' : chatFailed ? 'error' : chatWarned ? 'warn' : 'ok',
+        detail: !chat
+          ? '还没有聊天工具调用记录。'
+          : chatFailed
+            ? chat.discoveryError || chat.fallbackError || `最近请求 HTTP ${chat.requestStatus ?? '未知'}。`
+            : chatWarned
+              ? '最近一轮发生了无工具降级，或工具开关开启但没有可用工具。'
+              : `最近模型 ${chat.model}；实际发送 ${chat.sentToolNames.length} 个工具。`,
+        route: '/chat',
+      },
+      {
+        key: 'memo',
+        label: '记忆召回',
+        status: !memo ? 'idle' : (memo.detected && !memo.injected ? 'warn' : 'ok'),
+        detail: !memo
+          ? '还没有记忆召回诊断。'
+          : memo.detected && !memo.injected
+            ? `检测到相关记忆但未注入：${memo.detail}`
+            : memo.detail,
+        route: '/memory-vault',
+      },
+      {
+        key: 'timeline',
+        label: '时间轴召回',
+        status: !timeline ? 'idle' : (timeline.detected && !timeline.injected ? 'warn' : 'ok'),
+        detail: !timeline
+          ? '还没有时间轴召回诊断。'
+          : timeline.detected && !timeline.injected
+            ? `检测到相关时间轴信息但未注入：${timeline.detail}`
+            : timeline.detail,
+        route: '/timeline',
+      },
+      {
+        key: 'fuses',
+        label: '工具熔断',
+        status: diagnostics.toolFuses.length > 0 ? 'error' : 'ok',
+        detail: diagnostics.toolFuses.length > 0
+          ? `${diagnostics.toolFuses.length} 个模型当前有工具熔断记录。`
+          : '当前没有模型工具熔断。',
+        route: '/console',
+      },
+    ]
+  }, [diagnostics, enabledModelOptions.length, toolStatus])
+
   const refreshDiagnostics = () => setDiagnostics(getRuntimeToolDiagnostics())
 
   const clearToolFuseDiagnostics = () => {
@@ -183,6 +293,32 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
             <button type="button" className="ghost" onClick={refreshDiagnostics}>刷新探针</button>
             <button type="button" className="ghost" onClick={() => void refreshTools()}>{toolStatus === 'loading' ? '探测中…' : '重新探测 MCP'}</button>
             <button type="button" className="ghost" disabled={diagnostics.toolFuses.length === 0} onClick={clearToolFuseDiagnostics}>清除工具熔断</button>
+          </div>
+        </article>
+        <article className="improvement-card improvement-inbox">
+          <div className="improvement-inbox-heading">
+            <div>
+              <h2>模块收件箱</h2>
+              <p className="improvement-helper">只读汇总现有运行时诊断；这里不调用模型，也不会修改模块状态。</p>
+            </div>
+            <button type="button" className="ghost" onClick={refreshDiagnostics}>刷新本地记录</button>
+          </div>
+          <div className="improvement-signal-list">
+            {moduleInbox.map((signal) => (
+              <button
+                type="button"
+                key={signal.key}
+                className="improvement-signal"
+                data-status={signal.status}
+                onClick={() => navigate(signal.route)}
+              >
+                <span className="improvement-signal__top">
+                  <strong>{signal.label}</strong>
+                  <span className="improvement-signal__status">{moduleStatusLabel[signal.status]}</span>
+                </span>
+                <span className="improvement-signal__detail">{signal.detail}</span>
+              </button>
+            ))}
           </div>
         </article>
         <article className="improvement-card">
