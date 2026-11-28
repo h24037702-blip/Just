@@ -63,6 +63,7 @@ serve(async (request) => {
       provider?: LibraryStorageProvider
       bucket?: string
       fileName?: string
+      sizeBytes?: number | null
       sha256?: string | null
       metadata?: Record<string, unknown>
       chatAssetId?: string
@@ -184,13 +185,16 @@ serve(async (request) => {
     const fileName = String(body.fileName || basename(key)).trim()
     if (!fileName) throw new Error('missing file name')
 
+    const clientReportedSize = typeof body.sizeBytes === 'number' && Number.isFinite(body.sizeBytes) && body.sizeBytes >= 0
+      ? Math.floor(body.sizeBytes)
+      : null
     const { data, error } = await client.rpc('veyr_register_library_file', {
       p_storage_provider: provider || (Deno.env.get('VEYR_LIBRARY_R2_URL')?.trim() ? 'r2' : 'supabase'),
       p_storage_bucket: bucket,
       p_storage_path: head.key,
       p_file_name: fileName,
       p_mime_type: head.contentType,
-      p_size_bytes: head.size,
+      p_size_bytes: head.size ?? clientReportedSize,
       p_etag: head.etag,
       p_source_modified_at: head.lastModified,
       p_sha256: body.sha256 || null,
