@@ -9,6 +9,7 @@ import {
 import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from './provider-security.ts'
 
 export type ProviderDbClient = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   // Supabase SDK versions used by legacy/new Edge functions expose compatible
   // PostgREST builders at runtime. Keep the shared Provider resolver bound only
   // to that capability instead of to one SDK version's private class members.
