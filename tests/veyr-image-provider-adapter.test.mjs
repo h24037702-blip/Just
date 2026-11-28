@@ -249,3 +249,10 @@ test('Image Settings persists and displays the dedicated media protocol without 
   assert.match(mcp, /mediaProtocol: String\(runtime\.settings\.media_protocol \?\? 'auto'\)/u)
 })
 
+test('Task image diagnostic is creation-free and probes with GET instead of creating a task', () => {
+  const adapter = read('supabase/functions/_shared/image-provider.ts')
+  assert.match(adapter, /validationOnlyTaskProbe = target\.protocol === 'task-media'/u)
+  assert.match(adapter, /validationOnlyTaskProbe[\s\S]*?method: 'GET'/u)
+  assert.match(adapter, /Task endpoints use GET instead so the[\s\S]*diagnostic can never create a paid asynchronous task/u)
+})
+
