@@ -48,7 +48,7 @@ const readOwnerUserId = async (): Promise<string> => {
   } catch (ownerError) {
     const ownerMessage = ownerError instanceof Error ? ownerError.message : String(ownerError)
     try {
-      const { data, error } = await supabase.auth.admin.listUsers({ page: 1, perPage: 2 })
+      const { data, error } = await runtimeSupabase.auth.admin.listUsers({ page: 1, perPage: 2 })
       if (error) throw error
       const users = data?.users ?? []
       if (users.length === 1 && users[0]?.id) {
