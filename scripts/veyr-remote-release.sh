@@ -130,6 +130,7 @@ approved_migrations=(
   20261128160000_veyr_library_false_zero_size_fix.sql
   20261128170000_veyr_image_protocol.sql
   20261128173000_veyr_image_protocol_completion.sql
+  20261129001000_veyr_chat_summary_v2.sql
 )
 
 release_dir=".veyr-release"
