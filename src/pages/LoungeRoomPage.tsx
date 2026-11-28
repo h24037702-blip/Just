@@ -299,7 +299,7 @@ const LoungeRoomPage = ({ user, aiConfig, onSaveLoungeScenePrompt }: LoungeRoomP
         // Scene rules stay local; Veyr identity is injected separately at a controlled depth.
         const memoInjectionBlock = await buildMemoInjectionBlock(latestContent)
         const sceneLayer = buildSceneSystemLayer(sofa.name, membersRef.current)
-        const systemLayers = [memoInjectionBlock, sceneLayer].filter((layer) => layer.trim().length > 0)
+        const systemLayers = [memoInjectionBlock, sceneLayer].filter((layer): layer is string => Boolean(layer?.trim()))
         const messagesPayload = buildModelMessages(messagesRef.current, systemLayers)
 
         const requestBody: Record<string, unknown> = {

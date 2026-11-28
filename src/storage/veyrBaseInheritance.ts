@@ -1,4 +1,5 @@
 import { supabase } from '../supabase/client'
+import type { Json } from '../supabase/database.types'
 
 export type VeyrBaseSurfaceKey = 'lounge' | 'bubble'
 export type VeyrBaseSurfaceSetting = { enabled: boolean; depth: number }
@@ -53,10 +54,17 @@ export const saveVeyrBaseInheritance = async (
   const normalized = normalizeVeyrBaseInheritance(next)
   const { data, error: readError } = await supabase.from('user_settings').select('ai_overlays').eq('user_id', userId).maybeSingle()
   if (readError) throw readError
-  const current = isRecord(data?.ai_overlays) ? data.ai_overlays : {}
+  const current = isRecord(data?.ai_overlays)
+    ? data.ai_overlays as Record<string, Json | undefined>
+    : {}
+  const veyrBaseJson: Json = {
+    lounge: { enabled: normalized.lounge.enabled, depth: normalized.lounge.depth },
+    bubble: { enabled: normalized.bubble.enabled, depth: normalized.bubble.depth },
+  }
+  const merged: Json = { ...current, veyr_base: veyrBaseJson }
   const { error } = await supabase
     .from('user_settings')
-    .update({ ai_overlays: { ...current, veyr_base: normalized } })
+    .update({ ai_overlays: merged })
     .eq('user_id', userId)
   if (error) throw error
   if (typeof window !== 'undefined') {
