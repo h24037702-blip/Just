@@ -97,3 +97,18 @@ test('Game Mode relayout prevents narrow-screen character overlap after resize',
   assert.match(scene, /minimumSpacing = 72/)
   assert.match(scene, /this\.scale\.on\(['"]resize['"], \(\) => \{\s*this\.layoutCharacters\(\)/s)
 })
+
+
+test('uploaded images reuse private Storage bytes by content hash while keeping separate asset rows', () => {
+  const assets = read('src/storage/chatAssets.ts')
+  const migration = read('supabase/migrations/20261128120000_veyr_chat_asset_content_hash.sql')
+  assert.match(migration, /add column if not exists content_hash text/u)
+  assert.match(migration, /idx_veyr_chat_assets_content_hash/u)
+  assert.match(assets, /crypto\.subtle\.digest\('SHA-256'/u)
+  assert.match(assets, /\.eq\('content_hash', contentHash\)/u)
+  assert.match(assets, /storage_path: reusableAsset\.storagePath/u)
+  assert.match(assets, /content_hash: contentHash/u)
+  assert.match(assets, /isMissingContentHashColumn/u)
+  assert.match(assets, /\.eq\('storage_path', asset\.storagePath\)/u)
+  assert.match(assets, /sharedRows/u)
+})
