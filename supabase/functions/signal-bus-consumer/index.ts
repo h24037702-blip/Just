@@ -4,6 +4,8 @@ import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 import { isAllowedBrowserOrigin } from '../_shared/cors.ts'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Local schema generics are erased only at the SDK-version boundary.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type UserClient = SupabaseClient<any, 'public', any>
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
