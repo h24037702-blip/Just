@@ -13,6 +13,7 @@ import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '..
 import { readSkillImportFile } from '../lib/skillImport'
 import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
 import { supabase } from '../supabase/client'
+import { fetchRpSummaryStatus, saveRpSummaryText, summarizeRpNow } from '../storage/rpContinuity'
 import {
   createRpMessage,
   createRpNpcCard,
@@ -116,6 +117,13 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
   const [worldbookTextInput, setWorldbookTextInput] = useState('')
   const [keepRecentMessagesInput, setKeepRecentMessagesInput] = useState(String(RP_ROOM_KEEP_RECENT_MESSAGES_DEFAULT))
   const [contextTokenLimitInput, setContextTokenLimitInput] = useState(String(RP_ROOM_CONTEXT_TOKEN_LIMIT_DEFAULT))
+  const [rpSummaryText, setRpSummaryText] = useState('')
+  const [rpSummaryPromptInput, setRpSummaryPromptInput] = useState('')
+  const [rpCanonStateInput, setRpCanonStateInput] = useState('')
+  const [rpSummaryPaused, setRpSummaryPaused] = useState(false)
+  const [rpSummaryLoading, setRpSummaryLoading] = useState(false)
+  const [rpSummarySaving, setRpSummarySaving] = useState(false)
+  const [rpSummaryNote, setRpSummaryNote] = useState<string | null>(null)
   const [savingRoomSettings, setSavingRoomSettings] = useState(false)
   const [savingWorldbook, setSavingWorldbook] = useState(false)
   const [npcCards, setNpcCards] = useState<RpNpcCard[]>([])
@@ -243,7 +251,37 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     setWorldbookTextInput(room.worldbookText ?? '')
     setKeepRecentMessagesInput(String(readRoomKeepRecentMessages(room.rpKeepRecentMessages)))
     setContextTokenLimitInput(String(readRoomContextTokenLimit(room.rpContextTokenLimit)))
+    setRpSummaryPromptInput(typeof room.settings?.rp_summary_prompt === 'string' ? room.settings.rp_summary_prompt : '')
+    setRpCanonStateInput(typeof room.settings?.rp_canon_state === 'string' ? room.settings.rp_canon_state : '')
+    setRpSummaryPaused(room.settings?.rp_summary_paused === true)
   }, [room])
+
+  useEffect(() => {
+    if (!room || !isDashboardPage) return
+    let active = true
+    setRpSummaryLoading(true)
+    setRpSummaryNote(null)
+    void fetchRpSummaryStatus(room.id)
+      .then((status) => {
+        if (!active) return
+        setRpSummaryText(status.summaryText)
+        setRpSummaryPaused(status.paused)
+        setRpSummaryPromptInput(status.customPrompt)
+        setRpCanonStateInput(status.canonState)
+        setRpSummaryNote(status.note)
+      })
+      .catch((summaryError) => {
+        if (!active) return
+        console.warn('读取 RP 连续摘要失败', summaryError)
+        setRpSummaryNote(summaryError instanceof Error ? summaryError.message : '读取 RP 连续摘要失败')
+      })
+      .finally(() => {
+        if (active) setRpSummaryLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [room?.id, isDashboardPage])
 
   useEffect(() => {
     const loadMessages = async () => {
@@ -409,6 +447,87 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       settings: JSON.parse(JSON.stringify(nextSettings)),
     })
     setRoom(updated)
+  }
+
+  const handleSaveRpContinuitySettings = async () => {
+    if (!room || rpSummarySaving) return
+    setRpSummarySaving(true)
+    setRpSummaryNote(null)
+    try {
+      await persistRoomSettingsPatch({
+        rp_summary_prompt: rpSummaryPromptInput,
+        rp_canon_state: rpCanonStateInput,
+        rp_summary_paused: rpSummaryPaused,
+      })
+      setRpSummaryNote('RP 连续性设置已保存。')
+    } catch (saveError) {
+      console.warn('保存 RP 连续性设置失败', saveError)
+      setRpSummaryNote(saveError instanceof Error ? saveError.message : '保存 RP 连续性设置失败')
+    } finally {
+      setRpSummarySaving(false)
+    }
+  }
+
+  const handleToggleRpSummaryPaused = async () => {
+    if (!room || rpSummarySaving) return
+    const next = !rpSummaryPaused
+    setRpSummarySaving(true)
+    setRpSummaryNote(null)
+    try {
+      await persistRoomSettingsPatch({ rp_summary_paused: next })
+      setRpSummaryPaused(next)
+      setRpSummaryNote(next
+        ? '自动摘要已暂停；现有摘要保持不变，摘要边界之后的消息继续原样进入上下文。'
+        : '自动摘要已恢复。')
+    } catch (saveError) {
+      console.warn('切换 RP 摘要暂停状态失败', saveError)
+      setRpSummaryNote(saveError instanceof Error ? saveError.message : '切换摘要状态失败')
+    } finally {
+      setRpSummarySaving(false)
+    }
+  }
+
+  const handleSaveRpSummary = async () => {
+    if (!room || rpSummarySaving) return
+    if (!rpSummaryText.trim()) {
+      setRpSummaryNote('当前摘要为空；先手动总结一次，或写入摘要正文。')
+      return
+    }
+    setRpSummarySaving(true)
+    setRpSummaryNote(null)
+    try {
+      const status = await saveRpSummaryText(room.id, rpSummaryText)
+      setRpSummaryText(status.summaryText)
+      setRpSummaryNote(status.note ?? 'RP 摘要已保存。')
+    } catch (saveError) {
+      console.warn('保存 RP 摘要失败', saveError)
+      setRpSummaryNote(saveError instanceof Error ? saveError.message : '保存 RP 摘要失败')
+    } finally {
+      setRpSummarySaving(false)
+    }
+  }
+
+  const handleSummarizeRpNow = async () => {
+    if (!room || rpSummarySaving) return
+    setRpSummarySaving(true)
+    setRpSummaryNote('正在调用 Summarizer 更新连续摘要…')
+    try {
+      // Save the room-level rules first so this manual summary uses the visible
+      // prompt/canon settings instead of a stale server copy.
+      await persistRoomSettingsPatch({
+        rp_summary_prompt: rpSummaryPromptInput,
+        rp_canon_state: rpCanonStateInput,
+        rp_summary_paused: rpSummaryPaused,
+      })
+      const status = await summarizeRpNow(room.id)
+      setRpSummaryText(status.summaryText)
+      setRpSummaryNote(status.note ?? (status.updated ? 'RP 摘要已更新。' : '当前没有需要更新的摘要内容。'))
+    } catch (summaryError) {
+      console.warn('手动生成 RP 摘要失败', summaryError)
+      setRpSummaryNote(summaryError instanceof Error ? summaryError.message : '手动生成 RP 摘要失败')
+    } finally {
+      setRpSummarySaving(false)
+    }
   }
 
   const handleToggleRpSkill = async (skillName: string) => {
@@ -779,6 +898,15 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       ].join(''),
     })
     modelMessages.push({ role: 'system', content: selectedNpcCard.systemPrompt?.trim() ?? '' })
+    const canonState = typeof room.settings?.rp_canon_state === 'string'
+      ? room.settings.rp_canon_state.trim()
+      : ''
+    if (canonState) {
+      modelMessages.push({
+        role: 'system',
+        content: `【RP 正典 / 当前状态】\n${canonState}\n\n这是本房间由用户维护的当前有效剧情事实。若它与更旧的对话片段冲突，以此处当前状态为准；不要自行改写这层内容。`,
+      })
+    }
     if (normalizedWorldbook) {
       modelMessages.push({ role: 'system', content: `世界书：${normalizedWorldbook}` })
     }
@@ -1031,7 +1159,8 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     try {
       const nextSettings = {
         ...(room.settings ?? {}),
-        [RP_ROOM_KEEP_RECENT_MESSAGES_MIN]: parsedKeepRecentMessages,
+        compression_keep_recent_messages: parsedKeepRecentMessages,
+        rp_context_token_limit: parsedContextTokenLimit,
       }
       const updated = await updateRpSessionDashboard(room.id, {
         playerDisplayName: normalizedDisplayName,
@@ -1350,6 +1479,67 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
         <button type="button" className="primary" onClick={() => void handleSaveRoomSettings()} disabled={savingRoomSettings}>
           {savingRoomSettings ? '保存中…' : '保存'}
         </button>
+      </section>
+
+      <section className="rp-dashboard-section rp-continuity-section">
+        <div className="rp-section-heading">
+          <div>
+            <h3 className="ui-title">连续摘要与正典状态</h3>
+            <p className="rp-dashboard-helper">这套内容只属于当前 RP 房间，不写入个人 Memory。查看状态不调用模型；“立即总结”会调用当前 Summarizer。</p>
+          </div>
+          <button
+            type="button"
+            className={rpSummaryPaused ? 'ghost' : 'primary'}
+            disabled={rpSummarySaving}
+            onClick={() => void handleToggleRpSummaryPaused()}
+          >
+            {rpSummaryPaused ? '恢复自动摘要' : '暂停自动摘要'}
+          </button>
+        </div>
+
+        <label>
+          当前连续摘要
+          <textarea
+            value={rpSummaryText}
+            onChange={(event) => setRpSummaryText(event.target.value)}
+            rows={12}
+            placeholder={rpSummaryLoading ? '正在读取摘要…' : '尚未生成摘要。可以直接写入，或点击“立即总结”。'}
+            disabled={rpSummaryLoading}
+          />
+        </label>
+        <div className="rp-npc-form-actions">
+          <button type="button" className="ghost" disabled={rpSummarySaving || rpSummaryLoading} onClick={() => void handleSaveRpSummary()}>
+            保存手工摘要
+          </button>
+          <button type="button" className="primary" disabled={rpSummarySaving || rpSummaryLoading} onClick={() => void handleSummarizeRpNow()}>
+            {rpSummarySaving ? '处理中…' : '立即总结到当前进度'}
+          </button>
+        </div>
+
+        <label>
+          RP 正典 / 当前状态
+          <textarea
+            value={rpCanonStateInput}
+            onChange={(event) => setRpCanonStateInput(event.target.value)}
+            rows={8}
+            placeholder="只写你确认的当前有效剧情事实、状态、位置、伤势、持有物、关系或知识边界。模型不会自动改写这里。"
+          />
+        </label>
+
+        <label>
+          自定义摘要 Prompt（可留空）
+          <textarea
+            value={rpSummaryPromptInput}
+            onChange={(event) => setRpSummaryPromptInput(event.target.value)}
+            rows={7}
+            placeholder="留空时使用 Veyr 内置的高保真 RP 连续摘要规则。填写后，这段内容会作为本房间的摘要规则。"
+          />
+        </label>
+
+        <button type="button" className="ghost" disabled={rpSummarySaving} onClick={() => void handleSaveRpContinuitySettings()}>
+          保存摘要规则与正典状态
+        </button>
+        {rpSummaryNote ? <p className="rp-dashboard-helper">{rpSummaryNote}</p> : null}
       </section>
 
       <section className="rp-dashboard-section">
