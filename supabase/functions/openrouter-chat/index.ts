@@ -363,10 +363,23 @@ const applyResponsesReasoningPayload = (
   payload.reasoning = resolveReasoningPayload(options.reasoning) ?? { effort: resolveReasoningEffort(options.reasoning) }
 }
 
+const parseInlineImageDataUrl = (url: string): { mediaType: string; data: string } | null => {
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/is.exec(url)
+  if (!match) return null
+  return { mediaType: match[1], data: match[2] }
+}
+
 const buildAnthropicMessageContent = (content: ChatMessageContent): ChatMessageContent | unknown[] => {
   if (typeof content === 'string') return content
   return content.map((part) => {
     if (part.type === 'image_url') {
+      const inline = parseInlineImageDataUrl(part.image_url.url)
+      if (inline) {
+        return {
+          type: 'image',
+          source: { type: 'base64', media_type: inline.mediaType, data: inline.data },
+        }
+      }
       return {
         type: 'image',
         source: { type: 'url', url: part.image_url.url },
@@ -794,7 +807,19 @@ const VISION_ASSET_BUCKET = 'veyr-chat-assets'
 const MAX_VISION_ASSETS_PER_TURN = 4
 const MAX_VISION_ASSET_BYTES = 12 * 1024 * 1024
 const MAX_VISION_TOTAL_BYTES = 24 * 1024 * 1024
-const VISION_SIGNED_URL_TTL_SECONDS = 15 * 60
+const bytesToBase64 = (bytes: Uint8Array) => {
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(bytes.length, offset + chunkSize)))
+  }
+  return btoa(binary)
+}
+
+const toInlineImageDataUrl = (mimeType: string, bytes: Uint8Array) => {
+  const normalizedMime = mimeType.startsWith('image/') ? mimeType : 'image/jpeg'
+  return `data:${normalizedMime};base64,${bytesToBase64(bytes)}`
+}
 
 type VisionAssetRow = {
   id: string
@@ -837,17 +862,27 @@ const attachVisionAssetsToMessages = async (
       continue
     }
     if (sizeBytes > 0 && totalBytes + sizeBytes > MAX_VISION_TOTAL_BYTES) break
-    const { data: signed, error: signedError } = await admin.storage
+    const { data: blob, error: downloadError } = await admin.storage
       .from(VISION_ASSET_BUCKET)
-      .createSignedUrl(row.storage_path, VISION_SIGNED_URL_TTL_SECONDS)
-    if (signedError || !signed?.signedUrl) {
-      console.warn('[openrouter-chat] vision signed URL failed', { assetId: row.id, error: signedError?.message })
+      .download(row.storage_path)
+    if (downloadError || !blob) {
+      console.warn('[openrouter-chat] vision asset download failed', { assetId: row.id, error: downloadError?.message })
       continue
     }
-    totalBytes += sizeBytes
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    if (bytes.byteLength === 0) {
+      console.warn('[openrouter-chat] vision asset download returned empty bytes', { assetId: row.id })
+      continue
+    }
+    if (bytes.byteLength > MAX_VISION_ASSET_BYTES) {
+      console.warn('[openrouter-chat] vision asset skipped after download: too large', { assetId: row.id, sizeBytes: bytes.byteLength })
+      continue
+    }
+    if (totalBytes + bytes.byteLength > MAX_VISION_TOTAL_BYTES) break
+    totalBytes += bytes.byteLength
     imageParts.push({
       type: 'image_url',
-      image_url: { url: signed.signedUrl, detail: 'auto' },
+      image_url: { url: toInlineImageDataUrl(row.mime_type, bytes), detail: 'auto' },
     })
   }
   if (imageParts.length === 0) return messages
@@ -1061,7 +1096,7 @@ type VisionDiagnosticResult = {
   role: { configured: boolean; providerId: string | null; modelId: string | null }
   provider: { loaded: boolean; name: string | null; baseUrl: string | null; error: string | null }
   model: { enabled: boolean; visionCapable: boolean; capabilities: Record<string, boolean> }
-  asset: { found: boolean; id: string | null; filename: string | null; signedAndAttached: boolean; error: string | null }
+  asset: { found: boolean; id: string | null; filename: string | null; signedAndAttached: boolean; delivery: 'inline-base64' | null; error: string | null }
   upstream: { attempted: boolean; status: number | null; protocol: string | null; url: string | null; error: string | null; observationPreview: string | null }
 }
 
@@ -1072,7 +1107,7 @@ const runVisionDiagnostic = async (userId: string): Promise<VisionDiagnosticResu
     role: { configured: false, providerId: null, modelId: null },
     provider: { loaded: false, name: null, baseUrl: null, error: null },
     model: { enabled: false, visionCapable: false, capabilities: {} },
-    asset: { found: false, id: null, filename: null, signedAndAttached: false, error: null },
+    asset: { found: false, id: null, filename: null, signedAndAttached: false, delivery: null, error: null },
     upstream: { attempted: false, status: null, protocol: null, url: null, error: null, observationPreview: null },
   }
 
@@ -1148,10 +1183,13 @@ const runVisionDiagnostic = async (userId: string): Promise<VisionDiagnosticResu
     provider,
   )
   empty.asset.signedAndAttached = probeMessages.some((message) =>
-    Array.isArray(message.content) && message.content.some((part) => part.type === 'image_url')
+    Array.isArray(message.content) && message.content.some((part) =>
+      part.type === 'image_url' && part.image_url.url.startsWith('data:image/')
+    )
   )
+  if (empty.asset.signedAndAttached) empty.asset.delivery = 'inline-base64'
   if (!empty.asset.signedAndAttached) {
-    empty.asset.error = '图片记录存在，但签名 URL 没有成功附加到 Vision 请求。'
+    empty.asset.error = '图片记录存在，但图像字节没有成功内联到 Vision 请求。'
     return empty
   }
 
