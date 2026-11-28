@@ -155,19 +155,70 @@ export const listLibraryFileStatuses = async (): Promise<LibraryFileStatus[]> =>
   })
 }
 
+type LibraryStorageProvider = 'supabase' | 'r2'
+
+const resolveLibraryUploadProvider = async (
+  headers: Record<string, string>,
+): Promise<LibraryStorageProvider | null> => {
+  if (!supabasePublicConfig) return null
+  try {
+    const response = await fetch(
+      `${supabasePublicConfig.url}/functions/v1/veyr-library-files?op=provider`,
+      { method: 'GET', headers },
+    )
+    if (!response.ok) return null
+    const payload = await response.json() as { provider?: unknown }
+    return payload.provider === 'supabase' || payload.provider === 'r2' ? payload.provider : null
+  } catch {
+    // During a rolling deploy the provider probe may not exist yet.
+    // Falling back to the legacy Edge PUT keeps uploads working until both sides are current.
+    return null
+  }
+}
+
 const uploadBlob = async (blob: Blob, key: string, fileName: string, metadata: Record<string, unknown> = {}) => {
   if (!supabasePublicConfig) throw new Error('Supabase 尚未配置')
+  const client = requireClient()
   const headers = await authHeaders()
-  const uploadResponse = await fetch(
-    `${supabasePublicConfig.url}/functions/v1/veyr-library-files?key=${encodeURIComponent(key)}`,
-    {
-      method: 'PUT',
-      headers: { ...headers, 'content-type': blob.type || 'application/octet-stream' },
-      body: blob,
-    },
-  )
-  if (!uploadResponse.ok) throw new Error(await parseJsonError(uploadResponse, `上传失败（${uploadResponse.status}）`))
-  const upload = await uploadResponse.json() as { key?: string; provider?: 'supabase' | 'r2' }
+  const { data: sessionData, error: sessionError } = await client.auth.getSession()
+  if (sessionError) throw sessionError
+  const userId = sessionData.session?.user?.id
+  if (!userId) throw new Error('登录状态已失效')
+
+  const provider = await resolveLibraryUploadProvider(headers)
+  let upload: { key?: string; provider?: LibraryStorageProvider }
+
+  if (provider === 'supabase') {
+    // Supabase fallback goes straight from the authenticated browser to private
+    // Storage. The file no longer passes through an Edge Function request body.
+    // The existing owner-prefix RLS policies remain the authorization boundary.
+    const storageKey = key.startsWith(`${userId}/`) ? key : `${userId}/${key}`
+    const { error: storageError } = await client.storage.from('veyr-library').upload(storageKey, blob, {
+      contentType: blob.type || 'application/octet-stream',
+      upsert: false,
+    })
+    if (storageError) throw new Error(`上传失败：${storageError.message}`)
+    upload = { key: storageKey, provider: 'supabase' }
+  } else {
+    // R2 still streams through the authenticated Library bridge. A null provider
+    // means the probe is from an older rolling deployment, so retain the legacy
+    // server-selected path instead of breaking uploads during rollout.
+    const uploadResponse = await fetch(
+      `${supabasePublicConfig.url}/functions/v1/veyr-library-files?key=${encodeURIComponent(key)}`,
+      {
+        method: 'PUT',
+        headers: {
+          ...headers,
+          'content-type': blob.type || 'application/octet-stream',
+          ...(provider === 'r2' ? { 'x-veyr-storage-provider': 'r2' } : {}),
+        },
+        body: blob,
+      },
+    )
+    if (!uploadResponse.ok) throw new Error(await parseJsonError(uploadResponse, `上传失败（${uploadResponse.status}）`))
+    upload = await uploadResponse.json() as { key?: string; provider?: LibraryStorageProvider }
+  }
+
   if (!upload.key) throw new Error('资料库上传没有返回 object key')
 
   const ingestResponse = await fetch(`${supabasePublicConfig.url}/functions/v1/veyr-library-ingest`, {
