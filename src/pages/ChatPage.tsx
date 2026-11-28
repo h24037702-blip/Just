@@ -82,7 +82,7 @@ const buildLetterPreview = (content: string) => {
 }
 
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
-const MESSAGE_ACTIONS_MENU_HEIGHT = 340
+const MESSAGE_ACTIONS_MENU_HEIGHT = 380
 const VIEWPORT_MARGIN = 12
 const POPOVER_GAP = 6
 
@@ -938,6 +938,29 @@ const ChatPage = ({
     }
   }
 
+  const handleSummarizeChatThrough = async (message: ChatMessage) => {
+    if (chatSummarySaving || isStreaming || message.pending || message.meta?.contextExcluded) return
+    setOpenActionsId(null)
+    setActionsMenuPosition(null)
+    setChatSummaryOpen(true)
+    setChatSummaryLoading(true)
+    setChatSummaryError(null)
+    setChatSummaryNote(null)
+    try {
+      const status = await summarizeChatNow(
+        session.id,
+        currentChatBranchTipMessageId,
+        message.id,
+      )
+      applyChatSummaryStatus(status)
+    } catch (error) {
+      setChatSummaryStatus(null)
+      setChatSummaryError(error instanceof Error ? error.message : '摘要到这里失败')
+    } finally {
+      setChatSummaryLoading(false)
+    }
+  }
+
   const handleRestoreChatSummary = async () => {
     if (chatSummarySaving) return
     setChatSummarySaving(true)
@@ -1347,6 +1370,24 @@ const ChatPage = ({
                 {messages.find((message) => message.id === openActionsId)?.meta?.contextExcluded
                   ? '恢复到上下文'
                   : '从上下文排除'}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={
+                  isStreaming
+                  || Boolean(messages.find((message) => message.id === openActionsId)?.pending)
+                  || Boolean(messages.find((message) => message.id === openActionsId)?.meta?.contextExcluded)
+                }
+                title={messages.find((message) => message.id === openActionsId)?.meta?.contextExcluded
+                  ? '这条消息已从上下文排除，不能作为摘要边界'
+                  : '将这条及更早的当前分支消息纳入连续摘要'}
+                onClick={() => {
+                  const targetMessage = messages.find((message) => message.id === openActionsId)
+                  if (targetMessage) void handleSummarizeChatThrough(targetMessage)
+                }}
+              >
+                摘要到这里
               </button>
               <button
                 type="button"
