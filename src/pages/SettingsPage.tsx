@@ -47,6 +47,7 @@ import {
 import {
   fetchImageGenerationSettings,
   saveImageGenerationSettings,
+  type ImageProtocolPreference,
 } from '../storage/imageGenerationSettings'
 import { fetchModelRoleSetting, saveModelRoleSetting } from '../storage/modelRoleSettings'
 import { describeError } from '../utils/errorDetails'
@@ -85,6 +86,7 @@ type ImageDiagnosticResult = {
     enabled?: boolean
     providerId?: string | null
     modelId?: string | null
+    protocol?: ImageProtocolPreference
     aspectRatio?: string
     source?: string
   }
@@ -356,6 +358,7 @@ const SettingsPage = ({
   const [imageEnabled, setImageEnabled] = useState(false)
   const [imageProviderId, setImageProviderId] = useState('')
   const [imageModelId, setImageModelId] = useState('')
+  const [imageProtocol, setImageProtocol] = useState<ImageProtocolPreference>('auto')
   const [imageAspectRatio, setImageAspectRatio] = useState('1:1')
   const [imageAllowAutoTool, setImageAllowAutoTool] = useState(true)
   const [imageMaxReferences, setImageMaxReferences] = useState(3)
@@ -700,6 +703,7 @@ const SettingsPage = ({
         setImageEnabled(row.enabled)
         setImageProviderId(row.providerId ?? '')
         setImageModelId(row.modelId)
+        setImageProtocol(row.protocol)
         setImageAspectRatio(row.defaultAspectRatio)
         setImageAllowAutoTool(row.allowAutoTool)
         setImageMaxReferences(row.maxReferenceImages)
@@ -1208,6 +1212,7 @@ const SettingsPage = ({
         enabled: imageEnabled,
         providerId: imageProviderId || null,
         modelId: imageModelId.trim(),
+        protocol: imageProtocol,
         defaultAspectRatio: imageAspectRatio,
         allowAutoTool: imageAllowAutoTool,
         maxReferenceImages: imageMaxReferences,
@@ -1255,6 +1260,7 @@ const SettingsPage = ({
           extra: {
             imageProviderId,
             imageModelId: imageModelId.trim(),
+            imageProtocol,
             imageAspectRatio,
           },
         }),
@@ -2809,6 +2815,20 @@ const SettingsPage = ({
                 onCreated={(provider) => { setProviders((current) => [...current, provider]); setImageProviderId(provider.id); setImageModelId(''); }}
               />
               <div className="field-group">
+                <label htmlFor="imageProtocolQuick">Image Protocol</label>
+                <select
+                  id="imageProtocolQuick"
+                  value={imageProtocol}
+                  onChange={(event) => { setImageProtocol(event.target.value as ImageProtocolPreference); setImageSettingsStatus('idle'); setImageDiagnostic(null) }}
+                >
+                  <option value="auto">自动</option>
+                  <option value="openai">OpenAI Compatible</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="task">Task</option>
+                </select>
+                <p className="field-hint">Task 会把以 /tasks 结尾的 Provider 地址当作任务创建入口，不再追加 /images/generations。</p>
+              </div>
+              <div className="field-group">
                 <label htmlFor="imageProviderQuick">Image Provider</label>
                 <select
                   id="imageProviderQuick"
@@ -2854,13 +2874,14 @@ const SettingsPage = ({
                 {imageSettingsStatus === 'saved' ? <span className="system-prompt-status">生图模型已更新</span> : null}
                 {imageSettingsStatus === 'error' && imageSettingsError ? <span className="field-error">{imageSettingsError}</span> : null}
               </div>
-              <p className="field-hint">连接测试只发送一个故意缺少 prompt 的验证请求；正常兼容端会在生成前返回结构化 400/422。不会主动生成测试图，也不会写入图库或聊天。</p>
+              <p className="field-hint">OpenAI/OpenRouter 连接测试会发送一个故意缺少 prompt 的验证请求；Task 协议只检查路由解析，不向上游创建任务。测试不会主动生成测试图，也不会写入图库或聊天。</p>
               {imageDiagnostic ? (
                 <div className="field-group">
                   <p className="field-hint"><strong>生图诊断：{imageDiagnostic.ok ? '通过' : '未通过'}</strong></p>
                   <p className="field-hint">
                     Provider：{imageDiagnostic.provider?.loaded ? (imageDiagnostic.provider.name || '已读取') : '未读取'}
                     {' · '}模型：{imageDiagnostic.settings?.modelId || imageModelId || '未配置'}
+                    {' · '}设置协议：{imageDiagnostic.settings?.protocol || imageProtocol}
                     {' · '}画幅：{imageDiagnostic.settings?.aspectRatio || imageAspectRatio}
                   </p>
                   <p className="field-hint">

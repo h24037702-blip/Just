@@ -1401,6 +1401,7 @@ type ImageDiagnosticResult = {
     enabled: boolean
     providerId: string | null
     modelId: string | null
+    protocol: 'auto' | 'openrouter' | 'openai' | 'task'
     aspectRatio: string
     source: 'request' | 'saved' | 'none'
   }
@@ -1434,7 +1435,7 @@ const runImageDiagnostic = async (
   const admin = buildSupabaseServiceRoleClient()
   const { data: savedSettings, error: settingsError } = await admin
     .from('veyr_image_settings')
-    .select('enabled,provider_id,model_id,default_aspect_ratio')
+    .select('enabled,provider_id,model_id,image_protocol,default_aspect_ratio')
     .eq('user_id', userId)
     .maybeSingle()
 
@@ -1447,11 +1448,26 @@ const runImageDiagnostic = async (
   const requestedAspectRatio = typeof extra?.imageAspectRatio === 'string'
     ? extra.imageAspectRatio.trim()
     : ''
+  const requestedProtocolRaw = typeof extra?.imageProtocol === 'string'
+    ? extra.imageProtocol.trim().toLowerCase()
+    : ''
+  const requestedProtocol =
+    requestedProtocolRaw === 'openrouter' || requestedProtocolRaw === 'openai' || requestedProtocolRaw === 'task'
+      ? requestedProtocolRaw
+      : requestedProtocolRaw === 'auto'
+        ? 'auto'
+        : ''
 
   const providerId = requestedProviderId || String(savedSettings?.provider_id ?? '').trim()
   const modelId = requestedModelId || String(savedSettings?.model_id ?? '').trim()
+  const savedProtocolRaw = String(savedSettings?.image_protocol ?? '').trim().toLowerCase()
+  const savedProtocol =
+    savedProtocolRaw === 'openrouter' || savedProtocolRaw === 'openai' || savedProtocolRaw === 'task'
+      ? savedProtocolRaw
+      : 'auto'
+  const protocol = requestedProtocol || savedProtocol
   const aspectRatio = requestedAspectRatio || String(savedSettings?.default_aspect_ratio ?? '').trim() || '1:1'
-  const source = requestedProviderId || requestedModelId || requestedAspectRatio
+  const source = requestedProviderId || requestedModelId || requestedAspectRatio || requestedProtocol
     ? 'request' as const
     : savedSettings
       ? 'saved' as const
@@ -1464,6 +1480,7 @@ const runImageDiagnostic = async (
       enabled: Boolean(savedSettings?.enabled),
       providerId: providerId || null,
       modelId: modelId || null,
+      protocol,
       aspectRatio,
       source,
     },
@@ -1514,14 +1531,14 @@ const runImageDiagnostic = async (
     baseUrl: provider.baseUrl,
     error: null,
   }
-  result.upstream.attempted = true
-
   const probe = await probeImageProvider({
     providerName: provider.provider,
     baseUrl: provider.baseUrl,
     apiKey: provider.apiKey,
     modelId,
+    protocol,
   })
+  result.upstream.attempted = probe.attempted
   result.upstream.status = probe.status
   result.upstream.protocol = probe.protocol
   result.upstream.endpoint = probe.endpoint
