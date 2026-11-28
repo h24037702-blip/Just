@@ -38,6 +38,8 @@ import {
   addRemoteMessage,
   createRemoteSession,
   deleteRemoteMessage,
+  deleteRemoteChatBranch,
+  previewRemoteChatBranchDelete,
   deleteRemoteSession,
   fetchRemoteMessageCounts,
   fetchRemoteMessagesPage,
@@ -175,6 +177,26 @@ const selectMostRecentSession = (sessions: ChatSession[]) => {
     const sessionTime = new Date(session.updatedAt ?? session.createdAt).getTime()
     return sessionTime > latestTime ? session : latest
   }, sessions[0])
+}
+
+const collectLoadedSubtreeIds = (messages: ChatMessage[], rootMessageId: string) => {
+  const childrenByParent = new Map<string, string[]>()
+  for (const message of messages) {
+    if (!message.parentMessageId) continue
+    const children = childrenByParent.get(message.parentMessageId) ?? []
+    children.push(message.id)
+    childrenByParent.set(message.parentMessageId, children)
+  }
+
+  const ids = new Set<string>()
+  const stack = [rootMessageId]
+  while (stack.length > 0) {
+    const id = stack.pop()
+    if (!id || ids.has(id)) continue
+    ids.add(id)
+    for (const childId of childrenByParent.get(id) ?? []) stack.push(childId)
+  }
+  return ids
 }
 
 const mergeMessages = (localMessages: ChatMessage[], remoteMessages: ChatMessage[]) => {
@@ -2662,6 +2684,85 @@ const App = () => {
     [applySnapshot, user],
   )
 
+  const previewMessageBranchDelete = useCallback(
+    async (messageId: string) => {
+      if (!user || !supabase) {
+        const target = messagesRef.current.find((message) => message.id === messageId || message.clientId === messageId)
+        if (!target) throw new Error('找不到这条消息')
+        if (!target.parentMessageId) throw new Error('起始消息属于会话根节点，请删除整个会话。')
+        const deleteIds = collectLoadedSubtreeIds(messagesRef.current, target.id)
+        const siblingCount = messagesRef.current.filter(
+          (message) => message.sessionId === target.sessionId
+            && message.parentMessageId === target.parentMessageId
+            && message.id !== target.id,
+        ).length
+        const current = sessionsRef.current.find((session) => session.id === target.sessionId)?.currentMessageId ?? null
+        return {
+          sessionId: target.sessionId,
+          deleteCount: deleteIds.size,
+          siblingCount,
+          currentInsideBranch: Boolean(current && deleteIds.has(current)),
+        }
+      }
+      return previewRemoteChatBranchDelete(messageId)
+    },
+    [user],
+  )
+
+  const removeMessageBranch = useCallback(
+    async (messageId: string) => {
+      if (isStreaming) return
+      const target = messagesRef.current.find(
+        (message) => message.id === messageId || message.clientId === messageId,
+      )
+      if (!target) throw new Error('找不到这条消息')
+      if (!target.parentMessageId) throw new Error('起始消息属于会话根节点，请删除整个会话。')
+
+      if (user && supabase) {
+        const result = await deleteRemoteChatBranch(target.id)
+        const loadedDeleteIds = collectLoadedSubtreeIds(messagesRef.current, target.id)
+        const prunedMessages = messagesRef.current.filter((message) => !loadedDeleteIds.has(message.id))
+        let nextMessages = prunedMessages
+        let nextHasMore = hasOlderMessagesBySession[result.sessionId] ?? false
+
+        if (result.currentMessageId) {
+          try {
+            const page = await fetchRemoteBranchSegment(result.sessionId, result.currentMessageId, 100)
+            nextMessages = mergeMessages(prunedMessages, page.messages)
+            nextHasMore = page.hasMore
+          } catch (error) {
+            console.warn('删除分支后刷新幸存分支失败，将保留已加载消息', error)
+          }
+        }
+
+        const nextSessions = sessionsRef.current.map((session) =>
+          session.id === result.sessionId
+            ? {
+                ...session,
+                currentMessageId: result.currentMessageId,
+                rootMessageId: result.rootMessageId,
+                updatedAt: new Date().toISOString(),
+              }
+            : session,
+        )
+        setHasOlderMessagesBySession((current) => ({ ...current, [result.sessionId]: nextHasMore }))
+        applySnapshot(nextSessions, nextMessages)
+        return
+      }
+
+      const deleteIds = collectLoadedSubtreeIds(messagesRef.current, target.id)
+      const session = sessionsRef.current.find((item) => item.id === target.sessionId)
+      const currentInside = Boolean(session?.currentMessageId && deleteIds.has(session.currentMessageId))
+      const nextSessions = sessionsRef.current.map((item) =>
+        item.id === target.sessionId && currentInside
+          ? { ...item, currentMessageId: target.parentMessageId, updatedAt: new Date().toISOString() }
+          : item,
+      )
+      applySnapshot(nextSessions, messagesRef.current.filter((message) => !deleteIds.has(message.id)))
+    },
+    [applySnapshot, hasOlderMessagesBySession, isStreaming, user],
+  )
+
   const removeSession = useCallback(
     async (sessionId: string) => {
       if (user && supabase) {
@@ -3131,6 +3232,8 @@ const App = () => {
                 onSetMessageContextExcluded={setMessageContextExcluded}
                 onSwitchBranch={switchChatBranch}
                 onDeleteMessage={removeMessage}
+                onPreviewDeleteBranch={previewMessageBranchDelete}
+                onDeleteBranch={removeMessageBranch}
                 onDeleteSession={removeSession}
                 enabledModels={enabledModels}
                 defaultModel={defaultModelId}
@@ -3576,6 +3679,8 @@ const ChatRoute = ({
   onSetMessageContextExcluded,
   onSwitchBranch,
   onDeleteMessage,
+  onPreviewDeleteBranch,
+  onDeleteBranch,
   onDeleteSession,
   enabledModels,
   defaultModel,
@@ -3612,6 +3717,8 @@ const ChatRoute = ({
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
   onSwitchBranch: (sessionId: string, messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => Promise<void>
+  onPreviewDeleteBranch: (messageId: string) => Promise<{ sessionId: string; deleteCount: number; siblingCount: number; currentInsideBranch: boolean }>
+  onDeleteBranch: (messageId: string) => Promise<void>
   onDeleteSession: (sessionId: string) => Promise<void>
   enabledModels: string[]
   defaultModel: string
@@ -3729,6 +3836,8 @@ const ChatRoute = ({
         onSetMessageContextExcluded={onSetMessageContextExcluded}
         onSwitchBranch={(messageId, direction) => onSwitchBranch(activeSession.id, messageId, direction)}
         onDeleteMessage={onDeleteMessage}
+        onPreviewDeleteBranch={onPreviewDeleteBranch}
+        onDeleteBranch={onDeleteBranch}
         isStreaming={isStreaming}
         onStopStreaming={onStopStreaming}
         enabledModels={enabledModels}
