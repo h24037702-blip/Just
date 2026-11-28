@@ -1,0 +1,50 @@
+name: Audit Veyr Database Space
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/audit-veyr-database-space.yml'
+      - 'scripts/veyr-db-space-audit.mjs'
+      - 'tests/veyr-db-space-audit.test.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-veyr-database-space
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Read-only PostgreSQL relation size audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.VEYR_SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: gcefvygjwbgsghleifnk
+
+    steps:
+      - name: Checkout triggering revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Verify audit credentials
+        shell: bash
+        run: |
+          if [[ -z "$SUPABASE_ACCESS_TOKEN" ]]; then
+            echo "VEYR_SUPABASE_ACCESS_TOKEN must be configured in GitHub Actions Secrets." >&2
+            exit 2
+          fi
+          echo "Target project: $SUPABASE_PROJECT_REF"
+          echo "Audit mode: read-only"
+
+      - name: Run database space audit
+        run: node scripts/veyr-db-space-audit.mjs
