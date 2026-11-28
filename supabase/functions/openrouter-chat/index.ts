@@ -2022,6 +2022,7 @@ type ChatSummaryControlResult = {
   summaryText: string
   compressedUpToMessageId: string | null
   paused: boolean
+  branchPaused: boolean
   pausedByCadence: boolean
   historyMessageCount: number
   updated: boolean
@@ -2177,6 +2178,7 @@ const runChatSummaryControl = async (
     summaryText,
     compressedUpToMessageId: boundaryId,
     paused: branchPauseState || pausedByCadence,
+    branchPaused: branchPauseState,
     pausedByCadence,
     historyMessageCount: history.length,
     updated,
