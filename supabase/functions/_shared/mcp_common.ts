@@ -106,7 +106,7 @@ export const errorResult = (err: unknown) => {
   } else {
     msg = String(err)
   }
-  return { content: [{ type: 'text' as const, text: `Error: ${msg}` }] }
+  return { isError: true, content: [{ type: 'text' as const, text: `Error: ${msg}` }] }
 }
 
 export const clampLimit = (limit: number | undefined, fallback: number, max: number) =>
