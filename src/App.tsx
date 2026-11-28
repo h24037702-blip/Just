@@ -135,6 +135,32 @@ const sortMessages = (messages: ChatMessage[]) =>
         new Date(b.clientCreatedAt ?? b.createdAt).getTime(),
   )
 
+const VISION_CARRY_USER_TURNS = 3
+const VISION_CARRY_MAX_ASSETS = 3
+
+const collectVisionCarryAssetIds = (
+  branchMessages: ChatMessage[],
+  explicitAssetIds: string[],
+) => {
+  const ordered: string[] = []
+  const seen = new Set<string>()
+  const add = (id: string) => {
+    const value = id.trim()
+    if (!value || seen.has(value)) return
+    seen.add(value)
+    ordered.push(value)
+  }
+
+  explicitAssetIds.forEach(add)
+  const userMessages = branchMessages.filter((message) => message.role === 'user')
+  const previousUserMessages = userMessages.slice(0, -1).slice(-VISION_CARRY_USER_TURNS).reverse()
+  for (const message of previousUserMessages) {
+    for (const id of message.meta?.referenceAssetIds ?? []) add(id)
+    for (const id of message.meta?.attachmentIds ?? []) add(id)
+  }
+  return ordered.slice(0, VISION_CARRY_MAX_ASSETS)
+}
+
 const selectMostRecentSession = (sessions: ChatSession[]) => {
   if (sessions.length === 0) {
     return null
@@ -1501,31 +1527,43 @@ const App = () => {
             ...(injectionOptions?.attachmentIds ?? []),
             ...(injectionOptions?.referenceAssetIds ?? []),
           ])]
+          const visionCandidateIds = collectVisionCarryAssetIds(requestBranchMessages, explicitAssetIds)
+          const assetLookupIds = [...new Set([...explicitAssetIds, ...visionCandidateIds])]
           let currentTurnHasTextFileAsset = false
           let currentTurnImageAssetIds: string[] = []
-          if (explicitAssetIds.length > 0) {
+          if (assetLookupIds.length > 0) {
             try {
-              const rows = await fetchChatAssets(explicitAssetIds)
-              currentTurnHasTextFileAsset = rows.some((asset) => asset.kind === 'file')
-              currentTurnImageAssetIds = rows.filter((asset) => asset.kind === 'image').map((asset) => asset.id)
+              const rows = await fetchChatAssets(assetLookupIds)
+              const byId = new Map(rows.map((asset) => [asset.id, asset]))
+              currentTurnHasTextFileAsset = explicitAssetIds.some((id) => byId.get(id)?.kind === 'file')
+              currentTurnImageAssetIds = visionCandidateIds.filter((id) => byId.get(id)?.kind === 'image')
               const attached = new Set(injectionOptions?.attachmentIds ?? [])
               const referenced = new Set(injectionOptions?.referenceAssetIds ?? [])
-              const manifest = rows.map((asset) => ({
-                id: asset.id,
-                kind: asset.kind,
-                filename: asset.filename,
-                mime_type: asset.mimeType,
-                relation: referenced.has(asset.id) ? 'explicit_reference' : attached.has(asset.id) ? 'attached_this_turn' : 'available',
-              }))
+              const carried = new Set(currentTurnImageAssetIds.filter((id) => !attached.has(id) && !referenced.has(id)))
+              const manifest = rows
+                .filter((asset) => explicitAssetIds.includes(asset.id) || currentTurnImageAssetIds.includes(asset.id))
+                .map((asset) => ({
+                  id: asset.id,
+                  kind: asset.kind,
+                  filename: asset.filename,
+                  mime_type: asset.mimeType,
+                  relation: referenced.has(asset.id)
+                    ? 'explicit_reference'
+                    : attached.has(asset.id)
+                      ? 'attached_this_turn'
+                      : carried.has(asset.id)
+                        ? 'recent_branch_image'
+                        : 'available',
+                }))
               if (manifest.length > 0) {
                 const lastUserIndex = messagesPayload.map((message) => message.role).lastIndexOf('user')
                 messagesPayload.splice(Math.max(0, lastUserIndex), 0, {
                   role: 'system',
-                  content: `CURRENT TURN ASSETS (opaque IDs; do not invent IDs): ${JSON.stringify(manifest)}. Image pixels are injected only when the selected model has runtime vision capability; otherwise do not claim visual inspection. If you call generate_image to edit/continue an image, pass the relevant image IDs in reference_asset_ids.`,
+                  content: `CURRENT TURN ASSETS (opaque IDs; do not invent IDs): ${JSON.stringify(manifest)}. recent_branch_image means the image is being carried forward from one of the previous ${VISION_CARRY_USER_TURNS} user turns on this branch. Image pixels are injected only when the selected model has runtime vision capability; otherwise do not claim visual inspection. If you call generate_image to edit/continue an image, pass the relevant image IDs in reference_asset_ids.`,
                 })
               }
             } catch (error) {
-              console.warn('读取当前附件清单失败，本轮仍继续聊天', error)
+              console.warn('读取当前附件/近期视觉引用失败，本轮仍继续聊天', error)
             }
           }
           const requestBody: Record<string, unknown> = {
