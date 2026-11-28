@@ -1,6 +1,6 @@
 import { supabase } from '../supabase/client'
 
-export type WebSearchProvider = 'brave' | 'tavily'
+export type WebSearchProvider = 'brave' | 'tavily' | 'exa' | 'duckduckgo'
 
 export type WebSearchSettings = {
   enabled: boolean
@@ -15,6 +15,9 @@ const DEFAULT_SETTINGS: WebSearchSettings = {
   maxResults: 5,
   apiKey: '',
 }
+
+const normalizeProvider = (value: unknown): WebSearchProvider =>
+  value === 'tavily' || value === 'exa' || value === 'duckduckgo' ? value : 'brave'
 
 // The release schema is ahead of the generated Database type snapshot; keep this compatibility cast isolated here.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -31,7 +34,7 @@ export const fetchWebSearchSettings = async (userId: string): Promise<WebSearchS
   if (!data) return DEFAULT_SETTINGS
   return {
     enabled: data.enabled === true,
-    provider: data.provider === 'tavily' ? 'tavily' : 'brave',
+    provider: normalizeProvider(data.provider),
     maxResults: Math.min(Math.max(Number(data.max_results ?? 5), 1), 10),
     apiKey: typeof data.api_key === 'string' ? data.api_key : '',
   }
@@ -59,11 +62,15 @@ export const saveWebSearchSettings = async (
   if (error) throw error
   return {
     enabled: data.enabled === true,
-    provider: data.provider === 'tavily' ? 'tavily' : 'brave',
+    provider: normalizeProvider(data.provider),
     maxResults: Math.min(Math.max(Number(data.max_results ?? maxResults), 1), 10),
     apiKey: typeof data.api_key === 'string' ? data.api_key : settings.apiKey.trim(),
   }
 }
 
-export const webSearchSecretName = (provider: WebSearchProvider) =>
-  provider === 'tavily' ? 'TAVILY_API_KEY' : 'BRAVE_SEARCH_API_KEY'
+export const webSearchSecretName = (provider: WebSearchProvider) => {
+  if (provider === 'tavily') return 'TAVILY_API_KEY'
+  if (provider === 'exa') return 'EXA_API_KEY'
+  if (provider === 'duckduckgo') return null
+  return 'BRAVE_SEARCH_API_KEY'
+}
