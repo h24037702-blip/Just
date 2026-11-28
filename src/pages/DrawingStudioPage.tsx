@@ -16,6 +16,27 @@ type DrawingTurn = {
 
 const MAX_RENDERED_TURNS = 6
 
+const readGeneratedAssetId = (text: string) => {
+  const raw = text.trim()
+  let payload: unknown
+  try {
+    payload = JSON.parse(raw)
+  } catch {
+    throw new Error(raw || '生图工具返回了空结果')
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error(`生图工具返回了无法识别的结果：${raw.slice(0, 500)}`)
+  }
+  const record = payload as Record<string, unknown>
+  if (typeof record.error === 'string' && record.error.trim()) {
+    throw new Error(record.error.trim())
+  }
+  if (typeof record.asset_id !== 'string' || !record.asset_id.trim()) {
+    throw new Error(`生图工具没有返回 asset id：${raw.slice(0, 500)}`)
+  }
+  return record.asset_id.trim()
+}
+
 const DrawingStudioPage = ({ user }: { user: User | null }) => {
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
@@ -50,9 +71,7 @@ const DrawingStudioPage = ({ user }: { user: User | null }) => {
         }),
       )
       if (!result.ok) throw new Error(result.text || '生成失败')
-      const payload = JSON.parse(result.text) as { asset_id?: unknown }
-      const assetId = typeof payload.asset_id === 'string' ? payload.asset_id : null
-      if (!assetId) throw new Error('生图工具没有返回 asset id')
+      const assetId = readGeneratedAssetId(result.text)
       setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, assetId } : turn))
       setNotice('成图已保存到图库。画布回合可以随时清理，图片资产不会跟着消失。')
     } catch (error) {
