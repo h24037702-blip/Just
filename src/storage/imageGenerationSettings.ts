@@ -1,10 +1,13 @@
 import { supabase } from '../supabase/client'
 
+export type ImageProtocolPreference = 'auto' | 'openrouter' | 'openai' | 'task'
+
 export type ImageGenerationSettings = {
   userId: string
   enabled: boolean
   providerId: string | null
   modelId: string
+  protocol: ImageProtocolPreference
   defaultAspectRatio: string
   allowAutoTool: boolean
   maxReferenceImages: number
@@ -15,6 +18,7 @@ const DEFAULT_SETTINGS = (userId: string): ImageGenerationSettings => ({
   enabled: false,
   providerId: null,
   modelId: '',
+  protocol: 'auto',
   defaultAspectRatio: '1:1',
   allowAutoTool: true,
   maxReferenceImages: 3,
@@ -30,6 +34,7 @@ const mapRow = (userId: string, row: Record<string, unknown> | null | undefined)
   enabled: Boolean(row?.enabled),
   providerId: typeof row?.provider_id === 'string' ? row.provider_id : null,
   modelId: typeof row?.model_id === 'string' ? row.model_id : '',
+  protocol: row?.image_protocol === 'openrouter' || row?.image_protocol === 'openai' || row?.image_protocol === 'task' ? row.image_protocol : 'auto',
   defaultAspectRatio: typeof row?.default_aspect_ratio === 'string' && row.default_aspect_ratio ? row.default_aspect_ratio : '1:1',
   allowAutoTool: row?.allow_auto_tool === undefined ? true : Boolean(row.allow_auto_tool),
   maxReferenceImages: Math.min(5, Math.max(0, Number(row?.max_reference_images ?? 3))),
@@ -50,7 +55,7 @@ export const fetchImageGenerationSettings = async (
 
   const { data, error } = await db()
     .from('veyr_image_settings')
-    .select('user_id,enabled,provider_id,model_id,default_aspect_ratio,allow_auto_tool,max_reference_images')
+    .select('user_id,enabled,provider_id,model_id,image_protocol,default_aspect_ratio,allow_auto_tool,max_reference_images')
     .eq('user_id', userId)
     .maybeSingle()
   if (error) throw error
@@ -69,6 +74,7 @@ export const saveImageGenerationSettings = async (
     enabled: Boolean(next.enabled),
     provider_id: next.providerId || null,
     model_id: next.modelId.trim(),
+    image_protocol: next.protocol,
     default_aspect_ratio: next.defaultAspectRatio.trim() || '1:1',
     allow_auto_tool: Boolean(next.allowAutoTool),
     max_reference_images: Math.min(5, Math.max(0, Math.round(next.maxReferenceImages))),
@@ -76,7 +82,7 @@ export const saveImageGenerationSettings = async (
   const { data, error } = await db()
     .from('veyr_image_settings')
     .upsert(payload, { onConflict: 'user_id' })
-    .select('user_id,enabled,provider_id,model_id,default_aspect_ratio,allow_auto_tool,max_reference_images')
+    .select('user_id,enabled,provider_id,model_id,image_protocol,default_aspect_ratio,allow_auto_tool,max_reference_images')
     .single()
   if (error) throw error
   const value = mapRow(userId, data as Record<string, unknown>)
