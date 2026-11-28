@@ -2018,6 +2018,364 @@ const summarizeCompressedWindow = async (
   return typeof message.content === 'string' ? message.content.trim() : ''
 }
 
+type ChatSummaryControlResult = {
+  summaryText: string
+  compressedUpToMessageId: string | null
+  paused: boolean
+  pausedByCadence: boolean
+  historyMessageCount: number
+  updated: boolean
+  note: string | null
+  previousAvailable: boolean
+  previousSavedAt: string | null
+  refreshMessages: number
+}
+
+const writeChatSummaryCache = async (args: {
+  userId: string
+  conversationId: string
+  branchTipMessageId: string
+  compressedUpToMessageId: string
+  summaryText: string
+  summaryPaused?: boolean
+  previousSummaryText?: string | null
+  previousCompressedUpToMessageId?: string | null
+  previousSavedAt?: string | null
+}) => {
+  const supabase = buildSupabaseServiceRoleClient()
+  const payload: Record<string, unknown> = {
+    user_id: args.userId,
+    conversation_id: args.conversationId,
+    branch_tip_message_id: args.branchTipMessageId,
+    compressed_up_to_message_id: args.compressedUpToMessageId,
+    summary_text: args.summaryText,
+    updated_at: new Date().toISOString(),
+  }
+  if (typeof args.summaryPaused === 'boolean') payload.summary_paused = args.summaryPaused
+  if (args.previousSummaryText !== undefined) payload.previous_summary_text = args.previousSummaryText
+  if (args.previousCompressedUpToMessageId !== undefined) {
+    payload.previous_compressed_up_to_message_id = args.previousCompressedUpToMessageId
+  }
+  if (args.previousSavedAt !== undefined) payload.previous_saved_at = args.previousSavedAt
+  const { error } = await supabase
+    .from('veyr_branch_compression_cache')
+    .upsert(payload, { onConflict: 'user_id,conversation_id,branch_tip_message_id' })
+  if (error) throw new Error(`保存 Chat 摘要失败：${error.message}`)
+}
+
+const snapshotChatSummaryBeforeOverwrite = async (
+  userId: string,
+  conversationId: string,
+  cache: CompressionCacheRow | null,
+  branchTipMessageId: string | null,
+) => {
+  if (!branchTipMessageId) return
+  const summaryText = cache?.summary_text?.trim() ?? ''
+  const boundary = cache?.compressed_up_to_message_id?.trim() ?? ''
+  if (!summaryText || !boundary) return
+  const supabase = buildSupabaseServiceRoleClient()
+  const { error } = await supabase
+    .from('veyr_branch_compression_cache')
+    .update({
+      previous_summary_text: summaryText,
+      previous_compressed_up_to_message_id: boundary,
+      previous_saved_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('user_id', userId)
+    .eq('conversation_id', conversationId)
+    .eq('branch_tip_message_id', branchTipMessageId)
+  if (error) throw new Error(`保存 Chat 上一版摘要失败：${error.message}`)
+}
+
+const resolveSummarizerRuntime = async (
+  userId: string,
+  settings: UserCompressionSettings | null,
+): Promise<{ provider: RuntimeProviderConfig; model: string }> => {
+  let provider = await resolveActiveProviderConfig(userId)
+  if (!provider) {
+    provider = {
+      provider: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      apiKey: Deno.env.get('OPENROUTER_API_KEY') ?? '',
+      defaultModelId: null,
+      enabledModelIds: [],
+      contextLengthByModel: {},
+      capabilitiesByModel: {},
+      source: 'openrouter-fallback',
+    }
+  }
+  let model = settings?.summarizer_model?.trim()
+    || settings?.default_model?.trim()
+    || provider.defaultModelId?.trim()
+    || DEFAULT_SUMMARIZER_MODEL
+  const role = await resolveModelRole(userId, 'summarizer')
+  if (role) {
+    const roleProvider = await resolveProviderConfigById(userId, role.providerId)
+    if (roleProvider) {
+      provider = roleProvider
+      model = role.modelId
+    }
+  }
+  if (!provider.apiKey) throw new Error('Summarizer Provider 未配置可用密钥')
+  return { provider, model }
+}
+
+const runChatSummaryControl = async (
+  payload: OpenRouterPayload,
+  userId: string,
+  reqUrl: string,
+  authHeader: string,
+  apiKeyHeader: string,
+): Promise<ChatSummaryControlResult> => {
+  const conversationId = payload.conversationId?.trim()
+  if (!conversationId) throw new Error('缺少 Chat 会话 ID')
+  const origin = new URL(reqUrl).origin
+  const history = await fetchConversationMessages(
+    origin,
+    authHeader,
+    apiKeyHeader,
+    conversationId,
+    payload.branchTipMessageId ?? null,
+  )
+  if (history.length === 0) throw new Error('当前会话还没有可摘要的消息')
+  const branchTipMessageId = payload.branchTipMessageId?.trim() || history[history.length - 1]?.id || null
+  if (!branchTipMessageId) throw new Error('无法确定当前 Chat 分支')
+  const branchIds = history.map((message) => message.id)
+  const cache = await fetchCompressionCache(
+    'chat',
+    conversationId,
+    userId,
+    branchTipMessageId,
+    branchIds,
+  )
+  const cacheBoundaryIndex = cache?.compressed_up_to_message_id
+    ? history.findIndex((message) => message.id === cache.compressed_up_to_message_id)
+    : -1
+  const validCache = cache && cacheBoundaryIndex >= 0 ? cache : null
+  const userSettings = await fetchUserCompressionSettings(origin, authHeader, apiKeyHeader, userId)
+  const keepRecent = Math.min(
+    200,
+    Math.max(1, Math.trunc(userSettings?.compression_keep_recent_messages ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT)),
+  )
+  const refreshMessages = Math.min(
+    200,
+    Math.max(0, Math.trunc(userSettings?.compression_refresh_messages ?? DEFAULT_SUMMARY_REFRESH_MESSAGES)),
+  )
+  const action = typeof payload.extra?.action === 'string' ? payload.extra.action : 'status'
+  const branchPaused = validCache?.summary_paused === true
+  const pausedByCadence = refreshMessages === 0
+
+  const result = (
+    summaryText: string,
+    boundaryId: string | null,
+    updated: boolean,
+    note: string | null,
+    currentCache: CompressionCacheRow | null = validCache,
+    branchPauseState = branchPaused,
+  ): ChatSummaryControlResult => ({
+    summaryText,
+    compressedUpToMessageId: boundaryId,
+    paused: branchPauseState || pausedByCadence,
+    pausedByCadence,
+    historyMessageCount: history.length,
+    updated,
+    note,
+    previousAvailable: Boolean(
+      currentCache?.previous_summary_text?.trim()
+      && currentCache?.previous_compressed_up_to_message_id?.trim()
+    ),
+    previousSavedAt: currentCache?.previous_saved_at ?? null,
+    refreshMessages,
+  })
+
+  if (action === 'status') {
+    return result(
+      validCache?.summary_text?.trim() ?? '',
+      validCache?.compressed_up_to_message_id ?? null,
+      false,
+      pausedByCadence ? '全局摘要刷新间隔为 0；自动刷新已暂停，手动摘要仍可用。' : null,
+    )
+  }
+
+  if (action === 'pause' || action === 'resume') {
+    if (!validCache?.summary_text?.trim() || !validCache.compressed_up_to_message_id) {
+      throw new Error('当前分支还没有摘要；先保存手工摘要或执行一次“立即摘要”。')
+    }
+    const nextPaused = action === 'pause'
+    await writeChatSummaryCache({
+      userId,
+      conversationId,
+      branchTipMessageId,
+      compressedUpToMessageId: validCache.compressed_up_to_message_id,
+      summaryText: validCache.summary_text,
+      summaryPaused: nextPaused,
+    })
+    return result(
+      validCache.summary_text,
+      validCache.compressed_up_to_message_id,
+      true,
+      nextPaused
+        ? '已暂停当前分支的自动摘要刷新；手动摘要仍可用。'
+        : pausedByCadence
+          ? '当前分支暂停已解除，但全局刷新间隔仍为 0。'
+          : '已恢复当前分支的自动摘要刷新。',
+      validCache,
+      nextPaused,
+    )
+  }
+
+  if (action === 'restore') {
+    const previousText = validCache?.previous_summary_text?.trim() ?? ''
+    const previousBoundary = validCache?.previous_compressed_up_to_message_id?.trim() ?? ''
+    if (!validCache || !previousText || !previousBoundary) throw new Error('当前没有可恢复的上一版 Chat 摘要。')
+    if (!branchIds.includes(previousBoundary)) {
+      throw new Error('上一版摘要的历史边界已不在当前分支，已停止恢复以避免串分支。')
+    }
+    const now = new Date().toISOString()
+    await writeChatSummaryCache({
+      userId,
+      conversationId,
+      branchTipMessageId,
+      compressedUpToMessageId: previousBoundary,
+      summaryText: previousText,
+      summaryPaused: branchPaused,
+      previousSummaryText: validCache.summary_text,
+      previousCompressedUpToMessageId: validCache.compressed_up_to_message_id,
+      previousSavedAt: now,
+    })
+    return result(
+      previousText,
+      previousBoundary,
+      true,
+      '已恢复上一版摘要及对应历史边界；刚才那版保留为新的上一版。',
+      {
+        ...validCache,
+        summary_text: previousText,
+        compressed_up_to_message_id: previousBoundary,
+        previous_summary_text: validCache.summary_text,
+        previous_compressed_up_to_message_id: validCache.compressed_up_to_message_id,
+        previous_saved_at: now,
+      },
+    )
+  }
+
+  if (action === 'save') {
+    const nextSummary = typeof payload.extra?.summaryText === 'string' ? payload.extra.summaryText.trim() : ''
+    if (!nextSummary) throw new Error('摘要正文不能为空')
+    const targetBoundaryIndex = validCache
+      ? cacheBoundaryIndex
+      : Math.max(history.length - keepRecent - 1, history.length - 1)
+    const boundaryId = history[targetBoundaryIndex]?.id
+    if (!boundaryId) throw new Error('当前 Chat 没有可绑定摘要的消息')
+    const previousText = validCache?.summary_text?.trim() || null
+    const previousBoundary = validCache?.compressed_up_to_message_id ?? null
+    const previousSavedAt = previousText && previousBoundary ? new Date().toISOString() : null
+    await writeChatSummaryCache({
+      userId,
+      conversationId,
+      branchTipMessageId,
+      compressedUpToMessageId: boundaryId,
+      summaryText: nextSummary,
+      summaryPaused: branchPaused,
+      previousSummaryText: previousText,
+      previousCompressedUpToMessageId: previousBoundary,
+      previousSavedAt,
+    })
+    return result(
+      nextSummary,
+      boundaryId,
+      true,
+      '已保存手工摘要；后续刷新会把它作为权威的已有摘要继续更新。',
+      {
+        ...(validCache ?? {
+          module: 'chat',
+          conversation_id: conversationId,
+          branch_tip_message_id: branchTipMessageId,
+          compressed_up_to_message_id: boundaryId,
+          summary_text: nextSummary,
+        }),
+        summary_text: nextSummary,
+        compressed_up_to_message_id: boundaryId,
+        previous_summary_text: previousText,
+        previous_compressed_up_to_message_id: previousBoundary,
+        previous_saved_at: previousSavedAt,
+      },
+    )
+  }
+
+  if (action !== 'summarize') throw new Error('未知 Chat 摘要操作')
+
+  let targetBoundaryIndex = history.length - keepRecent - 1
+  if (targetBoundaryIndex < 0 && history.length >= 2) targetBoundaryIndex = history.length - 2
+  if (targetBoundaryIndex < 0) {
+    return result(
+      validCache?.summary_text?.trim() ?? '',
+      validCache?.compressed_up_to_message_id ?? null,
+      false,
+      '当前消息太少，还没有可压缩的历史。',
+    )
+  }
+  const startIndex = Math.max(cacheBoundaryIndex + 1, 0)
+  if (validCache && startIndex > targetBoundaryIndex) {
+    return result(
+      validCache.summary_text,
+      validCache.compressed_up_to_message_id,
+      false,
+      '当前没有新的可压缩消息。',
+    )
+  }
+
+  const runtime = await resolveSummarizerRuntime(userId, userSettings)
+  const compacted = history.slice(startIndex, targetBoundaryIndex + 1)
+  const recentRaw = history.slice(targetBoundaryIndex + 1)
+  const refreshed = await summarizeCompressedWindow(
+    runtime.provider,
+    runtime.model,
+    'chat',
+    validCache?.summary_text ?? '',
+    compacted,
+    recentRaw,
+  )
+  if (!refreshed) throw new Error('Summarizer 返回了空摘要')
+  const boundaryId = history[targetBoundaryIndex]?.id
+  if (!boundaryId) throw new Error('无法确定 Chat 摘要边界')
+  const previousText = validCache?.summary_text?.trim() || null
+  const previousBoundary = validCache?.compressed_up_to_message_id ?? null
+  const previousSavedAt = previousText && previousBoundary ? new Date().toISOString() : null
+  await writeChatSummaryCache({
+    userId,
+    conversationId,
+    branchTipMessageId,
+    compressedUpToMessageId: boundaryId,
+    summaryText: refreshed,
+    summaryPaused: branchPaused,
+    previousSummaryText: previousText,
+    previousCompressedUpToMessageId: previousBoundary,
+    previousSavedAt,
+  })
+  return result(
+    refreshed,
+    boundaryId,
+    true,
+    `已更新摘要，并保留最近 ${history.length - targetBoundaryIndex - 1} 条消息原文。`,
+    {
+      ...(validCache ?? {
+        module: 'chat',
+        conversation_id: conversationId,
+        branch_tip_message_id: branchTipMessageId,
+        compressed_up_to_message_id: boundaryId,
+        summary_text: refreshed,
+      }),
+      summary_text: refreshed,
+      compressed_up_to_message_id: boundaryId,
+      previous_summary_text: previousText,
+      previous_compressed_up_to_message_id: previousBoundary,
+      previous_saved_at: previousSavedAt,
+    },
+  )
+}
+
 type RpSummaryControlResult = {
   summaryText: string
   compressedUpToMessageId: string | null
