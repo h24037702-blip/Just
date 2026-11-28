@@ -55,6 +55,13 @@ const EXTRACTION_PROMPT = `You extract long-term memory suggestions and a tiny t
 Return ONLY valid JSON (no markdown):
 {"items":["...", "..."],"task_checkpoints":[{"topic":"工程","content":"第二阶段渲染待做"}]}
 
+Identity and attribution rules:
+- These memories are maintained for Veyr's continuity with the user.
+- Preserve established names, subject identities, relationship terms, and who said/did what.
+- If the source names Veyr, keep Veyr; do not rewrite Veyr as a generic "model" or "assistant".
+- If the source establishes a specific identity/name/relationship term for the user or another subject, preserve it instead of flattening it into generic "user" wording.
+- Do not invent missing identity information or relationship labels.
+
 Memory rules:
 - Keep only stable preferences/habits, project progress or technical decisions, important facts, repeated points.
 - Exclude small talk, temporary chatter, and one-off emotional fluctuations.
@@ -75,6 +82,12 @@ Checkpoint rules:
 const MERGE_PROMPT = `You are given candidate long-term memory items. Many are duplicates or paraphrases.
 Merge items with the same meaning into one concise item.
 Return ONLY valid JSON (no markdown): {"items":["...", "..."]}
+
+Identity and attribution rules:
+- These memories are maintained for Veyr's continuity with the user.
+- Preserve established names, subject identities, relationship terms, and who said/did what while merging.
+- Keep Veyr named as Veyr when the source does so; do not generalize established subjects into "model", "assistant", or "user".
+- Do not invent missing identity information or relationship labels.
 
 Rules:
 - Keep only: stable preferences/habits, project progress or technical decisions, important facts, repeated points.
