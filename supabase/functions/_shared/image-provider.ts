@@ -238,7 +238,7 @@ const extractTaskError = (payload: Record<string, unknown>): string => {
   return ''
 }
 
-const extractTaskPollUrl = (payload: Record<string, unknown>): string | null => {
+const extractTaskPollUrl = (payload: Record<string, unknown>, taskEndpoint: string): string | null => {
   const data = nestedRecord(payload, 'data')
   const result = nestedRecord(payload, 'result')
   const candidates = [
@@ -250,10 +250,11 @@ const extractTaskPollUrl = (payload: Record<string, unknown>): string | null => 
     result?.status_url,
     result?.poll_url,
   ]
+  const endpointUrl = new URL(taskEndpoint)
   for (const value of candidates) {
     if (typeof value !== 'string' || !value.trim()) continue
     const parsed = parseSafeProviderBaseUrl(value.trim())
-    if (parsed) return parsed.toString()
+    if (parsed && parsed.origin === endpointUrl.origin) return parsed.toString()
   }
   return null
 }
@@ -493,12 +494,21 @@ const callTaskImageProvider = async (
   })
   const created = await readImageJsonResponse(createResponse, endpoint)
 
-  // Some task gateways return the final image immediately even though the channel
-  // is task-oriented. Accept that shape before requiring a task id.
-  try {
-    return await parseImagePayload(created.payload, 'task-media', created.request)
-  } catch {
-    // Continue into async task polling.
+  const initialStatus = extractTaskStatus(created.payload)
+  const normalizedInitialStatus = normalizeTaskStatus(initialStatus)
+
+  // Some task gateways return the final image immediately. Only inspect image
+  // fields when the task is already terminal/unknown; pending payloads may use
+  // a generic "url" field for polling and must not trigger a second image fetch.
+  if (normalizedInitialStatus !== 'pending') {
+    try {
+      return await parseImagePayload(created.payload, 'task-media', {
+        ...created.request,
+        taskStatus: initialStatus,
+      })
+    } catch {
+      // Continue into async task polling when no final image is present.
+    }
   }
 
   const taskId = extractTaskId(created.payload)
@@ -508,13 +518,12 @@ const callTaskImageProvider = async (
     )
   }
 
-  const initialStatus = extractTaskStatus(created.payload)
-  if (normalizeTaskStatus(initialStatus) === 'failed') {
+  if (normalizedInitialStatus === 'failed') {
     throw new Error(`Task 生图失败 · task=${taskId} · status=${initialStatus ?? 'unknown'} · ${extractTaskError(created.payload) || '上游未提供错误详情'}`)
   }
 
   const defaultPollUrl = `${endpoint.replace(/\/$/u, '')}/${encodeURIComponent(taskId)}`
-  const pollUrl = extractTaskPollUrl(created.payload) ?? defaultPollUrl
+  const pollUrl = extractTaskPollUrl(created.payload, endpoint) ?? defaultPollUrl
 
   const pollIntervalMs = Number.isFinite(runtime.taskPollIntervalMs)
     ? Math.max(0, Math.min(10_000, Number(runtime.taskPollIntervalMs)))
@@ -535,15 +544,17 @@ const callTaskImageProvider = async (
     const status = extractTaskStatus(parsed.payload)
     const normalized = normalizeTaskStatus(status)
 
-    try {
-      const image = await parseImagePayload(parsed.payload, 'task-media', {
-        ...parsed.request,
-        taskId,
-        taskStatus: status,
-      })
-      return image
-    } catch {
-      // A pending payload normally has no image yet; status handling below decides whether to continue.
+    if (normalized !== 'pending') {
+      try {
+        const image = await parseImagePayload(parsed.payload, 'task-media', {
+          ...parsed.request,
+          taskId,
+          taskStatus: status,
+        })
+        return image
+      } catch {
+        // Terminal/unknown payload had no readable image; status handling below decides the error.
+      }
     }
 
     if (normalized === 'failed') {
