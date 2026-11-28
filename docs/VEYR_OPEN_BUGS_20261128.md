@@ -369,6 +369,30 @@
 - Never exclude by initials/name prefix; use stable entity UUID/category.
 - Unknown-person discovery, nickname resolution, pronoun inheritance, and high candidate threshold remain to be finalized.
 
+### CACHE-01 Do not add prompt-cache heartbeat yet
+- Decision: no automatic heartbeat/keep-warm requests for now.
+- Current Veyr already has structural prompt-caching support:
+  - Claude-family requests mark stable tools/system/history breakpoints with `cache_control`;
+  - volatile per-turn notes such as current time are deliberately placed at the end so they do not invalidate the stable prefix;
+  - OpenRouter usage accounting records cache reads/writes through `cached_tokens` / `cache_write_tokens`;
+  - Anthropic-native cache read/write fields are also normalized into usage records.
+- A heartbeat is only useful when repeated requests are guaranteed to hit the same upstream cache namespace/model/provider and the cache TTL economics are known.
+- The user's deployment frequently uses heterogeneous or unstable intermediary gateways. A heartbeat may:
+  - hit a different upstream route and warm nothing useful;
+  - incur input/output/call charges without extending the cache that the next real request will use;
+  - consume gateway rate limits/quotas;
+  - cause anti-abuse or idle-connection behavior on intermediaries;
+  - pollute usage accounting with synthetic calls;
+  - accidentally alter the stable prefix if a heartbeat request shape differs from real chat.
+- Do not implement a global heartbeat.
+- Reconsider only if telemetry later proves, for one specific Provider/model pair:
+  1. stable routing;
+  2. observable cache-read/write metrics;
+  3. a known expiry window;
+  4. real savings greater than heartbeat cost.
+- If ever added, it must be opt-in per Provider/model, disabled by default, never switch Provider/model, and use the exact same stable prefix without generating visible chat output.
+
+
 ## P1 — Provider/settings safety
 
 ### PRV-01 Provider/image-key deletion protection still pending
