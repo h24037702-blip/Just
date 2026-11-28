@@ -414,7 +414,10 @@ serveMcp('hamster-knowledge-mcp', (server) => {
       if (added_by) q = q.eq('added_by', added_by)
       const { data, error } = await q
       if (error) return errorResult(error)
-      const items = ((data ?? []) as Record<string, unknown>[]).map(({ stash_folders, ...item }) => ({ ...item, folder_name: (stash_folders as { name: string } | null)?.name ?? null }))
+      const items = ((data ?? []) as Record<string, unknown>[]).map(({ stash_folders, ...item }) => ({
+        ...item,
+        folder_name: (stash_folders as { name: string } | null)?.name ?? null,
+      })) as Array<Record<string, unknown> & { id: string; folder_name: string | null }>
       const commentsByItem = new Map<string, unknown[]>()
       if (items.length > 0) {
         const { data: commentRows, error: commentError } = await supabase.from('stash_comments').select(STASH_COMMENT_COLUMNS).in('item_id', items.map((item) => item.id as string)).order('created_at', { ascending: true })
@@ -481,18 +484,19 @@ serveMcp('hamster-knowledge-mcp', (server) => {
       const { data: current, error: readError } = await supabase.from('stash_items').select(STASH_ITEM_COLUMNS).eq('user_id', USER_ID).eq('id', id).maybeSingle()
       if (readError) return errorResult(readError)
       if (!current) return textResult(`Error: 未找到粮食: ${id}`)
+      const currentRow = current as typeof current & { url_key?: string | null }
       const merged = normalizeStashItemInput({
-        title: title ?? current.title,
-        url: url ?? current.url,
-        content: content ?? current.content,
-        tags: tags ?? current.tags,
-        folder_id: folder_id === undefined ? current.folder_id : folder_id === 'inbox' ? null : folder_id,
-        added_by: current.added_by,
-        status: status ?? current.status,
-        metadata: metadata ?? (current.metadata as Record<string, unknown>),
+        title: title ?? currentRow.title,
+        url: url ?? currentRow.url,
+        content: content ?? currentRow.content,
+        tags: tags ?? currentRow.tags,
+        folder_id: folder_id === undefined ? currentRow.folder_id : folder_id === 'inbox' ? null : folder_id,
+        added_by: currentRow.added_by,
+        status: status ?? currentRow.status,
+        metadata: metadata ?? (currentRow.metadata as Record<string, unknown>),
       })
       if (!merged.ok) return textResult(`Error: ${merged.error}`)
-      if (merged.row.url_key && merged.row.url_key !== current.url_key) {
+      if (merged.row.url_key && merged.row.url_key !== currentRow.url_key) {
         const { data: clash, error: clashError } = await supabase.from('stash_items').select('id, title').eq('user_id', USER_ID).eq('url_key', merged.row.url_key).neq('id', id).maybeSingle()
         if (clashError) return errorResult(clashError)
         if (clash) return textResult(`Error: 这条链接已经囤在另一条里了: ${JSON.stringify(clash)}`)
