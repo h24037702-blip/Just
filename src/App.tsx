@@ -1089,7 +1089,7 @@ const App = () => {
             createdAt: assistantClientCreatedAt,
             clientId: assistantClientId,
             clientCreatedAt: assistantClientCreatedAt,
-            meta: { model: 'offline', provider: 'openrouter' },
+            meta: { model: 'offline', provider: 'offline' },
             pending: false,
           }
           const localNextMessages = sortMessages([...localMessages, assistantMessage])
@@ -1169,6 +1169,8 @@ const App = () => {
         let reasoningContent = ''
         let reasoningType: 'reasoning' | 'thinking' | null = null
         let actualModel = effectiveModel
+        let actualProvider = 'unknown'
+        let actualProtocol: string | null = null
         let pendingDelta = ''
         let pendingReasoningDelta = ''
         let flushTimer: number | null = null
@@ -1317,7 +1319,8 @@ const App = () => {
         const buildAssistantMeta = (streaming: boolean): ChatMessage['meta'] => {
           const meta: ChatMessage['meta'] = {
             model: actualModel,
-            provider: 'openrouter',
+            provider: actualProvider,
+            ...(actualProtocol ? { protocol: actualProtocol } : {}),
             streaming,
             params: paramsSnapshot,
           }
@@ -1733,6 +1736,17 @@ const App = () => {
             if (!response.ok) {
               const errorText = await response.text()
               throw new Error(errorText || '请求失败')
+            }
+
+            const providerHeader = response.headers.get('x-veyr-provider')
+            const protocolHeader = response.headers.get('x-veyr-provider-protocol')
+            const modelHeader = response.headers.get('x-veyr-model')
+            if (providerHeader) {
+              try { actualProvider = decodeURIComponent(providerHeader) } catch { actualProvider = providerHeader }
+            }
+            if (protocolHeader) actualProtocol = protocolHeader
+            if (modelHeader) {
+              try { actualModel = decodeURIComponent(modelHeader) } catch { actualModel = modelHeader }
             }
 
             const roundToolCalls: Array<{ id?: string; name: string; argumentsText: string }> = []
