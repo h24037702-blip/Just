@@ -28,6 +28,50 @@ export type ImageGenerationResult = {
 
 const normalizeProviderName = (value: string) => value.trim().toLowerCase()
 
+const getImageApiRoot = (baseUrl: string) => getProviderApiRoot(baseUrl)
+  .replace(/\/images\/generations$/i, '')
+  .replace(/\/images$/i, '')
+
+const compactBodyPreview = (value: string) =>
+  value.replace(/\s+/gu, ' ').trim().slice(0, 800)
+
+const readImageJsonResponse = async (
+  response: Response,
+  endpoint: string,
+): Promise<Record<string, unknown>> => {
+  const contentType = response.headers.get('content-type')?.trim() || 'unknown'
+  const text = await response.text()
+  const preview = compactBodyPreview(text) || '(empty)'
+
+  if (!response.ok) {
+    throw new Error(
+      `生图上游错误 ${response.status} · endpoint=${endpoint} · content-type=${contentType} · body=${preview}`,
+    )
+  }
+
+  if (!text.trim()) {
+    throw new Error(
+      `生图上游返回空响应 · status=${response.status} · endpoint=${endpoint} · content-type=${contentType}`,
+    )
+  }
+
+  let payload: unknown
+  try {
+    payload = JSON.parse(text)
+  } catch {
+    throw new Error(
+      `生图上游返回非 JSON 成功响应 · status=${response.status} · endpoint=${endpoint} · content-type=${contentType} · body=${preview}`,
+    )
+  }
+
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error(
+      `生图上游 JSON 结构无效 · status=${response.status} · endpoint=${endpoint} · content-type=${contentType} · body=${preview}`,
+    )
+  }
+  return payload as Record<string, unknown>
+}
+
 const isOpenRouterRuntime = (runtime: ImageProviderRuntime) => {
   try {
     const host = new URL(runtime.baseUrl).hostname.toLowerCase().replace(/\.$/, '')
@@ -93,7 +137,7 @@ export const callImageProvider = async (
   runtime: ImageProviderRuntime,
   request: ImageGenerationRequest,
 ): Promise<ImageGenerationResult> => {
-  const apiRoot = getProviderApiRoot(runtime.baseUrl)
+  const apiRoot = getImageApiRoot(runtime.baseUrl)
   const modelId = normalizeModelIdForProvider(runtime.modelId, runtime.providerName)
   if (isOpenRouterRuntime(runtime)) {
     const body: Record<string, unknown> = {
@@ -102,7 +146,8 @@ export const callImageProvider = async (
       aspect_ratio: request.aspectRatio,
     }
     if (request.references.length > 0) body.input_references = request.references
-    const response = await fetch(`${apiRoot}/images`, {
+    const endpoint = `${apiRoot}/images`
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${runtime.apiKey}`,
@@ -112,17 +157,17 @@ export const callImageProvider = async (
       signal: AbortSignal.timeout(110 * 1000),
       redirect: 'error',
     })
-    if (!response.ok) {
-      const text = await response.text()
-      throw new Error(`生图上游错误 ${response.status}: ${text.slice(0, 800)}`)
-    }
-    return parseImagePayload(await response.json() as Record<string, unknown>, 'openrouter-unified-images')
+    return parseImagePayload(
+      await readImageJsonResponse(response, endpoint),
+      'openrouter-unified-images',
+    )
   }
 
   if (request.references.length > 0) {
     throw new Error('当前 Provider 已支持独立生图，但参考图编辑仍需要对应 Provider 的 image-edit adapter；请暂时改用 OpenRouter 生图 Provider。')
   }
-  const response = await fetch(`${apiRoot}/images/generations`, {
+  const endpoint = `${apiRoot}/images/generations`
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${runtime.apiKey}`,
@@ -137,9 +182,8 @@ export const callImageProvider = async (
     signal: AbortSignal.timeout(110 * 1000),
     redirect: 'error',
   })
-  if (!response.ok) {
-    const text = await response.text()
-    throw new Error(`生图上游错误 ${response.status}: ${text.slice(0, 800)}`)
-  }
-  return parseImagePayload(await response.json() as Record<string, unknown>, 'openai-compatible-images')
+  return parseImagePayload(
+    await readImageJsonResponse(response, endpoint),
+    'openai-compatible-images',
+  )
 }
