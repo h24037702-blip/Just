@@ -14,6 +14,7 @@ import { readSkillImportFile } from '../lib/skillImport'
 import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
 import { supabase } from '../supabase/client'
 import { fetchRpSummaryStatus, restoreRpSummary, saveRpSummaryText, summarizeRpNow } from '../storage/rpContinuity'
+import { listLibraryFileStatuses, type LibraryFileStatus } from '../storage/libraryFiles'
 import {
   createRpMessage,
   createRpNpcCard,
@@ -49,6 +50,10 @@ type NpcFormState = {
 }
 
 const NPC_MAX_ENABLED = 3
+const RP_PINNED_LIBRARY_MAX = 6
+const RP_PINNED_LIBRARY_PREVIEW_CHUNKS = 2
+const RP_PINNED_LIBRARY_PREVIEW_CHARS = 3500
+const RP_LIBRARY_TOOL_NAMES = new Set(['library_read', 'library_search', 'library_neighbors'])
 const RP_ROOM_KEEP_RECENT_MESSAGES_DEFAULT = 10
 const RP_ROOM_KEEP_RECENT_MESSAGES_MIN = 5
 const RP_ROOM_KEEP_RECENT_MESSAGES_MAX = 20
@@ -144,6 +149,9 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
   const skillImportRef = useRef<HTMLInputElement | null>(null)
   const [availableTools, setAvailableTools] = useState<McpToolDefinition[]>([])
   const [toolLoading, setToolLoading] = useState(false)
+  const [libraryFiles, setLibraryFiles] = useState<LibraryFileStatus[]>([])
+  const [libraryLoading, setLibraryLoading] = useState(false)
+  const [libraryNotice, setLibraryNotice] = useState<string | null>(null)
   const [linkedChatMessages, setLinkedChatMessages] = useState<ChatMessage[]>([])
   const [linkedChatLoading, setLinkedChatLoading] = useState(false)
   const { enabledModelIds, enabledModelOptions } = useEnabledModels(user)
@@ -189,6 +197,20 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     const value = room?.settings?.rp_tool_names
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
   }, [room?.settings])
+
+  const pinnedLibraryFileIds = useMemo(() => {
+    const value = room?.settings?.rp_library_file_ids
+    return Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === 'string').slice(0, RP_PINNED_LIBRARY_MAX)
+      : []
+  }, [room?.settings])
+
+  const pinnedLibraryFiles = useMemo(
+    () => pinnedLibraryFileIds
+      .map((id) => libraryFiles.find((file) => file.id === id))
+      .filter((file): file is LibraryFileStatus => Boolean(file)),
+    [libraryFiles, pinnedLibraryFileIds],
+  )
 
   const linkedChatMessageIds = useMemo(() => {
     const value = room?.settings?.chat_context_message_ids
