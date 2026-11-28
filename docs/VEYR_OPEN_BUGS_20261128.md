@@ -745,6 +745,54 @@ Implementation note:
 - Letters remains the first runtime-cleanup candidate because its UI is already effectively retired while Chat still carries letter-context plumbing.
 - Travel remains a strong route/data retirement candidate, but its actual space benefit is unknown until the size audit.
 
+### SPACE-01A Remote read-only size audit result — 2026-11-28
+The new read-only Management API audit completed successfully against the production Veyr Supabase project.
+
+Measured:
+- total PostgreSQL database size: **24.09 MiB**;
+- public relation footprint (table + indexes + TOAST): **5.66 MiB**;
+- public table/TOAST bytes: **1.30 MiB**;
+- public index bytes: **4.35 MiB**.
+
+Largest current public relations:
+- `messages`: 560 KiB total (88 KiB table/TOAST + 472 KiB indexes), estimated 54 rows;
+- `wiki_entries`: 192 KiB;
+- `sessions`: 136 KiB, estimated 4 rows;
+- `veyr_library_files`: 128 KiB;
+- `enabled_models`: 112 KiB;
+- `memo_entries`: 112 KiB;
+- `memory_entries`: 104 KiB;
+- `llm_usage`: 96 KiB.
+
+Measured legacy-family footprints are currently small:
+- Syzygy family: ~152 KiB;
+- Travel: ~120 KiB;
+- Diary: ~112 KiB;
+- Forum: ~104 KiB;
+- Letters: ~72 KiB;
+- WeChat: ~64 KiB;
+- Wallet: ~40 KiB.
+
+Conclusion:
+- legacy-feature deletion will not currently reclaim tens of MiB;
+- its main value is reducing future growth, indexes, runtime/query baggage and accidental context contamination;
+- do not delete Chat Archive / Messages merely for space;
+- relation/index cleanup should be evidence-based because most current public footprint is index overhead, not user-content rows;
+- the user's earlier dashboard observation of roughly 40/500 should not be treated as identical to `pg_database_size`; the production query currently reports 24.09 MiB.
+
+Implementation added:
+- `scripts/veyr-db-space-audit.mjs`;
+- `.github/workflows/audit-veyr-database-space.yml`;
+- `tests/veyr-db-space-audit.test.mjs`.
+The audit uses Supabase Management API database query with `read_only: true`, reads only metadata/statistics, and writes no database state.
+
+### SPACE-01B Legacy retirement started with Letters runtime context, not destructive data deletion
+- Removed ordinary Chat's per-send `fetchLettersByConversation(sessionId)` query.
+- Removed automatic linked-letter system-context injection and its compact-letter helper from `src/App.tsx`.
+- Kept existing Letters rows/tables and UI for now; no historical data was deleted.
+- Regression test now asserts normal Chat does not contain `fetchLettersByConversation`, `buildCompactLetterEvents`, or the linked-letter context marker.
+- This is the preferred retirement pattern for small legacy tables: remove runtime/context cost first, then decide schema/data deletion only after confirming the surface is truly obsolete.
+
 ### SPACE-02 Usage telemetry needs retention only if it is actually large
 - `llm_usage` stores a raw JSON usage payload per model call; the daily object is currently a view, not an independent compact history table.
 - If relation-size audit shows `llm_usage` is materially large, design a compact rollup + raw-retention window before deleting anything.
