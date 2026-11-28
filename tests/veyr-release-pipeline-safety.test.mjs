@@ -31,13 +31,20 @@ test('Edge migration gate checks the whole push range', () => {
   assert.match(edge, /\[0-9\]\{14\}_veyr_/u)
 })
 
-test('main validation imports every Edge entrypoint before production build', () => {
+test('main validation checks every Edge entrypoint before runtime smoke and production build', () => {
   const workflow = read('.github/workflows/validate-main.yml')
+  const edgeWorkflow = read('.github/workflows/deploy-edge-functions.yml')
+  const checkAll = read('scripts/edge-check-all.sh')
   const smoke = read('scripts/edge-import-smoke.mjs')
 
-  assert.match(workflow, /Smoke-test every Edge entrypoint without network access/u)
-  assert.match(smoke, /Deno\.readDir\(functionRoot\)/u)
-  assert.match(smoke, /entry\.name\.startsWith\('_'\)/u)
+  assert.match(workflow, /Check every Edge entrypoint without executing servers/u)
+  assert.match(workflow, /bash scripts\/edge-check-all\.sh/u)
+  assert.match(edgeWorkflow, /bash scripts\/edge-check-all\.sh/u)
+  assert.match(edgeWorkflow, /scripts\/edge-check-all\.sh/u)
+  assert.match(checkAll, /find supabase\/functions/u)
+  assert.match(checkAll, /deno@2\.5\.6 check/u)
+  assert.match(smoke, /const authSmokeFunctions = \[/u)
+  assert.doesNotMatch(smoke, /Deno\.readDir/u)
 })
 
 test('Embedding model normalization imports from the module that actually exports it', () => {
