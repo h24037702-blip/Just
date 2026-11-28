@@ -2399,8 +2399,19 @@ const runChatSummaryControl = async (
 
   if (action !== 'summarize') throw new Error('未知 Chat 摘要操作')
 
-  let targetBoundaryIndex = history.length - keepRecent - 1
-  if (targetBoundaryIndex < 0 && history.length >= 2) targetBoundaryIndex = history.length - 2
+  const requestedBoundaryId = typeof payload.extra?.summaryBoundaryMessageId === 'string'
+    ? payload.extra.summaryBoundaryMessageId.trim()
+    : ''
+  let targetBoundaryIndex = requestedBoundaryId
+    ? history.findIndex((message) => message.id === requestedBoundaryId)
+    : history.length - keepRecent - 1
+
+  if (requestedBoundaryId && targetBoundaryIndex < 0) {
+    throw new Error('所选“摘要到这里”消息不属于当前分支，或已从上下文排除。')
+  }
+  if (!requestedBoundaryId && targetBoundaryIndex < 0 && history.length >= 2) {
+    targetBoundaryIndex = history.length - 2
+  }
   if (targetBoundaryIndex < 0) {
     return result(
       validCache?.summary_text?.trim() ?? '',
@@ -2409,13 +2420,16 @@ const runChatSummaryControl = async (
       '当前消息太少，还没有可压缩的历史。',
     )
   }
+
   const startIndex = Math.max(cacheBoundaryIndex + 1, 0)
-  if (validCache && startIndex > targetBoundaryIndex) {
+  if (validCache && targetBoundaryIndex <= cacheBoundaryIndex) {
     return result(
       validCache.summary_text,
       validCache.compressed_up_to_message_id,
       false,
-      '当前没有新的可压缩消息。',
+      requestedBoundaryId
+        ? '这个位置已经在当前摘要范围内；摘要边界不会向前倒退。'
+        : '当前没有新的可压缩消息。',
     )
   }
 
@@ -2451,7 +2465,9 @@ const runChatSummaryControl = async (
     refreshed,
     boundaryId,
     true,
-    `已更新摘要，并保留最近 ${history.length - targetBoundaryIndex - 1} 条消息原文。`,
+    requestedBoundaryId
+      ? `已摘要到所选消息；其后 ${history.length - targetBoundaryIndex - 1} 条消息继续保留原文。`
+      : `已更新摘要，并保留最近 ${history.length - targetBoundaryIndex - 1} 条消息原文。`,
     {
       ...(validCache ?? {
         module: 'chat',
