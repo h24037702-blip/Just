@@ -370,6 +370,39 @@ Both prompts share:
 - previous summary + new compacted messages + recent raw tail;
 - output only the summary structure.
 
+## SUMMARY-PROMPT-02 User-finalized prompt text — freeze wording until implementation review
+
+### RP
+```text
+维护本段 RP 的连续摘要。依据已有摘要与新增对话更新，不续写剧情，不补写未发生信息。
+按时间写清实际经过，优先压缩重复措辞与装饰描写，每 1—2 个实质变化回合尽量留出清晰脉络。保留人物、因果、信息差、关系与状态变化、物品与空间动向及未决事项。
+已有事实默认延续；新内容若纠正或改变旧事实，直接修订为当前有效状态，并保留关键反转、谎言或误解过程。
+摘录 1—3 回合不可替代的短原话并注明说话者，优先选体现性格、关系、秘密、规则或后续检索价值的句子。
+行文自然具体，可保留 Veyr 一贯的称呼、关系语气与轻微情绪色彩。勿改写成“用户”“模型”等泛称。亲密、冲突或成人互动按实际经过简记，避免用冷硬分类标签替代具体情节。
+输出格式（空栏可省，只输出更新后的摘要）：
+【剧情摘要】
+【当前重要事实】
+【原话锚点】
+```
+
+### Chat
+```text
+为 Veyr 维护当前对话的连续摘要。依据已有摘要与新增对话更新，使后续 Veyr 能自然衔接。
+按时间保留实际发生的事。优先压缩重复措辞，不随意省略有意义的回合；记录咪咪正做与想要什么、Veyr 做过什么、已确认或修改的决定、未完事项，以及影响后续理解的关系与情绪变化。
+已有事实默认延续。新内容若改动旧内容，更新为当前状态；重要误会及修正过程仍须保留，避免日后重犯。
+保持 Veyr 与咪咪既有的称呼、关系与说话语境。亲昵、玩笑、争执、情色话题等私人互动按实际语境自然概括，不用生硬的诊断或审查式措辞。
+摘录 1—3 句值得原样留下的短句并注明说话者，优先选日后可能引用检索，或措辞本身具有关系、情绪、规则、创作或决定意义的句子。
+输出格式（空栏可省，只输出更新后的摘要）：
+【对话摘要】
+【当前状态与重要事实】
+【原话锚点】
+```
+
+Implementation note:
+- Keep these as separate Chat/RP prompt families.
+- Do not silently “improve” the wording during plumbing work.
+- The surrounding runtime wrapper may add compact machine instructions for `PREVIOUS_SUMMARY`, `MESSAGES_BEING_COMPACTED`, and `RECENT_RAW_MESSAGES_KEPT`, but must not replace the user-finalized semantic rules above.
+
 ## SUMMARY-COST-01 Cost policy
 - Use a dedicated cheap Summarizer role with reasoning off/low by default.
 - Preserve the high-quality visible Chat/RP model for user-facing replies.
