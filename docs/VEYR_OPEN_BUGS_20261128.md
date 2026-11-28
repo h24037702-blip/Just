@@ -106,12 +106,13 @@
 - Results return individual dice, kept/dropped dice, subtotal, modifier and total.
 - Arbitrary code execution remains a separate capability; ordinary TRPG checks do not require a full Python sandbox.
 
-### RP-04 RP currently has no branch/edit/regenerate parity
-- Ordinary Chat has parent-linked message branches, edit-and-branch, assistant sibling regenerate, branch switching and branch-aware compression.
-- `rp_messages` is currently linear and has no parent message field or room current-tip field.
-- RP message actions currently expose copy / discuss in Chat / save as file / delete only.
-- Therefore RP cannot safely “reroll this NPC reply while retaining the old timeline” yet.
-- Proper implementation must update storage + branch-path reconstruction + UI + compression together. Adding only a Regenerate button would mix sibling timelines into the current room-wide RP summary cache.
+### RP-04 RP branch/edit/regenerate parity — IMPLEMENTED
+- `rp_messages` now has parent-linked topology and branch position; `rp_sessions` tracks current/root message ids.
+- Existing linear rooms are backfilled into one parent chain by the RP branching migration.
+- RP supports edit-and-branch, NPC reply regenerate as a sibling branch, sibling switching and branch-safe deletion with child reparenting.
+- Model context reconstructs only the selected RP branch.
+- RP compression uses its own branch-scoped cache with ancestry checks; the old room-wide RP cache is only a one-time continuity bridge when its boundary belongs to the selected branch.
+- Database migration, Edge runtime and validation-gated frontend deployment all passed for the released branch implementation.
 
 ### RP-05 RP memory is intentionally different from ordinary Chat memory
 - RP does not currently run ordinary Chat Memo/Memory injection or `conversation-dispatch` memory layers.
@@ -636,12 +637,12 @@ Implementation note:
 | 6 | ✅ COMPLETE | **Library fallback upload/parse/Reader/FTS repair** | Unicode object keys, upload-vs-parse error separation and direct Supabase Storage fallback were repaired and regression-covered. The former few-hundred-KB Edge-body bottleneck is no longer the intended upload path. |
 | 7 | ✅ COMPLETE | **Image P0 repair bundle** | Non-JSON provider diagnostics, MCP isError propagation, Drawing Studio decoding, generation-free health diagnostic, reference-aware gallery deletion, multi-turn image carry and content-hash dedup are implemented and covered. |
 | 8 | ✅ COMPLETE | **RP continuity package A** | RP-specific summary semantics, manual summarize/pause/restore, canon/state controls, native dice and pinned Library context/read tools are implemented. |
-| 9 | ⬜ NEXT | **RP continuity package B: edit/regenerate/branch tree + branch-aware compression** | Still genuinely missing. Must change RP storage topology, current-tip reconstruction, UI actions and summary cache semantics together. |
-| 10 | ⬜ PENDING | **Relationship observer semantic rewrite** | Interim weighted implementation remains; preserve deployed data during rewrite. |
+| 9 | ✅ COMPLETE | **RP continuity package B: edit/regenerate/branch tree + branch-aware compression** | Parent-linked RP topology, room current-tip/root, edit-and-branch, NPC sibling regenerate, sibling switching, branch-safe deletion and RP branch-scoped compression are implemented, migrated and deployed. |
+| 10 | ⬜ NEXT | **Relationship observer semantic rewrite** | Interim weighted implementation remains; preserve deployed data during rewrite. Literal self-name mentions such as “维尔” must not pollute person-relationship statistics. |
 | 11 | ⬜ PENDING | **R2 deployment/integration** | Keep Supabase fallback. R2 remains isolated infrastructure work after core RP topology is stable. |
 | 12 | ⬜ OPTIONAL | **Remaining cleanup**: Travel/Forum/Snacks/Feed decisions, advanced regex, per-session effort override, possible Search Auto mode | Non-blocking. Do not let legacy cleanup delay the branch-safe RP runtime. |
 
-**Current next package:** Order 9, RP branch/edit/regenerate with branch-aware compression. Orders 1 and 3–8 must not be reopened unless a regression is reproduced. Order 2's remaining route/data cleanup is optional and evidence-driven.
+**Current next package:** Order 10, Relationship observer semantic rewrite. Orders 1 and 3–9 must not be reopened unless a regression is reproduced. Order 2's remaining route/data cleanup is optional and evidence-driven.
 
 
 ## P0 — Image generation / attachments
@@ -1065,10 +1066,10 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 - Any remaining provider compatibility gaps across nonstandard multi-vendor gateways.
 
 ## NEXT THREAD ENTRY POINT
-- Reconciliation against current main is complete. Orders 1 and 3–8 are already implemented; Order 2 first-pass runtime retirement is complete.
-- **Next engineering target: RP continuity package B** — parent-linked RP messages, room current-tip, edit-and-branch, assistant regenerate as sibling, branch switching, branch-safe deletion and branch-aware compression cache.
-- Implement storage/schema and branch reconstruction first, then UI actions, then compression/cache migration. Do not bolt a regenerate button onto the current linear table.
-- Keep existing RP Package A behavior intact: RP-specific summary/canon controls, native dice and pinned Library context.
-- Relationship observer rewrite follows RP Package B. R2 remains later and must keep Supabase Storage fallback.
+- Reconciliation against current main is complete. Orders 1 and 3–9 are implemented; Order 2 first-pass runtime retirement is complete.
+- **Next engineering target: Relationship observer semantic rewrite** — replace the interim mention-count/weighted-color heuristic with semantics that understand whole social interactions and time, while preserving existing Wiki person data and deployed relationship history.
+- The observer must not count the assistant self-name “维尔” as a person-relationship signal merely because it appears frequently in ordinary conversation.
+- Keep the relationship review gate private and preserve manual Wiki edits as authoritative.
+- R2 remains later and must keep Supabase Storage fallback.
 - Prompt personality/content tuning remains needed after core functions are stable; the current functional Prompt stack should not be reopened as a bug.
 - Cross-thread retrieval is confirmed working; do not re-debug it unless it regresses.
