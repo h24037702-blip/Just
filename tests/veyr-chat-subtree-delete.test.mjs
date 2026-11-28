@@ -19,11 +19,18 @@ test('branch delete previews the exact subtree before mutation', () => {
   assert.match(page, /这条消息本身和它后面的所有分支共/)
 })
 
-test('branch delete rejects the conversation root and never reparents descendants', () => {
+test('branch delete rejects the conversation root and only detaches rows already inside the doomed subtree', () => {
   assert.match(sql, /root message cannot be deleted as a branch/)
   const deleteFn = sql.slice(sql.indexOf('create or replace function public.veyr_delete_chat_branch'))
+  assert.match(deleteFn, /set parent_message_id = null/)
+  assert.match(deleteFn, /m\.id = any\(v_delete_ids\)/)
   assert.match(deleteFn, /delete from public\.messages/)
-  assert.doesNotMatch(deleteFn, /set parent_message_id/)
+  assert.doesNotMatch(deleteFn, /set parent_message_id = v_parent_id/)
+})
+
+test('branch deletion invalidates branch compression cache', () => {
+  assert.match(sql, /delete from public\.veyr_branch_compression_cache/)
+  assert.match(sql, /cache\.conversation_id = v_session_id/)
 })
 
 test('deleting the active subtree prefers a surviving sibling branch then falls back to parent', () => {
