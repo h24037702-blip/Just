@@ -25,6 +25,8 @@ test('daily chat keeps both relationship tools gated and unlocks scoring only af
   assert.match(app, /openedWikiRelationshipIds = new Set<string>\(\)/u)
   assert.match(app, /openedWikiRelationshipIds\.has\(relationshipId\)/u)
   assert.match(app, /openedWikiRelationshipIds\.add\(relationshipId\)/u)
+  assert.match(app, /offeredToolNamesThisRound/u)
+  assert.match(app, /offeredToolNamesThisRound\.has\(WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME\)/u)
   assert.match(app, /wikiRelationshipSignalTool/u)
   assert.doesNotMatch(app, /alwaysOnNames\.add\(WIKI_SEARCH_TOOL_NAME\)/u)
 })
