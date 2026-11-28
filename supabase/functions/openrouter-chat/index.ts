@@ -2409,6 +2409,9 @@ const maybeCompressRuntimeContext = async (
         )
         summaryText = refreshedSummary || summaryText
         if (summaryText) {
+          if (compressionModule === 'rp') {
+            await snapshotRpSummaryBeforeOverwrite(userId, conversationId, cache)
+          }
           const { error } = await upsertCompressionCache(
             compressionModule,
             conversationId,
@@ -2851,12 +2854,25 @@ serve(async (req) => {
     status: 401, headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
   })
 
-  const requestPreview = await req.clone().json().catch(() => null) as { mode?: unknown } | null
+  const requestPreview = await req.clone().json().catch(() => null) as {
+    mode?: unknown
+    extra?: Record<string, unknown>
+  } | null
   const contextInspectorMode = requestPreview?.mode === 'context_inspector'
   const visionDiagnosticMode = requestPreview?.mode === 'vision_diagnostic'
   const imageDiagnosticMode = requestPreview?.mode === 'image_diagnostic'
   const rpSummaryMode = requestPreview?.mode === 'rp_summary'
-  if (userId && !contextInspectorMode && !visionDiagnosticMode && !imageDiagnosticMode && !rpSummaryMode) {
+  const rpSummaryAction = typeof requestPreview?.extra?.action === 'string'
+    ? requestPreview.extra.action
+    : 'status'
+  const rpSummaryNeedsModel = rpSummaryMode && rpSummaryAction === 'summarize'
+  if (
+    userId
+    && !contextInspectorMode
+    && !visionDiagnosticMode
+    && !imageDiagnosticMode
+    && !(rpSummaryMode && !rpSummaryNeedsModel)
+  ) {
     const quota = await consumeQuota('openrouter-chat', userId, DAILY_QUOTA)
     if (!quota.allowed) {
       return new Response(JSON.stringify({ error: '今日调用额度已用完' }), {
