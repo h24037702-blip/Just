@@ -1,4 +1,6 @@
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -13,8 +15,6 @@ import GameMenuOverlay, { type GameFeatureId } from "./ui/GameMenuOverlay";
 import GameSettingsOverlay from "./ui/GameSettingsOverlay";
 import GameFeatureShell from "./ui/GameFeatureShell";
 import SpeechBubbleOverlay from "./ui/SpeechBubbleOverlay";
-import SnacksPage from "../pages/SnacksPage";
-import SyzygyFeedPage from "../pages/SyzygyFeedPage";
 import CheckinPage from "../pages/CheckinPage";
 import ExportPage from "../pages/ExportPage";
 import { supabase } from "../supabase/client";
@@ -27,6 +27,9 @@ import { maybeInjectTimelineContext } from "../utils/timelineAutoInject";
 import { extractLlmUsage, logLlmUsage } from "../utils/llmUsage";
 import type { VeyrBaseSurfaceSetting } from "../storage/veyrBaseInheritance";
 import "./gameHud.css";
+
+const SnacksPage = lazy(() => import("../pages/SnacksPage"));
+const SyzygyFeedPage = lazy(() => import("../pages/SyzygyFeedPage"));
 
 type SharedSnackAiConfig = {
   model: string;
@@ -653,26 +656,28 @@ const GameModeShell = ({
               subtitle={featureMeta.subtitle}
               onBackToGame={() => setActiveFeature(null)}
             >
-              {activeFeature === "snacks" ? (
-                <SnacksPage
-                  user={user}
-                  snackAiConfig={snackAiConfig}
-                  entryMode="game"
-                />
-              ) : null}
-              {activeFeature === "syzygy" ? (
-                <SyzygyFeedPage
-                  user={user}
-                  snackAiConfig={syzygyAiConfig}
-                  entryMode="game"
-                />
-              ) : null}
-              {activeFeature === "checkin" ? (
-                <CheckinPage user={user} entryMode="game" />
-              ) : null}
-              {activeFeature === "export" ? (
-                <ExportPage user={user} entryMode="game" />
-              ) : null}
+              <Suspense fallback={<div className="game-mode-loading">面板加载中...</div>}>
+                {activeFeature === "snacks" ? (
+                  <SnacksPage
+                    user={user}
+                    snackAiConfig={snackAiConfig}
+                    entryMode="game"
+                  />
+                ) : null}
+                {activeFeature === "syzygy" ? (
+                  <SyzygyFeedPage
+                    user={user}
+                    snackAiConfig={syzygyAiConfig}
+                    entryMode="game"
+                  />
+                ) : null}
+                {activeFeature === "checkin" ? (
+                  <CheckinPage user={user} entryMode="game" />
+                ) : null}
+                {activeFeature === "export" ? (
+                  <ExportPage user={user} entryMode="game" />
+                ) : null}
+              </Suspense>
             </GameFeatureShell>
           </div>
         ) : null}
