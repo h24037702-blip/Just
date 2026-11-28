@@ -63,6 +63,8 @@ export type UserSettings = {
   compressionTriggerRatio: number
   compressionKeepRecentMessages: number
   compressionRefreshMessages: number
+  chatSummaryMaxTokens: number
+  rpSummaryMaxTokens: number
   summarizerModel: string | null
   memoryExtractModel: string | null
   memoryMergeEnabled: boolean
