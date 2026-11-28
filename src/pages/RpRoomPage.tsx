@@ -13,7 +13,7 @@ import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '..
 import { readSkillImportFile } from '../lib/skillImport'
 import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
 import { supabase } from '../supabase/client'
-import { fetchRpSummaryStatus, saveRpSummaryText, summarizeRpNow } from '../storage/rpContinuity'
+import { fetchRpSummaryStatus, restoreRpSummary, saveRpSummaryText, summarizeRpNow } from '../storage/rpContinuity'
 import {
   createRpMessage,
   createRpNpcCard,
@@ -124,6 +124,8 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
   const [rpSummaryLoading, setRpSummaryLoading] = useState(false)
   const [rpSummarySaving, setRpSummarySaving] = useState(false)
   const [rpSummaryNote, setRpSummaryNote] = useState<string | null>(null)
+  const [rpSummaryPreviousAvailable, setRpSummaryPreviousAvailable] = useState(false)
+  const [rpSummaryPreviousSavedAt, setRpSummaryPreviousSavedAt] = useState<string | null>(null)
   const [savingRoomSettings, setSavingRoomSettings] = useState(false)
   const [savingWorldbook, setSavingWorldbook] = useState(false)
   const [npcCards, setNpcCards] = useState<RpNpcCard[]>([])
@@ -268,6 +270,8 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
         setRpSummaryPaused(status.paused)
         setRpSummaryPromptInput(status.customPrompt)
         setRpCanonStateInput(status.canonState)
+        setRpSummaryPreviousAvailable(status.previousAvailable)
+        setRpSummaryPreviousSavedAt(status.previousSavedAt)
         setRpSummaryNote(status.note)
       })
       .catch((summaryError) => {
@@ -498,6 +502,8 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     try {
       const status = await saveRpSummaryText(room.id, rpSummaryText)
       setRpSummaryText(status.summaryText)
+      setRpSummaryPreviousAvailable(status.previousAvailable)
+      setRpSummaryPreviousSavedAt(status.previousSavedAt)
       setRpSummaryNote(status.note ?? 'RP 摘要已保存。')
     } catch (saveError) {
       console.warn('保存 RP 摘要失败', saveError)
@@ -521,10 +527,30 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       })
       const status = await summarizeRpNow(room.id)
       setRpSummaryText(status.summaryText)
+      setRpSummaryPreviousAvailable(status.previousAvailable)
+      setRpSummaryPreviousSavedAt(status.previousSavedAt)
       setRpSummaryNote(status.note ?? (status.updated ? 'RP 摘要已更新。' : '当前没有需要更新的摘要内容。'))
     } catch (summaryError) {
       console.warn('手动生成 RP 摘要失败', summaryError)
       setRpSummaryNote(summaryError instanceof Error ? summaryError.message : '手动生成 RP 摘要失败')
+    } finally {
+      setRpSummarySaving(false)
+    }
+  }
+
+  const handleRestoreRpSummary = async () => {
+    if (!room || rpSummarySaving || !rpSummaryPreviousAvailable) return
+    setRpSummarySaving(true)
+    setRpSummaryNote(null)
+    try {
+      const status = await restoreRpSummary(room.id)
+      setRpSummaryText(status.summaryText)
+      setRpSummaryPreviousAvailable(status.previousAvailable)
+      setRpSummaryPreviousSavedAt(status.previousSavedAt)
+      setRpSummaryNote(status.note ?? '已恢复上一版剧情摘要。')
+    } catch (restoreError) {
+      console.warn('恢复 RP 摘要失败', restoreError)
+      setRpSummaryNote(restoreError instanceof Error ? restoreError.message : '恢复 RP 摘要失败')
     } finally {
       setRpSummarySaving(false)
     }
@@ -1511,10 +1537,23 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
           <button type="button" className="ghost" disabled={rpSummarySaving || rpSummaryLoading} onClick={() => void handleSaveRpSummary()}>
             保存手工摘要
           </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={rpSummarySaving || rpSummaryLoading || !rpSummaryPreviousAvailable}
+            onClick={() => void handleRestoreRpSummary()}
+          >
+            恢复上一版
+          </button>
           <button type="button" className="primary" disabled={rpSummarySaving || rpSummaryLoading} onClick={() => void handleSummarizeRpNow()}>
             {rpSummarySaving ? '处理中…' : '立即总结到当前进度'}
           </button>
         </div>
+        {rpSummaryPreviousAvailable ? (
+          <p className="rp-dashboard-helper">
+            可恢复上一版{rpSummaryPreviousSavedAt ? ` · 保存于 ${new Date(rpSummaryPreviousSavedAt).toLocaleString()}` : ''}；恢复时会连同当时的历史边界一起恢复。
+          </p>
+        ) : null}
 
         <label>
           RP 正典 / 当前状态
