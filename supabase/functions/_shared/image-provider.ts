@@ -6,11 +6,14 @@ type ImageReference = {
   image_url: { url: string }
 }
 
+export type ImageMediaProtocol = 'auto' | 'openrouter' | 'openai_compatible' | 'task'
+
 export type ImageProviderRuntime = {
   providerName: string
   baseUrl: string
   apiKey: string
   modelId: string
+  mediaProtocol?: string | null
 }
 
 export type ImageGenerationRequest = {
@@ -19,23 +22,42 @@ export type ImageGenerationRequest = {
   references: ImageReference[]
 }
 
+export type ImageProviderProtocol = 'openrouter-unified-images' | 'openai-compatible-images' | 'task-media'
+
 export type ImageGenerationResult = {
   bytes: Uint8Array
   mediaType: string
   usage: Record<string, unknown> | null
-  upstream: 'openrouter-unified-images' | 'openai-compatible-images'
+  upstream: ImageProviderProtocol
   request: {
     endpoint: string
     status: number
     contentType: string
+    taskId?: string | null
+    taskStatus?: string | null
   }
 }
 
 const normalizeProviderName = (value: string) => value.trim().toLowerCase()
 
+const normalizeMediaProtocol = (value: string | null | undefined): ImageMediaProtocol => {
+  const normalized = String(value ?? '').trim().toLowerCase()
+  if (normalized === 'openrouter') return 'openrouter'
+  if (normalized === 'openai_compatible' || normalized === 'openai-compatible' || normalized === 'openai') {
+    return 'openai_compatible'
+  }
+  if (normalized === 'task' || normalized === 'tasks') return 'task'
+  return 'auto'
+}
+
 const getImageApiRoot = (baseUrl: string) => getProviderApiRoot(baseUrl)
   .replace(/\/images\/generations$/i, '')
   .replace(/\/images$/i, '')
+
+const getTaskEndpoint = (baseUrl: string) => {
+  const apiRoot = getImageApiRoot(baseUrl).replace(/\/$/u, '')
+  return /\/tasks$/iu.test(apiRoot) ? apiRoot : `${apiRoot}/tasks`
+}
 
 const compactBodyPreview = (value: string) =>
   value.replace(/\s+/gu, ' ').trim().slice(0, 800)
@@ -98,8 +120,6 @@ const isOpenRouterRuntime = (runtime: ImageProviderRuntime) => {
   }
 }
 
-
-export type ImageProviderProtocol = 'openrouter-unified-images' | 'openai-compatible-images'
 export type ImageProviderProbeResult = {
   ok: boolean
   endpoint: string
@@ -109,20 +129,38 @@ export type ImageProviderProbeResult = {
   contentType: string | null
   parse: 'json' | 'text' | 'empty' | 'unexpected-success' | 'network-error'
   bodyPreview: string | null
+  taskId: string | null
+  taskStatus: string | null
   error: string | null
 }
 
 export const resolveImageProviderTarget = (runtime: ImageProviderRuntime) => {
   const apiRoot = getImageApiRoot(runtime.baseUrl)
   const modelId = normalizeModelIdForProvider(runtime.modelId, runtime.providerName)
-  const protocol: ImageProviderProtocol = isOpenRouterRuntime(runtime)
-    ? 'openrouter-unified-images'
-    : 'openai-compatible-images'
-  const endpoint = protocol === 'openrouter-unified-images'
-    ? `${apiRoot}/images`
-    : `${apiRoot}/images/generations`
+  const configured = normalizeMediaProtocol(runtime.mediaProtocol)
+  const protocol: ImageProviderProtocol = configured === 'task'
+    ? 'task-media'
+    : configured === 'openrouter'
+      ? 'openrouter-unified-images'
+      : configured === 'openai_compatible'
+        ? 'openai-compatible-images'
+        : isOpenRouterRuntime(runtime)
+          ? 'openrouter-unified-images'
+          : 'openai-compatible-images'
+  const endpoint = protocol === 'task-media'
+    ? getTaskEndpoint(runtime.baseUrl)
+    : protocol === 'openrouter-unified-images'
+      ? `${apiRoot}/images`
+      : `${apiRoot}/images/generations`
   return { endpoint, protocol, modelId }
 }
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+
+const nestedRecord = (payload: Record<string, unknown>, key: string) => asRecord(payload[key])
 
 const probeErrorMessage = (payload: Record<string, unknown> | null): string => {
   if (!payload) return ''
@@ -137,6 +175,85 @@ const probeErrorMessage = (payload: Record<string, unknown> | null): string => {
     if (typeof value === 'string' && value.trim()) return value.trim()
   }
   return ''
+}
+
+const extractTaskId = (payload: Record<string, unknown>): string | null => {
+  const candidates = [
+    payload.id,
+    payload.task_id,
+    payload.taskId,
+    nestedRecord(payload, 'data')?.id,
+    nestedRecord(payload, 'data')?.task_id,
+    nestedRecord(payload, 'data')?.taskId,
+    nestedRecord(payload, 'result')?.id,
+    nestedRecord(payload, 'result')?.task_id,
+  ]
+  const found = candidates.find((value) =>
+    (typeof value === 'string' && value.trim().length > 0)
+    || (typeof value === 'number' && Number.isFinite(value))
+  )
+  return found == null ? null : String(found).trim()
+}
+
+const extractTaskStatus = (payload: Record<string, unknown>): string | null => {
+  const candidates = [
+    payload.status,
+    payload.state,
+    nestedRecord(payload, 'data')?.status,
+    nestedRecord(payload, 'data')?.state,
+    nestedRecord(payload, 'result')?.status,
+    nestedRecord(payload, 'result')?.state,
+  ]
+  const found = candidates.find((value) => typeof value === 'string' && value.trim().length > 0)
+  return typeof found === 'string' ? found.trim() : null
+}
+
+const normalizeTaskStatus = (value: string | null): 'pending' | 'success' | 'failed' | 'unknown' => {
+  const normalized = String(value ?? '').trim().toLowerCase().replace(/[\s_-]+/gu, '')
+  if (!normalized) return 'unknown'
+  if ([
+    'queued', 'queue', 'pending', 'submitted', 'created', 'waiting', 'wait',
+    'processing', 'process', 'running', 'inprogress', 'notstart', 'notstarted',
+  ].includes(normalized)) return 'pending'
+  if (['success', 'succeeded', 'completed', 'complete', 'done', 'finished', 'finish'].includes(normalized)) {
+    return 'success'
+  }
+  if ([
+    'failed', 'failure', 'error', 'errored', 'cancelled', 'canceled',
+    'rejected', 'expired', 'timeout', 'timedout',
+  ].includes(normalized)) return 'failed'
+  return 'unknown'
+}
+
+const extractTaskError = (payload: Record<string, unknown>): string => {
+  const direct = probeErrorMessage(payload)
+  if (direct) return direct
+  for (const containerKey of ['data', 'result', 'output']) {
+    const container = nestedRecord(payload, containerKey)
+    const nested = probeErrorMessage(container)
+    if (nested) return nested
+  }
+  return ''
+}
+
+const extractTaskPollUrl = (payload: Record<string, unknown>): string | null => {
+  const data = nestedRecord(payload, 'data')
+  const result = nestedRecord(payload, 'result')
+  const candidates = [
+    payload.status_url,
+    payload.poll_url,
+    payload.url,
+    data?.status_url,
+    data?.poll_url,
+    result?.status_url,
+    result?.poll_url,
+  ]
+  for (const value of candidates) {
+    if (typeof value !== 'string' || !value.trim()) continue
+    const parsed = parseSafeProviderBaseUrl(value.trim())
+    if (parsed) return parsed
+  }
+  return null
 }
 
 export const probeImageProvider = async (
@@ -165,6 +282,8 @@ export const probeImageProvider = async (
       contentType: null,
       parse: 'network-error',
       bodyPreview: null,
+      taskId: null,
+      taskStatus: null,
       error: error instanceof Error ? error.message : String(error),
     }
   }
@@ -179,6 +298,8 @@ export const probeImageProvider = async (
       contentType,
       parse: 'unexpected-success',
       bodyPreview: null,
+      taskId: null,
+      taskStatus: null,
       error: '上游意外接受了缺少 prompt 的验证请求；响应体已立即丢弃，未写入图库。为避免测试本身触发生图，本次不判定为通过。',
     }
   }
@@ -216,6 +337,8 @@ export const probeImageProvider = async (
     contentType,
     parse: payload ? 'json' : text ? 'text' : 'empty',
     bodyPreview,
+    taskId: payload ? extractTaskId(payload) : null,
+    taskStatus: payload ? extractTaskStatus(payload) : null,
     error: ok
       ? null
       : message || bodyPreview || `生图验证请求返回 HTTP ${response.status}`,
@@ -245,33 +368,164 @@ const fetchImageUrl = async (url: string): Promise<{ bytes: Uint8Array; mediaTyp
   return { bytes: new Uint8Array(await response.arrayBuffer()), mediaType }
 }
 
+const imageCandidateFromValue = (value: unknown): Record<string, unknown> | null => {
+  if (typeof value === 'string' && value.trim()) return { url: value.trim() }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const candidate = imageCandidateFromValue(item)
+      if (candidate) return candidate
+    }
+    return null
+  }
+  const record = asRecord(value)
+  if (!record) return null
+  if (
+    typeof record.b64_json === 'string'
+    || typeof record.base64 === 'string'
+    || typeof record.b64 === 'string'
+    || typeof record.url === 'string'
+    || typeof record.image_url === 'string'
+  ) return record
+  for (const key of ['data', 'images', 'image', 'output', 'outputs', 'result', 'results', 'artifacts']) {
+    if (!(key in record)) continue
+    const candidate = imageCandidateFromValue(record[key])
+    if (candidate) return candidate
+  }
+  return null
+}
+
 const parseImagePayload = async (
   payload: Record<string, unknown>,
   upstream: ImageGenerationResult['upstream'],
   request: ImageGenerationResult['request'],
 ): Promise<ImageGenerationResult> => {
-  const data = Array.isArray(payload.data) ? payload.data as Array<Record<string, unknown>> : []
-  const first = data[0]
-  if (!first) throw new Error('生图成功响应里没有 data[0]。')
+  const first = imageCandidateFromValue(payload)
+  if (!first) throw new Error('生图成功响应里没有可识别的图片结果。')
   const usage = payload.usage && typeof payload.usage === 'object'
     ? payload.usage as Record<string, unknown>
     : null
-  const b64 = typeof first.b64_json === 'string' ? first.b64_json : ''
+  const b64 = typeof first.b64_json === 'string'
+    ? first.b64_json
+    : typeof first.base64 === 'string'
+      ? first.base64
+      : typeof first.b64 === 'string'
+        ? first.b64
+        : ''
   if (b64) {
     return {
       bytes: decodeBase64(b64),
-      mediaType: typeof first.media_type === 'string' ? first.media_type : 'image/png',
+      mediaType: typeof first.media_type === 'string'
+        ? first.media_type
+        : typeof first.mime_type === 'string'
+          ? first.mime_type
+          : 'image/png',
       usage,
       upstream,
       request,
     }
   }
-  const url = typeof first.url === 'string' ? first.url : ''
+  const url = typeof first.url === 'string'
+    ? first.url
+    : typeof first.image_url === 'string'
+      ? first.image_url
+      : ''
   if (url) {
     const fetched = await fetchImageUrl(url)
     return { ...fetched, usage, upstream, request }
   }
-  throw new Error('生图响应既没有 b64_json，也没有可读取的图片 URL。')
+  throw new Error('生图响应既没有可读取的 base64，也没有可读取的图片 URL。')
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+const callTaskImageProvider = async (
+  runtime: ImageProviderRuntime,
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  request: ImageGenerationRequest,
+): Promise<ImageGenerationResult> => {
+  if (request.references.length > 0) {
+    throw new Error('Task 生图协议当前只启用文生图；参考图需要该 Task Provider 的 image-reference 适配后才能发送，当前请求已停止，参考图不会被静默丢弃。')
+  }
+
+  const endpoint = target.endpoint
+  const createResponse = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${runtime.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: target.modelId,
+      prompt: request.prompt,
+      size: aspectRatioToOpenAiSize(request.aspectRatio),
+      aspect_ratio: request.aspectRatio,
+      n: 1,
+    }),
+    signal: AbortSignal.timeout(30 * 1000),
+    redirect: 'error',
+  })
+  const created = await readImageJsonResponse(createResponse, endpoint)
+
+  // Some task gateways return the final image immediately even though the channel
+  // is task-oriented. Accept that shape before requiring a task id.
+  try {
+    return await parseImagePayload(created.payload, 'task-media', created.request)
+  } catch {
+    // Continue into async task polling.
+  }
+
+  const taskId = extractTaskId(created.payload)
+  if (!taskId) {
+    throw new Error(
+      `Task 生图已接受请求但没有返回 task id，也没有直接图片结果 · endpoint=${endpoint} · body=${compactBodyPreview(JSON.stringify(created.payload))}`,
+    )
+  }
+
+  const initialStatus = extractTaskStatus(created.payload)
+  if (normalizeTaskStatus(initialStatus) === 'failed') {
+    throw new Error(`Task 生图失败 · task=${taskId} · status=${initialStatus ?? 'unknown'} · ${extractTaskError(created.payload) || '上游未提供错误详情'}`)
+  }
+
+  const defaultPollUrl = `${endpoint.replace(/\/$/u, '')}/${encodeURIComponent(taskId)}`
+  const pollUrl = extractTaskPollUrl(created.payload) ?? defaultPollUrl
+
+  for (let attempt = 0; attempt < 48; attempt += 1) {
+    if (attempt > 0) await sleep(2000)
+    const response = await fetch(pollUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${runtime.apiKey}` },
+      signal: AbortSignal.timeout(20 * 1000),
+      redirect: 'error',
+    })
+    const parsed = await readImageJsonResponse(response, pollUrl)
+    const status = extractTaskStatus(parsed.payload)
+    const normalized = normalizeTaskStatus(status)
+
+    try {
+      const image = await parseImagePayload(parsed.payload, 'task-media', {
+        ...parsed.request,
+        taskId,
+        taskStatus: status,
+      })
+      return image
+    } catch {
+      // A pending payload normally has no image yet; status handling below decides whether to continue.
+    }
+
+    if (normalized === 'failed') {
+      throw new Error(
+        `Task 生图失败 · task=${taskId} · status=${status ?? 'unknown'} · ${extractTaskError(parsed.payload) || compactBodyPreview(JSON.stringify(parsed.payload))}`,
+      )
+    }
+
+    if (normalized === 'success') {
+      throw new Error(
+        `Task 生图状态已成功但没有可识别图片结果 · task=${taskId} · status=${status ?? 'success'} · body=${compactBodyPreview(JSON.stringify(parsed.payload))}`,
+      )
+    }
+  }
+
+  throw new Error(`Task 生图轮询超时 · task=${taskId} · endpoint=${pollUrl} · 已等待约 96 秒`)
 }
 
 export const callImageProvider = async (
@@ -280,6 +534,11 @@ export const callImageProvider = async (
 ): Promise<ImageGenerationResult> => {
   const target = resolveImageProviderTarget(runtime)
   const modelId = target.modelId
+
+  if (target.protocol === 'task-media') {
+    return callTaskImageProvider(runtime, target, request)
+  }
+
   if (target.protocol === 'openrouter-unified-images') {
     const body: Record<string, unknown> = {
       model: modelId,
