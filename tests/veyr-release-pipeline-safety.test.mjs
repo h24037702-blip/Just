@@ -77,3 +77,16 @@ test('image provider reuses canonical model normalization and blocks unsafe resu
   assert.match(imageProvider, /const modelId = normalizeModelIdForProvider\(runtime\.modelId, runtime\.providerName\)/u)
   assert.match(mcp, /Math\.min\(5, Math\.max\(0, Math\.trunc\(configuredMaxReferences\)\)\)/u)
 })
+
+
+test('user-facing reply metadata does not hardcode OpenRouter after routing through canonical Provider', () => {
+  const app = read('src/App.tsx')
+  const lounge = read('src/pages/LoungeRoomPage.tsx')
+  const snacks = read('src/pages/SnacksPage.tsx')
+
+  assert.doesNotMatch(app, /provider:\s*'openrouter'/u)
+  assert.doesNotMatch(lounge, /provider:\s*'openrouter'/u)
+  assert.doesNotMatch(snacks, /provider:\s*'openrouter'/u)
+  assert.match(lounge, /x-veyr-provider/u)
+  assert.match(snacks, /x-veyr-provider/u)
+})
