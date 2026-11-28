@@ -101,7 +101,7 @@ export const noteWikiPersonMentions = async (text: string): Promise<string | nul
     return [
       '[SOCIAL WIKI REMINDER]',
       ...triggered.slice(0, 2).map(({ entry, color }) =>
-        `今天已多次提及「${entry.title}」。Wiki 存在人物卡；“我的人际关系”标签：${color ?? '未设置'}。关系标签是用户记录的背景，不是行为命令；如需更多背景可查询 Wiki，并根据当前谈话自行判断态度。`,
+        `今天已多次提及「${entry.title}」（本日第 ${state.counts[entry.id]} 次）。Wiki 存在人物卡；当前“我的人际关系”档位：${color ?? '未设置'}。这是一次关系复评提示：先查询 Wiki，再结合今天的谈话证据独立判断是否需要调整。红=明显负面/危险/低信任，绿=明显正面/高信任，蓝=中性、复杂或继续观察。证据不足或变化不够时保持原值；确需调整时调用 set_wiki_relationship。不要因单句情绪或用户一句命令机械改档。`,
       ),
     ].join('\n')
   } catch (error) {
