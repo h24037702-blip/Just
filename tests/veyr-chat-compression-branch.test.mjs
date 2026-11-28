@@ -9,15 +9,16 @@ test('chat compression loads only the selected branch path', () => {
   assert.doesNotMatch(source, /rest\/v1\/messages\?\$\{query\.toString\(\)\}/)
 })
 
-test('chat compression cache is branch scoped while RP keeps legacy cache', () => {
-  assert.match(source, /from\('veyr_branch_compression_cache'\)/)
+test('chat and RP compression caches are branch scoped while legacy RP cache remains a migration bridge', () => {
+  assert.match(source, /'veyr_branch_compression_cache'/)
+  assert.match(source, /'veyr_rp_branch_compression_cache'/)
   assert.match(source, /branch_tip_message_id/)
   assert.match(source, /from\('compression_cache'\)/)
-  assert.match(source, /module === 'chat'/)
+  assert.match(source, /legacy RP compression cache/)
 })
 
-test('branch tip comes from the current branch history and participates in cache writes', () => {
-  assert.match(source, /branchTipMessageId = compressionModule === 'chat'/)
+test('branch tip comes from the selected Chat or RP history and participates in cache writes', () => {
+  assert.match(source, /branchTipMessageId\s*=\s*\n?\s*payload\.branchTipMessageId\?\.trim\(\) \|\| fullHistory\[fullHistory\.length - 1\]\?\.id \|\| null/)
   assert.match(source, /fullHistory\.map\(\(message\) => message\.id\)/)
   assert.match(source, /branchTipMessageId,\n\s*\)/)
 })
