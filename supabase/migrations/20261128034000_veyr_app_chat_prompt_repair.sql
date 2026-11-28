@@ -2,6 +2,7 @@
 -- the newer Veyr migrations without the historical V4.1 seed migrations.
 --
 -- Release retrigger: run with the repaired Veyr migration allowlist and regression coverage.
+-- Release retrigger 2: release-order regression manifest now includes this migration.
 -- Narrow repair only:
 -- - source model from canonical llm_providers + enabled_models;
 -- - create only the ordinary app_chat channel/port/profile;
