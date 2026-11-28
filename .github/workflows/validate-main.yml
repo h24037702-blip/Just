@@ -28,6 +28,11 @@ jobs:
         run: npm run check
       - name: Regression tests
         run: npm test
+      - name: Smoke-test every Edge entrypoint without network access
+        run: >-
+          npx --yes deno@2.5.6 run --no-check --no-lock --node-modules-dir=none
+          --config supabase/functions/conversation-dispatch/deno.json
+          --allow-env --allow-read=supabase/functions scripts/edge-import-smoke.mjs
       - name: Production build for Cloudflare
         run: npm run build -- --base=/
         env:
