@@ -29,7 +29,11 @@ const readSupabaseUrl = () => {
   return 'https://invalid.local'
 }
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Supabase's untyped-schema client intentionally uses any at this one boundary;
+// MCP tool contracts provide the narrow row shapes above it.
 export type McpSupabaseClient = SupabaseClient<any, 'public', 'public', any, any>
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 export const supabase: McpSupabaseClient = createClient(
   readSupabaseUrl(),
