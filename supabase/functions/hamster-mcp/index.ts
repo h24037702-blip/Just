@@ -270,7 +270,10 @@ const extensionForMediaType = (mediaType: string) => {
 }
 
 const resolveImageRuntime = async () => {
-  const { data: settings, error: settingsError } = await supabase
+  // Additive schema compatibility: media_protocol lands before regenerated database.types.ts.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const imageSettingsDb = supabase as any
+  const { data: settings, error: settingsError } = await imageSettingsDb
     .from('veyr_image_settings')
     .select('enabled,provider_id,model_id,media_protocol,default_aspect_ratio,allow_auto_tool,max_reference_images')
     .eq('user_id', USER_ID)
