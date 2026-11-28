@@ -307,7 +307,7 @@ const readTaskPollUrl = (payload: Record<string, unknown>) => {
       const value = record[key]
       if (typeof value !== 'string' || !value.trim()) continue
       const parsed = parseSafeProviderBaseUrl(value.trim())
-      if (parsed) return parsed
+      if (parsed) return parsed.toString()
     }
   }
   return ''
@@ -433,14 +433,15 @@ const callTaskImageProvider = async (
     redirect: 'error',
   })
   const created = await readImageJsonResponse(response, target.endpoint)
-  const immediate = await parseTaskImagePayload(created.payload, created.request)
-  if (immediate) return immediate
-
   const taskId = readTaskId(created.payload)
+  const initialStatus = readTaskStatus(created.payload)
+  if (!taskId || TASK_SUCCESS_STATES.has(initialStatus)) {
+    const immediate = await parseTaskImagePayload(created.payload, created.request)
+    if (immediate) return immediate
+  }
   if (!taskId) {
     throw new Error(`Task 生图创建响应没有 task id，也没有图片结果 · body=${taskPayloadPreview(created.payload)}`)
   }
-  const initialStatus = readTaskStatus(created.payload)
   if (TASK_FAILURE_STATES.has(initialStatus)) {
     throw new Error(`Task 生图任务创建后立即失败 · task=${taskId} · status=${initialStatus} · body=${taskPayloadPreview(created.payload)}`)
   }
@@ -460,9 +461,11 @@ const callTaskImageProvider = async (
       redirect: 'error',
     })
     const polled = await readImageJsonResponse(pollResponse, pollEndpoint)
-    const image = await parseTaskImagePayload(polled.payload, polled.request)
-    if (image) return image
     lastStatus = readTaskStatus(polled.payload) || lastStatus
+    if (TASK_SUCCESS_STATES.has(lastStatus) || !readTaskStatus(polled.payload)) {
+      const image = await parseTaskImagePayload(polled.payload, polled.request)
+      if (image) return image
+    }
     if (TASK_FAILURE_STATES.has(lastStatus)) {
       throw new Error(`Task 生图失败 · task=${taskId} · status=${lastStatus} · body=${taskPayloadPreview(polled.payload)}`)
     }
