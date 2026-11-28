@@ -237,17 +237,42 @@ const StashPage = () => {
   const handleLibraryUpload = async (files: File[]) => {
     if (libraryBusy) return
     setLibraryBusy(true)
+    const uploadFailures: string[] = []
+    const parseWarnings: string[] = []
+    let uploadedCount = 0
     try {
       for (const file of files) {
-        const result = await uploadLibraryFile(file)
-        if (result.parseJobId) await continueLibraryParse(result.parseJobId)
+        try {
+          const result = await uploadLibraryFile(file)
+          uploadedCount += 1
+          if (result.parseJobId) {
+            try {
+              // Initial upload should stay quick and independently successful.
+              // Large/complex documents can continue from the visible Library row.
+              await continueLibraryParse(result.parseJobId, 2)
+            } catch (parseError) {
+              const message = parseError instanceof Error ? parseError.message : '解析未完成'
+              parseWarnings.push(`${file.name}：${message}`)
+            }
+          }
+        } catch (uploadError) {
+          const message = uploadError instanceof Error ? uploadError.message : '上传失败'
+          uploadFailures.push(`${file.name}：${message}`)
+        }
       }
-      setNotice(`已把 ${files.length} 个文件送进资料库`)
-      setError(null)
+
       await refreshLibrary()
-    } catch (uploadError) {
-      console.warn('资料库上传失败', uploadError)
-      setError(uploadError instanceof Error ? uploadError.message : '资料库上传失败')
+      if (uploadedCount > 0) {
+        const parseNote = parseWarnings.length
+          ? `；${parseWarnings.length} 个文件解析未完成，可在资料库中继续解析`
+          : ''
+        setNotice(`已把 ${uploadedCount} 个文件送进资料库${parseNote}`)
+      } else {
+        setNotice(null)
+      }
+      setError(uploadFailures.length
+        ? `${uploadFailures.length} 个文件上传失败：${uploadFailures.slice(0, 3).join('；')}`
+        : null)
     } finally {
       setLibraryBusy(false)
     }
@@ -258,8 +283,17 @@ const StashPage = () => {
     setLibraryBusyItemId(item.id)
     try {
       const result = await promoteStashItemToLibrary(item)
-      if (result.parseJobId) await continueLibraryParse(result.parseJobId)
-      setNotice(`「${item.title}」已经提升到资料库`)
+      let parseWarning: string | null = null
+      if (result.parseJobId) {
+        try {
+          await continueLibraryParse(result.parseJobId, 2)
+        } catch (parseError) {
+          parseWarning = parseError instanceof Error ? parseError.message : '解析未完成'
+        }
+      }
+      setNotice(parseWarning
+        ? `「${item.title}」已经提升到资料库；解析未完成，可继续解析`
+        : `「${item.title}」已经提升到资料库`)
       setError(null)
       await refreshLibrary()
     } catch (promoteError) {
