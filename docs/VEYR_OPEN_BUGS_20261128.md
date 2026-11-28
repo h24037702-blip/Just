@@ -43,6 +43,115 @@
 - Full release gate passed 591/591 tests, then remote preflight and apply both succeeded.
 - A separate cosmetic workflow bug was found after the successful release: the Release summary used nested shell backticks around the HEAD/project strings, causing harmless `command not found` lines after deployment. Fixed in `.github/workflows/sync-veyr-database.yml` (commit `e56160c385aff876279315741f8fb040f219a41d`).
 
+## CROSS-SURFACE PROMPT / RP AUDIT — 2026-11-28
+
+### PROMPT-02 Prompt systems are currently split across several runtimes — AUDITED
+- Ordinary Chat is now the only surface using the repaired versioned `conversation_profiles -> generation_ports -> prompt_templates` stack end to end.
+- Ordinary Chat effective core order in current runtime is:
+  1. identity / CORE (`syzygy_base`)
+  2. rules / BEHAVIOR (`app_chat_rules`)
+  3. style / CONSTRAINTS (`app_chat_reply_style`)
+  4. optional `user_background`
+  5. active session `skill_*` prompts
+  6. per-turn additions such as Memo recall, Timeline, Search guidance, social review gate, archive recall and asset manifests.
+- Publishing a new version of one Prompt name does not overwrite other Prompt names. The repair migration only inserted missing rows and does not overwrite later user edits.
+- Tool registration is separate from Prompt composition. Prompt edits do not unregister MCP tools, Library, Search, image or Wiki calls. A contradictory Prompt/Skill can still semantically discourage or misuse a tool, so effective Prompt + exposed-tool inspection is desirable.
+- Several product surfaces still use independent prompt stores and therefore do NOT automatically inherit the ordinary Chat Veyr core:
+  - RP: NPC system prompt + room Worldbook + room Skills + linked Chat context.
+  - Forum: per-slot `forum_ai_profiles.system_prompt`.
+  - Novel: page-local outline/writing/summary/character prompts.
+  - Game Bubble Chat: `bubble_chat_system_prompt`.
+  - Snacks / Syzygy Feed: legacy `user_settings` prompt fields + built-in overlays.
+  - Letters: legacy base system prompt + letter reply prompt.
+  - Lounge has both a frontend path and a server worker path; see LOUNGE-01.
+- Prompt Library currently displays versioned `prompt_templates` bindings, not every independent legacy/special-surface prompt. It is therefore not yet a universal Prompt registry.
+- Desired future diagnostic: per-surface “effective Prompt inspector” that lists exact layers in order, their source/version, and currently exposed tool names without making a paid model call.
+
+### LOUNGE-01 Server Lounge worker can be missing required sofa rule Prompts — STATIC RED FLAG
+- `conversation-dispatch/lounge.ts` loads app_chat identity/style plus the sofa's `routing_config.rules_prompt_name`.
+- It throws `cloud prompt unavailable` when any referenced Prompt name is missing.
+- Live Prompt audit after repair showed only the three ordinary Chat Prompt rows; old `sofa_daily_rules` / `sofa_work_rules` were not reseeded by the narrow repair.
+- Therefore a sofa still referencing either old rule name can fail before any model call.
+- No paid Lounge test is required to establish this risk. Decide whether Lounge is kept before reseeding/migrating its rules.
+
+## P0/P1 — RP runtime parity / continuity
+
+### RP-01 RP does not inherit ordinary Chat CORE/BEHAVIOR/CONSTRAINTS
+- `RpRoomPage` calls `openrouter-chat` directly with `module='rp-room'`; it does not call `conversation-dispatch`.
+- NPC request system layers are currently:
+  1. speaker-label / selected-NPC identity constraint;
+  2. selected NPC card `system_prompt`;
+  3. room Worldbook;
+  4. enabled room Skills;
+  5. explicitly linked ordinary Chat messages;
+  6. latest player/narration input.
+- This isolation prevents ordinary Chat Prompt repairs from overwriting RP character cards, Worldbook or RP Skills.
+- It also means a “Veyr NPC” does not automatically inherit the ordinary Chat Veyr CORE. If desired, this needs an explicit reusable Veyr RP base/Skill rather than relying on USS or accidental inheritance.
+
+### RP-02 Rule files and Library files are two distinct paths
+- RP Dashboard already supports importing `.txt/.md/.json` as a Skill. Imported instructions are published into the shared versioned Skill Library and immediately enabled for that room; the full Skill is then injected as a system layer on NPC turns.
+- This is the correct path for a stable rule document that should always govern the room.
+- Arbitrary Library files are not automatically injected as rules. RP can read them through MCP only when:
+  - the file uploaded and parsed successfully;
+  - RP tools are enabled;
+  - the relevant `library_list/library_search/library_read/library_neighbors` tools are selected;
+  - the chosen model supports tool calls.
+- A future room-level “pin Library file/section as RP rules/context” control would make “read the first line/rules before continuing” reliable without depending on the model deciding to search every turn.
+
+### RP-03 No native dice/random/code-execution tool currently exists
+- Repository audit found no registered `roll_dice`, dice, random, calculator or Python/code-execution tool.
+- Asking the RP model to “write code and roll” currently produces model text unless the external Provider itself supplies an execution environment; Veyr does not provide an auditable executor for that request.
+- A plugin is not inherently required. The smallest native solution is a dedicated MCP dice tool using real runtime randomness, with structured expressions/results and optional advantage/disadvantage/pools.
+- Arbitrary code execution should remain a separate capability; ordinary TRPG checks do not require a full Python sandbox.
+
+### RP-04 RP currently has no branch/edit/regenerate parity
+- Ordinary Chat has parent-linked message branches, edit-and-branch, assistant sibling regenerate, branch switching and branch-aware compression.
+- `rp_messages` is currently linear and has no parent message field or room current-tip field.
+- RP message actions currently expose copy / discuss in Chat / save as file / delete only.
+- Therefore RP cannot safely “reroll this NPC reply while retaining the old timeline” yet.
+- Proper implementation must update storage + branch-path reconstruction + UI + compression together. Adding only a Regenerate button would mix sibling timelines into the current room-wide RP summary cache.
+
+### RP-05 RP memory is intentionally different from ordinary Chat memory
+- RP does not currently run ordinary Chat Memo/Memory injection or `conversation-dispatch` memory layers.
+- RP continuity currently comes from Worldbook, NPC cards, room Skills, linked Chat messages, chronological RP history and RP compression summary.
+- Global memory extraction explicitly excludes ordinary roleplay / interactive fiction / gameplay progression from task checkpoints.
+- This protects personal/global memory from fictional canon contamination, but RP needs its own explicit canon/state memory if richer long-running campaigns are desired.
+- Recommended direction: room/story-group canon memory separated from personal Memory Vault, with explicit opt-in links to selected real Chat facts.
+
+### RP-06 RP compression engine is useful but its summary Prompt is too generic
+- Existing RP compression is incremental and resumable:
+  - default recent window 10 messages;
+  - RP range 5–20;
+  - default room context cap 32k, configurable 8k–128k;
+  - default trigger ratio 0.65;
+  - cached summary is refreshed only after enough new compressible messages.
+- Current summarizer Prompt is shared with ordinary work chat and asks mainly for preferences, decisions, commitments and open questions.
+- For RP this can lose scene location/time, positions, injuries/status, relationship changes, inventory/resources, unresolved hooks, known-vs-hidden information, exact names/titles, check/dice outcomes and world-state changes.
+- RP history preserves speaker labels as `【speaker】content`, but all compressed history is structurally passed through the summarizer rather than a richer state schema.
+- Current RP cache is room-wide `compression_cache(module='rp', conversation_id)`; it is not branch-aware.
+
+### RP-07 SillyTavern patterns worth borrowing, without copying its whole architecture
+- Public SillyTavern audit found mature separation between global vs scoped regex scripts and several application targets (user input, AI output, World Info, reasoning).
+- Especially useful is ephemerality: regex can alter display or outgoing Prompt without permanently rewriting stored canonical chat.
+- Its Summarize extension supports configurable summary Prompt, automatic updates, pause/resume and manual “Summarize now”, while incrementally extending an existing summary.
+- Veyr already has the harder incremental cache foundation. Useful additions are:
+  - RP-specific configurable summarizer Prompt;
+  - manual Summarize now + pause;
+  - room/character-scoped regex presets;
+  - prompt-only regex preprocessing that leaves stored RP text unchanged;
+  - optional display/output-only regex;
+  - later, structured RP state fields in addition to prose summary.
+- Do not import SillyTavern wholesale; use these as mature UX/continuity patterns on top of Veyr's existing storage/runtime.
+
+### RP-08 Paid testing strategy
+- Do not spend API money probing every Prompt surface one by one.
+- Static wiring should be audited first, then only a few end-to-end paid smoke tests are needed after fixes:
+  - one ordinary Chat turn to verify effective Prompt + tools;
+  - one RP NPC turn with a selected Library tool;
+  - one Lounge reply only if Lounge is kept.
+- Prompt/Context diagnostics should expose the composed layers before any paid inference call.
+
+
 ## P0 — Image generation / attachments
 
 ### IMG-01 Upstream image response can be non-JSON
@@ -160,7 +269,7 @@
 
 ## NEXT THREAD ENTRY POINT
 - Prompt/runtime repair is complete and remotely verified. Do not reopen this diagnosis unless the post-release verification changes.
-- Immediate functional test target: Library upload/parse/Reader/FTS, especially the unexplained few-hundred-KB upload failure.
+- Immediate functional test target: Library upload/parse/Reader/FTS, especially the unexplained few-hundred-KB upload failure. Cross-surface Prompt/RP audit above is now part of the handoff and should not be reconstructed from chat history.
 - After Library fallback is usable: return to image P0 bugs (non-JSON provider responses, MCP isError, DrawingStudio parser, image health test, gallery delete, multi-turn image visibility/dedup).
-- Then decide legacy-surface retirement (Travel + Letters first; Novel currently kept), followed by relationship-observer semantic rewrite and R2 deployment.
+- Then address RP parity in dependency order (RP-specific summary/canon design, dice tool, Library pin/read workflow, then branch/edit/regenerate with branch-aware compression), decide legacy-surface retirement (Travel + Letters first; Novel currently kept), followed by relationship-observer semantic rewrite and R2 deployment.
 - Prompt personality/content tuning remains needed after core functions are stable; current three-layer stack is deliberately functional/minimal, not the final Veyr personality package.
