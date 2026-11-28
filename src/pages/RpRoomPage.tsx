@@ -11,6 +11,7 @@ import { stripSpeakerPrefix } from '../utils/rpMessage'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
 import { readSkillImportFile } from '../lib/skillImport'
+import { getRpSiblingState, selectRpBranchPath } from '../lib/rpBranching'
 import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
 import { supabase } from '../supabase/client'
 import { fetchRpSummaryStatus, restoreRpSummary, saveRpSummaryText, summarizeRpNow } from '../storage/rpContinuity'
@@ -24,6 +25,7 @@ import {
   fetchRpNpcCards,
   fetchRemoteMessagesByIds,
   fetchRpSessionById,
+  switchRpMessageSibling,
   updateRpNpcCard,
   updateRpSessionDashboard,
 } from '../storage/supabaseSync'
@@ -61,7 +63,7 @@ const RP_ROOM_CONTEXT_TOKEN_LIMIT_DEFAULT = 32000
 const RP_ROOM_CONTEXT_TOKEN_LIMIT_MIN = 8000
 const RP_ROOM_CONTEXT_TOKEN_LIMIT_MAX = 128000
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
-const MESSAGE_ACTIONS_MENU_HEIGHT = 184
+const MESSAGE_ACTIONS_MENU_HEIGHT = 264
 const POPOVER_GAP = 6
 const VIEWPORT_MARGIN = 8
 
@@ -108,7 +110,10 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [messages, setMessages] = useState<RpMessage[]>([])
+  const [allMessages, setAllMessages] = useState<RpMessage[]>([])
   const [messagesLoading, setMessagesLoading] = useState(false)
+  const [branchEditingMessage, setBranchEditingMessage] = useState<RpMessage | null>(null)
+  const [branchEditText, setBranchEditText] = useState('')
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [triggeringNpcReply, setTriggeringNpcReply] = useState(false)
@@ -285,7 +290,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     let active = true
     setRpSummaryLoading(true)
     setRpSummaryNote(null)
-    void fetchRpSummaryStatus(room.id)
+    void fetchRpSummaryStatus(room.id, room.currentMessageId)
       .then((status) => {
         if (!active) return
         setRpSummaryText(status.summaryText)
@@ -312,6 +317,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
   useEffect(() => {
     const loadMessages = async () => {
       if (!user || !room) {
+        setAllMessages([])
         setMessages([])
         return
       }
@@ -319,7 +325,8 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       setError(null)
       try {
         const rows = await fetchRpMessages(room.id, user.id)
-        setMessages(rows)
+        setAllMessages(rows)
+        setMessages(selectRpBranchPath(rows, room.currentMessageId))
       } catch (loadError) {
         console.warn('加载 RP 时间线失败', loadError)
         setError('加载时间线失败，请稍后重试。')
@@ -547,7 +554,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     setRpSummarySaving(true)
     setRpSummaryNote(null)
     try {
-      const status = await saveRpSummaryText(room.id, rpSummaryText)
+      const status = await saveRpSummaryText(room.id, rpSummaryText, room.currentMessageId)
       setRpSummaryText(status.summaryText)
       setRpSummaryPreviousAvailable(status.previousAvailable)
       setRpSummaryPreviousSavedAt(status.previousSavedAt)
@@ -572,7 +579,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
         rp_canon_state: rpCanonStateInput,
         rp_summary_paused: rpSummaryPaused,
       })
-      const status = await summarizeRpNow(room.id)
+      const status = await summarizeRpNow(room.id, room.currentMessageId)
       setRpSummaryText(status.summaryText)
       setRpSummaryPreviousAvailable(status.previousAvailable)
       setRpSummaryPreviousSavedAt(status.previousSavedAt)
@@ -590,7 +597,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     setRpSummarySaving(true)
     setRpSummaryNote(null)
     try {
-      const status = await restoreRpSummary(room.id)
+      const status = await restoreRpSummary(room.id, room.currentMessageId)
       setRpSummaryText(status.summaryText)
       setRpSummaryPreviousAvailable(status.previousAvailable)
       setRpSummaryPreviousSavedAt(status.previousSavedAt)
@@ -773,10 +780,20 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     setNotice(null)
     try {
       const role = mode === 'narration' ? '旁白' : playerName
+      const parentMessageId = messages.at(-1)?.id ?? null
       const message = await createRpMessage(room.id, user.id, role, content, {
         meta: mode === 'narration' ? { kind: 'narration' } : undefined,
+        parentMessageId,
+        useCurrentParent: false,
       })
-      setMessages((current) => [...current, message])
+      const nextAllMessages = [...allMessages, message]
+      setAllMessages(nextAllMessages)
+      setMessages(selectRpBranchPath(nextAllMessages, message.id))
+      setRoom((current) => current ? {
+        ...current,
+        currentMessageId: message.id,
+        rootMessageId: current.rootMessageId ?? message.id,
+      } : current)
       setDraft('')
       setNotice('发送成功')
     } catch (sendError) {
@@ -789,6 +806,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
 
   const requestNpcReply = async (payload: {
     conversationId?: string
+    branchTipMessageId?: string | null
     modelId: string
     temperature?: number
     topP?: number
@@ -820,6 +838,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       stream: payload.stream ?? true,
     }
     if (payload.conversationId) requestBody.conversationId = payload.conversationId
+    if (payload.branchTipMessageId) requestBody.branchTipMessageId = payload.branchTipMessageId
     if (payload.tools?.length) requestBody.tools = payload.tools
     if (typeof payload.temperature === 'number') {
       requestBody.temperature = payload.temperature
@@ -1009,19 +1028,28 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     }
   }
 
-  const handleTriggerNpcReply = async () => {
-    if (!room || !user || !selectedNpcCard || triggeringNpcReply || sending) {
+  const handleTriggerNpcReply = async (options?: {
+    npcCard?: RpNpcCard
+    baseMessages?: RpMessage[]
+    parentMessageId?: string | null
+  }) => {
+    const activeNpcCard = options?.npcCard ?? activeNpcCard
+    const sourceMessages = options?.baseMessages ?? messages
+    const requestBranchTip = options && 'parentMessageId' in options
+      ? options.parentMessageId ?? null
+      : sourceMessages.at(-1)?.id ?? null
+    if (!room || !user || !activeNpcCard || triggeringNpcReply || sending) {
       return
     }
-    if (!selectedNpcCard.enabled) {
+    if (!activeNpcCard.enabled) {
       setError('所选 NPC 已禁用，请重新选择。')
       return
     }
     const modelId =
-      typeof selectedNpcCard.modelConfig.model_id === 'string'
-        ? selectedNpcCard.modelConfig.model_id
-        : typeof selectedNpcCard.modelConfig.model === 'string'
-          ? selectedNpcCard.modelConfig.model
+      typeof activeNpcCard.modelConfig.model_id === 'string'
+        ? activeNpcCard.modelConfig.model_id
+        : typeof activeNpcCard.modelConfig.model === 'string'
+          ? activeNpcCard.modelConfig.model
           : ''
     if (!modelId.trim()) {
       setError('请先为该NPC选择模型')
@@ -1035,11 +1063,11 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       content: [
         '你将收到格式为“【名字】内容”的对话记录。',
         '这些标签是唯一且真实的说话者归属依据。',
-        `你必须且只能以【${selectedNpcCard.displayName}】身份回复。`,
+        `你必须且只能以【${activeNpcCard.displayName}】身份回复。`,
         '不要为其他角色补写、改写或伪造带标签台词。',
       ].join(''),
     })
-    modelMessages.push({ role: 'system', content: selectedNpcCard.systemPrompt?.trim() ?? '' })
+    modelMessages.push({ role: 'system', content: activeNpcCard.systemPrompt?.trim() ?? '' })
     const canonState = typeof room.settings?.rp_canon_state === 'string'
       ? room.settings.rp_canon_state.trim()
       : ''
@@ -1068,7 +1096,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
         content: `【来自普通聊天的引用上下文】\n以下内容通过原消息 ID 关联到本 RP 房间，用于延续此前讨论；它们不是本房间已经发生的剧情。\n${linkedContext}`,
       })
     }
-    const latestUserLikeMessage = [...messages].reverse().find((item) => {
+    const latestUserLikeMessage = [...sourceMessages].reverse().find((item) => {
       const isNarration = item.role === '旁白' || item.meta?.kind === 'narration'
       return item.role === playerName || isNarration
     })
@@ -1078,10 +1106,10 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     modelMessages.push({ role: 'user', content: latestUserContent })
 
     const temperature =
-      typeof selectedNpcCard.modelConfig.temperature === 'number'
-        ? selectedNpcCard.modelConfig.temperature
+      typeof activeNpcCard.modelConfig.temperature === 'number'
+        ? activeNpcCard.modelConfig.temperature
         : undefined
-    const topP = typeof selectedNpcCard.modelConfig.top_p === 'number' ? selectedNpcCard.modelConfig.top_p : undefined
+    const topP = typeof activeNpcCard.modelConfig.top_p === 'number' ? activeNpcCard.modelConfig.top_p : undefined
     const reasoningEnabled = rpReasoningEnabled
 
     setTriggeringNpcReply(true)
@@ -1093,19 +1121,21 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       id: tempId,
       sessionId: room.id,
       userId: user.id,
-      role: selectedNpcCard.displayName,
+      role: activeNpcCard.displayName,
       content: '',
       createdAt: new Date().toISOString(),
       clientId: null,
       clientCreatedAt: null,
+      parentMessageId: requestBranchTip,
+      branchPosition: null,
       meta: {
         source: 'npc',
-        npc_id: selectedNpcCard.id,
+        npc_id: activeNpcCard.id,
         model: modelId.trim(),
         streaming: true,
       },
     }
-    setMessages((current) => [...current, streamingMessage])
+    setMessages([...sourceMessages, streamingMessage])
 
     try {
       if (pinnedLibraryFileIds.length) {
@@ -1143,6 +1173,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
         for (let round = 0; round < 4; round += 1) {
           const roundResult = await requestNpcReply({
             conversationId: roundConversationId,
+            branchTipMessageId: roundConversationId ? requestBranchTip : null,
             modelId: modelId.trim(),
             temperature,
             topP,
@@ -1198,6 +1229,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
         try {
           result = await requestNpcReply({
             conversationId: room.id,
+            branchTipMessageId: requestBranchTip,
             modelId: modelId.trim(),
             temperature,
             topP,
@@ -1230,6 +1262,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
           console.warn('RP 流式回复失败，回退非流式请求', streamError)
           result = await requestNpcReply({
             conversationId: room.id,
+            branchTipMessageId: requestBranchTip,
             modelId: modelId.trim(),
             temperature,
             topP,
@@ -1246,15 +1279,17 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       }
 
       const persistedContent = stripSpeakerPrefix(result.content || '（空回复）')
-      const lastMessage = messagesRef.current.filter((item) => item.id !== tempId).at(-1)
+      const lastMessage = sourceMessages.at(-1)
       const createdAt = lastMessage
         ? new Date(new Date(lastMessage.createdAt).getTime() + 1).toISOString()
         : new Date().toISOString()
-      const created = await createRpMessage(room.id, user.id, selectedNpcCard.displayName, persistedContent, {
+      const created = await createRpMessage(room.id, user.id, activeNpcCard.displayName, persistedContent, {
         createdAt,
+        parentMessageId: requestBranchTip,
+        useCurrentParent: false,
         meta: {
           source: 'npc',
-          npc_id: selectedNpcCard.id,
+          npc_id: activeNpcCard.id,
           model: result.model || modelId.trim(),
           ...(result.reasoning
             ? {
@@ -1264,10 +1299,17 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
             : {}),
         },
       })
-      setMessages((current) => [...current.filter((item) => item.id !== tempId), created])
+      const nextAllMessages = [...allMessages, created]
+      setAllMessages(nextAllMessages)
+      setMessages(selectRpBranchPath(nextAllMessages, created.id))
+      setRoom((current) => current ? {
+        ...current,
+        currentMessageId: created.id,
+        rootMessageId: current.rootMessageId ?? created.id,
+      } : current)
       setNotice('NPC 已发言')
     } catch (triggerError) {
-      setMessages((current) => current.filter((item) => item.id !== tempId))
+      setMessages(sourceMessages)
       const errorMessage = triggerError instanceof Error ? triggerError.message : ''
       if (errorMessage.includes('402')) {
         setNotice('余额不足以启用思考链，已自动关闭以继续回复')
@@ -1283,6 +1325,96 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       setError('触发发言失败，请稍后重试。')
     } finally {
       setTriggeringNpcReply(false)
+    }
+  }
+
+  const findNpcCardForMessage = (message: RpMessage) => {
+    const npcId = typeof message.meta?.npc_id === 'string' ? message.meta.npc_id : ''
+    return npcCards.find((card) => card.id === npcId)
+      ?? npcCards.find((card) => card.displayName === message.role)
+      ?? null
+  }
+
+  const handleRegenerateNpcMessage = async (message: RpMessage) => {
+    const npcCard = findNpcCardForMessage(message)
+    if (!npcCard) {
+      setError('找不到这条回复对应的 NPC 角色卡，无法重新生成。')
+      return
+    }
+    const baseMessages = message.parentMessageId
+      ? selectRpBranchPath(allMessages, message.parentMessageId)
+      : []
+    setOpenActionsId(null)
+    await handleTriggerNpcReply({
+      npcCard,
+      baseMessages,
+      parentMessageId: message.parentMessageId,
+    })
+  }
+
+  const startBranchEdit = (message: RpMessage) => {
+    setBranchEditingMessage(message)
+    setBranchEditText(stripSpeakerPrefix(message.content))
+    setOpenActionsId(null)
+  }
+
+  const handleCreateEditedBranch = async () => {
+    if (!room || !user || !branchEditingMessage || sending || triggeringNpcReply) return
+    const content = branchEditText.trim()
+    if (!content) {
+      setError('分支消息内容不能为空。')
+      return
+    }
+    setSending(true)
+    setError(null)
+    try {
+      const nextMeta = {
+        ...(branchEditingMessage.meta ?? {}),
+        branched_from: branchEditingMessage.id,
+        edited_branch: true,
+      }
+      delete nextMeta.streaming
+      const created = await createRpMessage(
+        room.id,
+        user.id,
+        branchEditingMessage.role,
+        content,
+        {
+          parentMessageId: branchEditingMessage.parentMessageId,
+          useCurrentParent: false,
+          meta: nextMeta,
+        },
+      )
+      const nextAllMessages = [...allMessages, created]
+      setAllMessages(nextAllMessages)
+      setMessages(selectRpBranchPath(nextAllMessages, created.id))
+      setRoom((current) => current ? {
+        ...current,
+        currentMessageId: created.id,
+        rootMessageId: current.rootMessageId ?? created.id,
+      } : current)
+      setBranchEditingMessage(null)
+      setBranchEditText('')
+      setNotice('已从这条消息建立新分支。')
+    } catch (branchError) {
+      console.warn('创建 RP 编辑分支失败', branchError)
+      setError('创建分支失败，请稍后重试。')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const handleSwitchRpSibling = async (message: RpMessage, direction: -1 | 1) => {
+    if (sending || triggeringNpcReply) return
+    setError(null)
+    try {
+      const switched = await switchRpMessageSibling(message.id, direction)
+      setMessages(selectRpBranchPath(allMessages, switched.tipMessageId))
+      setRoom((current) => current ? { ...current, currentMessageId: switched.tipMessageId } : current)
+      setNotice(`已切换到分支 ${switched.siblingIndex}/${switched.siblingCount}`)
+    } catch (switchError) {
+      console.warn('切换 RP 分支失败', switchError)
+      setError('切换分支失败，请稍后重试。')
     }
   }
 
@@ -1392,8 +1524,23 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     setError(null)
     setNotice(null)
     try {
-      await deleteRpMessage(pendingDelete.id)
-      setMessages((current) => current.filter((item) => item.id !== pendingDelete.id))
+      const deleted = pendingDelete
+      const branchState = await deleteRpMessage(deleted.id)
+      const nextAllMessages = allMessages
+        .filter((item) => item.id !== deleted.id)
+        .map((item) => item.parentMessageId === deleted.id
+          ? { ...item, parentMessageId: deleted.parentMessageId }
+          : item)
+      setAllMessages(nextAllMessages)
+      const nextTip = branchState.currentMessageId
+        ?? messages.filter((item) => item.id !== deleted.id).at(-1)?.id
+        ?? null
+      setMessages(selectRpBranchPath(nextAllMessages, nextTip))
+      setRoom((current) => current ? {
+        ...current,
+        currentMessageId: nextTip,
+        rootMessageId: branchState.rootMessageId ?? current.rootMessageId,
+      } : current)
       setPendingDelete(null)
       setNotice('消息已删除')
     } catch (deleteError) {
@@ -2087,6 +2234,32 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
                     </div>
                     <div className="bubble-meta">
                       <span className="timestamp">{formatTime(message.createdAt)}</span>
+                      {(() => {
+                        const sibling = getRpSiblingState(allMessages, message.id)
+                        return sibling.count > 1 ? (
+                          <span className="rp-branch-nav" aria-label="RP 分支切换">
+                            <button
+                              type="button"
+                              className="ghost rp-branch-nav-button"
+                              disabled={!sibling.canPrevious || sending || triggeringNpcReply}
+                              onClick={() => void handleSwitchRpSibling(message, -1)}
+                              aria-label="上一个分支"
+                            >
+                              ‹
+                            </button>
+                            <span>{sibling.index + 1}/{sibling.count}</span>
+                            <button
+                              type="button"
+                              className="ghost rp-branch-nav-button"
+                              disabled={!sibling.canNext || sending || triggeringNpcReply}
+                              onClick={() => void handleSwitchRpSibling(message, 1)}
+                              aria-label="下一个分支"
+                            >
+                              ›
+                            </button>
+                          </span>
+                        ) : null
+                      })()}
                       <div className="message-actions">
                         <div className="rp-message-actions-menu">
                           <button
@@ -2114,6 +2287,41 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
               })}
               <div ref={timelineBottomRef} />
             </section>
+
+            {branchEditingMessage ? (
+              <form
+                className="glass-panel rp-branch-editor"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void handleCreateEditedBranch()
+                }}
+              >
+                <strong>编辑并从此处分支</strong>
+                <span className="tips">原时间线会保留，新内容成为同一父消息的兄弟分支。</span>
+                <textarea
+                  className="textarea-glass"
+                  rows={4}
+                  value={branchEditText}
+                  onChange={(event) => setBranchEditText(event.target.value)}
+                  disabled={sending || triggeringNpcReply}
+                />
+                <div className="rp-branch-editor-actions">
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => {
+                      setBranchEditingMessage(null)
+                      setBranchEditText('')
+                    }}
+                  >
+                    取消
+                  </button>
+                  <button type="submit" className="btn-primary" disabled={sending || triggeringNpcReply}>
+                    建立分支
+                  </button>
+                </div>
+              </form>
+            ) : null}
 
             <form
               className="chat-composer rp-chat-composer"
@@ -2225,6 +2433,23 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
                     >
                       保存为文件
                     </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => startBranchEdit(message)}
+                    >
+                      编辑并分支
+                    </button>
+                    {findNpcCardForMessage(message) ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={triggeringNpcReply || sending}
+                        onClick={() => void handleRegenerateNpcMessage(message)}
+                      >
+                        重新生成
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       role="menuitem"

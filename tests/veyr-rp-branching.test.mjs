@@ -43,3 +43,24 @@ test('RP Edge runtime rebuilds only the selected branch and isolates summaries b
   assert.match(edge, /branch_tip_message_id: branchTipMessageId/u)
   assert.match(edge, /snapshotRpSummaryBeforeOverwrite\(userId, conversationId, cache, branchTipMessageId\)/u)
 })
+
+
+test('RP page exposes branch-safe edit, regenerate, and sibling navigation', () => {
+  const page = read('src/pages/RpRoomPage.tsx')
+  const helper = read('src/lib/rpBranching.ts')
+  assert.match(page, /编辑并分支/u)
+  assert.match(page, /重新生成/u)
+  assert.match(page, /switchRpMessageSibling/u)
+  assert.match(page, /branchTipMessageId: requestBranchTip/u)
+  assert.match(page, /parentMessageId: requestBranchTip/u)
+  assert.match(page, /selectRpBranchPath/u)
+  assert.match(helper, /getRpSiblingState/u)
+  assert.match(helper, /visited/u)
+})
+
+test('RP dashboard summary actions follow the selected branch tip', () => {
+  const page = read('src/pages/RpRoomPage.tsx')
+  assert.match(page, /fetchRpSummaryStatus\(room\.id, room\.currentMessageId\)/u)
+  assert.match(page, /summarizeRpNow\(room\.id, room\.currentMessageId\)/u)
+  assert.match(page, /restoreRpSummary\(room\.id, room\.currentMessageId\)/u)
+})

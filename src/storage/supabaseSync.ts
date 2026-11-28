@@ -349,6 +349,8 @@ type RpSessionRow = {
   worldbook_text: string | null
   rp_context_token_limit: number | null
   rp_keep_recent_messages: number | null
+  current_message_id: string | null
+  root_message_id: string | null
   settings: Record<string, unknown> | null
 }
 
@@ -818,11 +820,13 @@ const mapRpSessionRow = (row: RpSessionRow): RpSession => ({
   worldbookText: row.worldbook_text,
   rpContextTokenLimit: row.rp_context_token_limit,
   rpKeepRecentMessages: row.rp_keep_recent_messages,
+  currentMessageId: row.current_message_id ?? null,
+  rootMessageId: row.root_message_id ?? null,
   settings: row.settings ?? {},
 })
 
 const RP_SESSION_SELECT_FIELDS =
-  'id,user_id,title,tile_color,created_at,updated_at,is_archived,archived_at,player_display_name,player_avatar_url,worldbook_text,rp_context_token_limit,rp_keep_recent_messages,settings'
+  'id,user_id,title,tile_color,created_at,updated_at,is_archived,archived_at,player_display_name,player_avatar_url,worldbook_text,rp_context_token_limit,rp_keep_recent_messages,current_message_id,root_message_id,settings'
 
 const RP_SESSION_SELECT_FIELDS_LEGACY =
   'id,user_id,title,created_at,updated_at,is_archived,archived_at,player_display_name,player_avatar_url,worldbook_text,rp_context_token_limit,rp_keep_recent_messages,settings'

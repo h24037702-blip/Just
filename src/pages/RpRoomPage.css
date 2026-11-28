@@ -497,3 +497,32 @@
 
 /* Normal chat ↔ RP reference shelf */
 .rp-linked-chat-list{display:grid;gap:9px;margin-top:10px}.rp-linked-chat-item{padding:11px 12px;border:1px solid var(--border,#494d46);border-radius:11px;background:#2a2e29}.rp-linked-chat-item>div{display:flex;align-items:center;justify-content:space-between;gap:8px}.rp-linked-chat-item small{color:var(--sub,#aaa89f)}.rp-linked-chat-item p{margin:8px 0;color:var(--text,#d7d4cb);white-space:pre-wrap;word-break:break-word;line-height:1.6}.rp-linked-chat-item .ghost{font-size:12px}
+
+
+.rp-branch-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  opacity: 0.82;
+}
+
+.rp-branch-nav-button {
+  min-width: 1.7rem;
+  min-height: 1.7rem;
+  padding: 0.1rem 0.35rem;
+  line-height: 1;
+}
+
+.rp-branch-editor {
+  margin: 0 0.75rem 0.75rem;
+  padding: 0.75rem;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.rp-branch-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}

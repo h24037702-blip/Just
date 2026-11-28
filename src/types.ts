@@ -174,6 +174,8 @@ export type RpSession = {
   worldbookText: string | null
   rpContextTokenLimit: number | null
   rpKeepRecentMessages: number | null
+  currentMessageId: string | null
+  rootMessageId: string | null
   settings: Record<string, unknown>
 }
 

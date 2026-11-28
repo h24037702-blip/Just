@@ -3529,12 +3529,14 @@ export type Database = {
         Row: {
           archived_at: string | null
           created_at: string
+          current_message_id: string | null
           id: string
           is_archived: boolean
           player_avatar_url: string | null
           player_display_name: string | null
           rp_context_token_limit: number | null
           rp_keep_recent_messages: number | null
+          root_message_id: string | null
           settings: Json
           tile_color: string | null
           title: string | null
@@ -3545,12 +3547,14 @@ export type Database = {
         Insert: {
           archived_at?: string | null
           created_at?: string
+          current_message_id?: string | null
           id?: string
           is_archived?: boolean
           player_avatar_url?: string | null
           player_display_name?: string | null
           rp_context_token_limit?: number | null
           rp_keep_recent_messages?: number | null
+          root_message_id?: string | null
           settings?: Json
           tile_color?: string | null
           title?: string | null
@@ -3561,12 +3565,14 @@ export type Database = {
         Update: {
           archived_at?: string | null
           created_at?: string
+          current_message_id?: string | null
           id?: string
           is_archived?: boolean
           player_avatar_url?: string | null
           player_display_name?: string | null
           rp_context_token_limit?: number | null
           rp_keep_recent_messages?: number | null
+          root_message_id?: string | null
           settings?: Json
           tile_color?: string | null
           title?: string | null
