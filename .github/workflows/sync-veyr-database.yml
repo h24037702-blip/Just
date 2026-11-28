@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'supabase/migrations/20261127*_veyr_*.sql'
+      - 'supabase/migrations/*_veyr_*.sql'
       - 'scripts/veyr-remote-release.sh'
       - 'scripts/veyr-batch02-remote-release.sh'
       - '.github/workflows/sync-veyr-database.yml'
@@ -27,10 +27,10 @@ jobs:
       SUPABASE_PROJECT_REF: gcefvygjwbgsghleifnk
 
     steps:
-      - name: Checkout main
+      - name: Checkout triggering revision
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 2
 
       - name: Setup Node
@@ -68,7 +68,7 @@ jobs:
           {
             echo "## Veyr database sync complete"
             echo
-            echo "- Main HEAD: `$(git rev-parse HEAD)`"
+            echo "- Released HEAD: `$(git rev-parse HEAD)`"
             echo "- Target project: `$SUPABASE_PROJECT_REF`"
             echo "- Database migrations: synchronized"
             echo "- Generated database types: refreshed in the runner"
