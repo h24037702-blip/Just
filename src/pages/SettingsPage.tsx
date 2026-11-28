@@ -47,6 +47,7 @@ import {
 import {
   fetchImageGenerationSettings,
   saveImageGenerationSettings,
+  normalizeImageProtocolOptions,
   type ImageProtocolPreference,
 } from '../storage/imageGenerationSettings'
 import { fetchModelRoleSetting, saveModelRoleSetting } from '../storage/modelRoleSettings'
@@ -359,6 +360,7 @@ const SettingsPage = ({
   const [imageProviderId, setImageProviderId] = useState('')
   const [imageModelId, setImageModelId] = useState('')
   const [imageProtocol, setImageProtocol] = useState<ImageProtocolPreference>('auto')
+  const [imageProtocolOptionsText, setImageProtocolOptionsText] = useState('{}')
   const [imageAspectRatio, setImageAspectRatio] = useState('1:1')
   const [imageAllowAutoTool, setImageAllowAutoTool] = useState(true)
   const [imageMaxReferences, setImageMaxReferences] = useState(3)
@@ -704,6 +706,7 @@ const SettingsPage = ({
         setImageProviderId(row.providerId ?? '')
         setImageModelId(row.modelId)
         setImageProtocol(row.protocol)
+        setImageProtocolOptionsText(JSON.stringify(row.protocolOptions, null, 2))
         setImageAspectRatio(row.defaultAspectRatio)
         setImageAllowAutoTool(row.allowAutoTool)
         setImageMaxReferences(row.maxReferenceImages)
@@ -1198,6 +1201,13 @@ const SettingsPage = ({
     }
   }
 
+  const parseImageProtocolOptionsDraft = () => {
+    const raw = imageProtocolOptionsText.trim()
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    return normalizeImageProtocolOptions(parsed)
+  }
+
   const handleSaveImageSettings = async () => {
     if (!user) return
     if (imageEnabled && (!imageProviderId || !imageModelId.trim())) {
@@ -1208,11 +1218,13 @@ const SettingsPage = ({
     setImageSettingsStatus('saving')
     setImageSettingsError(null)
     try {
+      const protocolOptions = parseImageProtocolOptionsDraft()
       await saveImageGenerationSettings(user.id, {
         enabled: imageEnabled,
         providerId: imageProviderId || null,
         modelId: imageModelId.trim(),
         protocol: imageProtocol,
+        protocolOptions,
         defaultAspectRatio: imageAspectRatio,
         allowAutoTool: imageAllowAutoTool,
         maxReferenceImages: imageMaxReferences,
@@ -1241,6 +1253,7 @@ const SettingsPage = ({
     setImageDiagnosticStatus('testing')
     setImageDiagnostic(null)
     try {
+      const protocolOptions = parseImageProtocolOptionsDraft()
       const { data: sessionData, error: sessionError } = await client.auth.getSession()
       if (sessionError) throw sessionError
       const accessToken = sessionData.session?.access_token
@@ -1261,6 +1274,7 @@ const SettingsPage = ({
             imageProviderId,
             imageModelId: imageModelId.trim(),
             imageProtocol,
+            imageProtocolOptions: protocolOptions,
             imageAspectRatio,
           },
         }),
@@ -2825,9 +2839,25 @@ const SettingsPage = ({
                   <option value="openai">OpenAI Compatible</option>
                   <option value="openrouter">OpenRouter</option>
                   <option value="task">Task</option>
+                  <option value="gemini">Gemini Native Image</option>
+                  <option value="generic">Generic JSON / Async</option>
                 </select>
-                <p className="field-hint">Task 会把以 /tasks 结尾的 Provider 地址当作任务创建入口，不再追加 /images/generations。</p>
+                <p className="field-hint">Task 会把以 /tasks 结尾的 Provider 地址当作任务创建入口；Gemini 使用原生 generateContent；Generic 用于自定义 HTTP/JSON 生图站。</p>
               </div>
+              {(imageProtocol === 'task' || imageProtocol === 'generic') ? (
+                <div className="field-group">
+                  <label htmlFor="imageProtocolOptionsQuick">高级协议选项（JSON）</label>
+                  <textarea
+                    id="imageProtocolOptionsQuick"
+                    className="system-prompt"
+                    value={imageProtocolOptionsText}
+                    onChange={(event) => { setImageProtocolOptionsText(event.target.value); setImageSettingsStatus('idle'); setImageDiagnostic(null) }}
+                    placeholder={'{\n  "createPath": "/v1/tasks",\n  "pollPathTemplate": "/v1/tasks/{task_id}",\n  "referenceField": "input.image_urls"\n}'}
+                    rows={9}
+                  />
+                  <p className="field-hint">可选字段：createPath、editPath、pollPathTemplate、authMode、authHeaderName、promptField、modelField、aspectRatioField、referenceField、referenceShape、pollMethod、pollTaskIdField、taskIdPaths、statusPaths、resultPaths、staticBody。凭据仍只保存在 Provider。</p>
+                </div>
+              ) : null}
               <div className="field-group">
                 <label htmlFor="imageProviderQuick">Image Provider</label>
                 <select
@@ -2874,7 +2904,7 @@ const SettingsPage = ({
                 {imageSettingsStatus === 'saved' ? <span className="system-prompt-status">生图模型已更新</span> : null}
                 {imageSettingsStatus === 'error' && imageSettingsError ? <span className="field-error">{imageSettingsError}</span> : null}
               </div>
-              <p className="field-hint">OpenAI/OpenRouter 连接测试会发送一个故意缺少 prompt 的验证请求；Task 协议只检查路由解析，不向上游创建任务。测试不会主动生成测试图，也不会写入图库或聊天。</p>
+              <p className="field-hint">OpenAI/OpenRouter 连接测试会发送一个故意缺少 prompt 的验证请求；Task、Gemini、Generic 只做路由/配置检查，不创建可能计费的图片任务。测试不会写入图库或聊天。</p>
               {imageDiagnostic ? (
                 <div className="field-group">
                   <p className="field-hint"><strong>生图诊断：{imageDiagnostic.ok ? '通过' : '未通过'}</strong></p>
