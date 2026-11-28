@@ -1065,25 +1065,6 @@ const ChatPage = ({
                     type="button"
                     onClick={() => {
                       setOpenHeaderMenu(false)
-                      navigate('/snacks')
-                    }}
-                  >
-                    留言板
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenHeaderMenu(false)
-                      navigate('/syzygy')
-                    }}
-                  >
-                    Veyr 观察日志
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenHeaderMenu(false)
                       navigate('/memory-vault')
                     }}
                   >
