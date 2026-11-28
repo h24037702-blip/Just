@@ -307,7 +307,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     return () => {
       active = false
     }
-  }, [room?.id, isDashboardPage])
+  }, [room, isDashboardPage])
 
   useEffect(() => {
     const loadMessages = async () => {
@@ -407,7 +407,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     return () => {
       active = false
     }
-  }, [room?.id, user])
+  }, [room, user])
 
   useEffect(() => {
     if (!user || linkedChatMessageIds.length === 0) {

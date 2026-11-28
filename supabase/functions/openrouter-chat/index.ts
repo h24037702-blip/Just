@@ -1966,7 +1966,7 @@ const runRpSummaryControl = async (
   let cacheBoundaryIndex = cache?.compressed_up_to_message_id
     ? history.findIndex((message) => message.id === cache.compressed_up_to_message_id)
     : -1
-  let summaryText = cacheBoundaryIndex >= 0 ? (cache?.summary_text ?? '') : ''
+  const summaryText = cacheBoundaryIndex >= 0 ? (cache?.summary_text ?? '') : ''
   if (cacheBoundaryIndex < 0) cacheBoundaryIndex = -1
 
   const userSettings = await fetchUserCompressionSettings(
