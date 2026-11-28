@@ -24,6 +24,11 @@ export type ImageGenerationResult = {
   mediaType: string
   usage: Record<string, unknown> | null
   upstream: 'openrouter-unified-images' | 'openai-compatible-images'
+  request: {
+    endpoint: string
+    status: number
+    contentType: string
+  }
 }
 
 const normalizeProviderName = (value: string) => value.trim().toLowerCase()
@@ -38,7 +43,10 @@ const compactBodyPreview = (value: string) =>
 const readImageJsonResponse = async (
   response: Response,
   endpoint: string,
-): Promise<Record<string, unknown>> => {
+): Promise<{
+  payload: Record<string, unknown>
+  request: ImageGenerationResult['request']
+}> => {
   const contentType = response.headers.get('content-type')?.trim() || 'unknown'
   const text = await response.text()
   const preview = compactBodyPreview(text) || '(empty)'
@@ -69,7 +77,14 @@ const readImageJsonResponse = async (
       `生图上游 JSON 结构无效 · status=${response.status} · endpoint=${endpoint} · content-type=${contentType} · body=${preview}`,
     )
   }
-  return payload as Record<string, unknown>
+  return {
+    payload: payload as Record<string, unknown>,
+    request: {
+      endpoint,
+      status: response.status,
+      contentType,
+    },
+  }
 }
 
 const isOpenRouterRuntime = (runtime: ImageProviderRuntime) => {
@@ -109,6 +124,7 @@ const fetchImageUrl = async (url: string): Promise<{ bytes: Uint8Array; mediaTyp
 const parseImagePayload = async (
   payload: Record<string, unknown>,
   upstream: ImageGenerationResult['upstream'],
+  request: ImageGenerationResult['request'],
 ): Promise<ImageGenerationResult> => {
   const data = Array.isArray(payload.data) ? payload.data as Array<Record<string, unknown>> : []
   const first = data[0]
@@ -123,12 +139,13 @@ const parseImagePayload = async (
       mediaType: typeof first.media_type === 'string' ? first.media_type : 'image/png',
       usage,
       upstream,
+      request,
     }
   }
   const url = typeof first.url === 'string' ? first.url : ''
   if (url) {
     const fetched = await fetchImageUrl(url)
-    return { ...fetched, usage, upstream }
+    return { ...fetched, usage, upstream, request }
   }
   throw new Error('生图响应既没有 b64_json，也没有可读取的图片 URL。')
 }
@@ -157,9 +174,11 @@ export const callImageProvider = async (
       signal: AbortSignal.timeout(110 * 1000),
       redirect: 'error',
     })
+    const parsed = await readImageJsonResponse(response, endpoint)
     return parseImagePayload(
-      await readImageJsonResponse(response, endpoint),
+      parsed.payload,
       'openrouter-unified-images',
+      parsed.request,
     )
   }
 
@@ -182,8 +201,10 @@ export const callImageProvider = async (
     signal: AbortSignal.timeout(110 * 1000),
     redirect: 'error',
   })
+  const parsed = await readImageJsonResponse(response, endpoint)
   return parseImagePayload(
-    await readImageJsonResponse(response, endpoint),
+    parsed.payload,
     'openai-compatible-images',
+    parsed.request,
   )
 }
