@@ -98,6 +98,130 @@ const isOpenRouterRuntime = (runtime: ImageProviderRuntime) => {
   }
 }
 
+
+export type ImageProviderProtocol = 'openrouter-unified-images' | 'openai-compatible-images'
+export type ImageProviderProbeResult = {
+  ok: boolean
+  endpoint: string
+  protocol: ImageProviderProtocol
+  modelId: string
+  status: number | null
+  contentType: string | null
+  parse: 'json' | 'text' | 'empty' | 'unexpected-success' | 'network-error'
+  bodyPreview: string | null
+  error: string | null
+}
+
+export const resolveImageProviderTarget = (runtime: ImageProviderRuntime) => {
+  const apiRoot = getImageApiRoot(runtime.baseUrl)
+  const modelId = normalizeModelIdForProvider(runtime.modelId, runtime.providerName)
+  const protocol: ImageProviderProtocol = isOpenRouterRuntime(runtime)
+    ? 'openrouter-unified-images'
+    : 'openai-compatible-images'
+  const endpoint = protocol === 'openrouter-unified-images'
+    ? `${apiRoot}/images`
+    : `${apiRoot}/images/generations`
+  return { endpoint, protocol, modelId }
+}
+
+const probeErrorMessage = (payload: Record<string, unknown> | null): string => {
+  if (!payload) return ''
+  const error = payload.error
+  if (typeof error === 'string') return error.trim()
+  if (error && typeof error === 'object' && !Array.isArray(error)) {
+    const row = error as Record<string, unknown>
+    if (typeof row.message === 'string') return row.message.trim()
+  }
+  for (const key of ['message', 'detail', 'error_description']) {
+    const value = payload[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+}
+
+export const probeImageProvider = async (
+  runtime: ImageProviderRuntime,
+): Promise<ImageProviderProbeResult> => {
+  const target = resolveImageProviderTarget(runtime)
+  let response: Response
+  try {
+    response = await fetch(target.endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${runtime.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      // Deliberately omit prompt. A compatible image endpoint should reject this
+      // before generation, letting us validate routing/auth/protocol without making an image.
+      body: JSON.stringify({ model: target.modelId }),
+      signal: AbortSignal.timeout(20 * 1000),
+      redirect: 'error',
+    })
+  } catch (error) {
+    return {
+      ok: false,
+      ...target,
+      status: null,
+      contentType: null,
+      parse: 'network-error',
+      bodyPreview: null,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+
+  const contentType = response.headers.get('content-type')?.trim() || 'unknown'
+  if (response.ok) {
+    try { await response.body?.cancel() } catch { /* best effort: never buffer an unexpected image */ }
+    return {
+      ok: false,
+      ...target,
+      status: response.status,
+      contentType,
+      parse: 'unexpected-success',
+      bodyPreview: null,
+      error: '上游意外接受了缺少 prompt 的验证请求；响应体已立即丢弃，未写入图库。为避免测试本身触发生图，本次不判定为通过。',
+    }
+  }
+
+  const text = (await response.text()).trim()
+  const bodyPreview = compactBodyPreview(text) || null
+  let payload: Record<string, unknown> | null = null
+  if (text) {
+    try {
+      const parsed = JSON.parse(text) as unknown
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        payload = parsed as Record<string, unknown>
+      }
+    } catch {
+      // A text/HTML error is still useful diagnostics, but not a protocol-level pass.
+    }
+  }
+  const message = probeErrorMessage(payload)
+  const evidence = `${message} ${bodyPreview ?? ''}`.toLowerCase()
+  const authRejected = response.status === 401 || response.status === 403
+    || /(?:api[ _-]?key|authentication|authorization|unauthori[sz]ed|forbidden|鉴权|认证|密钥).{0,80}(?:invalid|missing|failed|expired|无效|缺失|失败|过期)/iu.test(evidence)
+  const endpointRejected = response.status === 404 || response.status === 405
+  const rateLimited = response.status === 429
+  const serverFailed = response.status >= 500
+  const modelRejected =
+    /(?:model|模型).{0,80}(?:not found|does not exist|unknown|invalid|unsupported|unavailable|不存在|未知|无效|不支持|不可用)/iu.test(evidence)
+    || /(?:invalid|unknown|unsupported|unavailable)\s+model/iu.test(evidence)
+  const validationResponse = (response.status === 400 || response.status === 422) && payload !== null
+  const ok = validationResponse && !authRejected && !endpointRejected && !rateLimited && !serverFailed && !modelRejected
+
+  return {
+    ok,
+    ...target,
+    status: response.status,
+    contentType,
+    parse: payload ? 'json' : text ? 'text' : 'empty',
+    bodyPreview,
+    error: ok
+      ? null
+      : message || bodyPreview || `生图验证请求返回 HTTP ${response.status}`,
+  }
+}
+
 const aspectRatioToOpenAiSize = (value: string) => {
   const [rawW, rawH] = value.split(':')
   const width = Number(rawW)
@@ -154,16 +278,16 @@ export const callImageProvider = async (
   runtime: ImageProviderRuntime,
   request: ImageGenerationRequest,
 ): Promise<ImageGenerationResult> => {
-  const apiRoot = getImageApiRoot(runtime.baseUrl)
-  const modelId = normalizeModelIdForProvider(runtime.modelId, runtime.providerName)
-  if (isOpenRouterRuntime(runtime)) {
+  const target = resolveImageProviderTarget(runtime)
+  const modelId = target.modelId
+  if (target.protocol === 'openrouter-unified-images') {
     const body: Record<string, unknown> = {
       model: modelId,
       prompt: request.prompt,
       aspect_ratio: request.aspectRatio,
     }
     if (request.references.length > 0) body.input_references = request.references
-    const endpoint = `${apiRoot}/images`
+    const endpoint = target.endpoint
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: {
@@ -185,7 +309,7 @@ export const callImageProvider = async (
   if (request.references.length > 0) {
     throw new Error('当前 Provider 已支持独立生图，但参考图编辑仍需要对应 Provider 的 image-edit adapter；请暂时改用 OpenRouter 生图 Provider。')
   }
-  const endpoint = `${apiRoot}/images/generations`
+  const endpoint = target.endpoint
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: {

@@ -103,7 +103,10 @@ type ImageDiagnosticResult = {
     mediaType?: string | null
     byteLength?: number | null
     parsed?: boolean
+    parseKind?: string | null
+    validationOnly?: boolean
     savedAsset?: boolean
+    bodyPreview?: string | null
     error?: string | null
   }
 }
@@ -2851,7 +2854,7 @@ const SettingsPage = ({
                 {imageSettingsStatus === 'saved' ? <span className="system-prompt-status">生图模型已更新</span> : null}
                 {imageSettingsStatus === 'error' && imageSettingsError ? <span className="field-error">{imageSettingsError}</span> : null}
               </div>
-              <p className="field-hint">连接测试会实际发起一次最小生图请求，可能产生该 Provider 的一次调用费用；测试图片只在内存中验证，不写入图库或聊天。</p>
+              <p className="field-hint">连接测试只发送一个故意缺少 prompt 的验证请求；正常兼容端会在生成前返回结构化 400/422。不会主动生成测试图，也不会写入图库或聊天。</p>
               {imageDiagnostic ? (
                 <div className="field-group">
                   <p className="field-hint"><strong>生图诊断：{imageDiagnostic.ok ? '通过' : '未通过'}</strong></p>
@@ -2864,14 +2867,12 @@ const SettingsPage = ({
                     上游：{imageDiagnostic.upstream?.attempted
                       ? `HTTP ${imageDiagnostic.upstream.status ?? '—'} · ${imageDiagnostic.upstream.protocol || '未知协议'}`
                       : '未发起'}
-                    {' · '}解析：{imageDiagnostic.upstream?.parsed ? '成功' : '未成功'}
+                    {' · '}响应：{imageDiagnostic.upstream?.parseKind || (imageDiagnostic.upstream?.parsed ? 'json' : '未解析')}
                     {' · '}图库写入：{imageDiagnostic.upstream?.savedAsset ? '有' : '无'}
                   </p>
                   {imageDiagnostic.upstream?.endpoint ? <p className="field-hint">请求端点：{imageDiagnostic.upstream.endpoint}</p> : null}
                   {imageDiagnostic.upstream?.contentType ? <p className="field-hint">响应类型：{imageDiagnostic.upstream.contentType}</p> : null}
-                  {imageDiagnostic.upstream?.mediaType || imageDiagnostic.upstream?.byteLength != null ? (
-                    <p className="field-hint">成图：{imageDiagnostic.upstream?.mediaType || '未知格式'} · {imageDiagnostic.upstream?.byteLength?.toLocaleString() ?? '—'} bytes</p>
-                  ) : null}
+                  {imageDiagnostic.upstream?.bodyPreview ? <p className="field-hint">验证响应：{imageDiagnostic.upstream.bodyPreview}</p> : null}
                   {imageDiagnostic.provider?.error ? <p className="field-error">{imageDiagnostic.provider.error}</p> : null}
                   {imageDiagnostic.upstream?.error ? <p className="field-error">{imageDiagnostic.upstream.error}</p> : null}
                   {imageDiagnostic.error ? <p className="field-error">{imageDiagnostic.error}</p> : null}

@@ -45,24 +45,28 @@ test('Drawing Studio preserves original image-tool failures instead of blindly J
 })
 
 
-test('Image Settings exposes a real generation health diagnostic without persisting the probe', () => {
+test('Image Settings uses a validation-only health probe that cannot intentionally generate or persist an image', () => {
   const settings = read('src/pages/SettingsPage.tsx')
   const edge = read('supabase/functions/openrouter-chat/index.ts')
   const adapter = read('supabase/functions/_shared/image-provider.ts')
 
   assert.match(settings, /测试生图连接/u)
   assert.match(settings, /mode: 'image_diagnostic'/u)
-  assert.match(settings, /可能产生该 Provider 的一次调用费用/u)
-  assert.match(settings, /测试图片只在内存中验证/u)
+  assert.match(settings, /故意缺少 prompt/u)
+  assert.match(settings, /不会主动生成测试图/u)
+  assert.doesNotMatch(settings, /可能产生该 Provider 的一次调用费用/u)
+
   assert.match(edge, /runImageDiagnostic/u)
-  assert.match(edge, /const imageDiagnosticMode = requestPreview\?\.mode === 'image_diagnostic'/u)
-  assert.match(edge, /callImageProvider\(\{/u)
-  assert.match(edge, /savedAsset: false/u)
+  assert.match(edge, /probeImageProvider\(\{/u)
   const diagnosticBlock = edge.slice(edge.indexOf('const runImageDiagnostic'), edge.indexOf('const fetchCompressionCache'))
+  assert.doesNotMatch(diagnosticBlock, /callImageProvider/u)
   assert.doesNotMatch(diagnosticBlock, /veyr_chat_assets/u)
   assert.doesNotMatch(diagnosticBlock, /\.insert\(/u)
-  assert.match(adapter, /endpoint: string/u)
-  assert.match(adapter, /status: number/u)
-  assert.match(adapter, /contentType: string/u)
-  assert.match(adapter, /parsed\.request/u)
+
+  assert.match(adapter, /export const probeImageProvider/u)
+  assert.match(adapter, /body: JSON\.stringify\(\{ model: target\.modelId \}\)/u)
+  assert.match(adapter, /Deliberately omit prompt/u)
+  assert.match(adapter, /response\.body\?\.cancel\(\)/u)
+  assert.match(adapter, /unexpected-success/u)
+  assert.match(adapter, /response\.status === 400 \|\| response\.status === 422/u)
 })

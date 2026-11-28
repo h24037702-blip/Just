@@ -25,7 +25,7 @@ import {
   type ProviderProtocol,
 } from '../_shared/provider-protocol.ts'
 import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
-import { callImageProvider } from '../_shared/image-provider.ts'
+import { probeImageProvider } from '../_shared/image-provider.ts'
 
 const DAILY_QUOTA = 1000
 
@@ -1412,7 +1412,10 @@ type ImageDiagnosticResult = {
     mediaType: string | null
     byteLength: number | null
     parsed: boolean
+    parseKind: string | null
+    validationOnly: boolean
     savedAsset: boolean
+    bodyPreview: string | null
     error: string | null
   }
 }
@@ -1472,7 +1475,10 @@ const runImageDiagnostic = async (
       mediaType: null,
       byteLength: null,
       parsed: false,
+      parseKind: null,
+      validationOnly: true,
       savedAsset: false,
+      bodyPreview: null,
       error: null,
     },
   }
@@ -1503,30 +1509,22 @@ const runImageDiagnostic = async (
   }
   result.upstream.attempted = true
 
-  try {
-    const generated = await callImageProvider({
-      providerName: provider.provider,
-      baseUrl: provider.baseUrl,
-      apiKey: provider.apiKey,
-      modelId,
-    }, {
-      prompt: 'Connectivity diagnostic image: one simple gray circle centered on a plain white background. No text.',
-      aspectRatio,
-      references: [],
-    })
-    result.upstream.status = generated.request.status
-    result.upstream.protocol = generated.upstream
-    result.upstream.endpoint = generated.request.endpoint
-    result.upstream.contentType = generated.request.contentType
-    result.upstream.mediaType = generated.mediaType
-    result.upstream.byteLength = generated.bytes.byteLength
-    result.upstream.parsed = generated.bytes.byteLength > 0
-    result.ok = generated.bytes.byteLength > 0
-    return result
-  } catch (error) {
-    result.upstream.error = error instanceof Error ? error.message : String(error)
-    return result
-  }
+  const probe = await probeImageProvider({
+    providerName: provider.provider,
+    baseUrl: provider.baseUrl,
+    apiKey: provider.apiKey,
+    modelId,
+  })
+  result.upstream.status = probe.status
+  result.upstream.protocol = probe.protocol
+  result.upstream.endpoint = probe.endpoint
+  result.upstream.contentType = probe.contentType
+  result.upstream.parsed = probe.parse === 'json'
+  result.upstream.parseKind = probe.parse
+  result.upstream.bodyPreview = probe.bodyPreview
+  result.upstream.error = probe.error
+  result.ok = probe.ok
+  return result
 }
 
 
