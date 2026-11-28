@@ -58,6 +58,17 @@ type OpenRouterModel = {
   capabilities?: Record<string, boolean>
 }
 
+type VisionDiagnosticResult = {
+  mode?: string
+  ok?: boolean
+  error?: string
+  role?: { configured?: boolean; providerId?: string | null; modelId?: string | null }
+  provider?: { loaded?: boolean; name?: string | null; baseUrl?: string | null; error?: string | null }
+  model?: { enabled?: boolean; visionCapable?: boolean; capabilities?: Record<string, boolean> }
+  asset?: { found?: boolean; id?: string | null; filename?: string | null; signedAndAttached?: boolean; error?: string | null }
+  upstream?: { attempted?: boolean; status?: number | null; protocol?: string | null; url?: string | null; error?: string | null; observationPreview?: string | null }
+}
+
 type ProviderModelOption = {
   id: string
   modelId: string
@@ -293,6 +304,8 @@ const SettingsPage = ({
   const [visionProviderId, setVisionProviderId] = useState('')
   const [visionModelId, setVisionModelId] = useState('')
   const [visionStatus, setVisionStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [visionDiagnosticStatus, setVisionDiagnosticStatus] = useState<'idle' | 'testing' | 'done' | 'error'>('idle')
+  const [visionDiagnostic, setVisionDiagnostic] = useState<VisionDiagnosticResult | null>(null)
   const [visionError, setVisionError] = useState<string | null>(null)
   const [summarizerProviderId, setSummarizerProviderId] = useState('')
   const [memoryExtractProviderId, setMemoryExtractProviderId] = useState('')
@@ -1305,6 +1318,33 @@ const SettingsPage = ({
       setVisionError(error instanceof Error ? error.message : '保存识图模型失败。')
     }
   }
+
+  const handleTestVisionConnection = async () => {
+    const client = supabase
+    if (!client) {
+      setVisionDiagnosticStatus('error')
+      setVisionDiagnostic({ ok: false, error: 'Supabase 客户端未配置。' })
+      return
+    }
+    setVisionDiagnosticStatus('testing')
+    setVisionDiagnostic(null)
+    try {
+      const { data, error } = await client.functions.invoke('openrouter-chat', {
+        body: {
+          mode: 'vision_diagnostic',
+          messages: [],
+          stream: false,
+        },
+      })
+      if (error) throw error
+      setVisionDiagnostic((data ?? { ok: false, error: '诊断没有返回数据。' }) as VisionDiagnosticResult)
+      setVisionDiagnosticStatus('done')
+    } catch (error) {
+      setVisionDiagnosticStatus('error')
+      setVisionDiagnostic({ ok: false, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
 
   const handleSaveSummarizerModel = async () => {
     if (!user || !summarizerProviderId || !draftSummarizerModel?.trim()) {

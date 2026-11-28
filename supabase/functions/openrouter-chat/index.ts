@@ -36,7 +36,7 @@ type OpenAiMessage = {
 
 type OpenRouterPayload = {
   messages: OpenAiMessage[]
-  mode?: 'context_inspector'
+  mode?: 'context_inspector' | 'vision_diagnostic'
   model?: string
   modelId?: string
   conversationId?: string
@@ -1107,6 +1107,142 @@ const runVisionPrepass = async (input: {
   }
 }
 
+type VisionDiagnosticResult = {
+  mode: 'vision_diagnostic'
+  ok: boolean
+  role: { configured: boolean; providerId: string | null; modelId: string | null }
+  provider: { loaded: boolean; name: string | null; baseUrl: string | null; error: string | null }
+  model: { enabled: boolean; visionCapable: boolean; capabilities: Record<string, boolean> }
+  asset: { found: boolean; id: string | null; filename: string | null; signedAndAttached: boolean; error: string | null }
+  upstream: { attempted: boolean; status: number | null; protocol: string | null; url: string | null; error: string | null; observationPreview: string | null }
+}
+
+const runVisionDiagnostic = async (userId: string): Promise<VisionDiagnosticResult> => {
+  const empty: VisionDiagnosticResult = {
+    mode: 'vision_diagnostic',
+    ok: false,
+    role: { configured: false, providerId: null, modelId: null },
+    provider: { loaded: false, name: null, baseUrl: null, error: null },
+    model: { enabled: false, visionCapable: false, capabilities: {} },
+    asset: { found: false, id: null, filename: null, signedAndAttached: false, error: null },
+    upstream: { attempted: false, status: null, protocol: null, url: null, error: null, observationPreview: null },
+  }
+
+  const role = await resolveModelRole(userId, 'vision')
+  if (!role) {
+    empty.provider.error = '没有保存 Vision 角色。'
+    return empty
+  }
+  empty.role = { configured: true, providerId: role.providerId, modelId: role.modelId }
+
+  let provider: RuntimeProviderConfig | null = null
+  try {
+    provider = await resolveProviderConfigById(userId, role.providerId)
+  } catch (error) {
+    empty.provider.error = error instanceof Error ? error.message : String(error)
+    return empty
+  }
+  if (!provider) {
+    empty.provider.error = 'Vision Provider 不存在。'
+    return empty
+  }
+  empty.provider = {
+    loaded: true,
+    name: provider.provider,
+    baseUrl: provider.baseUrl,
+    error: null,
+  }
+  empty.model.enabled = provider.enabledModelIds.includes(role.modelId)
+  empty.model.capabilities = provider.capabilitiesByModel[role.modelId] ?? {}
+  empty.model.visionCapable = modelSupportsVision(provider, role.modelId)
+  if (!empty.model.enabled) {
+    empty.upstream.error = 'Vision 模型没有登记到该 Provider 的 enabled_models。'
+    return empty
+  }
+  if (!empty.model.visionCapable) {
+    empty.upstream.error = 'Vision 模型缺少 vision/image_input capability。'
+    return empty
+  }
+
+  const admin = buildSupabaseServiceRoleClient()
+  const { data: latestAsset, error: latestAssetError } = await admin
+    .from('veyr_chat_assets')
+    .select('id,filename')
+    .eq('user_id', userId)
+    .eq('kind', 'image')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (latestAssetError) {
+    empty.asset.error = latestAssetError.message
+    return empty
+  }
+  if (!latestAsset?.id) {
+    empty.asset.error = '没有可用于测试的最近图片。先在聊天里上传一张图片即可。'
+    return empty
+  }
+  empty.asset.found = true
+  empty.asset.id = String(latestAsset.id)
+  empty.asset.filename = typeof latestAsset.filename === 'string' ? latestAsset.filename : null
+
+  let probeMessages: OpenAiMessage[] = [
+    {
+      role: 'system',
+      content: 'Vision connectivity diagnostic. Inspect the attached image and return one short factual sentence about what is visibly present.',
+    },
+    { role: 'user', content: 'Describe one clearly visible fact from this image.' },
+  ]
+  probeMessages = await attachVisionAssetsToMessages(
+    probeMessages,
+    [String(latestAsset.id)],
+    userId,
+    role.modelId,
+    provider,
+  )
+  empty.asset.signedAndAttached = probeMessages.some((message) =>
+    Array.isArray(message.content) && message.content.some((part) => part.type === 'image_url')
+  )
+  if (!empty.asset.signedAndAttached) {
+    empty.asset.error = '图片记录存在，但签名 URL 没有成功附加到 Vision 请求。'
+    return empty
+  }
+
+  empty.upstream.attempted = true
+  try {
+    const result = await requestProvider(provider, {
+      resolvedModelId: role.modelId,
+      messages: probeMessages,
+      temperature: 0.1,
+      top_p: 1,
+      max_tokens: 200,
+      reasoning: false,
+      stream: false,
+    })
+    empty.upstream.status = result.response.status
+    empty.upstream.protocol = result.protocol
+    empty.upstream.url = result.url
+    if (!result.response.ok) {
+      const body = await result.response.text()
+      empty.upstream.error = body.slice(0, 800) || `HTTP ${result.response.status}`
+      return empty
+    }
+    const raw = await result.response.json() as Record<string, unknown>
+    const normalized = normalizeProviderPayload(result.protocol, raw, role.modelId)
+    const observation = extractOpenRouterContent(normalized)
+    if (!observation) {
+      empty.upstream.error = '上游返回 200，但没有可读的视觉文本结果。'
+      return empty
+    }
+    empty.upstream.observationPreview = observation.slice(0, 500)
+    empty.ok = true
+    return empty
+  } catch (error) {
+    empty.upstream.error = error instanceof Error ? error.message : String(error)
+    return empty
+  }
+}
+
+
 const fetchCompressionCache = async (
   module: 'chat' | 'rp',
   conversationId: string,
@@ -2032,7 +2168,8 @@ serve(async (req) => {
 
   const requestPreview = await req.clone().json().catch(() => null) as { mode?: unknown } | null
   const contextInspectorMode = requestPreview?.mode === 'context_inspector'
-  if (userId && !contextInspectorMode) {
+  const visionDiagnosticMode = requestPreview?.mode === 'vision_diagnostic'
+  if (userId && !contextInspectorMode && !visionDiagnosticMode) {
     const quota = await consumeQuota('openrouter-chat', userId, DAILY_QUOTA)
     if (!quota.allowed) {
       return new Response(JSON.stringify({ error: '今日调用额度已用完' }), {
@@ -2059,6 +2196,25 @@ serve(async (req) => {
   }
 
   if (internalLounge && payload.module !== 'lounge') return new Response('Forbidden', { status: 403 })
+
+  if (visionDiagnosticMode && userId && !internalLounge) {
+    try {
+      const diagnostic = await runVisionDiagnostic(userId)
+      return new Response(JSON.stringify(diagnostic), {
+        status: 200,
+        headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+      })
+    } catch (error) {
+      return new Response(JSON.stringify({
+        mode: 'vision_diagnostic',
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      }), {
+        status: 200,
+        headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+      })
+    }
+  }
 
   let activeProvider: RuntimeProviderConfig | null = null
   try {
