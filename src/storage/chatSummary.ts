@@ -23,6 +23,7 @@ const invokeChatSummary = async (
   action: ChatSummaryAction,
   branchTipMessageId?: string | null,
   summaryText?: string,
+  summaryBoundaryMessageId?: string | null,
 ): Promise<ChatSummaryStatus> => {
   if (!supabase || !supabasePublicConfig) throw new Error('Supabase 客户端未配置')
   const { data, error } = await supabase.auth.getSession()
@@ -46,6 +47,7 @@ const invokeChatSummary = async (
       extra: {
         action,
         ...(typeof summaryText === 'string' ? { summaryText } : {}),
+        ...(summaryBoundaryMessageId ? { summaryBoundaryMessageId } : {}),
       },
     }),
   })
@@ -75,8 +77,11 @@ export const saveChatSummaryText = (
   branchTipMessageId?: string | null,
 ) => invokeChatSummary(sessionId, 'save', branchTipMessageId, summaryText)
 
-export const summarizeChatNow = (sessionId: string, branchTipMessageId?: string | null) =>
-  invokeChatSummary(sessionId, 'summarize', branchTipMessageId)
+export const summarizeChatNow = (
+  sessionId: string,
+  branchTipMessageId?: string | null,
+  summaryBoundaryMessageId?: string | null,
+) => invokeChatSummary(sessionId, 'summarize', branchTipMessageId, undefined, summaryBoundaryMessageId)
 
 export const restoreChatSummary = (sessionId: string, branchTipMessageId?: string | null) =>
   invokeChatSummary(sessionId, 'restore', branchTipMessageId)
