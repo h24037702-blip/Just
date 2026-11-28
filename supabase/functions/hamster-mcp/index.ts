@@ -530,7 +530,10 @@ serveMcp('hamster-mcp', (server) => {
   }, async ({ prompt, aspect_ratio, reference_asset_ids, character_refs, use_last_image, session_id }) => {
     try {
       const runtime = await resolveImageRuntime()
-      const maxReferences = Number(runtime.settings.max_reference_images ?? 3)
+      const configuredMaxReferences = Number(runtime.settings.max_reference_images ?? 3)
+      const maxReferences = Number.isFinite(configuredMaxReferences)
+        ? Math.min(5, Math.max(0, Math.trunc(configuredMaxReferences)))
+        : 3
 
       // People/Wiki character cards are model-facing visual memory. Resolve by title, alias,
       // or hidden machine key. Explicit character_refs are authoritative; prompt matching is
