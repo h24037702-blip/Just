@@ -17,6 +17,7 @@ import type { ContextInspectorResult } from '../storage/contextInspector'
 import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
 import { readSkillImportFile, readVeyrSkillBundleFile } from '../lib/skillImport'
 import { fetchSessionCheckpoints, type SessionCheckpoint } from '../storage/sessionCheckpoints'
+import { fetchChatSummaryStatus, restoreChatSummary, saveChatSummaryText, setChatSummaryPaused, summarizeChatNow, type ChatSummaryStatus } from '../storage/chatSummary'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -256,6 +257,13 @@ const ChatPage = ({
   const [contextInspectorResult, setContextInspectorResult] = useState<ContextInspectorResult | null>(null)
   const [contextInspectorError, setContextInspectorError] = useState<string | null>(null)
   const [contextInspectorExportStatus, setContextInspectorExportStatus] = useState<string | null>(null)
+  const [chatSummaryOpen, setChatSummaryOpen] = useState(false)
+  const [chatSummaryLoading, setChatSummaryLoading] = useState(false)
+  const [chatSummarySaving, setChatSummarySaving] = useState(false)
+  const [chatSummaryStatus, setChatSummaryStatus] = useState<ChatSummaryStatus | null>(null)
+  const [chatSummaryText, setChatSummaryText] = useState('')
+  const [chatSummaryError, setChatSummaryError] = useState<string | null>(null)
+  const [chatSummaryNote, setChatSummaryNote] = useState<string | null>(null)
   const [checkpointOpen, setCheckpointOpen] = useState(false)
   const [checkpoints, setCheckpoints] = useState<SessionCheckpoint[]>([])
   const [checkpointLoading, setCheckpointLoading] = useState(false)
