@@ -14,6 +14,8 @@ export type ImageProviderRuntime = {
   apiKey: string
   modelId: string
   protocol?: ImageProtocolPreference
+  taskPollIntervalMs?: number
+  taskMaxPollAttempts?: number
 }
 
 export type ImageGenerationRequest = {
@@ -317,13 +319,14 @@ const readTaskStatus = (payload: Record<string, unknown>) => {
   return ''
 }
 
-const readTaskPollUrl = (payload: Record<string, unknown>) => {
+const readTaskPollUrl = (payload: Record<string, unknown>, taskEndpoint: string) => {
+  const taskOrigin = new URL(taskEndpoint).origin
   for (const record of collectTaskRecords(payload)) {
     for (const key of ['status_url', 'statusUrl', 'poll_url', 'pollUrl', 'task_url', 'taskUrl']) {
       const value = record[key]
       if (typeof value !== 'string' || !value.trim()) continue
       const parsed = parseSafeProviderBaseUrl(value.trim())
-      if (parsed) return parsed.toString()
+      if (parsed && parsed.origin === taskOrigin) return parsed.toString()
     }
   }
   return ''
@@ -462,11 +465,17 @@ const callTaskImageProvider = async (
     throw new Error(`Task 生图任务创建后立即失败 · task=${taskId} · status=${initialStatus} · body=${taskPayloadPreview(created.payload)}`)
   }
 
-  const pollEndpoint = readTaskPollUrl(created.payload)
+  const pollEndpoint = readTaskPollUrl(created.payload, target.endpoint)
     || `${target.endpoint.replace(/\/+$/u, '')}/${encodeURIComponent(taskId)}`
+  const pollIntervalMs = Number.isFinite(runtime.taskPollIntervalMs)
+    ? Math.max(0, Math.min(10_000, Number(runtime.taskPollIntervalMs)))
+    : 1500
+  const maxPollAttempts = Number.isFinite(runtime.taskMaxPollAttempts)
+    ? Math.max(1, Math.min(120, Math.trunc(Number(runtime.taskMaxPollAttempts))))
+    : 40
   let lastStatus = initialStatus || 'submitted'
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 1500))
+  for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
+    if (pollIntervalMs > 0) await new Promise((resolve) => setTimeout(resolve, pollIntervalMs))
     const pollResponse = await fetch(pollEndpoint, {
       method: 'GET',
       headers: {
@@ -489,7 +498,8 @@ const callTaskImageProvider = async (
       throw new Error(`Task 生图已完成但响应里没有可读取图片 · task=${taskId} · body=${taskPayloadPreview(polled.payload)}`)
     }
   }
-  throw new Error(`Task 生图轮询超时 · task=${taskId} · last_status=${lastStatus}`)
+  const waitedSeconds = Math.round((maxPollAttempts * pollIntervalMs) / 1000)
+  throw new Error(`Task 生图轮询超时 · task=${taskId} · last_status=${lastStatus} · waited≈${waitedSeconds}s`)
 }
 
 const parseImagePayload = async (
