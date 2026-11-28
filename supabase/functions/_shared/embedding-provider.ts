@@ -1,6 +1,5 @@
 import type { RuntimeLlmProvider } from './llm-provider.ts'
-import { normalizeModelIdForProvider } from './llm-provider.ts'
-import { getProviderApiRoot } from './provider-protocol.ts'
+import { getProviderApiRoot, normalizeModelIdForProvider } from './provider-protocol.ts'
 
 export type EmbeddingRequestOptions = {
   dimensions?: number | null
