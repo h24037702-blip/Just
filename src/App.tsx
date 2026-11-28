@@ -120,7 +120,7 @@ import {
   VEYR_BASE_INHERITANCE_UPDATED_EVENT,
   type VeyrBaseInheritanceConfig,
 } from './storage/veyrBaseInheritance'
-import { noteWikiPersonMentions } from './storage/wikiSocialContext'
+import { noteWikiPersonMentions, noteWikiRelationshipReviewOpened } from './storage/wikiSocialContext'
 
 const sortSessions = (sessions: ChatSession[]) =>
   [...sessions].sort(
@@ -276,10 +276,10 @@ const IMAGE_ASSET_SEARCH_TOOL_NAME = 'search_image_assets'
 const PRESENT_ASSET_TOOL_NAME = 'present_asset'
 const CHAT_ASSET_TEXT_TOOL_NAME = 'read_chat_asset_text'
 const WIKI_RELATIONSHIP_REVIEW_TOOL_NAME = 'open_wiki_relationship_review'
-const WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME = 'record_wiki_relationship_signal'
+const WIKI_RELATIONSHIP_VOTE_TOOL_NAME = 'record_wiki_relationship_vote'
 const GATED_WIKI_RELATIONSHIP_TOOL_NAMES = new Set([
   WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
-  WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME,
+  WIKI_RELATIONSHIP_VOTE_TOOL_NAME,
 ])
 const SEARCH_TOOL_NAMES = new Set([
   'web_search',
@@ -1614,7 +1614,7 @@ const App = () => {
           // similarly exposed only when the user enabled it. The legacy-named main MCP toolbox still
           // remains opt-in via the existing one-turn “工具” toggle, so normal chat token cost stays bounded.
           let mcpTools: McpToolDefinition[] | null = null
-          let wikiRelationshipSignalTool: McpToolDefinition | null = null
+          let wikiRelationshipVoteTool: McpToolDefinition | null = null
           const openedWikiRelationshipIds = new Set<string>()
           const modelToolFused = isModelToolFused(effectiveModel)
           if (!modelToolFused) {
@@ -1623,8 +1623,8 @@ const App = () => {
               const wikiRelationshipReviewTool = listedTools.find(
                 (tool) => tool.function.name === WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
               ) ?? null
-              wikiRelationshipSignalTool = listedTools.find(
-                (tool) => tool.function.name === WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME,
+              wikiRelationshipVoteTool = listedTools.find(
+                (tool) => tool.function.name === WIKI_RELATIONSHIP_VOTE_TOOL_NAME,
               ) ?? null
               const alwaysOnNames = new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
               alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
@@ -2058,7 +2058,7 @@ const App = () => {
                     ok: false,
                     text: '本轮已经成功生成过一张图片。为避免重复调用和额外费用，请先把这张图交给用户；下一轮再继续生成。',
                   }
-                } else if (call.name === WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME) {
+                } else if (call.name === WIKI_RELATIONSHIP_VOTE_TOOL_NAME) {
                   let relationshipId = ''
                   try {
                     const parsed = effectiveArgumentsText.trim()
@@ -2071,11 +2071,11 @@ const App = () => {
                   if (
                     !relationshipId
                     || !openedWikiRelationshipIds.has(relationshipId)
-                    || !offeredToolNamesThisRound.has(WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME)
+                    || !offeredToolNamesThisRound.has(WIKI_RELATIONSHIP_VOTE_TOOL_NAME)
                   ) {
                     result = {
                       ok: false,
-                      text: '这个关系方向工具尚未在本轮正式解锁。先完成 open_wiki_relationship_review，并在下一轮看到评分工具后再决定是否记录方向。',
+                      text: '这个关系分类工具尚未在本轮正式解锁。先完成 open_wiki_relationship_review，并在下一轮看到投票工具后再决定是否记录。',
                     }
                   } else {
                     result = await callMcpTool(
@@ -2107,19 +2107,20 @@ const App = () => {
                     : {}
                   const relationshipId = typeof parsed.id === 'string' ? parsed.id : ''
                   if (relationshipId) {
+                    noteWikiRelationshipReviewOpened(relationshipId)
                     openedWikiRelationshipIds.add(relationshipId)
                     if (
-                      wikiRelationshipSignalTool
-                      && !(mcpTools ?? []).some((tool) => tool.function.name === WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME)
+                      wikiRelationshipVoteTool
+                      && !(mcpTools ?? []).some((tool) => tool.function.name === WIKI_RELATIONSHIP_VOTE_TOOL_NAME)
                     ) {
-                      mcpTools = [...(mcpTools ?? []), wikiRelationshipSignalTool]
+                      mcpTools = [...(mcpTools ?? []), wikiRelationshipVoteTool]
                     }
                   }
                 } catch {
                   // The MCP tool already validated arguments; malformed JSON cannot unlock the write gate.
                 }
               }
-              if (result.ok && call.name === WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME) {
+              if (result.ok && call.name === WIKI_RELATIONSHIP_VOTE_TOOL_NAME) {
                 try {
                   const parsed = effectiveArgumentsText.trim()
                     ? JSON.parse(effectiveArgumentsText) as { id?: unknown }
@@ -2128,7 +2129,7 @@ const App = () => {
                   if (relationshipId) openedWikiRelationshipIds.delete(relationshipId)
                   if (openedWikiRelationshipIds.size === 0) {
                     mcpTools = (mcpTools ?? []).filter(
-                      (tool) => tool.function.name !== WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME,
+                      (tool) => tool.function.name !== WIKI_RELATIONSHIP_VOTE_TOOL_NAME,
                     )
                   }
                 } catch {

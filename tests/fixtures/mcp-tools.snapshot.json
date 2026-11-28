@@ -8,7 +8,7 @@
     "open_wiki_relationship_review",
     "read_archives",
     "read_wiki",
-    "record_wiki_relationship_signal",
+    "record_wiki_relationship_vote",
     "search_archives",
     "search_wiki",
     "stash_add",

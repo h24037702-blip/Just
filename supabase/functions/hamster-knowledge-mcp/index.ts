@@ -20,24 +20,17 @@ const STASH_STATUS_SCHEMA = z.enum(STASH_STATUSES)
 const STASH_METADATA_SCHEMA = z.record(z.string(), z.unknown())
 const textResult = (text: string) => ({ content: [{ type: 'text' as const, text }] })
 const WIKI_RELATIONSHIP_TAGS = ['关系:红', '关系:绿', '关系:蓝'] as const
-const WIKI_RELATIONSHIP_PREFIX = '关系:'
 
 const isWikiRelationshipTag = (tag: string) =>
   WIKI_RELATIONSHIP_TAGS.includes(tag as typeof WIKI_RELATIONSHIP_TAGS[number])
 const stripWikiRelationshipTags = (tags: string[]) =>
   tags.filter((tag) => !isWikiRelationshipTag(tag))
-const wikiRelationshipColor = (tags: string[] | null | undefined) => {
-  const tag = (tags ?? []).find(isWikiRelationshipTag)
-  return tag ? tag.slice(WIKI_RELATIONSHIP_PREFIX.length) : null
-}
-
-
 
 // 服务器级使用说明：跨工具的共性约定统一放这里，工具描述只写"做什么"。
 const KNOWLEDGE_MCP_INSTRUCTIONS = [
   '知识域三块：Wiki（用户或与 Veyr 共同形成的原创判断与资料，status 分 draft / published）、记忆档案 archives（十年后仍会被原样引用的既定事实与约定，scope 分 chuanchuan / syzygy）、囤粮处 stash（格子树 + 粮食 + 留言）。学习库图谱已退休，工具已下线。',
   '写入习惯：add 前先用对应的 search_* / stash_read 查重，已有条目优先 update_* 维护；update 传入的 content / tags / metadata 均为整体替换，改前先读原值。',
-  'Wiki 标签家规：写入前先 list_wiki_tags 看现有分类与标签，能复用不新造；每条 3-5 个，只选会被多条目复用的检索词（人名 / 概念 / 主题域），不造一次性描述短语，日期不进标签。人物卡使用 entry_type=person，可维护 aliases、隐藏 machine_keys、visual_profile、image_prompt_notes，并且只指定 1 张主视觉 + 最多 1 张补充/三视图；其余图片继续留在私有图像资产库。关系:红 / 关系:绿 / 关系:蓝属于专用关系复评状态，普通 add_wiki / update_wiki 不直接创建、覆盖或删除这些标签；模型需要通过关系复评入口记录方向信号。',
+  'Wiki 标签家规：写入前先 list_wiki_tags 看现有分类与标签，能复用不新造；每条 3-5 个，只选会被多条目复用的检索词（人名 / 概念 / 主题域），不造一次性描述短语，日期不进标签。人物卡使用 entry_type=person，可维护 aliases、隐藏 machine_keys、visual_profile、image_prompt_notes，并且只指定 1 张主视觉 + 最多 1 张补充/三视图；其余图片继续留在私有图像资产库。关系:红 / 关系:绿 / 关系:蓝属于专用关系复评状态，普通 add_wiki / update_wiki 不直接创建、覆盖或删除这些标签；模型需要通过关系复评入口记录当前证据的红 / 绿 / 蓝类别。',
   '囤粮处 stash_*（2026-09-18 起）：平时看到想留的东西一律进囤粮处。囤粮处是颊囊不是胃：格子（stash_folders，自引用树，一次只看一层）+ 粮食（stash_items：title + url / content 至少一样，不分类型，类型语义由格子承担）+ 留言。folder_id 为空即「待归仓」，拿不准放哪就不传 folder_id；用户已授权 Veyr根据自己的判断随时使用相关MCP。链接按归一化 url_key 去重，重复囤会原样返回已有那条而不报错，要补话用 stash_comment。吃掉（读过 / 看过 / 用过）用 stash_update 把 status 改成 eaten。',
 ].join('\n')
 
@@ -154,7 +147,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('open_wiki_relationship_review', {
     title: 'Open Wiki Relationship Review',
-    description: '打开一个人物的可选长期关系复评详情。只有当你自己认为值得进一步查看时才使用；调用前不展示关系颜色定义、累计权重或评分规则。',
+    description: '打开独立关系观察器，对一个已知现实人物做可选的长期关系复评。提及频率只负责打开入口，本身不代表好坏；调用前不展示颜色定义、历史累计或当前颜色。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       id: z.string().uuid().describe('候选人物 Wiki 条目 UUID'),
@@ -162,7 +155,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
   }, async ({ id }) => {
     try {
       const { data, error } = await supabase.from('wiki_entries')
-        .select('id,title,content,category,tags,status,entry_type,aliases,updated_at')
+        .select('id,title,content,category,entry_type,aliases,updated_at')
         .eq('user_id', USER_ID)
         .eq('id', id)
         .maybeSingle()
@@ -170,7 +163,6 @@ serveMcp('hamster-knowledge-mcp', (server) => {
       if (!data) return textResult(`Error: 未找到 Wiki 条目: ${id}`)
       if (data.entry_type !== 'person') return textResult('Error: 关系复评只适用于人物卡')
 
-      const currentColor = wikiRelationshipColor((data.tags ?? []) as string[])
       const excerpt = String(data.content ?? '').replace(/\s+/g, ' ').trim().slice(0, 1200)
       return jsonResult({
         person: {
@@ -178,17 +170,16 @@ serveMcp('hamster-knowledge-mcp', (server) => {
           title: data.title,
           category: data.category,
           aliases: data.aliases ?? [],
-          current_relationship: currentColor ?? '未设置',
           wiki_excerpt: excerpt,
         },
         review_guidance: [
-          '这是累计加权制。程序私下保存历史上往各方向推动过多少次以及隐藏权重；这些累计数字不会提供给你，也不需要你推测。',
-          '这一次只判断当前谈话证据带来的方向，不做历史总账式综合，也不需要为了显得平衡而端水。',
-          'red_push：当前证据让你觉得更不对劲、更危险或更不值得信任。即使当前已经是红，也可以在出现新的负面证据时继续往红推。',
-          'green_push：当前证据让观感、信任或关系评价比此前更好。即使总体仍可能偏红，也只记录这次向绿的推动。',
-          'blue_push：当前证据明确把评价往中性、复杂或继续观察的方向拉回；程序会让隐藏权重向中性移动一步。',
-          'hold：没有新的方向证据，只维持现有观感。当前已经红且只是继续觉得红，可用 hold；只有新增负面证据时才再 red_push。',
-          '如果你决定记录这次方向，下一轮会出现 record_wiki_relationship_signal。一天同一人物最多累计一次。',
+          '你是独立关系观察器。目标是帮助用户理解长期现实社交关系，不替用户作决定，也不把讨论频率当作正面或负面证据。',
+          '把当前整段互动和当前谈话里实际出现的证据视为一次完整复评。只判断这一次证据属于 red / green / blue 哪一类，不做从旧状态向某方向推动的计算。',
+          'red：当前证据形成明确的警示，显示关系中的危险、不可信、伤害性、操控性或持续越界。',
+          'green：当前证据形成明确的正向支持，显示可靠、尊重、互惠、可信或关系质量改善。',
+          'blue：证据混合、复杂、情境依赖、信息不足，或更适合继续观察；蓝不是“差一点的绿”，也不是“轻一点的红”。',
+          '当前颜色与历史累计票数故意隐藏。不要推测它们，也不要因为想维持旧颜色而改写这一次证据。',
+          '如果证据足够完成复评，下一轮会出现 record_wiki_relationship_vote。一天同一人物最多记录一次。',
         ],
       })
     } catch (err) {
@@ -196,19 +187,19 @@ serveMcp('hamster-knowledge-mcp', (server) => {
     }
   })
 
-  server.registerTool('record_wiki_relationship_signal', {
-    title: 'Record Wiki Relationship Signal',
-    description: '在你已经主动打开关系复评后，记录本次谈话带来的单一方向信号。程序负责累计历史权重；这里不要综合历史、不要猜总分。',
+  server.registerTool('record_wiki_relationship_vote', {
+    title: 'Record Wiki Relationship Vote',
+    description: '在已经主动打开关系复评后，把当前整段互动直接归类为 red / green / blue 一票。程序负责长期累计、压缩与颜色推导；这里不接收方向推动、hold 或历史总分。',
     inputSchema: {
       id: z.string().uuid().describe('刚刚打开复评的人物 Wiki 条目 UUID'),
-      direction: z.enum(['red_push', 'green_push', 'blue_push', 'hold']).describe('本次证据的方向：往红、往绿、往中性、保持'),
+      vote: z.enum(['red', 'green', 'blue']).describe('当前证据的直接类别'),
     },
-  }, async ({ id, direction }) => {
+  }, async ({ id, vote }) => {
     try {
-      const { data, error } = await supabase.rpc('veyr_record_wiki_relationship_signal', {
+      const { data, error } = await supabase.rpc('veyr_record_wiki_relationship_vote', {
         p_user_id: USER_ID,
         p_wiki_entry_id: id,
-        p_direction: direction,
+        p_vote: vote,
       })
       if (error) return errorResult(error)
       const row = Array.isArray(data) ? data[0] : data

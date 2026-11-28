@@ -10,7 +10,15 @@ export const WIKI_RELATIONSHIP_TAGS = [
 ] as const
 
 const CACHE_TTL_MS = 5 * 60 * 1000
-const REVIEW_GROUP_THRESHOLD = 4
+const REVIEW_GROUP_THRESHOLD = 6
+const HOUR_MS = 60 * 60 * 1000
+const SELF_NAMES = new Set(['维尔', 'veyr'])
+const MANUAL_ONLY_MACHINE_KEYS = new Set([
+  'relationship_observer:self',
+  'relationship_observer:core',
+  'relationship_observer:manual-only',
+])
+
 let peopleCache: WikiEntry[] | null = null
 let peopleCacheAt = 0
 
@@ -27,55 +35,103 @@ const loadPeople = async () => {
   return peopleCache
 }
 
-const todayKey = () => {
-  const now = new Date()
-  return [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ].join('-')
+type PersonMentionState = {
+  groupScore: number
+  pairOpen: boolean
+  lastMentionAt: string | null
+  skippedDoors: number
+  triggerBonus: 0 | 1
+  pendingDoor: boolean
 }
 
 type MentionState = {
-  date: string
-  mentionTurns: Record<string, number>
-  reminded: Record<string, boolean>
-  evidence: Record<string, string[]>
+  version: 2
+  people: Record<string, PersonMentionState>
 }
 
-type LegacyMentionState = Partial<MentionState> & {
+type LegacyMentionState = {
+  date?: string
+  mentionTurns?: Record<string, number>
   counts?: Record<string, number>
+  reminded?: Record<string, boolean>
 }
 
 const storageKey = 'veyr:wiki-person-mentions'
 
+const blankPersonState = (): PersonMentionState => ({
+  groupScore: 0,
+  pairOpen: false,
+  lastMentionAt: null,
+  skippedDoors: 0,
+  triggerBonus: 0,
+  pendingDoor: false,
+})
+
+const normalizePersonState = (value: Partial<PersonMentionState> | null | undefined): PersonMentionState => ({
+  groupScore: Number.isFinite(value?.groupScore) ? Math.max(0, Number(value?.groupScore)) : 0,
+  pairOpen: Boolean(value?.pairOpen),
+  lastMentionAt: typeof value?.lastMentionAt === 'string' ? value.lastMentionAt : null,
+  skippedDoors: Number.isFinite(value?.skippedDoors)
+    ? Math.max(0, Math.min(1, Math.trunc(Number(value?.skippedDoors))))
+    : 0,
+  triggerBonus: value?.triggerBonus === 1 ? 1 : 0,
+  pendingDoor: Boolean(value?.pendingDoor),
+})
+
 const loadState = (): MentionState => {
-  const date = todayKey()
   try {
-    const parsed = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as LegacyMentionState | null
-    if (parsed?.date === date && parsed.reminded) {
+    const parsed = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as
+      | MentionState
+      | LegacyMentionState
+      | null
+
+    if (parsed && 'version' in parsed && parsed.version === 2 && parsed.people) {
       return {
-        date,
-        mentionTurns: parsed.mentionTurns ?? parsed.counts ?? {},
-        reminded: parsed.reminded,
-        evidence: parsed.evidence ?? {},
+        version: 2,
+        people: Object.fromEntries(
+          Object.entries(parsed.people).map(([id, value]) => [id, normalizePersonState(value)]),
+        ),
       }
     }
+
+    const legacy = parsed as LegacyMentionState | null
+    const legacyTurns = legacy?.mentionTurns ?? legacy?.counts ?? {}
+    const people: Record<string, PersonMentionState> = {}
+    for (const [id, rawTurns] of Object.entries(legacyTurns)) {
+      const turns = Math.max(0, Math.trunc(Number(rawTurns) || 0))
+      people[id] = {
+        ...blankPersonState(),
+        groupScore: Math.ceil(turns / 2),
+        pairOpen: turns % 2 === 1,
+        pendingDoor: Boolean(legacy?.reminded?.[id]),
+      }
+    }
+    return { version: 2, people }
   } catch {
-    // Start a fresh daily counter when the old local state is malformed.
+    return { version: 2, people: {} }
   }
-  return { date, mentionTurns: {}, reminded: {}, evidence: {} }
 }
 
 const saveState = (state: MentionState) => {
   try {
     localStorage.setItem(storageKey, JSON.stringify(state))
   } catch {
-    // Social reminders are best-effort and must never block chat.
+    // Relationship review reminders are best-effort and must never block chat.
   }
 }
 
+const isAssistantSelfEntry = (entry: WikiEntry) =>
+  [entry.title, ...entry.aliases]
+    .map((name) => name.trim().toLocaleLowerCase())
+    .some((name) => SELF_NAMES.has(name))
+
+const isManualOnlyEntry = (entry: WikiEntry) =>
+  entry.machineKeys
+    .map((key) => key.trim().toLocaleLowerCase())
+    .some((key) => MANUAL_ONLY_MACHINE_KEYS.has(key))
+
 const mentionedBy = (entry: WikiEntry, text: string) => {
+  if (isAssistantSelfEntry(entry) || isManualOnlyEntry(entry)) return false
   const haystack = text.toLocaleLowerCase()
   const names = [entry.title, ...entry.aliases]
     .map((name) => name.trim())
@@ -83,35 +139,109 @@ const mentionedBy = (entry: WikiEntry, text: string) => {
   return names.some((name) => haystack.includes(name.toLocaleLowerCase()))
 }
 
-const compactMentionEvidence = (text: string) =>
-  text.replace(/\s+/g, ' ').trim().slice(0, 280)
+const decayAcrossInactivity = (state: PersonMentionState, nowMs: number) => {
+  if (!state.lastMentionAt) return
+  const previous = new Date(state.lastMentionAt).getTime()
+  if (!Number.isFinite(previous) || nowMs <= previous) return
 
-const reviewGroupCount = (mentionTurns: number) =>
-  Math.ceil(Math.max(0, mentionTurns) / 2)
+  const elapsedHours = (nowMs - previous) / HOUR_MS
+  if (elapsedHours >= 72) {
+    state.groupScore = 0
+    state.pairOpen = false
+    state.skippedDoors = 0
+    state.triggerBonus = 0
+    state.pendingDoor = false
+    return
+  }
+  if (elapsedHours >= 48) {
+    state.groupScore *= 0.25
+    state.pairOpen = false
+    return
+  }
+  if (elapsedHours >= 24) {
+    state.groupScore *= 0.5
+    state.pairOpen = false
+  }
+}
+
+const finalizeSkippedDoors = (state: MentionState) => {
+  let changed = false
+  for (const person of Object.values(state.people)) {
+    if (!person.pendingDoor) continue
+    person.pendingDoor = false
+    changed = true
+
+    if (person.triggerBonus === 0) {
+      person.skippedDoors += 1
+      if (person.skippedDoors >= 2) {
+        person.triggerBonus = 1
+        person.skippedDoors = 0
+      }
+    } else {
+      person.skippedDoors += 1
+      if (person.skippedDoors >= 2) {
+        person.triggerBonus = 0
+        person.skippedDoors = 0
+      }
+    }
+  }
+  return changed
+}
+
+export const noteWikiRelationshipReviewOpened = (entryId: string) => {
+  const id = entryId.trim()
+  if (!id) return
+  const state = loadState()
+  const person = state.people[id]
+  if (!person) return
+  person.pendingDoor = false
+  person.skippedDoors = 0
+  person.triggerBonus = 0
+  saveState(state)
+}
 
 export const noteWikiPersonMentions = async (text: string): Promise<string | null> => {
   const trimmed = text.trim()
   if (!trimmed) return null
+
   try {
+    const state = loadState()
+    const skippedChanged = finalizeSkippedDoors(state)
     const people = await loadPeople()
     const mentioned = people.filter((entry) => mentionedBy(entry, trimmed))
-    if (mentioned.length === 0) return null
 
-    const state = loadState()
-    const triggered: Array<{ entry: WikiEntry; groups: number }> = []
+    if (mentioned.length === 0) {
+      if (skippedChanged) saveState(state)
+      return null
+    }
+
+    const now = new Date()
+    const nowMs = now.getTime()
+    const triggered: WikiEntry[] = []
+
     for (const entry of mentioned) {
-      const nextMentionTurns = (state.mentionTurns[entry.id] ?? 0) + 1
-      state.mentionTurns[entry.id] = nextMentionTurns
+      const person = state.people[entry.id] ?? blankPersonState()
+      state.people[entry.id] = person
+      decayAcrossInactivity(person, nowMs)
 
-      const evidence = compactMentionEvidence(trimmed)
-      if (evidence) {
-        state.evidence[entry.id] = [...(state.evidence[entry.id] ?? []), evidence].slice(-5)
+      // K's agreed compression unit: related user turns are paired.
+      // 1–2 turns = one group, 3–4 = two groups, and repeated names in one message count once.
+      if (person.pairOpen) {
+        person.pairOpen = false
+      } else {
+        person.groupScore += 1
+        person.pairOpen = true
       }
+      person.lastMentionAt = now.toISOString()
 
-      const groups = reviewGroupCount(nextMentionTurns)
-      if (groups >= REVIEW_GROUP_THRESHOLD && !state.reminded[entry.id]) {
-        state.reminded[entry.id] = true
-        triggered.push({ entry, groups })
+      if (
+        !person.pendingDoor
+        && person.groupScore + person.triggerBonus >= REVIEW_GROUP_THRESHOLD
+      ) {
+        person.groupScore = 0
+        person.pairOpen = false
+        person.pendingDoor = true
+        triggered.push(entry)
       }
     }
 
@@ -119,21 +249,15 @@ export const noteWikiPersonMentions = async (text: string): Promise<string | nul
     if (triggered.length === 0) return null
 
     return [
-      '[SOCIAL WIKI CANDIDATE]',
-      ...triggered.slice(0, 2).map(({ entry, groups }) => {
-        const evidence = (state.evidence[entry.id] ?? []).slice(-5)
-        return [
-          `今天「${entry.title}」已在 ${groups} 个相关问答组中反复出现。这里有一个可选的长期关系复评入口。`,
-          evidence.length > 0
-            ? `最近相关提及摘录：${evidence.map((item, index) => `[${index + 1}] ${item}`).join(' | ')}`
-            : '',
-          `是否进一步查看由你自己决定。只有当你认为这段关系值得额外复查时，才调用 open_wiki_relationship_review，参数 id="${entry.id}"；如果当前谈话已经足够处理、没有长期意义，或你单纯不想查看，就忽略这个入口并正常回复。`,
-          '这里故意不提供关系档位、颜色定义、累计次数或评分规则；只有你主动打开复评入口后才会看到下一层说明。',
-        ].filter(Boolean).join('\n')
-      }),
+      '[SOCIAL WIKI REVIEW DOOR]',
+      ...triggered.slice(0, 2).map((entry) => [
+        `「${entry.title}」的相关用户回合已经达到一次关系复评门槛。这个门槛只反映讨论频率，频率本身没有正面或负面意义。`,
+        `这是独立关系观察器的可选入口。只有当你认为当前整段互动值得做一次长期现实关系判断时，才调用 open_wiki_relationship_review，参数 id="${entry.id}"；否则忽略入口并正常回复。`,
+        '第一层故意不展示当前颜色、累计票数、评分定义或历史证据。',
+      ].join('\n')),
     ].join('\n')
   } catch (error) {
-    console.warn('Wiki 人物提及候选失败，本轮继续聊天', error)
+    console.warn('Wiki 人物关系复评候选失败，本轮继续聊天', error)
     return null
   }
 }
