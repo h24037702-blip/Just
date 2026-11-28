@@ -1254,24 +1254,119 @@ const SettingsPage = ({
     }
   }
 
-  const handleDeleteProvider = async () => {
-    if (!user || !pendingDeleteProviderId) {
-      return
+  const refreshProviderSafetyUi = async () => {
+    if (!user) return
+    const [providersResult, modelsResult, trashResult, visionResult, summarizerResult, memoryResult, imageResult] =
+      await Promise.allSettled([
+        fetchLlmProviders(user.id),
+        fetchEnabledModelsWithProviders(user.id),
+        fetchProviderTrash(user.id),
+        fetchModelRoleSetting(user.id, 'vision'),
+        fetchModelRoleSetting(user.id, 'summarizer'),
+        fetchModelRoleSetting(user.id, 'memory_extract'),
+        fetchImageGenerationSettings(user.id, { force: true }),
+      ])
+
+    if (providersResult.status === 'fulfilled') setProviders(providersResult.value)
+    if (modelsResult.status === 'fulfilled') setAllEnabledModels(modelsResult.value)
+    if (trashResult.status === 'fulfilled') setProviderTrash(trashResult.value)
+    if (visionResult.status === 'fulfilled') {
+      setVisionProviderId(visionResult.value.providerId ?? '')
+      setVisionModelId(visionResult.value.modelId)
     }
+    if (summarizerResult.status === 'fulfilled') {
+      setSummarizerProviderId(summarizerResult.value.providerId ?? '')
+      if (summarizerResult.value.modelId) setDraftSummarizerModel(summarizerResult.value.modelId)
+    }
+    if (memoryResult.status === 'fulfilled') {
+      setMemoryExtractProviderId(memoryResult.value.providerId ?? '')
+      if (memoryResult.value.modelId) setDraftMemoryExtractModel(memoryResult.value.modelId)
+    }
+    if (imageResult.status === 'fulfilled') {
+      const row = imageResult.value
+      setImageEnabled(row.enabled)
+      setImageProviderId(row.providerId ?? '')
+      setImageModelId(row.modelId)
+      setImageProtocol(row.protocol)
+      setImageProtocolOptionsText(JSON.stringify(row.protocolOptions, null, 2))
+      setImageAspectRatio(row.defaultAspectRatio)
+      setImageAllowAutoTool(row.allowAutoTool)
+      setImageMaxReferences(row.maxReferenceImages)
+    }
+  }
+
+  const handleStopUsingProvider = async () => {
+    if (!user || !pendingDetachProviderId) return
+    const providerId = pendingDetachProviderId
+    setProviderStatus('saving')
+    setProviderError(null)
+    setProviderSafetyNotice(null)
+    try {
+      await stopUsingProvider(providerId)
+      await refreshProviderSafetyUi()
+      setPendingDetachProviderId(null)
+      setProviderDependencyReport(null)
+      setProviderSafetyNotice('已停止使用这个 Provider。Provider、API Key 和已登记模型仍保留，可以随时重新选择。')
+      setProviderStatus('saved')
+    } catch (error) {
+      console.warn('停止使用 Provider 失败', error)
+      setProviderStatus('error')
+      setProviderError(await describeError(error, '停止使用 Provider 失败'))
+    }
+  }
+
+  const handleDeleteProvider = async () => {
+    if (!user || !pendingDeleteProviderId) return
     const providerId = pendingDeleteProviderId
     setProviderStatus('saving')
     setProviderError(null)
+    setProviderSafetyNotice(null)
     try {
       await deleteProviderAndModels(user.id, providerId)
-      const refreshedProviders = await fetchLlmProviders(user.id)
-      setProviders(refreshedProviders)
+      await refreshProviderSafetyUi()
       if (editingProviderId === providerId) setEditingProviderId(null)
       setPendingDeleteProviderId(null)
+      setProviderDependencyReport(null)
+      setProviderSafetyNotice('已移到 Provider 回收站。Provider、API Key、模型和可恢复绑定都保存在回收快照中。')
       setProviderStatus('saved')
     } catch (error) {
-      console.warn('删除 Provider 失败', error)
+      console.warn('移动 Provider 到回收站失败', error)
       setProviderStatus('error')
-      setProviderError(await describeError(error, '删除 Provider 失败'))
+      setProviderError(await describeError(error, '移动 Provider 到回收站失败'))
+    }
+  }
+
+  const handleRestoreProvider = async (trashId: string) => {
+    if (!user) return
+    setProviderStatus('saving')
+    setProviderError(null)
+    setProviderSafetyNotice(null)
+    try {
+      const restored = await restoreProviderFromTrash(user.id, trashId)
+      await refreshProviderSafetyUi()
+      setProviderSafetyNotice(`已恢复「${restored.displayName}」及其 API Key、模型和仍可安全恢复的绑定。`)
+      setProviderStatus('saved')
+    } catch (error) {
+      console.warn('恢复 Provider 失败', error)
+      setProviderStatus('error')
+      setProviderError(await describeError(error, '恢复 Provider 失败'))
+    }
+  }
+
+  const handlePurgeProviderTrash = async () => {
+    if (!pendingPurgeTrashId) return
+    setProviderStatus('saving')
+    setProviderError(null)
+    try {
+      await purgeProviderTrash(pendingPurgeTrashId)
+      setProviderTrash((current) => current.filter((entry) => entry.id !== pendingPurgeTrashId))
+      setPendingPurgeTrashId(null)
+      setProviderSafetyNotice('回收快照已永久清除。')
+      setProviderStatus('saved')
+    } catch (error) {
+      console.warn('永久清除 Provider 回收快照失败', error)
+      setProviderStatus('error')
+      setProviderError(await describeError(error, '永久清除 Provider 失败'))
     }
   }
 
