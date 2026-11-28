@@ -35,8 +35,15 @@ import {
   fetchEnabledModelsForProvider,
   fetchEnabledModelsWithProviders,
   fetchLlmProviders,
+  fetchProviderDependencyReport,
+  fetchProviderTrash,
   isValidProviderBaseUrl,
+  purgeProviderTrash,
+  restoreProviderFromTrash,
+  stopUsingProvider,
   type LlmProvider,
+  type ProviderDependencyReport,
+  type ProviderTrashEntry,
   setActiveProvider,
   setDefaultModelForProvider,
   updateModelMetadataForProvider,
@@ -345,6 +352,13 @@ const SettingsPage = ({
   const [editProviderApiKey, setEditProviderApiKey] = useState('')
   const [showEditProviderApiKey, setShowEditProviderApiKey] = useState(false)
   const [pendingDeleteProviderId, setPendingDeleteProviderId] = useState<string | null>(null)
+  const [pendingDetachProviderId, setPendingDetachProviderId] = useState<string | null>(null)
+  const [pendingPurgeTrashId, setPendingPurgeTrashId] = useState<string | null>(null)
+  const [providerDependencyReport, setProviderDependencyReport] = useState<ProviderDependencyReport | null>(null)
+  const [providerDependencyLoading, setProviderDependencyLoading] = useState(false)
+  const [providerTrash, setProviderTrash] = useState<ProviderTrashEntry[]>([])
+  const [providerTrashLoading, setProviderTrashLoading] = useState(false)
+  const [providerSafetyNotice, setProviderSafetyNotice] = useState<string | null>(null)
   const [allEnabledModels, setAllEnabledModels] = useState<EnabledModelRecord[]>([])
   const [roleProviderCatalogs, setRoleProviderCatalogs] = useState<Record<string, OpenRouterModel[]>>({})
   const [manualModelId, setManualModelId] = useState('')
@@ -369,27 +383,34 @@ const SettingsPage = ({
   const [imageSettingsError, setImageSettingsError] = useState<string | null>(null)
   const [imageDiagnosticStatus, setImageDiagnosticStatus] = useState<'idle' | 'testing' | 'done' | 'error'>('idle')
   const [imageDiagnostic, setImageDiagnostic] = useState<ImageDiagnosticResult | null>(null)
-  const pendingDeleteProvider = useMemo(
-    () => providers.find((provider) => provider.id === pendingDeleteProviderId) ?? null,
-    [pendingDeleteProviderId, providers],
+  const pendingProviderSafetyId = pendingDetachProviderId ?? pendingDeleteProviderId
+  const pendingProviderSafety = useMemo(
+    () => providers.find((provider) => provider.id === pendingProviderSafetyId) ?? null,
+    [pendingProviderSafetyId, providers],
   )
-  const pendingDeleteProviderUses = useMemo(() => {
-    if (!pendingDeleteProviderId) return []
+  const pendingProviderLocalUses = useMemo(() => {
+    if (!pendingProviderSafetyId) return []
     const uses: string[] = []
-    if (providers.some((provider) => provider.id === pendingDeleteProviderId && provider.active)) uses.push('当前聊天')
-    if (visionProviderId === pendingDeleteProviderId) uses.push('识图')
-    if (imageProviderId === pendingDeleteProviderId) uses.push('生图')
-    if (summarizerProviderId === pendingDeleteProviderId) uses.push('摘要')
-    if (memoryExtractProviderId === pendingDeleteProviderId) uses.push('记忆抽取')
+    if (providers.some((provider) => provider.id === pendingProviderSafetyId && provider.active)) uses.push('当前聊天')
+    if (visionProviderId === pendingProviderSafetyId) uses.push('识图')
+    if (imageProviderId === pendingProviderSafetyId) uses.push('生图')
+    if (summarizerProviderId === pendingProviderSafetyId) uses.push('摘要')
+    if (memoryExtractProviderId === pendingProviderSafetyId) uses.push('记忆抽取')
     return uses
   }, [
-    pendingDeleteProviderId,
+    pendingProviderSafetyId,
     providers,
     visionProviderId,
     imageProviderId,
     summarizerProviderId,
     memoryExtractProviderId,
   ])
+  const pendingProviderUses = useMemo(() => {
+    const uses = [...pendingProviderLocalUses]
+    if (providerDependencyReport?.embeddingProfiles) uses.push(`Embedding ×${providerDependencyReport.embeddingProfiles}`)
+    if (providerDependencyReport?.enabledModels) uses.push(`已启用模型 ×${providerDependencyReport.enabledModels}`)
+    return [...new Set(uses)]
+  }, [pendingProviderLocalUses, providerDependencyReport])
   const [errors, setErrors] = useState<{ temperature?: string; topP?: string; frequencyPenalty?: string; maxTokens?: string; compressionRatio?: string; compressionKeepRecent?: string; compressionRefreshMessages?: string }>(
     {},
   )
