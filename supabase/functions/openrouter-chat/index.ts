@@ -834,29 +834,8 @@ const resolveRequestModelId = async (
     ?? 'openrouter/auto'
 }
 
-const fetchConversationMessages = async (
-  origin: string,
-  authHeader: string,
-  apikey: string,
-  conversationId: string,
-  branchTipMessageId?: string | null,
-): Promise<StoredMessageRow[]> => {
-  // Branch-aware: the runtime context must contain only the currently selected
-  // parent chain, never every sibling branch ordered by timestamp.
-  const response = await fetch(`${origin}/rest/v1/rpc/veyr_chat_branch_path`, {
-    method: 'POST',
-    headers: {
-      apikey,
-      Authorization: authHeader,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ p_session_id: conversationId, p_tip_message_id: branchTipMessageId ?? null }),
-  })
-  if (!response.ok) {
-    throw new Error('load branch messages failed')
-  }
-  const rows = (await response.json()) as Array<Record<string, unknown>>
-  return rows
+const normalizeConversationRows = (rows: Array<Record<string, unknown>>): StoredMessageRow[] =>
+  rows
     .filter((row) => {
       const meta = row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta)
         ? row.meta as Record<string, unknown>
@@ -869,6 +848,127 @@ const fetchConversationMessages = async (
       content: typeof row.content === 'string' ? row.content : '',
     }))
     .filter((row) => row.id && row.content)
+
+const fetchConversationMessagesFallback = async (
+  userId: string,
+  conversationId: string,
+  branchTipMessageId?: string | null,
+): Promise<StoredMessageRow[]> => {
+  // This path is intentionally service-role and owner-scoped. It is used only
+  // when the authenticated PostgREST branch RPC itself is unavailable/failing.
+  // Never query an unscoped session or message set here.
+  const client = buildSupabaseServiceRoleClient()
+  const { data: session, error: sessionError } = await client
+    .from('sessions')
+    .select('current_message_id')
+    .eq('user_id', userId)
+    .eq('id', conversationId)
+    .maybeSingle()
+  if (sessionError) throw new Error(`fallback session lookup failed: ${sessionError.message}`)
+  if (!session) throw new Error('fallback session not found')
+
+  const allRows: Array<Record<string, unknown>> = []
+  const pageSize = 1000
+  const maxRows = 10000
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const { data, error } = await client
+      .from('messages')
+      .select('id,role,content,meta,parent_message_id,created_at')
+      .eq('user_id', userId)
+      .eq('session_id', conversationId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(offset, offset + pageSize - 1)
+    if (error) throw new Error(`fallback message lookup failed: ${error.message}`)
+    const page = (data ?? []) as Array<Record<string, unknown>>
+    allRows.push(...page)
+    if (page.length < pageSize) break
+    if (offset + pageSize >= maxRows) {
+      throw new Error(`fallback branch rebuild exceeded ${maxRows} messages`)
+    }
+  }
+  if (allRows.length === 0) return []
+
+  const byId = new Map(
+    allRows
+      .filter((row) => typeof row.id === 'string')
+      .map((row) => [String(row.id), row]),
+  )
+  const storedTip = typeof session.current_message_id === 'string' ? session.current_message_id : null
+  let tipId =
+    (branchTipMessageId && byId.has(branchTipMessageId) ? branchTipMessageId : null)
+    ?? (storedTip && byId.has(storedTip) ? storedTip : null)
+    ?? (typeof allRows[allRows.length - 1]?.id === 'string' ? String(allRows[allRows.length - 1].id) : null)
+  if (!tipId) return []
+
+  if (branchTipMessageId && branchTipMessageId !== tipId) {
+    console.warn('[openrouter-chat] requested branch tip was not persisted; using owned session tip', {
+      conversationId,
+      requestedTip: branchTipMessageId,
+      resolvedTip: tipId,
+    })
+  }
+
+  const chain: Array<Record<string, unknown>> = []
+  const visited = new Set<string>()
+  while (tipId && !visited.has(tipId) && chain.length < maxRows) {
+    visited.add(tipId)
+    const row = byId.get(tipId)
+    if (!row) break
+    chain.push(row)
+    tipId = typeof row.parent_message_id === 'string' ? row.parent_message_id : ''
+  }
+  chain.reverse()
+  return normalizeConversationRows(chain)
+}
+
+const fetchConversationMessages = async (
+  origin: string,
+  authHeader: string,
+  apikey: string,
+  conversationId: string,
+  branchTipMessageId: string | null | undefined,
+  userId: string,
+): Promise<StoredMessageRow[]> => {
+  // Preferred path: the database RPC returns only the selected parent chain.
+  const response = await fetch(`${origin}/rest/v1/rpc/veyr_chat_branch_path`, {
+    method: 'POST',
+    headers: {
+      apikey,
+      Authorization: authHeader,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ p_session_id: conversationId, p_tip_message_id: branchTipMessageId ?? null }),
+  })
+  if (response.ok) {
+    const rows = (await response.json()) as Array<Record<string, unknown>>
+    return normalizeConversationRows(rows)
+  }
+
+  const responseText = await response.text().catch(() => '')
+  let rpcDetail = responseText.trim()
+  try {
+    const parsed = responseText ? JSON.parse(responseText) as Record<string, unknown> : null
+    const code = typeof parsed?.code === 'string' ? parsed.code : ''
+    const message = typeof parsed?.message === 'string' ? parsed.message : ''
+    rpcDetail = [code, message].filter(Boolean).join(' ') || rpcDetail
+  } catch {
+    // Keep the plain PostgREST body when it is not JSON.
+  }
+  console.warn('[openrouter-chat] branch RPC failed; using owner-scoped fallback', {
+    status: response.status,
+    detail: rpcDetail.slice(0, 500),
+    conversationId,
+  })
+
+  try {
+    return await fetchConversationMessagesFallback(userId, conversationId, branchTipMessageId)
+  } catch (fallbackError) {
+    const fallbackDetail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
+    throw new Error(
+      `读取当前分支失败（RPC ${response.status}${rpcDetail ? `: ${rpcDetail.slice(0, 240)}` : ''}；fallback: ${fallbackDetail}）`,
+    )
+  }
 }
 
 const buildSupabaseServiceRoleClient = () => {
@@ -2128,6 +2228,7 @@ const runChatSummaryControl = async (
     apiKeyHeader,
     conversationId,
     payload.branchTipMessageId ?? null,
+    userId,
   )
   if (history.length === 0) throw new Error('当前会话还没有可摘要的消息')
   const branchTipMessageId = payload.branchTipMessageId?.trim() || history[history.length - 1]?.id || null
@@ -2722,6 +2823,7 @@ const maybeCompressRuntimeContext = async (
             apiKeyHeader,
             conversationId,
             payload.branchTipMessageId ?? null,
+            userId,
           )
     const branchTipMessageId =
       payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null
@@ -3078,6 +3180,7 @@ const inspectRuntimeContext = async (
         apiKeyHeader,
         conversationId,
         payload.branchTipMessageId ?? null,
+        userId,
       )
   const branchTipMessageId =
     payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null
