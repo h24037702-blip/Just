@@ -32,7 +32,9 @@ const readSupabaseUrl = () => {
 // Supabase's generated schema generic is intentionally erased at this shared MCP boundary;
 // MCP tool contracts provide the narrow row shapes above it.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+/* eslint-disable @typescript-eslint/no-explicit-any */
 export type McpSupabaseClient = SupabaseClient<any, 'public', 'public', any, any>
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 export const supabase: McpSupabaseClient = createClient(
   readSupabaseUrl(),
