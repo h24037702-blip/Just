@@ -30,6 +30,18 @@ export type ContextInspectorResult = {
     resolvedEffort: string | null
     note: string | null
   }
+  veyrBase?: {
+    enabled: boolean
+    applied: boolean
+    surface: string | null
+    requestedDepth: number | null
+    resolvedDepth: number | null
+    preferredRole: 'system' | 'user' | null
+    resolvedRole: 'system' | 'user' | null
+    promptName: string | null
+    promptVersion: number | null
+    note: string | null
+  }
   runtime?: {
     surface: 'chat' | string
     profileKey: string

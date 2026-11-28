@@ -2,6 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { readSkillImportFile } from '../lib/skillImport'
 import { supabase } from '../supabase/client'
+import {
+  DEFAULT_VEYR_BASE_INHERITANCE,
+  loadVeyrBaseInheritance,
+  saveVeyrBaseInheritance,
+  VEYR_BASE_MAX_DEPTH,
+  VEYR_BASE_MIN_DEPTH,
+  type VeyrBaseInheritanceConfig,
+  type VeyrBaseSurfaceKey,
+} from '../storage/veyrBaseInheritance'
 import './PromptLibraryPage.css'
 
 type PromptCategory = 'base' | 'style' | 'scenario'
@@ -33,6 +42,9 @@ const PromptLibraryPage = () => {
   const [status,setStatus]=useState<'loading'|'idle'|'saving'|'error'>('loading')
   const [message,setMessage]=useState<string|null>(null)
   const [scopeByPrompt,setScopeByPrompt]=useState<Record<string,string[]>>({})
+  const [baseInheritance,setBaseInheritance]=useState<VeyrBaseInheritanceConfig>(DEFAULT_VEYR_BASE_INHERITANCE)
+  const [baseInheritanceStatus,setBaseInheritanceStatus]=useState<'idle'|'saving'|'saved'|'error'>('idle')
+  const [baseInheritanceMessage,setBaseInheritanceMessage]=useState<string|null>(null)
   const importRef=useRef<HTMLInputElement|null>(null)
 
   const load=async()=>{
@@ -60,6 +72,12 @@ const PromptLibraryPage = () => {
     }
     setScopeByPrompt(scopes)
     setRows(next);setStatus('idle')
+    try {
+      const { data: authData } = await supabase.auth.getUser()
+      if (authData.user) setBaseInheritance(await loadVeyrBaseInheritance(authData.user.id))
+    } catch (error) {
+      console.warn('Veyr Base 继承设置读取失败', error)
+    }
   }
   useEffect(()=>{void load()},[])
 
@@ -92,8 +110,75 @@ const PromptLibraryPage = () => {
     finally{if(importRef.current)importRef.current.value=''}
   }
 
+  const updateBaseSurface = (
+    surface: VeyrBaseSurfaceKey,
+    patch: Partial<VeyrBaseInheritanceConfig[VeyrBaseSurfaceKey]>,
+  ) => {
+    setBaseInheritance((current) => ({
+      ...current,
+      [surface]: { ...current[surface], ...patch },
+    }))
+    setBaseInheritanceStatus('idle')
+    setBaseInheritanceMessage(null)
+  }
+
+  const saveBaseInheritance = async () => {
+    if (!supabase || baseInheritanceStatus === 'saving') return
+    setBaseInheritanceStatus('saving')
+    setBaseInheritanceMessage(null)
+    try {
+      const { data, error } = await supabase.auth.getUser()
+      if (error) throw error
+      if (!data.user) throw new Error('登录状态异常，请重新登录')
+      const saved = await saveVeyrBaseInheritance(data.user.id, baseInheritance)
+      setBaseInheritance(saved)
+      setBaseInheritanceStatus('saved')
+      setBaseInheritanceMessage('Veyr Base 继承设置已保存。')
+    } catch (error) {
+      setBaseInheritanceStatus('error')
+      setBaseInheritanceMessage(error instanceof Error ? error.message : 'Veyr Base 继承设置保存失败')
+    }
+  }
+
   return <main className="prompt-library-page">
     <header className="prompt-library-header"><button className="ghost" onClick={()=>navigate('/')}>← 首页</button><div><p className="prompt-kicker">PROMPT LIBRARY</p><h1>提示词库</h1><p>CORE、行为原则、稳定约束与用户背景分层版本化；会话 Skills 在聊天里单独启用。</p></div><div className="prompt-header-actions"><button className="ghost" onClick={()=>navigate('/chat')}>会话 Skills</button><button className="ghost" onClick={editUserBackground}>用户背景</button><button className="primary" onClick={reset}>新建</button></div></header>
+    <section className="veyr-base-inheritance-panel">
+      <div className="veyr-base-inheritance-heading">
+        <div>
+          <h2>Veyr Base 继承</h2>
+          <p>只继承当前 active 的 Veyr Base 身份层。普通 Chat 继续使用完整 Chat Prompt；RP NPC 不受这里影响。</p>
+        </div>
+        <button className="primary" disabled={baseInheritanceStatus==='saving'} onClick={()=>void saveBaseInheritance()}>
+          {baseInheritanceStatus==='saving'?'保存中…':'保存继承设置'}
+        </button>
+      </div>
+      <div className="veyr-base-surface-grid">
+        {([
+          ['lounge','Lounge'],
+          ['bubble','Game Bubble'],
+        ] as const).map(([surface,label])=>(
+          <div className="veyr-base-surface-card" key={surface}>
+            <label className="veyr-base-toggle">
+              <input type="checkbox" checked={baseInheritance[surface].enabled} onChange={(event)=>updateBaseSurface(surface,{enabled:event.target.checked})}/>
+              <span>{label} 继承 Veyr Base</span>
+            </label>
+            <label>
+              <span>In-chat depth</span>
+              <input
+                type="number"
+                min={VEYR_BASE_MIN_DEPTH}
+                max={VEYR_BASE_MAX_DEPTH}
+                value={baseInheritance[surface].depth}
+                disabled={!baseInheritance[surface].enabled}
+                onChange={(event)=>updateBaseSurface(surface,{depth:Math.min(VEYR_BASE_MAX_DEPTH,Math.max(VEYR_BASE_MIN_DEPTH,Number(event.target.value)||0))})}
+              />
+            </label>
+            <small>0 = 最后一条消息之后；1 = 最后一条之前。遇到 tool 调用链时会自动落到最近安全边界。</small>
+          </div>
+        ))}
+      </div>
+      {baseInheritanceMessage?<p className={baseInheritanceStatus==='error'?'field-error':'tips'}>{baseInheritanceMessage}</p>:null}
+    </section>
     <div className="prompt-library-layout">
       <section className="prompt-list-panel">
         <div className="prompt-filters">{(['all','base','style','scenario'] as const).map((item)=><button key={item} className={filter===item?'active':''} onClick={()=>setFilter(item)}>{item==='all'?'全部':labelFor(item)}</button>)}</div>

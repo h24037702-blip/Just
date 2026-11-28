@@ -91,6 +91,7 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
     `Keep recent: ${result.compression.keepRecentMessages ?? '—'}`,
     `Trigger limit: ${result.compression.triggerLimit ?? '—'}`,
     `Reasoning: ${result.reasoning.enabled ? `${result.reasoning.requestedEffort ?? 'auto'} -> ${result.reasoning.resolvedEffort ?? 'provider default'}` : 'off'}`,
+    `Veyr Base: ${result.veyrBase?.enabled ? `${result.veyrBase.applied ? 'applied' : 'not applied'} · depth ${result.veyrBase.requestedDepth ?? '—'} -> ${result.veyrBase.resolvedDepth ?? '—'} · role ${result.veyrBase.preferredRole ?? '—'} -> ${result.veyrBase.resolvedRole ?? '—'}` : 'off'}`,
     `Profile: ${result.runtime?.profileKey ?? '—'}`,
     '',
   ]
@@ -1737,6 +1738,9 @@ const ChatPage = ({
                         ? `${contextInspectorResult.reasoning.requestedEffort ?? 'auto'} → ${contextInspectorResult.reasoning.resolvedEffort ?? 'Provider 默认'}`
                         : '关闭'}</span>
                       <span>Profile：{contextInspectorResult.runtime?.profileKey ?? '—'}</span>
+                      <span>Veyr Base：{contextInspectorResult.veyrBase?.enabled
+                        ? `${contextInspectorResult.veyrBase.applied ? '已注入' : '未注入'} · depth ${contextInspectorResult.veyrBase.requestedDepth ?? '—'} → ${contextInspectorResult.veyrBase.resolvedDepth ?? '—'} · role ${contextInspectorResult.veyrBase.preferredRole ?? '—'} → ${contextInspectorResult.veyrBase.resolvedRole ?? '—'}`
+                        : '关闭'}</span>
                     </div>
                     {contextInspectorResult.runtime ? (
                       <div className="context-inspector-messages">
