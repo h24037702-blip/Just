@@ -119,6 +119,7 @@ approved_migrations=(
   20261128033000_veyr_wiki_relationship_signal_rpc.sql
   20261128034000_veyr_app_chat_prompt_repair.sql
   20261128090000_veyr_web_search_provider_expand.sql
+  20261128100000_veyr_retire_legacy_feed_lounge_background.sql
 )
 
 release_dir=".veyr-release"
