@@ -36,7 +36,9 @@ const sha256Hex = async (value: string) => {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
 type UserClient = SupabaseClient<any, 'public', any>
+/* eslint-enable @typescript-eslint/no-explicit-any */
 type EmbeddingJobRow = {
   id: string
   user_id: string
