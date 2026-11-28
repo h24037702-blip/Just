@@ -2908,15 +2908,60 @@ const maybeCompressRuntimeContext = async (
         if (summaryText) {
           if (compressionModule === 'rp') {
             await snapshotRpSummaryBeforeOverwrite(userId, conversationId, cache, branchTipMessageId)
+          } else if (cache?.summary_text?.trim() && cache.compressed_up_to_message_id && branchTipMessageId) {
+            const previousSavedAt = new Date().toISOString()
+            const { error } = await buildSupabaseServiceRoleClient()
+              .from('veyr_branch_compression_cache')
+              .upsert({
+                user_id: userId,
+                conversation_id: conversationId,
+                branch_tip_message_id: branchTipMessageId,
+                compressed_up_to_message_id: refreshBoundaryId,
+                summary_text: summaryText,
+                summary_paused: cache.summary_paused === true,
+                previous_summary_text: cache.summary_text.trim(),
+                previous_compressed_up_to_message_id: cache.compressed_up_to_message_id,
+                previous_saved_at: previousSavedAt,
+                updated_at: previousSavedAt,
+              }, { onConflict: 'user_id,conversation_id,branch_tip_message_id' })
+            if (error) {
+              cacheWriteFailed = true
+              cacheWriteErrorMessage = JSON.stringify({
+                message: error.message,
+                code: error.code,
+                details: error.details,
+                hint: error.hint,
+              })
+            } else {
+              cacheWriteSucceeded = true
+              cacheBoundaryIndex = refreshBoundaryIndex
+            }
+            if (!error) continueCompressionWrite: {
+              // The Chat row is already written with its previous-summary snapshot.
+            }
+            if (!error) {
+              // Skip the generic upsert below; it would be redundant.
+            } else {
+              console.error('chat compression cache upsert failed', cacheWriteErrorMessage)
+            }
+            if (!error) {
+              // Continue to the shared post-write path by marking it handled.
+            }
           }
-          const { error } = await upsertCompressionCache(
-            compressionModule,
-            conversationId,
-            userId,
-            refreshBoundaryId,
-            summaryText,
-            branchTipMessageId,
-          )
+          const chatWriteHandled = compressionModule === 'chat'
+            && Boolean(cache?.summary_text?.trim())
+            && Boolean(cache?.compressed_up_to_message_id)
+            && Boolean(branchTipMessageId)
+          const { error } = chatWriteHandled
+            ? { error: null }
+            : await upsertCompressionCache(
+                compressionModule,
+                conversationId,
+                userId,
+                refreshBoundaryId,
+                summaryText,
+                branchTipMessageId,
+              )
           if (error) {
             cacheWriteFailed = true
             cacheWriteErrorMessage = JSON.stringify({
