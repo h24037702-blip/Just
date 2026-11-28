@@ -43,6 +43,7 @@ test('Chat summary control supports status save summarize restore pause and resu
   assert.match(client, /mode: 'chat_summary'/u)
   assert.match(client, /setChatSummaryPaused/u)
   assert.match(client, /restoreChatSummary/u)
+  assert.match(client, /summaryBoundaryMessageId/u)
 })
 
 test('Chat UI exposes the summary panel and manual controls', () => {
@@ -54,6 +55,8 @@ test('Chat UI exposes the summary panel and manual controls', () => {
   assert.match(page, /暂停自动刷新/u)
   assert.match(page, /fetchChatSummaryStatus/u)
   assert.match(page, /summarizeChatNow/u)
+  assert.match(page, /摘要到这里/u)
+  assert.match(page, /handleSummarizeChatThrough/u)
 })
 
 test('Settings UI exposes the refresh interval and explains zero without disabling manual summary', () => {
@@ -64,4 +67,23 @@ test('Settings UI exposes the refresh interval and explains zero without disabli
   assert.match(page, /0 只暂停自动刷新/u)
   assert.match(storage, /compressionRefreshMessages: 12/u)
   assert.match(storage, /compression_refresh_messages/u)
+})
+
+
+test('manual Chat summary boundary is branch-scoped, forward-only, and does not replace global keep-recent settings', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(edge, /summaryBoundaryMessageId/u)
+  assert.match(edge, /history\.findIndex\(\(message\) => message\.id === requestedBoundaryId\)/u)
+  assert.match(edge, /不属于当前分支，或已从上下文排除/u)
+  assert.match(edge, /targetBoundaryIndex <= cacheBoundaryIndex/u)
+  assert.match(edge, /摘要边界不会向前倒退/u)
+  assert.match(edge, /requestedBoundaryId[\s\S]*?history\.length - keepRecent - 1/u)
+  assert.match(edge, /其后 \$\{history\.length - targetBoundaryIndex - 1\} 条消息继续保留原文/u)
+})
+
+test('Chat message action disables summarize-to-here for pending or context-excluded messages', () => {
+  const page = read('src/pages/ChatPage.tsx')
+  assert.match(page, /message\.pending/u)
+  assert.match(page, /message\.meta\?\.contextExcluded/u)
+  assert.match(page, /这条消息已从上下文排除，不能作为摘要边界/u)
 })
