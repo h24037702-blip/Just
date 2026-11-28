@@ -62,6 +62,7 @@ export type UserSettings = {
   compressionEnabled: boolean
   compressionTriggerRatio: number
   compressionKeepRecentMessages: number
+  compressionRefreshMessages: number
   summarizerModel: string | null
   memoryExtractModel: string | null
   memoryMergeEnabled: boolean
