@@ -23,6 +23,7 @@
 - `20261126110000_veyr_library_lifecycle.sql`
 - `20261126123000_veyr_voss_advice_hardening.sql` — Voss 回答幂等、会话/消息归属校验、来源模型元数据。
 - `20261126130000_veyr_people_wiki_visual_profiles.sql` — People/Wiki 人物卡、aliases / machine keys、1 主 + 最多 1 补充视觉与生图视觉档案。
+- `20261128032000_veyr_wiki_relationship_weights.sql` — Wiki 现实人物关系的隐藏累计加权旁表；保存红/绿/蓝方向次数、保持次数、隐藏 score 与最近复评时间，不把累计数字暴露给聊天模型。
 
 如后续又新增 Supabase migration，必须先追加到本清单与 `scripts/veyr-remote-release.sh` allowlist，再视为可上线。
 
