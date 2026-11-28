@@ -30,10 +30,8 @@ const prettyBytes = (size: number | null) => {
 }
 
 const LibraryShelf = ({ files, busy, onUpload, onContinue, onBuildVector, onRebuildVector, onClearVector, onDelete }: Props) => {
-  const isEmptyFile = (file: LibraryFileStatus) => file.parseStatus === 'ready' && file.sizeBytes === 0 && file.chunkCount === 0
-  const empty = files.filter(isEmptyFile).length
-  const ready = files.filter((file) => file.parseStatus === 'ready' && !isEmptyFile(file)).length
-  const pending = files.length - ready - empty
+  const ready = files.filter((file) => file.parseStatus === 'ready').length
+  const pending = files.length - ready
   const handleUpload = (event: ChangeEvent<HTMLInputElement>) => {
     if (event.target.files?.length) onUpload(Array.from(event.target.files))
     event.target.value = ''
@@ -44,7 +42,7 @@ const LibraryShelf = ({ files, busy, onUpload, onContinue, onBuildVector, onRebu
       <div className="stash-section__top">
         <div>
           <strong>资料库 · {files.length}</strong>
-          <p className="stash-library__summary">机器读取层 · 全文可搜 {ready}{empty > 0 ? ` · 空文件 ${empty}` : ''}{pending > 0 ? ` · 待处理 ${pending}` : ''}</p>
+          <p className="stash-library__summary">机器读取层 · 全文可搜 {ready}{pending > 0 ? ` · 待处理 ${pending}` : ''}</p>
         </div>
         <label className={busy ? 'stash-inline-btn stash-inline-btn--accent stash-library__upload is-disabled' : 'stash-inline-btn stash-inline-btn--accent stash-library__upload'}>
           + 上传文件
@@ -59,7 +57,6 @@ const LibraryShelf = ({ files, busy, onUpload, onContinue, onBuildVector, onRebu
       ) : (
         <div className="stash-library__list">
           {files.map((file) => {
-            const emptyFile = isEmptyFile(file)
             const canContinue = Boolean(file.latestParseJobId) && ['pending', 'partial', 'failed', 'parsing'].includes(file.parseStatus)
             const vectorLabel = !file.activeProfileId
               ? '向量未配置'
@@ -76,7 +73,7 @@ const LibraryShelf = ({ files, busy, onUpload, onContinue, onBuildVector, onRebu
                   <span>{prettyBytes(file.sizeBytes)} · {file.parser || 'unknown'}</span>
                 </div>
                 <div className="stash-library-file__status">
-                  <span className={`stash-chip stash-chip--library stash-chip--library-${file.parseStatus}`}>{emptyFile ? '空文件' : parseLabel[file.parseStatus]}</span>
+                  <span className={`stash-chip stash-chip--library stash-chip--library-${file.parseStatus}`}>{parseLabel[file.parseStatus]}</span>
                   <span className="stash-chip">chunks {file.chunkCount}</span>
                   <span className="stash-chip">{vectorLabel}</span>
                 </div>
