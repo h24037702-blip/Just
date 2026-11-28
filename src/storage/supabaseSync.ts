@@ -2142,6 +2142,61 @@ export const deleteRemoteMessage = async (messageId: string): Promise<{
 }
 
 
+export type ChatBranchDeletePreview = {
+  sessionId: string
+  deleteCount: number
+  siblingCount: number
+  currentInsideBranch: boolean
+}
+
+export const previewRemoteChatBranchDelete = async (
+  messageId: string,
+): Promise<ChatBranchDeletePreview> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  // Additive RPC may land before generated database.types is refreshed.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any).rpc('veyr_preview_chat_branch_delete', {
+    p_message_id: messageId,
+  })
+  if (error) throw error
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) throw new Error('无法计算分支删除范围')
+  return {
+    sessionId: String(row.session_id),
+    deleteCount: Number(row.delete_count ?? 0),
+    siblingCount: Number(row.sibling_count ?? 0),
+    currentInsideBranch: row.current_inside_branch === true,
+  }
+}
+
+export const deleteRemoteChatBranch = async (messageId: string): Promise<{
+  sessionId: string
+  currentMessageId: string | null
+  rootMessageId: string | null
+  deletedCount: number
+}> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  // Additive RPC may land before generated database.types is refreshed.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any).rpc('veyr_delete_chat_branch', {
+    p_message_id: messageId,
+  })
+  if (error) throw error
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) throw new Error('删除分支失败')
+  return {
+    sessionId: String(row.session_id),
+    currentMessageId: row.current_message_id ? String(row.current_message_id) : null,
+    rootMessageId: row.root_message_id ? String(row.root_message_id) : null,
+    deletedCount: Number(row.deleted_count ?? 0),
+  }
+}
+
+
 export const fetchSnackPosts = async (): Promise<SnackPost[]> => {
   if (!supabase) {
     return []
