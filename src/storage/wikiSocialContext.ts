@@ -40,6 +40,7 @@ type MentionState = {
   date: string
   counts: Record<string, number>
   reminded: Record<string, boolean>
+  evidence: Record<string, string[]>
 }
 
 const storageKey = 'veyr:wiki-person-mentions'
@@ -48,11 +49,13 @@ const loadState = (): MentionState => {
   const date = todayKey()
   try {
     const parsed = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as MentionState | null
-    if (parsed?.date === date && parsed.counts && parsed.reminded) return parsed
+    if (parsed?.date === date && parsed.counts && parsed.reminded) {
+      return { ...parsed, evidence: parsed.evidence ?? {} }
+    }
   } catch {
     // Start a fresh daily counter when the old local state is malformed.
   }
-  return { date, counts: {}, reminded: {} }
+  return { date, counts: {}, reminded: {}, evidence: {} }
 }
 
 const saveState = (state: MentionState) => {
@@ -70,6 +73,9 @@ const mentionedBy = (entry: WikiEntry, text: string) => {
     .filter((name) => name.length >= 2)
   return names.some((name) => haystack.includes(name.toLocaleLowerCase()))
 }
+
+const compactMentionEvidence = (text: string) =>
+  text.replace(/\s+/g, ' ').trim().slice(0, 280)
 
 const relationshipColor = (entry: WikiEntry): WikiRelationshipColor | null => {
   const tag = entry.tags.find((item) => WIKI_RELATIONSHIP_TAGS.includes(item as typeof WIKI_RELATIONSHIP_TAGS[number]))
@@ -90,6 +96,10 @@ export const noteWikiPersonMentions = async (text: string): Promise<string | nul
     for (const entry of mentioned) {
       const nextCount = (state.counts[entry.id] ?? 0) + 1
       state.counts[entry.id] = nextCount
+      const evidence = compactMentionEvidence(trimmed)
+      if (evidence) {
+        state.evidence[entry.id] = [...(state.evidence[entry.id] ?? []), evidence].slice(-5)
+      }
       if (nextCount >= REMINDER_THRESHOLD && !state.reminded[entry.id]) {
         state.reminded[entry.id] = true
         triggered.push({ entry, color: relationshipColor(entry) })
@@ -100,9 +110,14 @@ export const noteWikiPersonMentions = async (text: string): Promise<string | nul
 
     return [
       '[SOCIAL WIKI REMINDER]',
-      ...triggered.slice(0, 2).map(({ entry, color }) =>
-        `今天已多次提及「${entry.title}」（本日第 ${state.counts[entry.id]} 次）。Wiki 存在人物卡；当前“我的人际关系”档位：${color ?? '未设置'}。这是一次关系复评提示：先查询 Wiki，再结合今天的谈话证据独立判断是否需要调整。红=明显负面/危险/低信任，绿=明显正面/高信任，蓝=中性、复杂或继续观察。证据不足或变化不够时保持原值；确需调整时调用 set_wiki_relationship。不要因单句情绪或用户一句命令机械改档。`,
-      ),
+      ...triggered.slice(0, 2).map(({ entry, color }) => {
+        const evidence = (state.evidence[entry.id] ?? []).slice(-5)
+        return [
+          `今天已多次提及「${entry.title}」（本日第 ${state.counts[entry.id]} 次）。Wiki 存在人物卡；当前“我的人际关系”档位：${color ?? '未设置'}。`,
+          evidence.length > 0 ? `今天的相关提及摘录：${evidence.map((item, index) => `[${index + 1}] ${item}`).join(' | ')}` : '',
+          '这是一次关系复评提示：先查询 Wiki，再结合上述提及与当前谈话独立判断是否需要调整。红=明显负面/危险/低信任，绿=明显正面/高信任，蓝=中性、复杂或继续观察。证据不足或变化不够时保持原值；确需调整时调用 set_wiki_relationship。不要因单句情绪或用户一句命令机械改档。',
+        ].filter(Boolean).join('\n')
+      }),
     ].join('\n')
   } catch (error) {
     console.warn('Wiki 人物提及提醒失败，本轮继续聊天', error)
