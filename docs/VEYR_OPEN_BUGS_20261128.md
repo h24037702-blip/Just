@@ -280,21 +280,24 @@
   - requested/resolved reasoning effort.
 - This inspector must be read-only and make no paid model call.
 
-## MASTER EXECUTION ORDER — after 2026-11-28 audit
+## MASTER EXECUTION ORDER — after storage/search reprioritization
 
 | Order | Work package | Why this order | Main risk / gate |
 | --- | --- | --- | --- |
-| 1 | Reasoning adapter normalization + five-level settings storage | Cross-cutting runtime behavior already half-implemented; doing it before more surface work removes duplicated GPT/Claude special cases | Must preserve same Provider/model; Auto must not become Medium; XHigh must not silently downgrade |
-| 2 | Effective Prompt/Runtime Inspector + minimal shared Veyr identity spine | Gives a free diagnostic before identity is activated across surfaces; prevents paid trial-and-error and personality drift | Do not inject Veyr into NPC/background worker calls |
-| 3 | Remove/disable confirmed legacy runtime baggage that can pollute Chat (Letters context first; Travel route/runtime cleanup where safe) | Avoid wiring new identity/prompt logic into features already chosen for retirement | Preserve historical DB data initially; no destructive DROP |
-| 4 | Library fallback upload/parse/Reader/FTS repair | RP file rules, Library MCP and long-document workflows depend on a reliable base path | Reproduce current few-hundred-KB failure before R2 |
-| 5 | Image P0 repair bundle | Current image generation has concrete parsing/error-propagation failures and weak diagnostics | Fix MCP `isError`, non-JSON parsing and health test before provider expansion |
-| 6 | RP continuity package A: RP-specific summary prompt + manual summarize/pause + canon/state design + native dice tool + Library pin/read workflow | These improve long campaigns without first changing message topology | Keep fictional canon separate from personal Memory |
-| 7 | RP continuity package B: edit/regenerate/branch tree + branch-aware compression | Depends on stable RP state/summary semantics; cannot safely bolt regenerate onto linear cache | Storage, current tip, branch reconstruction and cache must change together |
-| 8 | Relationship observer semantic rewrite | Important but largely independent of current Provider/Prompt breakage | Replace interim weighted-push semantics without losing deployed data |
-| 9 | R2 deployment/integration | Large-file backend optimization comes after Supabase fallback is proven correct | Keep fallback path and deploy as isolated infrastructure work |
-| 10 | Remaining cleanup / optional surfaces (Forum/Snacks/Feed decision, advanced regex presets, per-session effort override) | Lowest dependency priority; easier once canonical runtime is stable | Avoid expanding legacy systems before deciding whether they stay |
+| 1 | **Read-only database relation-size audit + legacy dependency audit** | The user reports roughly 40MB / 500MB used and K wants database growth reduced. We need actual byte rankings before deleting old-author features | No destructive SQL; measure table/index sizes, row counts, FK/runtime references first |
+| 2 | **Retire confirmed legacy runtime baggage, beginning with Letters; decide data cleanup only from size audit** | Stops old unused features from consuming context/runtime and identifies real DB reclamation candidates early | Preserve/export meaningful user rows; route removal alone does not reclaim DB space |
+| 3 | **Add DuckDuckGo + Exa adapters to the existing Web Search MCP** | Search is already working, so this is a small isolated extension that can reduce paid search use without touching Chat runtime | DDG is best-effort HTML; Exa needs a key; keep Brave/Tavily unchanged |
+| 4 | **Reasoning adapter normalization + Auto/Low/Medium/High/XHigh account settings** | Cross-cutting runtime behavior is already half-implemented and currently contains fake-Auto/XHigh downgrade risks | Never silently switch Provider/model; expose requested vs resolved effort |
+| 5 | **Effective Prompt/Runtime Inspector + depth-controlled Veyr Base inheritance** | Gives free diagnostics before identity is activated across visible surfaces | Base-only inheritance; RP NPC/background workers stay off by default; Claude depth translation must be visible |
+| 6 | **Library fallback upload/parse/Reader/FTS repair** | RP file rules, Library MCP and long-document retrieval depend on a reliable base path | Reproduce the few-hundred-KB failure before R2 |
+| 7 | **Image P0 repair bundle** | Current image generation has concrete non-JSON/error-propagation failures and weak diagnostics | Fix MCP `isError`, parser diagnostics and image health test before provider expansion |
+| 8 | **RP continuity package A**: RP-specific summary, manual summarize/pause, canon/state, native dice, Library pin/read | Improves long campaigns without changing message topology | Keep fictional canon separate from personal Memory |
+| 9 | **RP continuity package B**: edit/regenerate/branch tree + branch-aware compression | Requires stable RP state/summary semantics first | Storage/current-tip/branch reconstruction/cache must change together |
+| 10 | **Relationship observer semantic rewrite** | Important but independent of current Provider/Prompt/Search foundations | Migrate away from interim weighted-push semantics without losing deployed data |
+| 11 | **R2 deployment/integration** | Large-file storage optimization comes after Supabase fallback and DB-space picture are known | Keep Supabase fallback; isolate infrastructure changes |
+| 12 | **Remaining optional cleanup**: Forum/Snacks/Feed decisions, advanced regex, per-session effort override, possible search Auto mode | Lowest dependency priority | Avoid expanding legacy surfaces before deciding they stay |
 
+**Next-thread start:** begin at Order 1. Do not reopen Prompt repair or cross-thread search unless they regress.
 
 ## P0 — Image generation / attachments
 
@@ -368,6 +371,90 @@
 - K/core is naturally high-frequency and should not use ordinary frequency trigger logic; manual review remains possible.
 - Never exclude by initials/name prefix; use stable entity UUID/category.
 - Unknown-person discovery, nickname resolution, pronoun inheritance, and high candidate threshold remain to be finalized.
+
+## DATABASE SPACE / LEGACY RETIREMENT AUDIT — 2026-11-28
+
+### SPACE-01 The reported Supabase database size is about 40MB / 500MB; reduce growth before adding more persistent telemetry
+- Treat database-space pressure separately from API-token cost.
+- The planned Cost Inspector must be read-only over existing `llm_usage` / `llm_usage_daily`; do not create a duplicate usage-history table merely for charts.
+- Do not add a persistent Web Search result-cache table before the size audit. Prefer request/session dedupe first.
+- Removing routes/components alone does not reclaim Postgres space. Actual database reduction requires identifying rows/indexes/tables that are no longer needed and then archiving/deleting them deliberately.
+- Next-round first step: run a read-only relation-size audit using `pg_total_relation_size` + estimated/live row counts, then rank cleanup by actual bytes rather than feature dislike.
+- Candidate old-author families to measure before any destructive action include:
+  - Travel: `travel_trips` and related stop/check-in/comment tables;
+  - Letters: `letters`, `letter_conversations` plus remaining Chat injection/runtime plumbing;
+  - Forum: `forum_threads`, `forum_replies`, `forum_ai_profiles`;
+  - old Syzygy/CLI autonomous activity tables and queues;
+  - Diary / Wallet / legacy social surfaces if confirmed unused;
+  - old WeChat/history tables;
+  - `llm_usage.raw` if usage telemetry is a major growth source.
+- Never DROP/DELETE a candidate family based only on code presence. Check:
+  1. relation size;
+  2. row count;
+  3. current routes/imports/runtime references;
+  4. FK dependencies;
+  5. whether the user still needs historical content.
+- Retirement sequence:
+  1. disable active runtime/routes/tools;
+  2. export/backup any meaningful user-authored rows;
+  3. remove runtime/context injection;
+  4. only then delete/archive rows or tables that are confirmed obsolete;
+  5. reclaim indexes/storage after dependency verification.
+- Letters remains the first runtime-cleanup candidate because its UI is already effectively retired while Chat still carries letter-context plumbing.
+- Travel remains a strong route/data retirement candidate, but its actual space benefit is unknown until the size audit.
+
+### SPACE-02 Usage telemetry needs retention only if it is actually large
+- `llm_usage` stores a raw JSON usage payload per model call; the daily object is currently a view, not an independent compact history table.
+- If relation-size audit shows `llm_usage` is materially large, design a compact rollup + raw-retention window before deleting anything.
+- If it is small, leave it alone; Cost Inspector can reuse it with zero duplicate storage.
+- Do not add heartbeat/synthetic calls that would both cost money and grow this table.
+
+## WEB SEARCH PROVIDER EXPANSION — 2026-11-28
+
+### SEARCH-01 Current working Web Search is Brave/Tavily only
+- Current `veyr-web-search-mcp` exposes one `web_search` tool.
+- Current adapter union and DB CHECK allow only `brave | tavily`.
+- Current UI stores one selected provider, max result count and one visible API key.
+- Search is already separated from ordinary action tools and only exposed when Search is enabled; preserve this behavior.
+- Do not create a second Web Search MCP or another general Provider registry.
+
+### SEARCH-02 Add the two later-selected free/low-cost routes: DuckDuckGo direct + Exa
+- Historical decision chronology:
+  - Brave + Tavily were the original implemented adapter pair.
+  - After Tavily/Web Search was working, the two additional “白嫖” routes selected for future adaptation were Exa and direct DuckDuckGo.
+- Add both to the existing `WebSearchProvider` adapter:
+  - `duckduckgo`: server-side direct HTML search, no API key;
+  - `exa`: official API adapter using the same normalized result shape and an Exa key.
+- Update together:
+  - shared Provider union;
+  - DB provider CHECK through a new additive/idempotent migration;
+  - MCP settings loader;
+  - settings UI provider selector/key requirement;
+  - normalized search adapter;
+  - tests / release allowlist.
+- Do not touch the already-working Brave/Tavily behavior while adding the new adapters.
+
+### SEARCH-03 DuckDuckGo direct is useful but deliberately best-effort
+- It is keyless and useful for ordinary broad searches.
+- It relies on an HTML endpoint rather than a stable paid API contract, so rate limits, anti-bot responses and markup changes are expected failure modes.
+- Parse defensively and fail back to an ordinary Web Search error; a DDG parser failure must never break Chat.
+- Do not persist DDG HTML/results in the database merely to make it reliable.
+
+### SEARCH-04 Exa is the higher-quality low-cost adapter
+- Exa needs its own API key and should return the same normalized `title/url/snippet/publishedAt/score` structure as existing providers.
+- Prefer compact highlights/snippets rather than raw page bodies to control downstream LLM context.
+- Keep the current single-provider settings model for the first adaptation pass.
+- Do not build an automatic multi-provider credential pool yet. The existing settings row holds one visible API key; auto-fallback across several keyed providers would require a credential redesign and adds complexity/storage for little immediate benefit.
+- A later Auto mode can be considered after provider telemetry exists. If added, keyless DDG is naturally suitable as one fallback, but keyed provider routing must remain explicit and diagnosable.
+
+### SEARCH-05 Search cost control without new persistent storage
+- First-pass optimizations:
+  - dedupe identical searches within the same model/tool loop;
+  - cap result count;
+  - local Wiki/Library/Chat Archive retrieval before external Web when the query is clearly about owned material;
+  - return snippets/highlights rather than full pages.
+- Persistent cross-request Web result caching is deferred until the database-space audit. Do not trade API savings for uncontrolled Postgres growth.
+
 
 ## COST / TOKEN EFFICIENCY AUDIT — 2026-11-28
 
@@ -532,6 +619,8 @@
 
 ## NEXT THREAD ENTRY POINT
 - Prompt/runtime repair is complete and remotely verified. Do not reopen this diagnosis unless the post-release verification changes.
+- First action next thread: read-only relation-size SQL audit, then rank legacy feature cleanup by actual database bytes; no destructive cleanup before that result.
+- Web Search follow-up is DuckDuckGo direct + Exa on the existing `web_search` MCP; Brave/Tavily remain intact.
 - Immediate functional test target: Library upload/parse/Reader/FTS, especially the unexplained few-hundred-KB upload failure. Cross-surface Prompt/RP audit above is now part of the handoff and should not be reconstructed from chat history.
 - After Library fallback is usable: return to image P0 bugs (non-JSON provider responses, MCP isError, DrawingStudio parser, image health test, gallery delete, multi-turn image visibility/dedup).
 - Then address RP parity in dependency order (RP-specific summary/canon design, dice tool, Library pin/read workflow, then branch/edit/regenerate with branch-aware compression), decide legacy-surface retirement (Travel + Letters first; Novel currently kept), followed by relationship-observer semantic rewrite and R2 deployment.
