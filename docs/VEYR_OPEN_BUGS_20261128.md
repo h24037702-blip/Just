@@ -130,6 +130,39 @@
 - RP history preserves speaker labels as `【speaker】content`, but all compressed history is structurally passed through the summarizer rather than a richer state schema.
 - Current RP cache is room-wide `compression_cache(module='rp', conversation_id)`; it is not branch-aware.
 
+### RP-06A Replace generic RP summary with editable two-layer state summary
+- Current generic summarizer prompt is too work-chat-oriented:
+  - keep preferences / decisions / commitments / open questions;
+  - plain text;
+  - <=800 Chinese characters.
+- Keep the existing incremental mechanism (previous summary + new compressible messages -> revised summary) but replace the RP prompt with an RP-specific compact format.
+- Recommended stored RP summary shape:
+  1. **Narrative summary**: compact prose describing only continuity-relevant scene/events.
+  2. **Current important facts**: one consolidated list of currently valid facts/state.
+- Do NOT persist separate "previous important facts" and "current important facts" blocks across generations. That duplicates tokens and preserves contradictions.
+- Update rule:
+  - treat prior important facts as carry-forward candidates;
+  - compare them against new messages;
+  - amend or delete facts contradicted/changed by new canonical events;
+  - keep unchanged facts without re-deriving them from old raw chat;
+  - add genuinely new durable facts;
+  - output only the reconciled current fact list.
+- This gives the user the intended benefit: the summarizer need not repeatedly search/reconstruct old raw history for stable facts, while stale facts do not snowball.
+- RP summary must be directly editable in UI; add:
+  - edit/save current summary;
+  - restore previous summary;
+  - pause/resume auto-summary;
+  - manual Summarize Now.
+- Borrow SillyTavern's separation of stored content vs outgoing-prompt formatting: UI can render headings/sections richly while the model-facing injected form stays compact.
+- Keep summary editing branch-aware once RP branching exists; edited summary belongs to the current branch state.
+- Suggested compact prompt semantics (exact wording to tune later):
+  - update the existing summary from new messages;
+  - preserve names, speaker attribution, location/time, relationships, injuries/status, inventory/resources, known/hidden information, checks/dice outcomes, unresolved hooks and world-state changes;
+  - reconcile old important facts against new canon before carrying them forward;
+  - do not invent;
+  - output only narrative summary + current important facts.
+- Prompt-token shaving is secondary. The current generic instruction is already small; the meaningful savings come from carrying forward a compact reconciled fact state and avoiding repeated raw-history reconstruction.
+
 ### RP-07 SillyTavern patterns worth borrowing, without copying its whole architecture
 - Public SillyTavern audit found mature separation between global vs scoped regex scripts and several application targets (user input, AI output, World Info, reasoning).
 - Especially useful is ephemerality: regex can alter display or outgoing Prompt without permanently rewriting stored canonical chat.
