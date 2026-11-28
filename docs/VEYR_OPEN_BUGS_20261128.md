@@ -278,8 +278,8 @@ For RP, store one current summary with four compact sections:
 Empty sections/fields should not be emitted merely to satisfy a template.
 
 ### Summary budget
-- Retire the current fixed "800 Chinese characters / 550 output tokens" RP policy.
-- Initial RP target: approximately 2k-3k summary tokens, not a mandatory filled size.
+- The former fixed "800 Chinese characters / 550 output tokens" RP policy has been retired.
+- Chat/RP summary output budgets are now user-configurable; the previous 1800/2800 values remain defaults rather than runtime constants.
 - If the summary exceeds budget, reduce in this order:
   1. ornamental prose;
   2. repeated affect/emotion phrasing;
@@ -941,7 +941,7 @@ The audit uses Supabase Management API database query with `read_only: true`, re
   - is neither the compression summary nor long-term memory.
 
 ### COST-05 Compression should be tuned per surface, not made globally aggressive
-- Current defaults: compression enabled, trigger ratio 0.65, Chat keeps 20 recent messages; RP has its own 5–20 recent-message range and context limit.
+- Current defaults: compression enabled, trigger ratio 0.65, Chat keeps 20 recent messages; RP keep-recent now follows its visible 1–200 setting range and retains its separate context limit.
 - Compression saves repeated long-input cost but each re-summary itself costs a model call and can lose continuity.
 - Keep the separate cheap Summarizer role.
 - Use Context Inspector token estimates to tune thresholds by surface:
