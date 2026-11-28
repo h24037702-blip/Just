@@ -197,6 +197,64 @@ export const fetchChatAssets = async (ids: string[]): Promise<ChatAsset[]> => {
   return unique.flatMap((id) => assetCache.get(id) ? [assetCache.get(id)!] : [])
 }
 
+
+export type ChatAssetDeleteImpact = {
+  messageLinked: boolean
+  childAssetIds: string[]
+  wikiEntryIds: string[]
+  libraryFileIds: string[]
+}
+
+export const inspectChatAssetDeleteImpact = async (asset: ChatAsset): Promise<ChatAssetDeleteImpact> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const [children, wiki, library] = await Promise.all([
+    db().from('veyr_chat_assets')
+      .select('id')
+      .eq('user_id', asset.userId)
+      .contains('parent_asset_ids', [asset.id])
+      .limit(20),
+    db().from('wiki_entries')
+      .select('id')
+      .eq('user_id', asset.userId)
+      .or(`primary_asset_id.eq.${asset.id},secondary_asset_id.eq.${asset.id}`)
+      .limit(20),
+    db().from('veyr_library_files')
+      .select('id')
+      .eq('user_id', asset.userId)
+      .eq('source_chat_asset_id', asset.id)
+      .limit(20),
+  ])
+  if (children.error) throw children.error
+  if (wiki.error) throw wiki.error
+  if (library.error) throw library.error
+  return {
+    messageLinked: Boolean(asset.originMessageId),
+    childAssetIds: (children.data ?? []).map((row: { id?: unknown }) => String(row.id ?? '')).filter(Boolean),
+    wikiEntryIds: (wiki.data ?? []).map((row: { id?: unknown }) => String(row.id ?? '')).filter(Boolean),
+    libraryFileIds: (library.data ?? []).map((row: { id?: unknown }) => String(row.id ?? '')).filter(Boolean),
+  }
+}
+
+export const deleteChatAsset = async (asset: ChatAsset) => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const { error: deleteError } = await db().from('veyr_chat_assets')
+    .delete()
+    .eq('user_id', asset.userId)
+    .eq('id', asset.id)
+  if (deleteError) throw deleteError
+
+  const storagePaths = [...new Set([asset.storagePath, asset.thumbnailPath].filter((value): value is string => Boolean(value)))]
+  let storageCleanupWarning: string | null = null
+  if (storagePaths.length > 0) {
+    const { error: storageError } = await supabase.storage.from(BUCKET).remove(storagePaths)
+    if (storageError) storageCleanupWarning = storageError.message
+    for (const path of storagePaths) signedUrlCache.delete(path)
+  }
+  assetCache.delete(asset.id)
+  return { ok: true, storageCleanupWarning }
+}
+
+
 export const createChatAssetSignedUrl = async (asset: ChatAsset, preferThumbnail = true): Promise<string> => {
   if (!supabase) throw new Error('Supabase 客户端未配置')
   const path = preferThumbnail && asset.thumbnailPath ? asset.thumbnailPath : asset.storagePath
