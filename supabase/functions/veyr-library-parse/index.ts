@@ -1,5 +1,5 @@
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
 import {
   getLibraryObjectFetchDescriptor,
@@ -80,7 +80,7 @@ const parserVersionFor = (parser: string) =>
 const isBinaryParser = (parser: string): parser is BinaryParserName =>
   parser === 'pdf' || parser === 'docx' || parser === 'epub'
 
-type UserClient = ReturnType<typeof createClient>
+type UserClient = SupabaseClient<any, 'public', any>
 type ParseJobRow = {
   id: string
   user_id: string
