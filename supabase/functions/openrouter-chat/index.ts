@@ -1401,7 +1401,7 @@ type ImageDiagnosticResult = {
     enabled: boolean
     providerId: string | null
     modelId: string | null
-    protocol: 'auto' | 'openrouter' | 'openai' | 'task'
+    protocol: 'auto' | 'openrouter' | 'openai' | 'task' | 'gemini' | 'generic'
     aspectRatio: string
     source: 'request' | 'saved' | 'none'
   }
@@ -1435,7 +1435,7 @@ const runImageDiagnostic = async (
   const admin = buildSupabaseServiceRoleClient()
   const { data: savedSettings, error: settingsError } = await admin
     .from('veyr_image_settings')
-    .select('enabled,provider_id,model_id,image_protocol,default_aspect_ratio')
+    .select('enabled,provider_id,model_id,image_protocol,image_protocol_options,default_aspect_ratio')
     .eq('user_id', userId)
     .maybeSingle()
 
@@ -1452,22 +1452,38 @@ const runImageDiagnostic = async (
     ? extra.imageProtocol.trim().toLowerCase()
     : ''
   const requestedProtocol =
-    requestedProtocolRaw === 'openrouter' || requestedProtocolRaw === 'openai' || requestedProtocolRaw === 'task'
+    requestedProtocolRaw === 'openrouter'
+      || requestedProtocolRaw === 'openai'
+      || requestedProtocolRaw === 'task'
+      || requestedProtocolRaw === 'gemini'
+      || requestedProtocolRaw === 'generic'
       ? requestedProtocolRaw
       : requestedProtocolRaw === 'auto'
         ? 'auto'
         : ''
+  const requestedProtocolOptions =
+    extra?.imageProtocolOptions && typeof extra.imageProtocolOptions === 'object' && !Array.isArray(extra.imageProtocolOptions)
+      ? extra.imageProtocolOptions as Record<string, unknown>
+      : null
 
   const providerId = requestedProviderId || String(savedSettings?.provider_id ?? '').trim()
   const modelId = requestedModelId || String(savedSettings?.model_id ?? '').trim()
   const savedProtocolRaw = String(savedSettings?.image_protocol ?? '').trim().toLowerCase()
   const savedProtocol =
-    savedProtocolRaw === 'openrouter' || savedProtocolRaw === 'openai' || savedProtocolRaw === 'task'
+    savedProtocolRaw === 'openrouter'
+      || savedProtocolRaw === 'openai'
+      || savedProtocolRaw === 'task'
+      || savedProtocolRaw === 'gemini'
+      || savedProtocolRaw === 'generic'
       ? savedProtocolRaw
       : 'auto'
   const protocol = requestedProtocol || savedProtocol
+  const protocolOptions = requestedProtocolOptions
+    || (savedSettings?.image_protocol_options && typeof savedSettings.image_protocol_options === 'object' && !Array.isArray(savedSettings.image_protocol_options)
+      ? savedSettings.image_protocol_options as Record<string, unknown>
+      : {})
   const aspectRatio = requestedAspectRatio || String(savedSettings?.default_aspect_ratio ?? '').trim() || '1:1'
-  const source = requestedProviderId || requestedModelId || requestedAspectRatio || requestedProtocol
+  const source = requestedProviderId || requestedModelId || requestedAspectRatio || requestedProtocol || requestedProtocolOptions
     ? 'request' as const
     : savedSettings
       ? 'saved' as const
@@ -1537,6 +1553,7 @@ const runImageDiagnostic = async (
     apiKey: provider.apiKey,
     modelId,
     protocol,
+    protocolOptions,
   })
   result.upstream.attempted = probe.attempted
   result.upstream.status = probe.status
