@@ -110,7 +110,7 @@ test('image diagnostic carries the selected protocol to the backend probe', () =
   const mcp = read('supabase/functions/hamster-mcp/index.ts')
 
   assert.ok(settings.includes('imageProtocol,'))
-  assert.ok(settings.includes('imageProtocol: ImageProtocolPreference'))
+  assert.ok(settings.includes("useState<ImageProtocolPreference>('auto')"))
   assert.ok(edge.includes("protocol: 'auto' | 'openrouter' | 'openai' | 'task'"))
   assert.ok(edge.includes('requestedProtocolRaw'))
   assert.ok(edge.includes('protocol,'))
