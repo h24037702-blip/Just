@@ -1,4 +1,3 @@
-import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import {
   buildProviderEndpoints,
   buildResponsesInput,
@@ -8,6 +7,13 @@ import {
   shouldFallbackProtocol,
 } from './provider-protocol.ts'
 import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from './provider-security.ts'
+
+export type ProviderDbClient = {
+  // Supabase SDK versions used by legacy/new Edge functions expose compatible
+  // PostgREST builders at runtime. Keep the shared Provider resolver bound only
+  // to that capability instead of to one SDK version's private class members.
+  from: (table: string) => any
+}
 
 export type LlmMessage = {
   role: 'system' | 'user' | 'assistant' | 'tool'
@@ -44,7 +50,7 @@ type EnabledModelRow = {
 const normalizeProviderName = (value: string | null | undefined) => value?.trim().toLowerCase() ?? ''
 
 const fetchEnabledModels = async (
-  supabase: SupabaseClient,
+  supabase: ProviderDbClient,
   userId: string,
   providerId: string,
 ): Promise<{ defaultModelId: string | null; enabledModelIds: string[] }> => {
@@ -68,7 +74,7 @@ const fetchEnabledModels = async (
 }
 
 export const resolveLlmProviderById = async (
-  supabase: SupabaseClient,
+  supabase: ProviderDbClient,
   userId: string,
   providerId: string,
 ): Promise<RuntimeLlmProvider | null> => {
@@ -106,7 +112,7 @@ export const resolveLlmProviderById = async (
 }
 
 export const resolveActiveLlmProvider = async (
-  supabase: SupabaseClient,
+  supabase: ProviderDbClient,
   userId: string,
 ): Promise<RuntimeLlmProvider | null> => {
   const { data, error } = await supabase
