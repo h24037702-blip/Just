@@ -25,6 +25,7 @@ import {
   type ProviderProtocol,
 } from '../_shared/provider-protocol.ts'
 import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
+import { callImageProvider } from '../_shared/image-provider.ts'
 
 const DAILY_QUOTA = 1000
 
@@ -37,7 +38,7 @@ type OpenAiMessage = {
 
 type OpenRouterPayload = {
   messages: OpenAiMessage[]
-  mode?: 'context_inspector' | 'vision_diagnostic'
+  mode?: 'context_inspector' | 'vision_diagnostic' | 'image_diagnostic'
   model?: string
   modelId?: string
   conversationId?: string
@@ -1385,6 +1386,150 @@ const runVisionDiagnostic = async (userId: string): Promise<VisionDiagnosticResu
 }
 
 
+
+type ImageDiagnosticResult = {
+  mode: 'image_diagnostic'
+  ok: boolean
+  settings: {
+    enabled: boolean
+    providerId: string | null
+    modelId: string | null
+    aspectRatio: string
+    source: 'request' | 'saved' | 'none'
+  }
+  provider: {
+    loaded: boolean
+    name: string | null
+    baseUrl: string | null
+    error: string | null
+  }
+  upstream: {
+    attempted: boolean
+    status: number | null
+    protocol: string | null
+    endpoint: string | null
+    contentType: string | null
+    mediaType: string | null
+    byteLength: number | null
+    parsed: boolean
+    savedAsset: boolean
+    error: string | null
+  }
+}
+
+const runImageDiagnostic = async (
+  userId: string,
+  extra: Record<string, unknown> | undefined,
+): Promise<ImageDiagnosticResult> => {
+  const admin = buildSupabaseServiceRoleClient()
+  const { data: savedSettings, error: settingsError } = await admin
+    .from('veyr_image_settings')
+    .select('enabled,provider_id,model_id,default_aspect_ratio')
+    .eq('user_id', userId)
+    .maybeSingle()
+
+  const requestedProviderId = typeof extra?.imageProviderId === 'string'
+    ? extra.imageProviderId.trim()
+    : ''
+  const requestedModelId = typeof extra?.imageModelId === 'string'
+    ? extra.imageModelId.trim()
+    : ''
+  const requestedAspectRatio = typeof extra?.imageAspectRatio === 'string'
+    ? extra.imageAspectRatio.trim()
+    : ''
+
+  const providerId = requestedProviderId || String(savedSettings?.provider_id ?? '').trim()
+  const modelId = requestedModelId || String(savedSettings?.model_id ?? '').trim()
+  const aspectRatio = requestedAspectRatio || String(savedSettings?.default_aspect_ratio ?? '').trim() || '1:1'
+  const source = requestedProviderId || requestedModelId || requestedAspectRatio
+    ? 'request' as const
+    : savedSettings
+      ? 'saved' as const
+      : 'none' as const
+
+  const result: ImageDiagnosticResult = {
+    mode: 'image_diagnostic',
+    ok: false,
+    settings: {
+      enabled: Boolean(savedSettings?.enabled),
+      providerId: providerId || null,
+      modelId: modelId || null,
+      aspectRatio,
+      source,
+    },
+    provider: {
+      loaded: false,
+      name: null,
+      baseUrl: null,
+      error: settingsError?.message ?? null,
+    },
+    upstream: {
+      attempted: false,
+      status: null,
+      protocol: null,
+      endpoint: null,
+      contentType: null,
+      mediaType: null,
+      byteLength: null,
+      parsed: false,
+      savedAsset: false,
+      error: null,
+    },
+  }
+
+  if (settingsError) return result
+  if (!providerId || !modelId) {
+    result.provider.error = '请选择生图 Provider 并填写模型 ID。'
+    return result
+  }
+
+  let provider: RuntimeProviderConfig | null = null
+  try {
+    provider = await resolveProviderConfigById(userId, providerId)
+  } catch (error) {
+    result.provider.error = error instanceof Error ? error.message : String(error)
+    return result
+  }
+  if (!provider) {
+    result.provider.error = '找不到已选择的生图 Provider。'
+    return result
+  }
+
+  result.provider = {
+    loaded: true,
+    name: provider.provider,
+    baseUrl: provider.baseUrl,
+    error: null,
+  }
+  result.upstream.attempted = true
+
+  try {
+    const generated = await callImageProvider({
+      providerName: provider.provider,
+      baseUrl: provider.baseUrl,
+      apiKey: provider.apiKey,
+      modelId,
+    }, {
+      prompt: 'Connectivity diagnostic image: one simple gray circle centered on a plain white background. No text.',
+      aspectRatio,
+      references: [],
+    })
+    result.upstream.status = generated.request.status
+    result.upstream.protocol = generated.upstream
+    result.upstream.endpoint = generated.request.endpoint
+    result.upstream.contentType = generated.request.contentType
+    result.upstream.mediaType = generated.mediaType
+    result.upstream.byteLength = generated.bytes.byteLength
+    result.upstream.parsed = generated.bytes.byteLength > 0
+    result.ok = generated.bytes.byteLength > 0
+    return result
+  } catch (error) {
+    result.upstream.error = error instanceof Error ? error.message : String(error)
+    return result
+  }
+}
+
+
 const fetchCompressionCache = async (
   module: 'chat' | 'rp',
   conversationId: string,
@@ -2311,7 +2456,8 @@ serve(async (req) => {
   const requestPreview = await req.clone().json().catch(() => null) as { mode?: unknown } | null
   const contextInspectorMode = requestPreview?.mode === 'context_inspector'
   const visionDiagnosticMode = requestPreview?.mode === 'vision_diagnostic'
-  if (userId && !contextInspectorMode && !visionDiagnosticMode) {
+  const imageDiagnosticMode = requestPreview?.mode === 'image_diagnostic'
+  if (userId && !contextInspectorMode && !visionDiagnosticMode && !imageDiagnosticMode) {
     const quota = await consumeQuota('openrouter-chat', userId, DAILY_QUOTA)
     if (!quota.allowed) {
       return new Response(JSON.stringify({ error: '今日调用额度已用完' }), {
@@ -2358,6 +2504,25 @@ serve(async (req) => {
     }
   }
 
+  if (imageDiagnosticMode && userId && !internalLounge) {
+    try {
+      const diagnostic = await runImageDiagnostic(userId, payload.extra)
+      return new Response(JSON.stringify(diagnostic), {
+        status: 200,
+        headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+      })
+    } catch (error) {
+      return new Response(JSON.stringify({
+        mode: 'image_diagnostic',
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      }), {
+        status: 200,
+        headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+      })
+    }
+  }
+
   let activeProvider: RuntimeProviderConfig | null = null
   try {
     activeProvider = userId ? await resolveActiveProviderConfig(userId) : null
@@ -2380,7 +2545,7 @@ serve(async (req) => {
     source: 'openrouter-fallback',
   }
 
-  if (!runtimeProvider.apiKey && !contextInspectorMode) {
+  if (!runtimeProvider.apiKey && !contextInspectorMode && !imageDiagnosticMode) {
     return new Response(JSON.stringify({ error: '服务未配置' }), {
       status: 500,
       headers: {
