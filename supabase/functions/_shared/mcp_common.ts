@@ -29,13 +29,10 @@ const readSupabaseUrl = () => {
   return 'https://invalid.local'
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-// Supabase's untyped-schema client intentionally uses any at this one boundary;
+// Supabase's generated schema generic is intentionally erased at this shared MCP boundary;
 // MCP tool contracts provide the narrow row shapes above it.
-// Supabase's generated schema generic is intentionally erased at this shared MCP boundary.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type McpSupabaseClient = SupabaseClient<any, 'public', 'public', any, any>
-/* eslint-enable @typescript-eslint/no-explicit-any */
 
 export const supabase: McpSupabaseClient = createClient(
   readSupabaseUrl(),
@@ -48,7 +45,7 @@ const readOwnerUserId = async (): Promise<string> => {
   } catch (ownerError) {
     const ownerMessage = ownerError instanceof Error ? ownerError.message : String(ownerError)
     try {
-      const { data, error } = await runtimeSupabase.auth.admin.listUsers({ page: 1, perPage: 2 })
+      const { data, error } = await supabase.auth.admin.listUsers({ page: 1, perPage: 2 })
       if (error) throw error
       const users = data?.users ?? []
       if (users.length === 1 && users[0]?.id) {
