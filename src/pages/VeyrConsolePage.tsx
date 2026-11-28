@@ -63,13 +63,6 @@ type SyzygyCommandRow = {
   completed_at: string | null
 }
 
-type WechatQueueSummary = {
-  pending: number
-  sending: number
-  failed: number
-  error: string | null
-}
-
 type AgentTaskRow = {
   id: string
   created_at: string | null
@@ -239,7 +232,6 @@ const VeyrConsolePage = ({ user }: { user: User | null }) => {
   const [cliWakeLoading, setCliWakeLoading] = useState<CliRuntimeRole | null>(null)
   const [cliWakeFeedback, setCliWakeFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null)
 
-  const [wechatQueueSummary, setWechatQueueSummary] = useState<WechatQueueSummary>({ pending: 0, sending: 0, failed: 0, error: null })
   const [agentTasks, setAgentTasks] = useState<AgentTaskRow[]>([])
   const [agentTasksError, setAgentTasksError] = useState<string | null>(null)
   const [agentTaskStatusFilter, setAgentTaskStatusFilter] = useState('all')
@@ -279,7 +271,6 @@ const VeyrConsolePage = ({ user }: { user: User | null }) => {
   const agentModeLabel = agentSettings?.agent_mode === 'quiet' ? '静默模式' : agentSettings?.agent_mode === 'paused' ? '自动化暂停' : '正常运行'
   const miniRunnerLabel = codexControlRow ? codexControlState.label : '等待接入'
   const agentModeTone = agentSettings?.agent_mode === 'quiet' ? 'yellow' : agentSettings?.agent_mode === 'paused' ? 'gray' : 'green'
-  const wechatQueueHasFailed = wechatQueueSummary.failed > 0
   const todayTaskSummary = useMemo(() => {
     const counts = { completed: 0, failed: 0, running: 0 }
     agentTasks.forEach((task) => {
@@ -377,7 +368,7 @@ const VeyrConsolePage = ({ user }: { user: User | null }) => {
         data: [],
         error: error instanceof Error ? error : new Error('模型列表加载失败'),
       }))
-    const [channelRes, settingsRes, templateRes, commandsRes, modelRes, codexRes, wechatRes, taskRes, snapshotRes, digestRes, capsuleRes, capabilityRes] = await Promise.all([
+    const [channelRes, settingsRes, templateRes, commandsRes, modelRes, codexRes, taskRes, snapshotRes, digestRes, capsuleRes, capabilityRes] = await Promise.all([
       supabase
         .from('channel_config')
         .select('user_id, channel_name, active_model')
@@ -410,7 +401,6 @@ const VeyrConsolePage = ({ user }: { user: User | null }) => {
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle(),
-      supabase.from('pending_wechat_messages').select('status').eq('user_id', scopedUserId).in('status', ['pending', 'sending', 'failed']),
       supabase.from('agent_tasks').select('id, created_at, source, executor, command, status, result_summary, result_detail, error, payload_json, correlation_id, parent_task_id, started_at, completed_at').gte('created_at', todayStart).lt('created_at', todayEnd).order('created_at', { ascending: false }).limit(50),
       supabase.from('current_context_snapshot').select('id, snapshot_type, summary_text, stale_after, created_at').order('created_at', { ascending: false }).limit(1).maybeSingle(),
       supabase.from('daily_status_digest').select('id, period_of_day, summary_text, created_at').gte('created_at', todayStart).lt('created_at', todayEnd),
@@ -473,12 +463,6 @@ const VeyrConsolePage = ({ user }: { user: User | null }) => {
 
     setCommands(commandsRes.data ?? [])
 
-    setWechatQueueSummary(wechatRes.error ? { pending: 0, sending: 0, failed: 0, error: wechatRes.error.message } : {
-      pending: (wechatRes.data ?? []).filter((item: { status: string }) => item.status === 'pending').length,
-      sending: (wechatRes.data ?? []).filter((item: { status: string }) => item.status === 'sending').length,
-      failed: (wechatRes.data ?? []).filter((item: { status: string }) => item.status === 'failed').length,
-      error: null,
-    })
     setAgentTasks((taskRes.data ?? []) as AgentTaskRow[])
     setAgentTasksError(taskRes.error?.message ?? null)
     setContextSnapshot((snapshotRes.data as ContextSnapshotRow | null) ?? null)
@@ -826,11 +810,6 @@ const VeyrConsolePage = ({ user }: { user: User | null }) => {
               <div className="veyr-status-card__topline"><span>桌面 App 指令</span><span className="veyr-status-card__icon" aria-hidden>⌘</span></div>
               <strong>{miniRunnerLabel}</strong>
               <small>{codexControlRow ? `最近：${formatDateTime(codexControlRow.created_at)}` : '等待接入'}</small>
-            </article>
-            <article className={`veyr-status-card veyr-status-card--queue ${wechatQueueHasFailed ? 'warning' : ''}`}>
-              <div className="veyr-status-card__topline"><span>微信消息队列</span><span className="veyr-status-card__icon" aria-hidden>✉</span></div>
-              <strong>{wechatQueueSummary.error ? '暂无权限读取消息队列' : `${wechatQueueSummary.pending} / ${wechatQueueSummary.sending} / ${wechatQueueSummary.failed}`}</strong>
-              <small>{wechatQueueSummary.error ?? 'pending / sending / failed'}</small>
             </article>
             <article className="veyr-status-card veyr-status-card--tasks">
               <div className="veyr-status-card__topline"><span>今日任务状态</span><span className="veyr-status-card__icon" aria-hidden>✓</span></div>

@@ -1,8 +1,6 @@
-name: Signal Bus Consumer Cron
+name: Signal Bus Consumer Manual (legacy WeChat)
 
 on:
-  schedule:
-    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 permissions:
