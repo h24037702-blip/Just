@@ -74,6 +74,10 @@ const handler = async (request: Request): Promise<Response> => {
     const provider = requestedProvider(request)
     const common = { userId: auth.userId, provider }
 
+    if (request.method === 'GET' && url.searchParams.get('op') === 'provider') {
+      return json({ provider: getDefaultLibraryStorageProvider() })
+    }
+
     if (request.method === 'POST' && url.searchParams.get('op') === 'list') {
       const body = await request.json().catch(() => ({})) as {
         prefix?: string
