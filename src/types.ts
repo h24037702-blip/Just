@@ -110,6 +110,7 @@ export type SnackReply = {
   isDeleted: boolean
   meta?: {
     provider?: string
+    protocol?: string
     model?: string
     reasoning_text?: string
   }
