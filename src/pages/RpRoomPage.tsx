@@ -1033,7 +1033,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     baseMessages?: RpMessage[]
     parentMessageId?: string | null
   }) => {
-    const activeNpcCard = options?.npcCard ?? activeNpcCard
+    const activeNpcCard = options?.npcCard ?? selectedNpcCard
     const sourceMessages = options?.baseMessages ?? messages
     const requestBranchTip = options && 'parentMessageId' in options
       ? options.parentMessageId ?? null
@@ -1368,7 +1368,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     setSending(true)
     setError(null)
     try {
-      const nextMeta = {
+      const nextMeta: Record<string, unknown> = {
         ...(branchEditingMessage.meta ?? {}),
         branched_from: branchEditingMessage.id,
         edited_branch: true,
