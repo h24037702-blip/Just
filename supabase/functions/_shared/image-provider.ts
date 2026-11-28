@@ -111,12 +111,13 @@ const isOpenRouterRuntime = (runtime: ImageProviderRuntime) => {
 export type ImageProviderProtocol = 'openrouter-unified-images' | 'openai-compatible-images' | 'task-media'
 export type ImageProviderProbeResult = {
   ok: boolean
+  attempted: boolean
   endpoint: string
   protocol: ImageProviderProtocol
   modelId: string
   status: number | null
   contentType: string | null
-  parse: 'json' | 'text' | 'empty' | 'unexpected-success' | 'network-error'
+  parse: 'json' | 'text' | 'empty' | 'unexpected-success' | 'network-error' | 'routing-only'
   bodyPreview: string | null
   error: string | null
 }
@@ -163,6 +164,18 @@ export const probeImageProvider = async (
   runtime: ImageProviderRuntime,
 ): Promise<ImageProviderProbeResult> => {
   const target = resolveImageProviderTarget(runtime)
+  if (target.protocol === 'task-media') {
+    return {
+      ok: true,
+      attempted: false,
+      ...target,
+      status: null,
+      contentType: null,
+      parse: 'routing-only',
+      bodyPreview: 'Task 协议已解析；为避免验证请求意外创建或计费任务，本次未向上游发送 POST。',
+      error: null,
+    }
+  }
   let response: Response
   try {
     response = await fetch(target.endpoint, {
@@ -180,6 +193,7 @@ export const probeImageProvider = async (
   } catch (error) {
     return {
       ok: false,
+      attempted: true,
       ...target,
       status: null,
       contentType: null,
@@ -194,6 +208,7 @@ export const probeImageProvider = async (
     try { await response.body?.cancel() } catch { /* best effort: never buffer an unexpected image */ }
     return {
       ok: false,
+      attempted: true,
       ...target,
       status: response.status,
       contentType,
@@ -231,6 +246,7 @@ export const probeImageProvider = async (
 
   return {
     ok,
+    attempted: true,
     ...target,
     status: response.status,
     contentType,
