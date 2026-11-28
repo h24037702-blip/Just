@@ -8,8 +8,11 @@ type ImageReference = {
 
 export type ImageProtocolPreference = 'auto' | 'openrouter' | 'openai' | 'task' | 'gemini' | 'generic'
 type ImageAuthMode = 'bearer' | 'x-api-key' | 'custom-header' | 'none'
-type ReferenceShape = 'urls' | 'objects' | 'base64'
+type ReferenceShape = 'urls' | 'objects' | 'base64' | 'base64_strings' | 'data_urls' | 'files'
 type PollMethod = 'GET' | 'POST'
+type RequestMode = 'json' | 'multipart'
+type ResponseMode = 'auto' | 'json' | 'binary' | 'sse'
+type AspectRatioFormat = 'ratio' | 'openai_size'
 
 type ImageProtocolOptions = {
   createPath?: string
@@ -22,12 +25,19 @@ type ImageProtocolOptions = {
   aspectRatioField?: string
   referenceField?: string
   referenceShape?: ReferenceShape
+  requestMode?: RequestMode
+  responseMode?: ResponseMode
+  binaryMediaType?: string
+  aspectRatioFormat?: AspectRatioFormat
+  widthField?: string
+  heightField?: string
   pollMethod?: PollMethod
   pollTaskIdField?: string
   taskIdPaths?: string[]
   statusPaths?: string[]
   resultPaths?: string[]
   staticBody?: Record<string, unknown>
+  staticHeaders?: Record<string, string>
 }
 
 export type ImageProviderRuntime = {
@@ -92,6 +102,41 @@ const cleanStringArray = (value: unknown) =>
       .map((item) => item.trim().slice(0, 180))
     : undefined
 
+const sanitizeStaticJson = (value: unknown, depth = 0): unknown => {
+  if (depth > 4) return undefined
+  if (value === null || typeof value === 'boolean' || typeof value === 'number') return value
+  if (typeof value === 'string') return value.slice(0, 2000)
+  if (Array.isArray(value)) {
+    return value.slice(0, 32)
+      .map((item) => sanitizeStaticJson(item, depth + 1))
+      .filter((item) => item !== undefined)
+  }
+  const row = asRecord(value)
+  if (!row) return undefined
+  const out: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(row).slice(0, 48)) {
+    if (/key|token|secret|authorization|credential|password|cookie/iu.test(key)) continue
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue
+    const sanitized = sanitizeStaticJson(item, depth + 1)
+    if (sanitized !== undefined) out[key.slice(0, 100)] = sanitized
+  }
+  return out
+}
+
+const cleanStaticHeaders = (value: unknown): Record<string, string> | undefined => {
+  const row = asRecord(value)
+  if (!row) return undefined
+  const out: Record<string, string> = {}
+  for (const [rawName, rawValue] of Object.entries(row).slice(0, 24)) {
+    const name = rawName.trim().slice(0, 80)
+    if (!/^[A-Za-z0-9-]+$/u.test(name)) continue
+    if (/authorization|api[-_]?key|token|secret|cookie|host|content-length|connection/iu.test(name)) continue
+    if (typeof rawValue !== 'string') continue
+    out[name] = rawValue.slice(0, 500)
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
 const normalizeProtocolOptions = (value: unknown): ImageProtocolOptions => {
   const row = asRecord(value)
   if (!row) return {}
@@ -106,19 +151,33 @@ const normalizeProtocolOptions = (value: unknown): ImageProtocolOptions => {
     row.referenceShape === 'urls'
       || row.referenceShape === 'objects'
       || row.referenceShape === 'base64'
+      || row.referenceShape === 'base64_strings'
+      || row.referenceShape === 'data_urls'
+      || row.referenceShape === 'files'
       ? row.referenceShape
       : undefined
+  const requestMode: RequestMode | undefined =
+    row.requestMode === 'multipart' ? 'multipart' : row.requestMode === 'json' ? 'json' : undefined
+  const responseMode: ResponseMode | undefined =
+    row.responseMode === 'auto'
+      || row.responseMode === 'json'
+      || row.responseMode === 'binary'
+      || row.responseMode === 'sse'
+      ? row.responseMode
+      : undefined
+  const aspectRatioFormat: AspectRatioFormat | undefined =
+    row.aspectRatioFormat === 'openai_size'
+      ? 'openai_size'
+      : row.aspectRatioFormat === 'ratio'
+        ? 'ratio'
+        : undefined
   const pollMethod: PollMethod | undefined =
     row.pollMethod === 'POST' ? 'POST' : row.pollMethod === 'GET' ? 'GET' : undefined
-  const staticBodySource = asRecord(row.staticBody)
-  const staticBody: Record<string, unknown> = {}
-  if (staticBodySource) {
-    for (const [key, item] of Object.entries(staticBodySource).slice(0, 32)) {
-      if (/key|token|secret|authorization|credential|password/iu.test(key)) continue
-      if (typeof item === 'string') staticBody[key.slice(0, 80)] = item.slice(0, 1000)
-      else if (typeof item === 'number' || typeof item === 'boolean' || item === null) staticBody[key.slice(0, 80)] = item
-    }
-  }
+  const staticBodyRaw = sanitizeStaticJson(row.staticBody)
+  const staticBody = staticBodyRaw && typeof staticBodyRaw === 'object' && !Array.isArray(staticBodyRaw)
+    ? staticBodyRaw as Record<string, unknown>
+    : undefined
+
   return Object.fromEntries(Object.entries({
     createPath: cleanString(row.createPath),
     editPath: cleanString(row.editPath),
@@ -130,12 +189,19 @@ const normalizeProtocolOptions = (value: unknown): ImageProtocolOptions => {
     aspectRatioField: cleanString(row.aspectRatioField, 160),
     referenceField: cleanString(row.referenceField, 160),
     referenceShape,
+    requestMode,
+    responseMode,
+    binaryMediaType: cleanString(row.binaryMediaType, 120),
+    aspectRatioFormat,
+    widthField: cleanString(row.widthField, 160),
+    heightField: cleanString(row.heightField, 160),
     pollMethod,
     pollTaskIdField: cleanString(row.pollTaskIdField, 160),
     taskIdPaths: cleanStringArray(row.taskIdPaths),
     statusPaths: cleanStringArray(row.statusPaths),
     resultPaths: cleanStringArray(row.resultPaths),
-    staticBody: Object.keys(staticBody).length ? staticBody : undefined,
+    staticBody,
+    staticHeaders: cleanStaticHeaders(row.staticHeaders),
   }).filter(([, item]) => item !== undefined)) as ImageProtocolOptions
 }
 
