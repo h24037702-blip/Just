@@ -152,6 +152,123 @@
 - Prompt/Context diagnostics should expose the composed layers before any paid inference call.
 
 
+## CROSS-SURFACE REASONING / IDENTITY AUDIT — 2026-11-28
+
+### REASON-01 Target UX is five effort levels plus the existing on/off gate
+- Cross-thread continuity confirms the intended effort selector is: `Auto | Low | Medium | High | XHigh`.
+- Keep reasoning enable/disable as a separate control. The effort selector describes strength only when reasoning is explicitly requested.
+- “辅助” is not part of the core five-level selector; if retained later it should be a separate optional control. Claude-family default should remain off unless explicitly enabled.
+- This replaces the legacy “High Thinking” boolean rather than adding yet another toggle.
+
+### REASON-02 Current “Auto” semantics would be wrong if mapped onto the existing boolean path
+- Current frontend surfaces commonly send `reasoning: true` when reasoning is enabled.
+- Current backend resolves `reasoning: true` to `{ effort: 'medium' }`.
+- Therefore a UI label “Auto” cannot map to `reasoning: true`; that would be a fake Auto that actually forces Medium.
+- Correct target semantics: Auto omits effort-specific request parameters and lets the selected provider/model use its own default behavior.
+- Explicit Low/Medium/High/XHigh should be normalized into one internal intent and translated only at the Provider adapter boundary.
+
+### REASON-03 XHigh is not implemented and would silently collapse today
+- `resolveReasoningEffort()` currently accepts only `low | medium | high` and defaults anything else to `medium`.
+- Sending `xhigh` through the current code without first extending the type/parser would silently become Medium.
+- Add a shared ReasoningEffort type used by UI, session/runtime request types, tests and Provider adapters before exposing XHigh in the UI.
+
+### REASON-04 Provider-native adapter foundation exists but needs negotiated effort support
+- Existing backend adapter already distinguishes:
+  - OpenRouter normalized `reasoning`;
+  - OpenAI-style Chat Completions `reasoning_effort`;
+  - Responses-style `reasoning`;
+  - Claude/Anthropic/AiHubMix Claude `thinking + budget_tokens`;
+  - custom compatible gateways only when advertised capabilities make a field safe.
+- Model catalog inference already recognizes `reasoning`, `reasoning_effort`, `thinking`, and `thinking_budget` when the upstream catalog advertises them.
+- Missing/weak areas:
+  - no XHigh mapping;
+  - no model-specific set of supported effort values;
+  - Claude budget currently does not scale by the selected five-level effort;
+  - direct Google/Gemini-native `thinkingConfig` adapter is still absent;
+  - custom gateways may advertise “reasoning” without advertising which effort labels they accept.
+- Desired adapter behavior:
+  1. normalize requested intent to one internal effort enum;
+  2. resolve against known model/provider capabilities;
+  3. send only a protocol-native field the provider is known to accept;
+  4. never switch to a different Provider/model as a hidden fallback;
+  5. if a reasoning parameter alone causes a compatible-provider request rejection, retry at most once on the SAME Provider/model with the unsupported effort parameter removed and record the downgrade in diagnostics;
+  6. expose requested vs resolved effort in diagnostics so a 200 response is not mistaken for proof that a gateway honored the requested level.
+
+### REASON-05 Current Claude translation needs redesign before five-level UI
+- Current Claude path maps any requested reasoning to `thinking.enabled` with a budget derived mainly from `max_tokens`, capped in the backend.
+- Low/Medium/High/XHigh would therefore not mean four distinct levels without a budget policy.
+- Do not hard-code a single universal budget table as if every Claude-compatible gateway/model has identical limits.
+- Prefer capability/model metadata for supported ranges where available, with a conservative generic fallback and visible resolved value.
+- Keep Claude explicit thinking disabled by default unless the user enables reasoning for that surface.
+
+### REASON-06 Legacy “High Thinking” localStorage is device-local and should be retired
+- `chatHighThinkingEnabled` and `rpHighThinkingEnabled` are stored under the browser-local key prefix `hamster-high-thinking:`.
+- They are not account-level database settings.
+- Device changes, PWA reinstall, cache clearing, or another browser can silently change behavior.
+- Migration target:
+  - move canonical Chat/RP effort selection into account settings/database;
+  - one-time map legacy local `true -> high`;
+  - legacy `false` should not force a level and should land on the new default;
+  - remove the local key after successful migration rather than keeping two sources of truth.
+- Per-session reasoning override is currently boolean; do not pretend it carries an effort level. Add a separate effort override later only if a real per-session need remains.
+
+### REASON-07 Frontend surfaces currently duplicate Provider-specific reasoning logic
+- App Chat, RP, Lounge, Snacks and Syzygy Feed contain their own checks such as GPT-family high mode and Claude `thinking` payload construction.
+- The backend `openrouter-chat` already has a Provider-native adapter.
+- This duplication can produce divergent behavior and makes a five-level feature brittle.
+- Preferred refactor: callers send only normalized reasoning intent; Provider-specific field construction belongs in `openrouter-chat` / Provider adapter code.
+
+### IDENTITY-01 Veyr needs a shared identity spine, not full Chat personality copied everywhere
+- The product should distinguish “the model is speaking AS Veyr” from “Veyr is using a specialist/background model to perform a task”.
+- Conversational surfaces where the assistant visibly speaks as Veyr should inherit one minimal shared identity layer by default.
+- Non-conversational worker calls (summary, memory extraction, embedding, parsing, hidden classification, Novel chapter generation, etc.) should not receive personality merely because the feature lives inside the Veyr app.
+- The shared layer should establish identity/continuity only. Surface-specific rules and output formats remain authoritative for the task.
+- This avoids the current strange state where ordinary Chat is Veyr but another visible Veyr surface can become an unrelated generic model.
+
+### IDENTITY-02 “Lower weight” must be implemented by scope/composition, not a fake priority number
+- Provider APIs generally do not expose a reliable numeric priority between multiple system messages.
+- Implement a minimal `veyr_identity_base` (name tentative) whose text explicitly limits its own scope to identity continuity.
+- Compose it before the surface-specific system layer and state that surface role/format/rules control task behavior and style where they conflict.
+- Do not duplicate the full ordinary Chat CORE/BEHAVIOR/CONSTRAINTS into every feature.
+- Keep one canonical prompt row/reference so future edits do not fork into stale copies.
+
+### IDENTITY-03 Inheritance should be switchable per conversational surface
+- Target surface policy:
+  - ordinary Chat: identity inheritance on by definition;
+  - Lounge / Game Bubble / other visible Veyr conversation surfaces: on by default, with a surface setting to disable when needed;
+  - RP NPC calls: off by default because the model is speaking as the selected NPC, not as Veyr;
+  - RP “Veyr GM/assistant” mode: explicit on;
+  - Forum AI slots: per-slot toggle, default off unless that slot represents Veyr;
+  - Novel/background generation and hidden worker calls: off.
+- Do not spend engineering time wiring identity into Letters/Travel if those surfaces are being retired.
+
+### IDENTITY-04 Prompt Library is not yet a universal view of effective identity
+- Prompt Library currently exposes versioned `prompt_templates` bindings but several surfaces still have separate prompt stores.
+- Add an Effective Prompt/Runtime Inspector before or alongside identity inheritance rollout:
+  - surface;
+  - shared identity inherited yes/no;
+  - ordered Prompt layers and source/version;
+  - active Skills;
+  - currently exposed tools;
+  - requested/resolved reasoning effort.
+- This inspector must be read-only and make no paid model call.
+
+## MASTER EXECUTION ORDER — after 2026-11-28 audit
+
+| Order | Work package | Why this order | Main risk / gate |
+| --- | --- | --- | --- |
+| 1 | Reasoning adapter normalization + five-level settings storage | Cross-cutting runtime behavior already half-implemented; doing it before more surface work removes duplicated GPT/Claude special cases | Must preserve same Provider/model; Auto must not become Medium; XHigh must not silently downgrade |
+| 2 | Effective Prompt/Runtime Inspector + minimal shared Veyr identity spine | Gives a free diagnostic before identity is activated across surfaces; prevents paid trial-and-error and personality drift | Do not inject Veyr into NPC/background worker calls |
+| 3 | Remove/disable confirmed legacy runtime baggage that can pollute Chat (Letters context first; Travel route/runtime cleanup where safe) | Avoid wiring new identity/prompt logic into features already chosen for retirement | Preserve historical DB data initially; no destructive DROP |
+| 4 | Library fallback upload/parse/Reader/FTS repair | RP file rules, Library MCP and long-document workflows depend on a reliable base path | Reproduce current few-hundred-KB failure before R2 |
+| 5 | Image P0 repair bundle | Current image generation has concrete parsing/error-propagation failures and weak diagnostics | Fix MCP `isError`, non-JSON parsing and health test before provider expansion |
+| 6 | RP continuity package A: RP-specific summary prompt + manual summarize/pause + canon/state design + native dice tool + Library pin/read workflow | These improve long campaigns without first changing message topology | Keep fictional canon separate from personal Memory |
+| 7 | RP continuity package B: edit/regenerate/branch tree + branch-aware compression | Depends on stable RP state/summary semantics; cannot safely bolt regenerate onto linear cache | Storage, current tip, branch reconstruction and cache must change together |
+| 8 | Relationship observer semantic rewrite | Important but largely independent of current Provider/Prompt breakage | Replace interim weighted-push semantics without losing deployed data |
+| 9 | R2 deployment/integration | Large-file backend optimization comes after Supabase fallback is proven correct | Keep fallback path and deploy as isolated infrastructure work |
+| 10 | Remaining cleanup / optional surfaces (Forum/Snacks/Feed decision, advanced regex presets, per-session effort override) | Lowest dependency priority; easier once canonical runtime is stable | Avoid expanding legacy systems before deciding whether they stay |
+
+
 ## P0 — Image generation / attachments
 
 ### IMG-01 Upstream image response can be non-JSON
@@ -273,3 +390,5 @@
 - After Library fallback is usable: return to image P0 bugs (non-JSON provider responses, MCP isError, DrawingStudio parser, image health test, gallery delete, multi-turn image visibility/dedup).
 - Then address RP parity in dependency order (RP-specific summary/canon design, dice tool, Library pin/read workflow, then branch/edit/regenerate with branch-aware compression), decide legacy-surface retirement (Travel + Letters first; Novel currently kept), followed by relationship-observer semantic rewrite and R2 deployment.
 - Prompt personality/content tuning remains needed after core functions are stable; current three-layer stack is deliberately functional/minimal, not the final Veyr personality package.
+- Cross-thread retrieval is now confirmed working by the user; do not spend time re-debugging that path unless it regresses.
+- Follow the MASTER EXECUTION ORDER above unless a newly reproduced blocking bug changes dependencies.
