@@ -258,10 +258,14 @@ const getGeminiEndpoint = (baseUrl: string, modelId: string) => {
   const safeBase = parseSafeProviderBaseUrl(baseUrl)
   if (!safeBase) throw new Error('Gemini Provider Base URL 不是安全的公网 HTTPS 地址。')
   const trimmed = safeBase.toString().replace(/\/+$/u, '')
+  const nativeModelId = modelId
+    .replace(/^google\//iu, '')
+    .replace(/^models\//iu, '')
+    .trim()
   if (/:generateContent$/iu.test(trimmed)) return trimmed
   if (/\/models\/[A-Za-z0-9._:-]+$/u.test(trimmed)) return `${trimmed}:generateContent`
-  if (/\/models$/iu.test(trimmed)) return `${trimmed}/${encodeURIComponent(modelId)}:generateContent`
-  return `${trimmed}/models/${encodeURIComponent(modelId)}:generateContent`
+  if (/\/models$/iu.test(trimmed)) return `${trimmed}/${encodeURIComponent(nativeModelId)}:generateContent`
+  return `${trimmed}/models/${encodeURIComponent(nativeModelId)}:generateContent`
 }
 
 export type ImageProviderProbeResult = {
@@ -701,8 +705,15 @@ const buildAuthHeaders = (
   options: ImageProtocolOptions,
   defaultMode: ImageAuthMode = 'bearer',
 ) => {
+  const headers: Record<string, string> = {
+    ...(options.staticHeaders ?? {}),
+    Accept: options.responseMode === 'sse'
+      ? 'text/event-stream, application/json'
+      : options.responseMode === 'binary'
+        ? 'image/*, application/octet-stream'
+        : 'application/json, image/*',
+  }
   const mode = options.authMode ?? defaultMode
-  const headers: Record<string, string> = { Accept: 'application/json' }
   if (mode === 'none') return headers
   if (mode === 'x-api-key') {
     headers['x-api-key'] = runtime.apiKey
@@ -710,7 +721,12 @@ const buildAuthHeaders = (
   }
   if (mode === 'custom-header') {
     const name = options.authHeaderName?.trim() || ''
-    if (!/^[A-Za-z0-9-]{1,80}$/u.test(name)) throw new Error('Generic image 自定义鉴权 Header 名无效。')
+    if (
+      !/^[A-Za-z0-9-]{1,80}$/u.test(name)
+      || /^(?:host|content-length|connection|cookie|set-cookie|transfer-encoding)$/iu.test(name)
+    ) {
+      throw new Error('Generic image 自定义鉴权 Header 名无效或不安全。')
+    }
     headers[name] = runtime.apiKey
     return headers
   }
@@ -718,13 +734,25 @@ const buildAuthHeaders = (
   return headers
 }
 
+const aspectRatioDimensions = (value: string) => {
+  const size = aspectRatioToOpenAiSize(value)
+  const match = /^(\d+)x(\d+)$/u.exec(size)
+  return {
+    size,
+    width: match ? Number(match[1]) : 1024,
+    height: match ? Number(match[2]) : 1024,
+  }
+}
+
 const buildReferenceValue = async (
   references: ImageReference[],
   shape: ReferenceShape,
 ) => {
   if (shape === 'objects') return references
-  if (shape === 'urls') return references.map((reference) => reference.image_url.url)
-  const encoded = []
+  if (shape === 'urls' || shape === 'files') {
+    return references.map((reference) => reference.image_url.url)
+  }
+  const encoded: Array<{ data: string; media_type: string }> = []
   for (const reference of references) {
     const image = await fetchReferenceImage(reference)
     encoded.push({
@@ -732,7 +760,26 @@ const buildReferenceValue = async (
       media_type: image.mediaType,
     })
   }
+  if (shape === 'base64_strings') return encoded.map((item) => item.data)
+  if (shape === 'data_urls') return encoded.map((item) => `data:${item.media_type};base64,${item.data}`)
   return encoded
+}
+
+const applyAspectFields = (
+  target: Record<string, unknown>,
+  options: ImageProtocolOptions,
+  aspectRatio: string,
+) => {
+  const dimensions = aspectRatioDimensions(aspectRatio)
+  if (options.aspectRatioField) {
+    setPath(
+      target,
+      options.aspectRatioField,
+      options.aspectRatioFormat === 'openai_size' ? dimensions.size : aspectRatio,
+    )
+  }
+  if (options.widthField) setPath(target, options.widthField, dimensions.width)
+  if (options.heightField) setPath(target, options.heightField, dimensions.height)
 }
 
 const buildJsonImageBody = async (
@@ -740,19 +787,205 @@ const buildJsonImageBody = async (
   request: ImageGenerationRequest,
 ) => {
   const options = target.options
-  const body: Record<string, unknown> = { ...(options.staticBody ?? {}) }
+  const body: Record<string, unknown> = structuredClone(options.staticBody ?? {})
   setPath(body, options.modelField ?? 'model', target.modelId)
   setPath(body, options.promptField ?? 'prompt', request.prompt)
-  setPath(body, options.aspectRatioField ?? 'aspect_ratio', request.aspectRatio)
+  if (options.aspectRatioField || options.widthField || options.heightField) {
+    applyAspectFields(body, options, request.aspectRatio)
+  } else {
+    setPath(body, 'aspect_ratio', request.aspectRatio)
+  }
   if (request.references.length > 0) {
     const referenceField = options.referenceField?.trim() || (target.protocol === 'task-media' ? 'image_urls' : '')
     if (!referenceField) {
-      throw new Error('当前 Generic JSON 生图有参考图，但尚未配置 referenceField；请求已停止，参考图不会被静默丢弃。')
+      throw new Error('当前 Generic HTTP 生图有参考图，但尚未配置 referenceField；请求已停止，参考图不会被静默丢弃。')
     }
     const referenceValue = await buildReferenceValue(request.references, options.referenceShape ?? 'urls')
     setPath(body, referenceField, referenceValue)
   }
   return body
+}
+
+const appendFormValue = (form: FormData, key: string, value: unknown) => {
+  if (!key) return
+  if (value === null) {
+    form.append(key, '')
+    return
+  }
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    form.append(key, String(value))
+    return
+  }
+  form.append(key, JSON.stringify(value))
+}
+
+const buildMultipartImageBody = async (
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  request: ImageGenerationRequest,
+) => {
+  const options = target.options
+  const form = new FormData()
+  for (const [key, value] of Object.entries(options.staticBody ?? {})) {
+    appendFormValue(form, key, value)
+  }
+  appendFormValue(form, options.modelField ?? 'model', target.modelId)
+  appendFormValue(form, options.promptField ?? 'prompt', request.prompt)
+
+  const dimensions = aspectRatioDimensions(request.aspectRatio)
+  if (options.aspectRatioField) {
+    appendFormValue(
+      form,
+      options.aspectRatioField,
+      options.aspectRatioFormat === 'openai_size' ? dimensions.size : request.aspectRatio,
+    )
+  }
+  if (options.widthField) appendFormValue(form, options.widthField, dimensions.width)
+  if (options.heightField) appendFormValue(form, options.heightField, dimensions.height)
+
+  if (request.references.length > 0) {
+    const referenceField = options.referenceField?.trim() || 'image'
+    const shape = options.referenceShape ?? 'files'
+    if (shape === 'files') {
+      for (let index = 0; index < request.references.length; index += 1) {
+        const image = await fetchReferenceImage(request.references[index])
+        const extension = image.mediaType.split('/')[1]?.replace(/[^a-z0-9.+-]/giu, '') || 'png'
+        form.append(
+          referenceField,
+          new Blob([image.bytes], { type: image.mediaType }),
+          `reference-${index + 1}.${extension}`,
+        )
+      }
+    } else {
+      const value = await buildReferenceValue(request.references, shape)
+      appendFormValue(form, referenceField, value)
+    }
+  }
+  return form
+}
+
+type FlexibleUpstreamResponse =
+  | {
+    kind: 'image'
+    result: ImageGenerationResult
+  }
+  | {
+    kind: 'json'
+    payload: Record<string, unknown>
+    request: ImageGenerationResult['request']
+  }
+
+const MAX_DIRECT_IMAGE_BYTES = 40 * 1024 * 1024
+
+const parseSsePayload = (text: string) => {
+  let lastPayload: Record<string, unknown> | null = null
+  let imagePayload: Record<string, unknown> | null = null
+  for (const line of text.split(/\r?\n/u)) {
+    if (!line.startsWith('data:')) continue
+    const raw = line.slice(5).trim()
+    if (!raw || raw === '[DONE]') continue
+    try {
+      const parsed = asRecord(JSON.parse(raw))
+      if (!parsed) continue
+      lastPayload = parsed
+      if (findImageValue(parsed)) imagePayload = parsed
+    } catch {
+      // Ignore non-JSON SSE keepalive/message lines.
+    }
+  }
+  return imagePayload ?? lastPayload
+}
+
+const readFlexibleImageResponse = async (
+  response: Response,
+  endpoint: string,
+  upstream: ImageProviderProtocol,
+  options: ImageProtocolOptions,
+): Promise<FlexibleUpstreamResponse> => {
+  const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() || 'unknown'
+  const request = {
+    endpoint,
+    status: response.status,
+    contentType,
+  }
+
+  if (!response.ok) {
+    const text = (await response.text()).trim()
+    throw new Error(
+      `生图上游错误 ${response.status} · endpoint=${endpoint} · content-type=${contentType} · body=${compactBodyPreview(text) || '(empty)'}`,
+    )
+  }
+
+  const binaryMode =
+    options.responseMode === 'binary'
+    || contentType.startsWith('image/')
+    || (contentType === 'application/octet-stream' && typeof options.binaryMediaType === 'string')
+
+  if (binaryMode) {
+    const declaredLength = Number(response.headers.get('content-length') ?? '')
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_DIRECT_IMAGE_BYTES) {
+      throw new Error('生图上游图片响应超过 40MB 安全上限。')
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.byteLength > MAX_DIRECT_IMAGE_BYTES) throw new Error('生图上游图片响应超过 40MB 安全上限。')
+    const mediaType = contentType.startsWith('image/')
+      ? contentType
+      : options.binaryMediaType?.trim() || ''
+    if (!mediaType.startsWith('image/')) {
+      throw new Error('Generic HTTP 二进制响应缺少有效的 binaryMediaType=image/* 配置。')
+    }
+    return {
+      kind: 'image',
+      result: {
+        bytes,
+        mediaType,
+        usage: null,
+        upstream,
+        request,
+      },
+    }
+  }
+
+  const sseMode = options.responseMode === 'sse' || contentType === 'text/event-stream'
+  if (sseMode) {
+    const text = await response.text()
+    const payload = parseSsePayload(text)
+    if (!payload) throw new Error('Generic HTTP SSE 响应没有可解析的 JSON data 事件。')
+    return { kind: 'json', payload, request }
+  }
+
+  const text = await response.text()
+  if (!text.trim()) {
+    throw new Error(
+      `生图上游返回空响应 · status=${response.status} · endpoint=${endpoint} · content-type=${contentType}`,
+    )
+  }
+  let payload: unknown
+  try {
+    payload = JSON.parse(text)
+  } catch {
+    throw new Error(
+      `生图上游返回非 JSON 成功响应 · status=${response.status} · endpoint=${endpoint} · content-type=${contentType} · body=${compactBodyPreview(text)}`,
+    )
+  }
+  const record = asRecord(payload)
+  if (!record) throw new Error('生图上游 JSON 结构无效。')
+  return { kind: 'json', payload: record, request }
+}
+
+const buildGenericRequestBody = async (
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  request: ImageGenerationRequest,
+) => {
+  if (target.options.requestMode === 'multipart') {
+    return {
+      body: await buildMultipartImageBody(target, request) as BodyInit,
+      multipart: true,
+    }
+  }
+  return {
+    body: JSON.stringify(await buildJsonImageBody(target, request)) as BodyInit,
+    multipart: false,
+  }
 }
 
 const resolvePollEndpoint = (
