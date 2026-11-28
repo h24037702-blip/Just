@@ -51,15 +51,16 @@ test('Edge CI holds deployment whenever a Veyr migration changed', () => {
   const workflow = read('.github/workflows/deploy-edge-functions.yml')
   assert.match(workflow, /Detect Veyr migration changes/u)
   assert.match(workflow, /migration_changes\.outputs\.changed != 'true'/u)
-  assert.match(workflow, /20261125\*_veyr_\*\.sql/u)
-  assert.match(workflow, /20261126\*_veyr_\*\.sql/u)
-  assert.match(workflow, /2026112\(5\|6\|7\)\[0-9\]\{6\}_veyr_/u)
+  assert.match(workflow, /supabase\/migrations\/\*_veyr_\*\.sql/u)
+  assert.match(workflow, /\[0-9\]\{14\}_veyr_/u)
+  assert.match(workflow, /github\.event\.before/u)
+  assert.doesNotMatch(workflow, /20261125\*_veyr_|20261126\*_veyr_|20261127\*_veyr_/u)
 })
 
 test('complete Veyr remote release allowlist matches every current Veyr migration', () => {
   const release = read('scripts/veyr-remote-release.sh')
   const actual = fs.readdirSync('supabase/migrations')
-    .filter((name) => /^2026112[567]\d{6}_veyr_.*\.sql$/u.test(name))
+    .filter((name) => /^20\d{12}_veyr_.*\.sql$/u.test(name))
     .sort()
   assert.deepEqual(actual, [...CURRENT_VEYR_MIGRATIONS].sort())
   for (const migration of CURRENT_VEYR_MIGRATIONS) {
