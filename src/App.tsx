@@ -1046,7 +1046,7 @@ const App = () => {
         parentMessageId: reusedUserMessage?.id ?? clientId,
         meta: {
           model: effectiveModel,
-          provider: 'openrouter',
+          provider: 'pending',
           streaming: true,
           params: paramsSnapshot,
         },
