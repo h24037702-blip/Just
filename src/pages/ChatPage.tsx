@@ -1662,6 +1662,98 @@ const ChatPage = ({
             document.body,
           )
         : null}
+      {chatSummaryOpen
+        ? createPortal(
+            <div className="checkpoint-backdrop" role="presentation" onClick={() => setChatSummaryOpen(false)}>
+              <section
+                className="checkpoint-dialog glass-card"
+                role="dialog"
+                aria-modal="true"
+                aria-label="当前摘要"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="checkpoint-dialog__header">
+                  <div>
+                    <h3>当前摘要</h3>
+                    <p>只属于当前聊天线程与当前分支。可以直接编辑；“立即摘要”会调用当前 Summarizer。</p>
+                  </div>
+                  <button type="button" className="ghost" onClick={() => setChatSummaryOpen(false)}>关闭</button>
+                </div>
+                {chatSummaryLoading ? <p className="tips">正在读取摘要…</p> : null}
+                {chatSummaryError ? <p className="field-error">{chatSummaryError}</p> : null}
+                {chatSummaryStatus ? (
+                  <>
+                    <p className="tips">
+                      当前分支消息 {chatSummaryStatus.historyMessageCount} 条 · 已有摘要刷新间隔 {chatSummaryStatus.refreshMessages}
+                      {chatSummaryStatus.pausedByCadence ? ' · 全局自动刷新已暂停' : ''}
+                      {chatSummaryStatus.branchPaused ? ' · 当前分支已暂停' : ''}
+                    </p>
+                    <textarea
+                      rows={12}
+                      value={chatSummaryText}
+                      onChange={(event) => setChatSummaryText(event.target.value)}
+                      placeholder="尚未生成摘要。可以直接写入，或点击“立即摘要”。"
+                      disabled={chatSummaryLoading || chatSummarySaving}
+                    />
+                    <div className="branch-edit-actions">
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={chatSummarySaving || !chatSummaryText.trim()}
+                        onClick={() => void handleSaveChatSummary()}
+                      >
+                        保存手工摘要
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={chatSummarySaving || !chatSummaryStatus.previousAvailable}
+                        onClick={() => void handleRestoreChatSummary()}
+                      >
+                        恢复上一版
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={
+                          chatSummarySaving
+                          || chatSummaryStatus.pausedByCadence
+                          || !chatSummaryStatus.summaryText.trim()
+                        }
+                        onClick={() => void handleToggleChatSummaryPaused()}
+                      >
+                        {chatSummaryStatus.pausedByCadence
+                          ? '刷新间隔为 0'
+                          : chatSummaryStatus.branchPaused
+                            ? '恢复自动刷新'
+                            : '暂停自动刷新'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        disabled={chatSummarySaving}
+                        onClick={() => void handleSummarizeChatNow()}
+                      >
+                        {chatSummarySaving ? '处理中…' : '立即摘要到当前进度'}
+                      </button>
+                    </div>
+                    {chatSummaryStatus.previousAvailable ? (
+                      <p className="tips">
+                        可恢复上一版
+                        {chatSummaryStatus.previousSavedAt
+                          ? ` · 保存于 ${new Date(chatSummaryStatus.previousSavedAt).toLocaleString()}`
+                          : ''}
+                        ；恢复时会连同当时的历史边界一起恢复。
+                      </p>
+                    ) : null}
+                    {chatSummaryNote ? <p className="tips">{chatSummaryNote}</p> : null}
+                  </>
+                ) : null}
+              </section>
+            </div>,
+            document.body,
+          )
+        : null}
       {checkpointOpen
         ? createPortal(
             <div className="checkpoint-backdrop" role="presentation" onClick={() => setCheckpointOpen(false)}>
