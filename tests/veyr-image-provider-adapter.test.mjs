@@ -70,3 +70,51 @@ test('Image Settings uses a validation-only health probe that cannot intentional
   assert.match(adapter, /unexpected-success/u)
   assert.match(adapter, /response\.status === 400 \|\| response\.status === 422/u)
 })
+
+test('image settings persist an explicit media protocol without creating another Provider registry', () => {
+  const store = read('src/storage/imageGenerationSettings.ts')
+  const settings = read('src/pages/SettingsPage.tsx')
+  const migration = read('supabase/migrations/20261128170000_veyr_image_protocol.sql')
+
+  assert.ok(store.includes("export type ImageProtocolPreference = 'auto' | 'openrouter' | 'openai' | 'task'"))
+  assert.ok(store.includes('image_protocol'))
+  assert.ok(store.includes('protocol: next.protocol'))
+  assert.ok(settings.includes('Image Protocol'))
+  assert.ok(settings.includes('<option value="task">Task</option>'))
+  assert.ok(settings.includes('imageProtocol'))
+  assert.ok(migration.includes("image_protocol in ('auto', 'openrouter', 'openai', 'task')"))
+  assert.ok(migration.includes('Provider identity remains in llm_providers'))
+})
+
+test('task media adapter preserves /tasks as the creation endpoint and polls by task id', () => {
+  const adapter = read('supabase/functions/_shared/image-provider.ts')
+
+  assert.ok(adapter.includes("'task-media'"))
+  assert.ok(adapter.includes("if (/\\/tasks$/iu.test(trimmed)) return trimmed"))
+  assert.ok(adapter.includes("preference === 'task' || autoTask"))
+  assert.ok(adapter.includes('callTaskImageProvider'))
+  assert.ok(adapter.includes("['task_id', 'taskId', 'id']"))
+  assert.ok(adapter.includes("['status', 'state']"))
+  assert.ok(adapter.includes("['status_url', 'statusUrl', 'poll_url', 'pollUrl', 'task_url', 'taskUrl']"))
+  assert.ok(adapter.includes('TASK_SUCCESS_STATES'))
+  assert.ok(adapter.includes('TASK_FAILURE_STATES'))
+  assert.ok(adapter.includes("method: 'GET'"))
+  assert.ok(adapter.includes('Task 生图轮询超时'))
+  assert.ok(adapter.includes('当前 Task 生图 adapter 尚未确认参考图字段'))
+  assert.ok(!adapter.includes('/tasks/images/generations'))
+})
+
+test('image diagnostic carries the selected protocol to the backend probe', () => {
+  const settings = read('src/pages/SettingsPage.tsx')
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  const mcp = read('supabase/functions/hamster-mcp/index.ts')
+
+  assert.ok(settings.includes('imageProtocol,'))
+  assert.ok(settings.includes('imageProtocol: ImageProtocolPreference'))
+  assert.ok(edge.includes("protocol: 'auto' | 'openrouter' | 'openai' | 'task'"))
+  assert.ok(edge.includes('requestedProtocolRaw'))
+  assert.ok(edge.includes('protocol,'))
+  assert.ok(mcp.includes('image_protocol'))
+  assert.ok(mcp.includes("protocol: runtime.settings.image_protocol === 'openrouter'"))
+})
+
