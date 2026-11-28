@@ -20,3 +20,19 @@ test('Chat consumes the one-shot reference queue into its existing referenceAsse
   assert.match(chat, /fetchChatAssets\(ids\)/u)
   assert.match(chat, /setReferenceAssets/u)
 })
+
+
+test('Image Library permanent delete inspects references before removing asset bytes', () => {
+  const page = read('src/pages/ImageLibraryPage.tsx')
+  const storage = read('src/storage/chatAssets.ts')
+  const gallery = read('src/components/ChatAssetGallery.tsx')
+  assert.match(page, /inspectChatAssetDeleteImpact\(asset\)/u)
+  assert.match(page, /永久删除这张图片/u)
+  assert.match(page, /deleteChatAsset\(asset\)/u)
+  assert.match(storage, /parent_asset_ids/u)
+  assert.match(storage, /primary_asset_id/u)
+  assert.match(storage, /secondary_asset_id/u)
+  assert.match(storage, /source_chat_asset_id/u)
+  assert.match(storage, /storage\.from\(BUCKET\)\.remove\(storagePaths\)/u)
+  assert.match(gallery, /onDelete\?: \(asset: ChatAsset\) => void/u)
+})
