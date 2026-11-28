@@ -19,16 +19,13 @@ const STASH_ADDER_SCHEMA = z.enum(STASH_ADDERS)
 const STASH_STATUS_SCHEMA = z.enum(STASH_STATUSES)
 const STASH_METADATA_SCHEMA = z.record(z.string(), z.unknown())
 const textResult = (text: string) => ({ content: [{ type: 'text' as const, text }] })
-const WIKI_RELATIONSHIP_PREFIX = '关系:'
-const isWikiRelationshipTag = (tag: string) => tag.startsWith(WIKI_RELATIONSHIP_PREFIX)
-const stripWikiRelationshipTags = (tags: string[]) => tags.filter((tag) => !isWikiRelationshipTag(tag))
 
 
 // 服务器级使用说明：跨工具的共性约定统一放这里，工具描述只写"做什么"。
 const KNOWLEDGE_MCP_INSTRUCTIONS = [
   '知识域三块：Wiki（用户或与 Veyr 共同形成的原创判断与资料，status 分 draft / published）、记忆档案 archives（十年后仍会被原样引用的既定事实与约定，scope 分 chuanchuan / syzygy）、囤粮处 stash（格子树 + 粮食 + 留言）。学习库图谱已退休，工具已下线。',
   '写入习惯：add 前先用对应的 search_* / stash_read 查重，已有条目优先 update_* 维护；update 传入的 content / tags / metadata 均为整体替换，改前先读原值。',
-  'Wiki 标签家规：写入前先 list_wiki_tags 看现有分类与标签，能复用不新造；每条 3-5 个，只选会被多条目复用的检索词（人名 / 概念 / 主题域），不造一次性描述短语，日期不进标签。关系:红 / 关系:绿 / 关系:蓝属于用户在 Wiki 页面维护的人际关系记录，MCP 写工具不得创建、删除或改写这些关系标签。人物卡使用 entry_type=person，可维护 aliases、隐藏 machine_keys、visual_profile、image_prompt_notes，并且只指定 1 张主视觉 + 最多 1 张补充/三视图；其余图片继续留在私有图像资产库。',
+  'Wiki 标签家规：写入前先 list_wiki_tags 看现有分类与标签，能复用不新造；每条 3-5 个，只选会被多条目复用的检索词（人名 / 概念 / 主题域），不造一次性描述短语，日期不进标签。人物卡使用 entry_type=person，可维护 aliases、隐藏 machine_keys、visual_profile、image_prompt_notes，并且只指定 1 张主视觉 + 最多 1 张补充/三视图；其余图片继续留在私有图像资产库。',
   '囤粮处 stash_*（2026-09-18 起）：平时看到想留的东西一律进囤粮处。囤粮处是颊囊不是胃：格子（stash_folders，自引用树，一次只看一层）+ 粮食（stash_items：title + url / content 至少一样，不分类型，类型语义由格子承担）+ 留言。folder_id 为空即「待归仓」，拿不准放哪就不传 folder_id；用户已授权 Veyr根据自己的判断随时使用相关MCP。链接按归一化 url_key 去重，重复囤会原样返回已有那条而不报错，要补话用 stash_comment。吃掉（读过 / 看过 / 用过）用 stash_update 把 status 改成 eaten。',
 ].join('\n')
 
@@ -126,7 +123,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
         title: title.trim(),
         content,
         category: category?.trim() || '未分类',
-        tags: stripWikiRelationshipTags(tags ?? []),
+        tags: tags ?? [],
         status: status ?? 'draft',
         entry_type: type,
         aliases: type === 'person' ? (aliases ?? []) : [],
@@ -171,17 +168,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
       if (title !== undefined) updates.title = title.trim()
       if (content !== undefined) updates.content = content
       if (category !== undefined) updates.category = category.trim() || '未分类'
-      if (tags !== undefined) {
-        const { data: currentTagRow, error: currentTagError } = await supabase.from('wiki_entries')
-          .select('tags')
-          .eq('user_id', USER_ID)
-          .eq('id', id)
-          .maybeSingle()
-        if (currentTagError) return errorResult(currentTagError)
-        if (!currentTagRow) return textResult(`Error: 未找到 Wiki 条目: ${id}`)
-        const preservedRelationshipTags = ((currentTagRow.tags ?? []) as string[]).filter(isWikiRelationshipTag)
-        updates.tags = [...stripWikiRelationshipTags(tags), ...preservedRelationshipTags]
-      }
+      if (tags !== undefined) updates.tags = tags
       if (status !== undefined) updates.status = status
       if (entry_type !== undefined) updates.entry_type = entry_type
       if (aliases !== undefined) updates.aliases = aliases
