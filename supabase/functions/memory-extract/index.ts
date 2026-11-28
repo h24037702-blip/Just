@@ -3,7 +3,9 @@ import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supa
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
 import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider, resolveLlmProviderById, type RuntimeLlmProvider } from '../_shared/llm-provider.ts'
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
 type UserClient = SupabaseClient<any, 'public', any>
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 type MessageInput = {
   role: 'user' | 'assistant' | 'system'
