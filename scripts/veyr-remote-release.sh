@@ -117,6 +117,7 @@ approved_migrations=(
   20261127210000_veyr_provider_recanonicalization.sql
   20261128032000_veyr_wiki_relationship_weights.sql
   20261128033000_veyr_wiki_relationship_signal_rpc.sql
+  20261128034000_veyr_app_chat_prompt_repair.sql
 )
 
 release_dir=".veyr-release"
