@@ -11,9 +11,11 @@ import './ChatAssetGallery.css'
 type Props = {
   assetIds: string[]
   onReference?: (asset: ChatAsset) => void
+  onDelete?: (asset: ChatAsset) => void
+  deletingAssetId?: string | null
 }
 
-const LazyAsset = ({ asset, onReference, promoted, promoting, onPromote }: { asset: ChatAsset; onReference?: (asset: ChatAsset) => void; promoted: boolean; promoting: boolean; onPromote: (asset: ChatAsset) => void }) => {
+const LazyAsset = ({ asset, onReference, onDelete, deleting, promoted, promoting, onPromote }: { asset: ChatAsset; onReference?: (asset: ChatAsset) => void; onDelete?: (asset: ChatAsset) => void; deleting: boolean; promoted: boolean; promoting: boolean; onPromote: (asset: ChatAsset) => void }) => {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [visible, setVisible] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -76,6 +78,7 @@ const LazyAsset = ({ asset, onReference, promoted, promoting, onPromote }: { ass
       <div className="chat-asset-actions">
         <span>{asset.source === 'generated' ? '生成图' : asset.filename}</span>
         {onReference ? <button type="button" onClick={() => onReference(asset)}>引用</button> : null}
+        {onDelete ? <button type="button" disabled={deleting} onClick={() => onDelete(asset)}>{deleting ? '删除中…' : '删除'}</button> : null}
         {asset.kind === 'file' ? (
           <button type="button" disabled={promoted || promoting} onClick={() => onPromote(asset)}>
             {promoted ? '已在资料库' : promoting ? '保存中…' : '存入资料库'}
@@ -86,7 +89,7 @@ const LazyAsset = ({ asset, onReference, promoted, promoting, onPromote }: { ass
   )
 }
 
-const ChatAssetGallery = ({ assetIds, onReference }: Props) => {
+const ChatAssetGallery = ({ assetIds, onReference, onDelete, deletingAssetId = null }: Props) => {
   const [assets, setAssets] = useState<ChatAsset[]>([])
   const [promotedIds, setPromotedIds] = useState<Set<string>>(new Set())
   const [promotingId, setPromotingId] = useState<string | null>(null)
@@ -129,6 +132,8 @@ const ChatAssetGallery = ({ assetIds, onReference }: Props) => {
           key={asset.id}
           asset={asset}
           onReference={onReference}
+          onDelete={onDelete}
+          deleting={deletingAssetId === asset.id}
           promoted={promotedIds.has(asset.id)}
           promoting={promotingId === asset.id}
           onPromote={handlePromote}
