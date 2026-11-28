@@ -2334,19 +2334,11 @@ const App = () => {
         console.warn('上下文检查无法读取版本化 Prompt，回退 user_settings.system_prompt', error)
       }
 
-      let linkedLetters: LetterEntry[] = []
-      try {
-        linkedLetters = await fetchLettersByConversation(sessionId)
-      } catch (error) {
-        console.warn('上下文检查无法读取关联来信', error)
-      }
-
       const session = sessionsRef.current.find((item) => item.id === sessionId)
       const messagesPayload = buildOpenAiMessages(
         sessionId,
         selectCurrentBranchMessages(session, messagesRef.current),
         systemPrompt,
-        linkedLetters,
         'daily-chat/context-inspector',
       )
       const persistedMessages = messagesRef.current
