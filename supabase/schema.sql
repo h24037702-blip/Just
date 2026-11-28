@@ -820,7 +820,9 @@ CREATE TABLE IF NOT EXISTS public.rp_messages (
   meta jsonb DEFAULT '{}'::jsonb NOT NULL,
   created_at timestamp with time zone DEFAULT now() NOT NULL,
   client_id uuid,
-  client_created_at timestamp with time zone
+  client_created_at timestamp with time zone,
+  parent_message_id uuid,
+  branch_position integer
 );
 
 CREATE TABLE IF NOT EXISTS public.rp_npc_cards (
@@ -860,7 +862,9 @@ CREATE TABLE IF NOT EXISTS public.rp_sessions (
   archived_at timestamp with time zone,
   rp_context_token_limit integer DEFAULT 32000,
   rp_keep_recent_messages integer DEFAULT 10,
-  tile_color text
+  tile_color text,
+  current_message_id uuid,
+  root_message_id uuid
 );
 
 CREATE TABLE IF NOT EXISTS public.rp_story_groups (
