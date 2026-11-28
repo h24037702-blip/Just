@@ -227,10 +227,22 @@ begin
     v_fallback_tip := v_current;
   end if;
 
+  -- The message tree uses ON DELETE RESTRICT. Detach only rows that are all
+  -- inside the doomed subtree, then delete them in one atomic transaction.
+  update public.messages m
+  set parent_message_id = null
+  where m.user_id = owner_id
+    and m.session_id = v_session_id
+    and m.id = any(v_delete_ids);
+
   delete from public.messages m
   where m.user_id = owner_id
     and m.session_id = v_session_id
     and m.id = any(v_delete_ids);
+
+  delete from public.veyr_branch_compression_cache cache
+  where cache.user_id = owner_id
+    and cache.conversation_id = v_session_id;
 
   update public.sessions s
   set current_message_id = v_fallback_tip,
