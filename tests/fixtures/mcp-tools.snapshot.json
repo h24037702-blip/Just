@@ -9,6 +9,7 @@
     "read_wiki",
     "search_archives",
     "search_wiki",
+    "set_wiki_relationship",
     "stash_add",
     "stash_add_folder",
     "stash_comment",
