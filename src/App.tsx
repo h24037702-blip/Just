@@ -229,7 +229,6 @@ const IMAGE_GENERATION_TOOL_NAME = 'generate_image'
 const IMAGE_ASSET_SEARCH_TOOL_NAME = 'search_image_assets'
 const PRESENT_ASSET_TOOL_NAME = 'present_asset'
 const CHAT_ASSET_TEXT_TOOL_NAME = 'read_chat_asset_text'
-const WIKI_SEARCH_TOOL_NAME = 'search_wiki'
 const WIKI_RELATIONSHIP_REVIEW_TOOL_NAME = 'open_wiki_relationship_review'
 const WIKI_RELATIONSHIP_SIGNAL_TOOL_NAME = 'record_wiki_relationship_signal'
 const GATED_WIKI_RELATIONSHIP_TOOL_NAMES = new Set([
@@ -1982,8 +1981,8 @@ const App = () => {
               toolStatuses.push(statusEntry)
               forceAssistantUpdate()
               let result: McpToolCallResult
+              let effectiveArgumentsText = call.argumentsText
               try {
-                let effectiveArgumentsText = call.argumentsText
                 if (call.name === 'leave_voss_question' || call.name === IMAGE_GENERATION_TOOL_NAME) {
                   try {
                     const parsed = effectiveArgumentsText.trim()
