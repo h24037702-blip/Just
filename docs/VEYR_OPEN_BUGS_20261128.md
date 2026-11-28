@@ -638,11 +638,11 @@ Implementation note:
 | 7 | ✅ COMPLETE | **Image P0 repair bundle** | Non-JSON provider diagnostics, MCP isError propagation, Drawing Studio decoding, generation-free health diagnostic, reference-aware gallery deletion, multi-turn image carry and content-hash dedup are implemented and covered. |
 | 8 | ✅ COMPLETE | **RP continuity package A** | RP-specific summary semantics, manual summarize/pause/restore, canon/state controls, native dice and pinned Library context/read tools are implemented. |
 | 9 | ✅ COMPLETE | **RP continuity package B: edit/regenerate/branch tree + branch-aware compression** | Parent-linked RP topology, room current-tip/root, edit-and-branch, NPC sibling regenerate, sibling switching, branch-safe deletion and RP branch-scoped compression are implemented, migrated and deployed. |
-| 10 | ⬜ NEXT | **Relationship observer semantic rewrite** | Interim weighted implementation remains; preserve deployed data during rewrite. Literal self-name mentions such as “维尔” must not pollute person-relationship statistics. |
-| 11 | ⬜ PENDING | **R2 deployment/integration** | Keep Supabase fallback. R2 remains isolated infrastructure work after core RP topology is stable. |
+| 10 | ✅ COMPLETE | **Relationship observer semantic rewrite** | Direct red/green/blue vote semantics, two-door review gate, paired six-group trigger, rolling inactivity decay, skip/+1 cadence, self-name exclusion and deterministic long-history compression are implemented, migrated and deployed. |
+| 11 | ◐ BLOCKED ON ONE SECRET | **R2 deployment/integration** | Worker, owner isolation, range read, parser/provider bridge, Supabase fallback and deployment smoke path are implemented. First production deploy stopped before any infrastructure mutation because the GitHub Actions secret `VEYR_LIBRARY_BRIDGE_SECRET` is absent. |
 | 12 | ⬜ OPTIONAL | **Remaining cleanup**: Travel/Forum/Snacks/Feed decisions, advanced regex, per-session effort override, possible Search Auto mode | Non-blocking. Do not let legacy cleanup delay the branch-safe RP runtime. |
 
-**Current next package:** Order 10, Relationship observer semantic rewrite. Orders 1 and 3–9 must not be reopened unless a regression is reproduced. Order 2's remaining route/data cleanup is optional and evidence-driven.
+**Current next package:** Order 11, R2 deployment/integration. Order 10 is released and must not be reopened unless a regression is reproduced. R2 currently requires one repository-level Actions secret before the isolated deployment workflow can test bucket permissions, create/verify the private bucket, smoke the Worker and wire Supabase. Orders 1 and 3–10 otherwise remain closed; Order 2's remaining route/data cleanup is optional and evidence-driven.
 
 
 ## P0 — Image generation / attachments
@@ -683,40 +683,34 @@ Implementation note:
 
 ## P0/P1 — Relationship observer system
 
-### REL-01 Current tool semantics do not match K's intended counting model
-- IMPORTANT DEPLOYMENT STATE: the interim weighted-push schema/RPC migrations (`20261128032000`, `20261128033000`) are now physically deployed on remote as of the successful Prompt repair release. Deployment does NOT mean the semantics are approved. They remain an interim implementation that must be migrated/reworked to the final red/green/blue category-count model below.
-- Final concept is category counting, not directional movement from previous state.
-- Each completed review assigns the current evidence to red / green / blue and increments that bucket.
-- There is no red_push / green_push / blue_push "direction from old state" concept.
-- Staying red on another review simply means another red count.
-- Model should not need the prior color or accumulated bucket counts.
+### REL-01 Direct category voting — IMPLEMENTED / DEPLOYED
+- The interim weighted-push migrations remain preserved as historical audit data, but the live observer no longer exposes `red_push / green_push / blue_push / hold` semantics to the model.
+- Every completed review now classifies the current evidence directly as `red / green / blue` and records one vote in that bucket through `veyr_record_wiki_relationship_vote`.
+- Prior color and accumulated counts stay hidden from the model. Strict plurality yields red/green; ties yield blue. Manual Wiki color edits remain authoritative and can re-anchor the direct-vote epoch.
+- Production release verified on HEAD `592e8bfd3cbc2636745440c9cde2902f1dd31aef`: main validation, database sync/apply, Edge validation/alignment and validation-gated Cloudflare frontend deployment all succeeded.
 
-### REL-02 Trigger +1 semantics
-- K's +1 means the NEXT trigger counter starts with one extra count, so the review door can recur sooner.
-- +1 affects trigger frequency only and never relationship scoring.
-- After two skipped doors, enable +1.
-- While +1 is active, two further skipped doors clear that +1 acceleration and restart the skip cycle.
-- Opening the review clears skip/+1 state.
-- Exact high base threshold still to be finalized.
+### REL-02 Trigger cadence / skip +1 — IMPLEMENTED
+- Related user turns are paired for trigger counting: turns 1–2 count as one group, 3–4 as two groups, etc. Repeating the same person's name within one user message still counts once.
+- Base review door threshold is 6 groups.
+- Trigger state persists across dates instead of resetting at midnight. Inactivity applies rolling decay: after 24h score halves; after 48h it quarters; after 72h the pending trigger state is cleared.
+- Two skipped review doors enable a +1 bonus for the next trigger cycle. While +1 is active, two further skipped doors clear the bonus and restart the skip cycle. Opening the review clears skip/+1 state immediately.
+- The +1 affects review frequency only and never relationship scoring.
 
-### REL-03 Counting compression / long-history sensitivity
-- User-facing underlying data should remain red / green / blue counts.
-- Very large histories must be periodically compressed proportionally so new evidence still matters.
-- Do not use an extremely high first threshold such as 100 by default.
-- Final deterministic compression threshold/target still to decide; avoid model-generated arithmetic if a simple deterministic rule works.
+### REL-03 Long-history sensitivity — IMPLEMENTED
+- Direct red/green/blue totals remain the underlying long-term state.
+- Before a new vote, once the direct-vote epoch reaches 30 observations, the three buckets are proportionally compressed to roughly a 15-vote scale while preserving every previously non-zero bucket with at least one vote.
+- Compression is deterministic SQL arithmetic; no model performs the counting. Legacy push/hold/score history remains untouched.
 
-### REL-04 Tool copy / two-door wording is not final
-- First-door reminder should be short and non-coercive.
-- Tool description must state the real purpose: an independent observer helping the user interpret long-term real-world social relationships.
-- Frequency itself has no positive/negative meaning.
-- Evidence, scoring definitions, historical totals and current color should not be exposed in the first door.
-- Final wording awaits review.
+### REL-04 Two-door wording / information boundary — IMPLEMENTED
+- First door is deliberately short and states that frequency has no positive or negative meaning.
+- First door does not expose current color, accumulated totals, scoring definitions or extracted evidence.
+- The second door defines red/green/blue as direct evidence categories and tells the observer to judge the current overall interaction without trying to preserve or infer old state.
 
-### REL-05 Unknown people / pronouns / core-person policy unresolved
-- H/self should not enter other-person trust monitoring.
-- K/core is naturally high-frequency and should not use ordinary frequency trigger logic; manual review remains possible.
-- Never exclude by initials/name prefix; use stable entity UUID/category.
-- Unknown-person discovery, nickname resolution, pronoun inheritance, and high candidate threshold remain to be finalized.
+### REL-05 Self/core-person policy — PARTIAL POLICY COMPLETE
+- Exact assistant self-name entries whose title/alias is `维尔` or `Veyr` are excluded from ordinary frequency monitoring, preventing the assistant's own frequent name from polluting relationship statistics.
+- Stable machine keys `relationship_observer:self`, `relationship_observer:core` and `relationship_observer:manual-only` are supported to exclude specific person records from ordinary frequency triggers while preserving manual review.
+- No initials or name-prefix heuristic is used for K/core. The live K Wiki entry has not yet been verified to carry a manual-only machine key, so do not claim that policy is already attached to that specific row.
+- Unknown-person discovery, pronoun inheritance and automatic nickname/entity resolution remain optional future improvements; they are no longer blockers for the deployed observer semantics.
 
 ## DATABASE SPACE / LEGACY RETIREMENT AUDIT — 2026-11-28
 
@@ -1055,10 +1049,19 @@ The audit uses Supabase Management API database query with `read_only: true`, re
   4. verify FTS search before embeddings;
   5. only after Supabase fallback is sound, wire/deploy R2 and retest a large EPUB.
 
-### LIB-01 R2 worker path exists but deployment remains isolated work
-- Do not mix R2 deployment with relationship/image/provider cleanup.
-- When resumed: Worker -> secret -> Supabase bridge -> one large EPUB upload -> range/read -> parser -> Library search.
-- Existing Supabase fallback should remain available.
+### LIB-01 R2 bridge implementation is ready; production deployment is blocked on one secret
+- Worker code, private owner scoping, PUT/GET/HEAD/LIST/DELETE, range reads, Library provider routing, parser integration and Supabase fallback are already implemented.
+- PDF/DOCX/EPUB parsing uses the same `storage_provider` / ranged-read path, so R2 does not require a second parser architecture.
+- The isolated deployment workflow now:
+  1. verifies existing Cloudflare/Veyr deployment credentials plus `VEYR_LIBRARY_BRIDGE_SECRET`;
+  2. creates `veyr-library` when absent and verifies the private bucket;
+  3. deploys the Worker;
+  4. runs a temporary object lifecycle smoke test;
+  5. only after smoke success, writes the Worker URL/secret into Supabase Edge Function secrets.
+- First real production attempt: workflow run `46143986394` on commit `ceb4b400db1b3ae9287fb6d8e594f3b9146214f5`.
+- It stopped at the credential verification step with `VEYR_LIBRARY_BRIDGE_SECRET is required`. Bucket creation, Worker deployment, smoke test and Supabase secret wiring were all skipped.
+- Therefore no R2 infrastructure or Supabase routing was partially changed; existing Supabase Storage fallback remains the active safe path.
+- After that repository Actions secret exists, rerun/trigger the isolated workflow, then verify one large EPUB upload -> range/read -> parser -> Library search before marking Order 11 complete.
 
 ## Carry-over items that require current-main verification before marking open/closed
 - Improvement Room routing/behavior versus intended cross-module optimization inbox.
@@ -1066,10 +1069,10 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 - Any remaining provider compatibility gaps across nonstandard multi-vendor gateways.
 
 ## NEXT THREAD ENTRY POINT
-- Reconciliation against current main is complete. Orders 1 and 3–9 are implemented; Order 2 first-pass runtime retirement is complete.
-- **Next engineering target: Relationship observer semantic rewrite** — replace the interim mention-count/weighted-color heuristic with semantics that understand whole social interactions and time, while preserving existing Wiki person data and deployed relationship history.
-- The observer must not count the assistant self-name “维尔” as a person-relationship signal merely because it appears frequently in ordinary conversation.
-- Keep the relationship review gate private and preserve manual Wiki edits as authoritative.
-- R2 remains later and must keep Supabase Storage fallback.
+- Orders 1 and 3–10 are implemented; Order 2 first-pass runtime retirement is complete.
+- **Next engineering target: Order 11 R2 deployment/integration.** The source path is already implemented and the first production workflow attempt proved the remaining blocker is the missing repository Actions secret `VEYR_LIBRARY_BRIDGE_SECRET`.
+- Do not rework the R2 Worker/parser/provider architecture before the deployment retry. Keep Supabase Storage fallback active.
+- Once the secret exists, trigger the isolated R2 workflow and inspect bucket permission/create -> Worker deploy -> temporary-object smoke -> Supabase secret wiring. Only after those pass, run a real large EPUB upload/range-read/parser/Library-search smoke.
+- Relationship observer semantic rewrite is complete and deployed; do not reopen it unless a reproducible regression appears. The live K/core Wiki row still needs stable manual-only tagging verification if that policy is required for that specific person record.
 - Prompt personality/content tuning remains needed after core functions are stable; the current functional Prompt stack should not be reopened as a bug.
 - Cross-thread retrieval is confirmed working; do not re-debug it unless it regresses.
