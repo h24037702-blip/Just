@@ -80,8 +80,6 @@ export type UserSettings = {
   rpReasoningEnabled: boolean
   chatReasoningEffort: ReasoningEffort
   rpReasoningEffort: ReasoningEffort
-  chatHighThinkingEnabled: boolean
-  rpHighThinkingEnabled: boolean
   bubbleChatModel: string | null
   bubbleChatSystemPrompt: string
   bubbleChatMaxTokens: number

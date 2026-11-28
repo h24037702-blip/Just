@@ -432,7 +432,7 @@ const App = () => {
     topP: activeSettings.topP,
     maxTokens: activeSettings.maxTokens,
     reasoningEnabled: activeSettings.chatReasoningEnabled,
-    highThinkingEnabled: activeSettings.chatHighThinkingEnabled,
+    reasoningEffort: activeSettings.chatReasoningEffort,
   }), [activeSettings, defaultModelId])
   const bubbleChatConfig = useMemo(() => ({
     model: activeSettings.bubbleChatModel?.trim() || resolveModelId('snack', { defaultModelId }),

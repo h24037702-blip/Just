@@ -10,7 +10,6 @@ import {
 } from '../storage/loungeStorage'
 import { supabase } from '../supabase/client'
 import { buildMemoInjectionBlock } from '../utils/memoRetrieval'
-import { isGpt5Auto } from '../utils/modelResolver'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 import { DEFAULT_LOUNGE_SCENE_PROMPT } from '../constants/aiOverlays'
 import {
@@ -21,7 +20,7 @@ import {
   type LoungeMemberView,
 } from '../constants/loungeRoles'
 import { useLoungeReplyStatus, type LoungeReplyStatus } from '../hooks/useLoungeReplyStatus'
-import type { LoungeMember, LoungeMessage, LoungeSofa } from '../types'
+import type { LoungeMember, LoungeMessage, LoungeSofa, ReasoningEffort } from '../types'
 import './LoungePage.css'
 
 export type LoungeAiConfig = {
@@ -32,7 +31,7 @@ export type LoungeAiConfig = {
   topP: number
   maxTokens: number
   reasoningEnabled: boolean
-  highThinkingEnabled: boolean
+  reasoningEffort: ReasoningEffort
 }
 
 type LoungeRoomPageProps = {
@@ -317,16 +316,7 @@ const LoungeRoomPage = ({ user, aiConfig, onSaveLoungeScenePrompt }: LoungeRoomP
           stream: true,
         }
         if (aiConfig.reasoningEnabled) {
-          requestBody.reasoning =
-            aiConfig.highThinkingEnabled && isGpt5Auto(aiConfig.model)
-              ? { effort: 'high' }
-              : true
-          if (/claude|anthropic/i.test(aiConfig.model)) {
-            requestBody.thinking = {
-              type: 'enabled',
-              budget_tokens: Math.max(256, Math.min(1024, aiConfig.maxTokens || 1024)),
-            }
-          }
+          requestBody.reasoning = { effort: aiConfig.reasoningEffort }
         }
 
         const response = await fetch(

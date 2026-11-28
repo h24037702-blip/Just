@@ -111,18 +111,12 @@ const readHighThinkingLocalSettings = (userId: string): HighThinkingLocalSetting
   }
 }
 
-const writeHighThinkingLocalSettings = (
-  userId: string,
-  settings: HighThinkingLocalSettings,
-) => {
+const clearLegacyHighThinkingLocalSettings = (userId: string) => {
   if (typeof window === 'undefined') {
     return
   }
   try {
-    window.localStorage.setItem(
-      `${HIGH_THINKING_STORAGE_KEY_PREFIX}${userId}`,
-      JSON.stringify(settings),
-    )
+    window.localStorage.removeItem(`${HIGH_THINKING_STORAGE_KEY_PREFIX}${userId}`)
   } catch {
     // ignore storage failures
   }
@@ -158,14 +152,10 @@ export const createDefaultSettings = (userId: string): UserSettings => ({
   rpReasoningEnabled: false,
   chatReasoningEffort: 'auto',
   rpReasoningEffort: 'auto',
-  chatHighThinkingEnabled: false,
-  rpHighThinkingEnabled: false,
   updatedAt: new Date().toISOString(),
 })
 
-const mapSettingsRow = (row: UserSettingsRow): UserSettings => {
-  const localHighThinking = readHighThinkingLocalSettings(row.user_id)
-  return ({
+const mapSettingsRow = (row: UserSettingsRow): UserSettings => ({
   userId: row.user_id,
   enabledModels: row.enabled_models ?? [defaultModel],
   defaultModel: row.default_model ?? defaultModel,
@@ -193,12 +183,57 @@ const mapSettingsRow = (row: UserSettingsRow): UserSettings => {
   loungeScenePrompt: resolveLoungeScenePrompt(row.lounge_scene_prompt),
   chatReasoningEnabled: row.chat_reasoning_enabled ?? row.enable_reasoning ?? true,
   rpReasoningEnabled: row.rp_reasoning_enabled ?? false,
-  chatReasoningEffort: localHighThinking.chatHighThinkingEnabled ? 'high' : normalizeReasoningEffort(row.chat_reasoning_effort),
-  rpReasoningEffort: localHighThinking.rpHighThinkingEnabled ? 'high' : normalizeReasoningEffort(row.rp_reasoning_effort),
-  chatHighThinkingEnabled: localHighThinking.chatHighThinkingEnabled,
-  rpHighThinkingEnabled: localHighThinking.rpHighThinkingEnabled,
+  chatReasoningEffort: normalizeReasoningEffort(row.chat_reasoning_effort),
+  rpReasoningEffort: normalizeReasoningEffort(row.rp_reasoning_effort),
   updatedAt: row.updated_at,
 })
+
+const migrateLegacyHighThinkingSettings = async (row: UserSettingsRow): Promise<UserSettingsRow> => {
+  const legacy = readHighThinkingLocalSettings(row.user_id)
+  const nextChatEffort: ReasoningEffort = legacy.chatHighThinkingEnabled
+    ? 'high'
+    : normalizeReasoningEffort(row.chat_reasoning_effort)
+  const nextRpEffort: ReasoningEffort = legacy.rpHighThinkingEnabled
+    ? 'high'
+    : normalizeReasoningEffort(row.rp_reasoning_effort)
+
+  if (!legacy.chatHighThinkingEnabled && !legacy.rpHighThinkingEnabled) {
+    clearLegacyHighThinkingLocalSettings(row.user_id)
+    return row
+  }
+  if (!supabase) {
+    return {
+      ...row,
+      chat_reasoning_effort: nextChatEffort,
+      rp_reasoning_effort: nextRpEffort,
+    }
+  }
+
+  const { error } = await supabase
+    .from('user_settings')
+    .update({
+      chat_reasoning_effort: nextChatEffort,
+      rp_reasoning_effort: nextRpEffort,
+    })
+    .eq('user_id', row.user_id)
+
+  if (error) {
+    if (isMissingReasoningEffortColumn(error)) {
+      return {
+        ...row,
+        chat_reasoning_effort: nextChatEffort,
+        rp_reasoning_effort: nextRpEffort,
+      }
+    }
+    throw error
+  }
+
+  clearLegacyHighThinkingLocalSettings(row.user_id)
+  return {
+    ...row,
+    chat_reasoning_effort: nextChatEffort,
+    rp_reasoning_effort: nextRpEffort,
+  }
 }
 
 export const ensureUserSettings = async (userId: string): Promise<UserSettings> => {
@@ -299,9 +334,11 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
     if (insertError || !inserted) {
       throw insertError ?? new Error('初始化设置失败')
     }
-    return mapSettingsRow(inserted as UserSettingsRow)
+    const migrated = await migrateLegacyHighThinkingSettings(inserted as UserSettingsRow)
+    return mapSettingsRow(migrated)
   }
-  return mapSettingsRow(data as UserSettingsRow)
+  const migrated = await migrateLegacyHighThinkingSettings(data as UserSettingsRow)
+  return mapSettingsRow(migrated)
 }
 
 export const updateUserSettings = async (settings: UserSettings): Promise<void> => {
@@ -381,10 +418,9 @@ export const updateUserSettings = async (settings: UserSettings): Promise<void> 
   } else if (error) {
     throw error
   }
-  writeHighThinkingLocalSettings(settings.userId, {
-    chatHighThinkingEnabled: settings.chatHighThinkingEnabled,
-    rpHighThinkingEnabled: settings.rpHighThinkingEnabled,
-  })
+  if (!error) {
+    clearLegacyHighThinkingLocalSettings(settings.userId)
+  }
 }
 
 export const saveSnackSystemPrompt = async (userId: string, value: string): Promise<void> => {
