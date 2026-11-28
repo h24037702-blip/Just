@@ -1,5 +1,5 @@
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
 import {
   resolveActiveLlmProvider,
@@ -36,7 +36,7 @@ const sha256Hex = async (value: string) => {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-type UserClient = ReturnType<typeof createClient>
+type UserClient = SupabaseClient<any, 'public', any>
 type EmbeddingJobRow = {
   id: string
   user_id: string
