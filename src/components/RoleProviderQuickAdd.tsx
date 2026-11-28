@@ -56,7 +56,7 @@ const RoleProviderQuickAdd = ({ userId, roleLabel, onCreated }: Props) => {
             <input type={showKey ? 'text' : 'password'} value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="粘贴 API Key" autoComplete="off" />
             <button type="button" className="ghost small" onClick={() => setShowKey((v) => !v)}>{showKey ? '隐藏' : '显示'}</button>
           </div>
-          <p className="field-hint">这里只保存 Provider。模型列表能读就读；读不到也不影响后面手动填写模型 ID。</p>
+          <p className="field-hint">这里只保存 Provider。模型列表能读就读；读不到也可以手填模型 ID。未知中转默认原样透传模型 ID；API 根地址自动兼容 Chat Completions / Responses，完整端点可强制协议。</p>
           <button type="button" className="primary" disabled={status === 'saving'} onClick={() => void save()}>
             {status === 'saving' ? '保存中…' : `保存${roleLabel} Provider`}
           </button>

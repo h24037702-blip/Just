@@ -12,9 +12,14 @@ const corsHeaders = {
 }
 
 type UpstreamModel = {
-  id: string
+  id?: string
+  model?: string
+  model_id?: string
   name?: string
+  display_name?: string
   context_length?: number | null
+  context_window?: number | null
+  max_context_length?: number | null
   capabilities?: Record<string, unknown> | null
   supported_parameters?: unknown
   input_modalities?: unknown
@@ -28,6 +33,31 @@ type UpstreamModel = {
 const stringList = (value: unknown): string[] => Array.isArray(value)
   ? value.filter((item): item is string => typeof item === 'string').map((item) => item.toLowerCase())
   : []
+
+const normalizeCatalogModel = (raw: unknown): UpstreamModel | null => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const row = raw as Record<string, unknown>
+  const idCandidates = [row.id, row.model, row.model_id, row.name]
+  const id = idCandidates.find((value): value is string => typeof value === 'string' && value.trim().length > 0)?.trim()
+  if (!id) return null
+  return {
+    ...(row as UpstreamModel),
+    id,
+    name: typeof row.display_name === 'string'
+      ? row.display_name
+      : typeof row.name === 'string' ? row.name : id,
+  }
+}
+
+const catalogRows = (payload: unknown): unknown[] => {
+  if (Array.isArray(payload)) return payload
+  if (!payload || typeof payload !== 'object') return []
+  const row = payload as Record<string, unknown>
+  for (const key of ['data', 'models', 'items', 'results']) {
+    if (Array.isArray(row[key])) return row[key] as unknown[]
+  }
+  return []
+}
 
 const inferModelCapabilities = (model: UpstreamModel): Record<string, boolean> => {
   const result: Record<string, boolean> = { text: true }
@@ -254,14 +284,18 @@ serve(async (req) => {
     }
 
     const payload = await upstream.json()
-    const models = Array.isArray(payload?.data)
-      ? payload.data.map((model: UpstreamModel) => ({
-          id: model.id,
-          name: model.name,
-          context_length: model.context_length ?? null,
-          capabilities: inferModelCapabilities(model),
-        }))
-      : []
+    const models = catalogRows(payload)
+      .map(normalizeCatalogModel)
+      .filter((model): model is UpstreamModel & { id: string } => Boolean(model?.id))
+      .map((model) => ({
+        id: model.id,
+        name: model.name ?? model.id,
+        context_length: model.context_length
+          ?? model.context_window
+          ?? model.max_context_length
+          ?? null,
+        capabilities: inferModelCapabilities(model),
+      }))
 
     return new Response(JSON.stringify({ models }), {
       status: 200,

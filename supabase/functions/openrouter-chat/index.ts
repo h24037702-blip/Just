@@ -16,6 +16,7 @@ import {
   chatMessageContentText,
   convertToolChoiceForResponses,
   convertToolsForResponses,
+  normalizeModelIdForProvider,
   responsesToChatCompletion,
   shouldFallbackProtocol,
   transformResponsesSseToChat,
@@ -234,59 +235,6 @@ type BuildProviderRequestOptions = {
 // Together, etc.) reject these prefixes and require the upstream provider's
 // native model ID. We strip them automatically so users can pick any flavor of
 // ID from the catalog without the request failing.
-const VENDOR_PREFIXES_TO_STRIP = [
-  'anthropic/',
-  'openai/',
-  'google/',
-  'deepseek/',
-  'qwen/',
-  'meta-llama/',
-  'mistralai/',
-  'x-ai/',
-  'cohere/',
-  'perplexity/',
-  'moonshotai/',
-  'zhipuai/',
-] as const
-
-const PROVIDERS_KEEP_VENDOR_PREFIX = new Set(['openrouter'])
-
-/**
- * Adapt a stored model ID to the format the upstream provider expects.
- *
- * OpenRouter accepts (and requires) `vendor/model` style IDs. Most other
- * OpenAI-compatible gateways (AiHubMix, DeepSeek, official providers, etc.)
- * use the upstream's native model ID — they reject the `anthropic/` prefix.
- *
- * Additionally: Anthropic's native IDs use dashes between version components
- * (`claude-sonnet-4-5`) while OpenRouter uses dots
- * (`anthropic/claude-sonnet-4.5`). For Claude models, normalize dots to dashes
- * after stripping the prefix so either form works on AiHubMix-style proxies.
- */
-const normalizeModelIdForProvider = (modelId: string, providerName: string): string => {
-  const normalizedProvider = providerName.toLowerCase().trim()
-  if (PROVIDERS_KEEP_VENDOR_PREFIX.has(normalizedProvider)) {
-    return modelId
-  }
-
-  let normalized = modelId.trim()
-  const lower = normalized.toLowerCase()
-  for (const prefix of VENDOR_PREFIXES_TO_STRIP) {
-    if (lower.startsWith(prefix)) {
-      normalized = normalized.slice(prefix.length)
-      break
-    }
-  }
-
-  // Claude native IDs use dashes between version segments. Convert any
-  // `4.5` / `3.7` style version separators to `4-5` / `3-7`.
-  if (normalized.toLowerCase().startsWith('claude-')) {
-    normalized = normalized.replace(/(\d+)\.(\d+)/g, '$1-$2')
-  }
-
-  return normalized
-}
-
 const normalizeProviderName = (providerName: string | null | undefined) =>
   providerName?.trim().toLowerCase() ?? ''
 

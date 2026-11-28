@@ -7,6 +7,65 @@ export type ProviderEndpoint = {
 
 const normalizeBaseUrl = (value: string) => value.trim().replace(/\/+$/, '')
 
+const VENDOR_PREFIXES_TO_STRIP = [
+  'anthropic/',
+  'openai/',
+  'google/',
+  'deepseek/',
+  'qwen/',
+  'meta-llama/',
+  'mistralai/',
+  'x-ai/',
+  'cohere/',
+  'perplexity/',
+  'moonshotai/',
+  'zhipuai/',
+] as const
+
+// Unknown/custom gateways must receive model IDs exactly as their own catalog
+// reports them. Some providers use vendor/organization namespaces as a real
+// part of the model ID (for example Qwen/... on multi-vendor gateways). Only
+// known upstreams that expect native, prefix-free IDs are normalized.
+const PROVIDERS_STRIP_VENDOR_PREFIX = new Set([
+  'openai',
+  'anthropic',
+  'aihubmix',
+  'deepseek',
+  'groq',
+  'mistral',
+  'together',
+  'togetherai',
+  'xai',
+  'x-ai',
+  'cohere',
+  'perplexity',
+  'moonshot',
+  'moonshotai',
+  'qwen',
+  'dashscope',
+  'google',
+  'gemini',
+])
+
+export const normalizeModelIdForProvider = (modelId: string, providerName: string): string => {
+  const provider = providerName.trim().toLowerCase()
+  let normalized = modelId.trim()
+  if (!PROVIDERS_STRIP_VENDOR_PREFIX.has(provider)) return normalized
+
+  const lower = normalized.toLowerCase()
+  for (const prefix of VENDOR_PREFIXES_TO_STRIP) {
+    if (lower.startsWith(prefix)) {
+      normalized = normalized.slice(prefix.length)
+      break
+    }
+  }
+
+  if ((provider === 'anthropic' || provider === 'aihubmix') && normalized.toLowerCase().startsWith('claude-')) {
+    normalized = normalized.replace(/(\d+)\.(\d+)/g, '$1-$2')
+  }
+  return normalized
+}
+
 
 export const getProviderApiRoot = (baseUrl: string) => {
   const normalized = normalizeBaseUrl(baseUrl)

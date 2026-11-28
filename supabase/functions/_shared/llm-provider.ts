@@ -3,6 +3,7 @@ import {
   buildProviderEndpoints,
   buildResponsesInput,
   extractResponsesText,
+  normalizeModelIdForProvider,
   responsesToChatCompletion,
   shouldFallbackProtocol,
 } from './provider-protocol.ts'
@@ -38,45 +39,6 @@ type EnabledModelRow = {
   model_id: string | null
   is_default: boolean | null
   enabled_at: string | null
-}
-
-const VENDOR_PREFIXES_TO_STRIP = [
-  'anthropic/',
-  'openai/',
-  'google/',
-  'deepseek/',
-  'qwen/',
-  'meta-llama/',
-  'mistralai/',
-  'x-ai/',
-  'cohere/',
-  'perplexity/',
-  'moonshotai/',
-  'zhipuai/',
-] as const
-
-const PROVIDERS_KEEP_VENDOR_PREFIX = new Set(['openrouter'])
-
-const normalizeProviderName = (value: string | null | undefined) => value?.trim().toLowerCase() ?? ''
-
-export const normalizeModelIdForProvider = (modelId: string, providerName: string): string => {
-  const normalizedProvider = normalizeProviderName(providerName)
-  if (PROVIDERS_KEEP_VENDOR_PREFIX.has(normalizedProvider)) return modelId.trim()
-
-  let normalized = modelId.trim()
-  const lower = normalized.toLowerCase()
-  for (const prefix of VENDOR_PREFIXES_TO_STRIP) {
-    if (lower.startsWith(prefix)) {
-      normalized = normalized.slice(prefix.length)
-      break
-    }
-  }
-
-  if (normalized.toLowerCase().startsWith('claude-')) {
-    normalized = normalized.replace(/(\d+)\.(\d+)/g, '$1-$2')
-  }
-
-  return normalized
 }
 
 const fetchEnabledModels = async (

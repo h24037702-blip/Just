@@ -2546,7 +2546,7 @@ const SettingsPage = ({
                 <input value={newProviderName} onChange={(event) => setNewProviderName(event.target.value)} placeholder="内部标识，通常不用填" />
               </details>
               <p className="settings-helper-text">
-                Key 会保存在你自己的 Provider 记录里，点“编辑 / 查看 Key”可以看到完整原值并直接修改。这个 Key 只属于当前 Provider。Chat、Vision、Image、Embedding 可以分别使用不同 Provider，也可以复用。模型目录能读取时会自动展示；读取失败时仍可手动填写模型 ID。
+                Key 会保存在你自己的 Provider 记录里，点“编辑 / 查看 Key”可以看到完整原值并直接修改。这个 Key 只属于当前 Provider。Chat、Vision、Image、Embedding 可以分别使用不同 Provider，也可以复用。模型目录能读取时会自动展示；读取失败时仍可手动填写模型 ID。自定义/未知 Provider 会原样透传模型 ID，不擅自删除命名空间。API 根地址会自动尝试 Chat Completions 与 Responses；直接填写 /chat/completions 或 /responses 可强制对应协议。
               </p>
               <div className="system-prompt-actions">
                 <button type="button" className="primary" onClick={() => void handleCreateProvider()} disabled={providerStatus === 'saving'}>
