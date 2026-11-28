@@ -1,6 +1,7 @@
 -- Retire automatic background execution for legacy Feed notifications and Lounge recovery.
 -- Keep historical data, pages, functions and tables intact so the old surfaces remain recoverable.
 -- This migration is idempotent and safe when pg_cron or the legacy Feed table is absent.
+-- Registered in the complete Veyr remote-release allowlist; this comment also retriggers the safe release workflow.
 
 do $$
 declare
