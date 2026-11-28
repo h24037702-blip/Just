@@ -264,18 +264,27 @@ export const probeImageProvider = async (
   const target = resolveImageProviderTarget(runtime)
   let response: Response
   try {
-    response = await fetch(target.endpoint, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${runtime.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      // Deliberately omit prompt. A compatible image endpoint should reject this
-      // before generation, letting us validate routing/auth/protocol without making an image.
-      body: JSON.stringify({ model: target.modelId }),
-      signal: AbortSignal.timeout(20 * 1000),
-      redirect: 'error',
-    })
+    const validationOnlyTaskProbe = target.protocol === 'task-media'
+    response = await fetch(target.endpoint, validationOnlyTaskProbe
+      ? {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${runtime.apiKey}` },
+          signal: AbortSignal.timeout(20 * 1000),
+          redirect: 'error',
+        }
+      : {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${runtime.apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          // Deliberately omit prompt. A compatible synchronous image endpoint should
+          // reject this before generation. Task endpoints use GET instead so the
+          // diagnostic can never create a paid asynchronous task.
+          body: JSON.stringify({ model: target.modelId }),
+          signal: AbortSignal.timeout(20 * 1000),
+          redirect: 'error',
+        })
   } catch (error) {
     return {
       ok: false,
@@ -293,6 +302,19 @@ export const probeImageProvider = async (
   const contentType = response.headers.get('content-type')?.trim() || 'unknown'
   if (response.ok) {
     try { await response.body?.cancel() } catch { /* best effort: never buffer an unexpected image */ }
+    if (target.protocol === 'task-media') {
+      return {
+        ok: true,
+        ...target,
+        status: response.status,
+        contentType,
+        parse: 'empty',
+        bodyPreview: null,
+        taskId: null,
+        taskStatus: null,
+        error: null,
+      }
+    }
     return {
       ok: false,
       ...target,
@@ -323,13 +345,16 @@ export const probeImageProvider = async (
   const evidence = `${message} ${bodyPreview ?? ''}`.toLowerCase()
   const authRejected = response.status === 401 || response.status === 403
     || /(?:api[ _-]?key|authentication|authorization|unauthori[sz]ed|forbidden|鉴权|认证|密钥).{0,80}(?:invalid|missing|failed|expired|无效|缺失|失败|过期)/iu.test(evidence)
-  const endpointRejected = response.status === 404 || response.status === 405
+  const endpointRejected = response.status === 404
+    || (response.status === 405 && target.protocol !== 'task-media')
   const rateLimited = response.status === 429
   const serverFailed = response.status >= 500
   const modelRejected =
     /(?:model|模型).{0,80}(?:not found|does not exist|unknown|invalid|unsupported|unavailable|不存在|未知|无效|不支持|不可用)/iu.test(evidence)
     || /(?:invalid|unknown|unsupported|unavailable)\s+model/iu.test(evidence)
-  const validationResponse = (response.status === 400 || response.status === 422) && payload !== null
+  const validationResponse = target.protocol === 'task-media'
+    ? [400, 405, 422].includes(response.status)
+    : (response.status === 400 || response.status === 422) && payload !== null
   const ok = validationResponse && !authRejected && !endpointRejected && !rateLimited && !serverFailed && !modelRejected
 
   return {
