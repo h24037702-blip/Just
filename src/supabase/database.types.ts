@@ -4745,17 +4745,6 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "veyr_branch_cache_previous_progress_fkey"
-            columns: [
-              "user_id",
-              "conversation_id",
-              "previous_compressed_up_to_message_id",
-            ]
-            isOneToOne: false
-            referencedRelation: "messages"
-            referencedColumns: ["user_id", "session_id", "id"]
-          },
-          {
             foreignKeyName: "veyr_branch_cache_progress_fkey"
             columns: [
               "user_id",
