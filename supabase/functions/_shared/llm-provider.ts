@@ -41,6 +41,8 @@ type EnabledModelRow = {
   enabled_at: string | null
 }
 
+const normalizeProviderName = (value: string | null | undefined) => value?.trim().toLowerCase() ?? ''
+
 const fetchEnabledModels = async (
   supabase: SupabaseClient,
   userId: string,
