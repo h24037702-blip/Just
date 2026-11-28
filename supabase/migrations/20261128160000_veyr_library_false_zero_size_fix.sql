@@ -1,6 +1,7 @@
 -- Repair Library files whose R2 size was falsely recorded as 0 when HEAD omitted
 -- content-length. Only zero-chunk supported files are reconsidered; successfully
 -- parsed files are left untouched.
+-- Release retrigger: prior database workflow stopped at a stale frontend regression test before preflight.
 
 with affected as (
   select f.id, f.user_id, f.parser
