@@ -33,8 +33,8 @@ test('paused RP summary freezes cache while preserving every post-boundary messa
   const edge = read('supabase/functions/openrouter-chat/index.ts')
   assert.match(edge, /rp_summary_paused === true/u)
   assert.match(edge, /const postBoundaryHistory = fullHistory\.slice\(cacheBoundaryIndex \+ 1\)/u)
-  assert.match(edge, /formatHistoryMessagesForCompression\('rp', postBoundaryHistory\)/u)
-  assert.match(edge, /mode\?: 'context_inspector' \| 'vision_diagnostic' \| 'image_diagnostic' \| 'rp_summary'/u)
+  assert.match(edge, /formatHistoryMessagesForCompression\(compressionModule, postBoundaryHistory\)/u)
+  assert.match(edge, /mode\?: 'context_inspector' \| 'vision_diagnostic' \| 'image_diagnostic' \| 'rp_summary' \| 'chat_summary'/u)
 })
 
 test('manual RP summary control reuses existing compression_cache and room prompt override', () => {
