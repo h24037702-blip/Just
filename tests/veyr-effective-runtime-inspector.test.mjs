@@ -36,3 +36,19 @@ test('visible inspector lists prompt layers, skills and reasoning diagnostics', 
   assert.match(page, /思考：/u)
   assert.match(page, /Provider 默认/u)
 })
+
+
+test('Context Inspector previews the same next-turn tool gates as visible Chat controls', () => {
+  const app = read('src/App.tsx')
+  const page = read('src/pages/ChatPage.tsx')
+  assert.match(page, /onInspectContext\(\{[\s\S]*?searchEnabled: searchToggle[\s\S]*?toolsEnabled: toolsToggle/u)
+  assert.match(page, /attachmentIds: pendingAssets\.map/u)
+  assert.match(page, /referenceAssetIds: referenceAssets\.map/u)
+  assert.match(page, /draftText: draft/u)
+  assert.match(app, /const listedTools = await listMcpTools/u)
+  assert.match(app, /isModelToolFused\(effectiveModel\)/u)
+  assert.match(app, /fetchImageGenerationSettings\(user\.id\)/u)
+  assert.match(app, /requestsChatArchiveRecall\(inspectionOptions\?\.draftText \?\? ''\)/u)
+  assert.match(app, /toolNames = Array\.from\(selectedTools\.keys\(\)\)/u)
+  assert.doesNotMatch(app, /toolNames: \[\],[\s\S]*?toolsNote: '当前 Inspector 不触发工具目录读取/u)
+})
