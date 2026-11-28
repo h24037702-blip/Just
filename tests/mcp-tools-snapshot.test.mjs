@@ -27,7 +27,7 @@ test('README points to the canonical MCP inventory and reports the reviewed snap
   const total = Object.values(snapshot).flat().length
   const servers = Object.keys(snapshot).length
   assert.ok(readme.includes('npm run mcp:inventory'))
-  assert.ok(readme.includes(`${servers} MCP servers / ${total} tools`))
+  assert.ok(readme.includes(`${servers} MCP servers / ${total} tools`), `README MCP inventory count must match reviewed snapshot: ${servers} servers / ${total} tools`)
   assert.ok(readme.includes('Veyr Library'))
   assert.ok(readme.includes('Web Search MCP'))
 })
