@@ -310,3 +310,28 @@ test('Task media polling never forwards the Provider key to a cross-origin poll 
   }
 })
 
+test('image Settings persists an explicit media protocol and exposes Task transport', () => {
+  const settings = read('src/pages/SettingsPage.tsx')
+  const storage = read('src/storage/imageGenerationSettings.ts')
+  const migration = read('supabase/migrations/20261128170000_veyr_image_media_protocol.sql')
+  assert.match(settings, /媒体协议/u)
+  assert.match(settings, /Task（异步图像 \/ 视频任务通道）/u)
+  assert.match(settings, /imageMediaProtocol/u)
+  assert.match(storage, /mediaProtocol: ImageMediaProtocol/u)
+  assert.match(storage, /media_protocol: next\.mediaProtocol/u)
+  assert.match(migration, /media_protocol/u)
+  assert.match(migration, /'auto', 'openrouter', 'openai_compatible', 'task'/u)
+})
+
+test('task media adapter keeps task endpoints separate from OpenAI image endpoints', () => {
+  const adapter = read('supabase/functions/_shared/image-provider.ts')
+  assert.match(adapter, /task-media/u)
+  assert.match(adapter, /getTaskEndpoint/u)
+  assert.match(adapter, /\/tasks\$\/iu/u)
+  assert.match(adapter, /extractTaskId/u)
+  assert.match(adapter, /extractTaskStatus/u)
+  assert.match(adapter, /callTaskImageProvider/u)
+  assert.match(adapter, /Task 生图轮询超时/u)
+  assert.match(adapter, /参考图不会被静默丢弃/u)
+})
+
