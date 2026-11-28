@@ -43,3 +43,26 @@ test('Drawing Studio preserves original image-tool failures instead of blindly J
   assert.match(page, /throw new Error\(raw \|\| '生图工具返回了空结果'\)/u)
   assert.match(page, /readGeneratedAssetId\(result\.text\)/u)
 })
+
+
+test('Image Settings exposes a real generation health diagnostic without persisting the probe', () => {
+  const settings = read('src/pages/SettingsPage.tsx')
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  const adapter = read('supabase/functions/_shared/image-provider.ts')
+
+  assert.match(settings, /测试生图连接/u)
+  assert.match(settings, /mode: 'image_diagnostic'/u)
+  assert.match(settings, /可能产生该 Provider 的一次调用费用/u)
+  assert.match(settings, /测试图片只在内存中验证/u)
+  assert.match(edge, /runImageDiagnostic/u)
+  assert.match(edge, /const imageDiagnosticMode = requestPreview\?\.mode === 'image_diagnostic'/u)
+  assert.match(edge, /callImageProvider\(\{/u)
+  assert.match(edge, /savedAsset: false/u)
+  const diagnosticBlock = edge.slice(edge.indexOf('const runImageDiagnostic'), edge.indexOf('const fetchCompressionCache'))
+  assert.doesNotMatch(diagnosticBlock, /veyr_chat_assets/u)
+  assert.doesNotMatch(diagnosticBlock, /\.insert\(/u)
+  assert.match(adapter, /endpoint: string/u)
+  assert.match(adapter, /status: number/u)
+  assert.match(adapter, /contentType: string/u)
+  assert.match(adapter, /parsed\.request/u)
+})
