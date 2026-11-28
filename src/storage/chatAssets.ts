@@ -18,6 +18,7 @@ export type ChatAsset = {
   providerId: string | null
   modelId: string | null
   parentAssetIds: string[]
+  contentHash: string | null
   createdAt: string
 }
 
@@ -48,6 +49,7 @@ const mapAsset = (row: Record<string, unknown>): ChatAsset => ({
   providerId: typeof row.provider_id === 'string' ? row.provider_id : null,
   modelId: typeof row.model_id === 'string' ? row.model_id : null,
   parentAssetIds: Array.isArray(row.parent_asset_ids) ? row.parent_asset_ids.map(String) : [],
+  contentHash: typeof row.content_hash === 'string' ? row.content_hash : null,
   createdAt: String(row.created_at ?? ''),
 })
 
@@ -104,6 +106,20 @@ const makeImageThumbnail = async (file: Blob): Promise<{ blob: Blob; sourceWidth
 }
 
 
+const isMissingContentHashColumn = (error: unknown) => {
+  if (!error || typeof error !== 'object') return false
+  const record = error as Record<string, unknown>
+  const text = [record.message, record.details, record.hint, record.code]
+    .filter((value): value is string => typeof value === 'string')
+    .join(' ')
+  return /content_hash|column.*not found|schema cache/i.test(text)
+}
+
+const sha256Blob = async (blob: Blob) => {
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export const uploadChatAsset = async (userId: string, sessionId: string, file: File): Promise<ChatAsset> => {
   if (!supabase) throw new Error('Supabase 客户端未配置')
   if (file.size <= 0) throw new Error('文件为空')
@@ -111,10 +127,58 @@ export const uploadChatAsset = async (userId: string, sessionId: string, file: F
 
   const assetId = crypto.randomUUID()
   const filename = sanitizeFilename(file.name)
-  const storagePath = `${userId}/${sessionId}/${assetId}/${filename}`
   const kind: 'image' | 'file' = file.type.startsWith('image/') ? 'image' : 'file'
   const dimensions = kind === 'image' ? await readImageDimensions(file).catch(() => null) : null
 
+  let contentHash: string | null = null
+  let contentHashSupported = kind === 'image'
+  let reusableAsset: ChatAsset | null = null
+
+  if (kind === 'image') {
+    contentHash = await sha256Blob(file)
+    const { data: existingData, error: existingError } = await db().from('veyr_chat_assets')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('kind', 'image')
+      .eq('source', 'upload')
+      .eq('content_hash', contentHash)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (existingError) {
+      if (isMissingContentHashColumn(existingError)) {
+        contentHashSupported = false
+      } else {
+        throw existingError
+      }
+    } else if (existingData) {
+      reusableAsset = mapAsset(existingData as Record<string, unknown>)
+    }
+  }
+
+  if (reusableAsset && contentHashSupported) {
+    const { data, error } = await db().from('veyr_chat_assets').insert({
+      id: assetId,
+      user_id: userId,
+      session_id: sessionId,
+      kind,
+      source: 'upload',
+      filename,
+      mime_type: file.type || reusableAsset.mimeType || 'application/octet-stream',
+      size_bytes: file.size,
+      storage_path: reusableAsset.storagePath,
+      thumbnail_path: reusableAsset.thumbnailPath,
+      width: dimensions?.width ?? reusableAsset.width,
+      height: dimensions?.height ?? reusableAsset.height,
+      content_hash: contentHash,
+    }).select('*').single()
+    if (error || !data) throw error ?? new Error('登记复用附件失败')
+    const asset = mapAsset(data as Record<string, unknown>)
+    assetCache.set(asset.id, asset)
+    return asset
+  }
+
+  const storagePath = `${userId}/${sessionId}/${assetId}/${filename}`
   const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, file, {
     contentType: file.type || 'application/octet-stream',
     upsert: false,
@@ -137,7 +201,7 @@ export const uploadChatAsset = async (userId: string, sessionId: string, file: F
     }
   }
 
-  const { data, error } = await db().from('veyr_chat_assets').insert({
+  const insertPayload: Record<string, unknown> = {
     id: assetId,
     user_id: userId,
     session_id: sessionId,
@@ -150,8 +214,10 @@ export const uploadChatAsset = async (userId: string, sessionId: string, file: F
     thumbnail_path: thumbnailPath,
     width: dimensions?.width ?? null,
     height: dimensions?.height ?? null,
-  }).select('*').single()
+  }
+  if (contentHash && contentHashSupported) insertPayload.content_hash = contentHash
 
+  const { data, error } = await db().from('veyr_chat_assets').insert(insertPayload).select('*').single()
   if (error || !data) {
     await supabase.storage.from(BUCKET).remove([storagePath, ...(thumbnailPath ? [thumbnailPath] : [])])
     throw error ?? new Error('登记附件失败')
@@ -160,7 +226,6 @@ export const uploadChatAsset = async (userId: string, sessionId: string, file: F
   assetCache.set(asset.id, asset)
   return asset
 }
-
 
 export const listChatImageAssets = async (options: {
   source?: 'all' | 'upload' | 'generated'
@@ -245,7 +310,14 @@ export const deleteChatAsset = async (asset: ChatAsset) => {
 
   const storagePaths = [...new Set([asset.storagePath, asset.thumbnailPath].filter((value): value is string => Boolean(value)))]
   let storageCleanupWarning: string | null = null
-  if (storagePaths.length > 0) {
+  const { data: sharedRows, error: sharedError } = await db().from('veyr_chat_assets')
+    .select('id')
+    .eq('user_id', asset.userId)
+    .eq('storage_path', asset.storagePath)
+    .limit(1)
+  if (sharedError) {
+    storageCleanupWarning = `无法确认共享 Storage 引用：${sharedError.message ?? String(sharedError)}`
+  } else if ((sharedRows ?? []).length === 0 && storagePaths.length > 0) {
     const { error: storageError } = await supabase.storage.from(BUCKET).remove(storagePaths)
     if (storageError) storageCleanupWarning = storageError.message
     for (const path of storagePaths) signedUrlCache.delete(path)
