@@ -221,7 +221,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
       .eq('user_id', userId)
       .maybeSingle()
     data = legacyReasoning.data
-      ? ({ ...legacyReasoning.data, chat_reasoning_effort: null, rp_reasoning_effort: null } as typeof data)
+      ? ({ ...legacyReasoning.data, chat_reasoning_effort: 'auto', rp_reasoning_effort: 'auto' } as typeof data)
       : null
     error = legacyReasoning.error
   }
