@@ -11,9 +11,11 @@ export type RpSummaryStatus = {
   historyMessageCount: number
   updated: boolean
   note: string | null
+  previousAvailable: boolean
+  previousSavedAt: string | null
 }
 
-type RpSummaryAction = 'status' | 'save' | 'summarize'
+type RpSummaryAction = 'status' | 'save' | 'summarize' | 'restore'
 
 const invokeRpSummary = async (
   sessionId: string,
@@ -74,3 +76,7 @@ export const saveRpSummaryText = async (sessionId: string, summaryText: string) 
 
 export const summarizeRpNow = async (sessionId: string) =>
   invokeRpSummary(sessionId, 'summarize')
+
+
+export const restoreRpSummary = async (sessionId: string) =>
+  invokeRpSummary(sessionId, 'restore')
