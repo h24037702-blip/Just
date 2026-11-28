@@ -65,8 +65,8 @@ jobs:
           {
             echo "## Veyr database sync complete"
             echo
-            echo "- Released HEAD: `$(git rev-parse HEAD)`"
-            echo "- Target project: `$SUPABASE_PROJECT_REF`"
+            printf -- '- Released HEAD: `%s`\n' "$(git rev-parse HEAD)"
+            printf -- '- Target project: `%s`\n' "$SUPABASE_PROJECT_REF"
             echo "- Database migrations: synchronized"
             echo "- Generated database types: refreshed in the runner"
             echo "- Edge Functions: aligned by the existing safe release script"
