@@ -78,15 +78,18 @@ test('Prompt runtime is CORE then BEHAVIOR then CONSTRAINTS then optional USER B
   assert.match(result, /\nU$/u)
 })
 
-test('Wiki people expose relationship colors and repeated mention reminders stay local until threshold', () => {
+test('Wiki people expose relationship colors and semantic review reminders stay local until the six-group door', () => {
   const page = read('src/pages/WikiPage.tsx')
   const social = read('src/storage/wikiSocialContext.ts')
   assert.match(page, /我的人际关系/u)
   assert.match(page, /关系:\$\{color\}/u)
-  assert.match(social, /REVIEW_GROUP_THRESHOLD = 4/u)
+  assert.match(social, /REVIEW_GROUP_THRESHOLD = 6/u)
   assert.match(social, /WIKI_RELATIONSHIP_TAGS/u)
   assert.match(social, /localStorage/u)
-  assert.match(social, /\[SOCIAL WIKI CANDIDATE\]/u)
+  assert.match(social, /person\.pairOpen/u)
+  assert.match(social, /lastMentionAt/u)
+  assert.match(social, /SELF_NAMES = new Set\(\['维尔', 'veyr'\]\)/u)
+  assert.match(social, /\[SOCIAL WIKI REVIEW DOOR\]/u)
 })
 
 
