@@ -16,7 +16,8 @@ with affected as (
 )
 update public.veyr_library_files f
 set size_bytes = null,
-    parse_status = 'pending'
+    parse_status = 'pending',
+    metadata = coalesce(f.metadata, '{}'::jsonb) || jsonb_build_object('size_repair', 'false_zero')
 from affected a
 where f.id = a.id and f.user_id = a.user_id;
 
@@ -26,6 +27,7 @@ with affected as (
   where lower(coalesce(f.storage_provider, '')) = 'r2'
     and f.size_bytes is null
     and f.parse_status = 'pending'
+    and f.metadata ->> 'size_repair' = 'false_zero'
     and lower(coalesce(f.parser, '')) = any(array['text','markdown','pdf','docx','epub'])
     and not exists (
       select 1
