@@ -1,7 +1,47 @@
 # VEYR OPEN BUGS / PENDING FIXES — 2026-11-28
 
-> Purpose: persistent engineering scratchpad for currently confirmed unresolved items.
-> This file records status only. It does not implement fixes.
+> Purpose: persistent engineering scratchpad for confirmed open items plus the most recent repair/verification record, so a new thread can resume without reconstructing state from chat history.
+> This file records status and verified deployment facts; implementation lives in source/migrations.
+
+## RESOLVED THIS THREAD — Prompt/runtime release repair
+
+### PROMPT-01 Ordinary Chat versioned Prompt pipeline was empty on remote — RESOLVED
+- Remote audit before repair returned:
+  - `prompt_templates`: 0 rows / 0 active rows.
+  - no `channel_config.app_chat`.
+  - no active `generation_ports.app_chat`.
+  - no active `conversation_profiles.app_chat`.
+  - `user_settings.system_prompt` length = 0.
+- Root cause: the safe Veyr remote release only approved `*_veyr_*.sql` migrations. The historical V4.1 migrations that originally seeded `app_chat` Prompt/runtime rows were not part of the remote migration history. The later `20261127204500_veyr_app_chat_behavior_prompt.sql` only repaired an already-existing app_chat profile, so a completely missing profile could pass through without being created.
+- Repair migration: `20261128034000_veyr_app_chat_prompt_repair.sql`.
+- Repair is deliberately narrow. It does not replay the old V4.1 seed migration and does not recreate companion / CLI / sofa / legacy-author surfaces.
+- It sources the ordinary chat model from canonical `llm_providers + enabled_models`, creates only the missing `app_chat` channel/port/profile, and seeds:
+  - `syzygy_base` (internal compatibility key; content is Veyr)
+  - `app_chat_reply_style`
+  - `app_chat_rules`
+- The migration now fails closed if exactly one active app_chat channel / generation port / conversation profile or all three Prompt layers are not present.
+- Successful production release HEAD: `d7d2ffccf1a11662369151bacdb66882e4e9a247`.
+- Successful release applied three pending migrations together:
+  - `20261128032000_veyr_wiki_relationship_weights.sql`
+  - `20261128033000_veyr_wiki_relationship_signal_rpc.sql`
+  - `20261128034000_veyr_app_chat_prompt_repair.sql`
+- Post-release SQL verification:
+  - `prompt_count = 3`
+  - `identity_prompt = syzygy_base`
+  - `style_prompt = app_chat_reply_style`
+  - `rules_prompt = app_chat_rules`
+  - `app_chat_model = gpt-5.6-sol`
+  - `uss_length = 0`
+- Result: ordinary Chat now resolves through the versioned Prompt stack rather than silently running with an empty base Prompt.
+- Next content task is qualitative tuning: teach the three Prompt layers to sound and behave more like Veyr after functional testing is stable.
+
+### RELEASE-01 Database sync regression/release-chain drift — RESOLVED
+- Two earlier Wiki relationship migrations had remained unapplied because regression tests failed before preflight.
+- One failure was stale relationship-review test wording/threshold expectations.
+- Another failure was the release-order manifest omitting newly-added Veyr migrations.
+- Regression coverage now includes the app_chat repair migration and current relationship implementation.
+- Full release gate passed 591/591 tests, then remote preflight and apply both succeeded.
+- A separate cosmetic workflow bug was found after the successful release: the Release summary used nested shell backticks around the HEAD/project strings, causing harmless `command not found` lines after deployment. Fixed in `.github/workflows/sync-veyr-database.yml` (commit `e56160c385aff876279315741f8fb040f219a41d`).
 
 ## P0 — Image generation / attachments
 
@@ -42,6 +82,7 @@
 ## P0/P1 — Relationship observer system
 
 ### REL-01 Current tool semantics do not match K's intended counting model
+- IMPORTANT DEPLOYMENT STATE: the interim weighted-push schema/RPC migrations (`20261128032000`, `20261128033000`) are now physically deployed on remote as of the successful Prompt repair release. Deployment does NOT mean the semantics are approved. They remain an interim implementation that must be migrated/reworked to the final red/green/blue category-count model below.
 - Final concept is category counting, not directional movement from previous state.
 - Each completed review assigns the current evidence to red / green / blue and increments that bucket.
 - There is no red_push / green_push / blue_push "direction from old state" concept.
@@ -93,6 +134,20 @@
 
 ## P1 — Library/R2
 
+### LIB-02 Supabase fallback upload fails far below intended size — CONFIRMED TEST TARGET
+- User observed uploads failing with files only a few hundred KB in size.
+- Current code does not define a few-hundred-KB product limit.
+- Upload path is browser -> `veyr-library-files` Edge Function -> private library storage -> `veyr-library-ingest`.
+- UI accepts TXT / Markdown / PDF / DOCX / EPUB.
+- Current DOCX/EPUB Edge parser refuses only source archives above 48MB; this is far above the observed failure size.
+- Therefore the observed small-file failure should be treated as an upload/Edge/Storage/runtime bug, not a designed file-size ceiling.
+- Next test sequence after Prompt repair:
+  1. tiny TXT upload + parse + Reader;
+  2. small EPUB/PDF/DOCX upload + parse;
+  3. reproduce the few-hundred-KB failure and capture the exact HTTP/tool error;
+  4. verify FTS search before embeddings;
+  5. only after Supabase fallback is sound, wire/deploy R2 and retest a large EPUB.
+
 ### LIB-01 R2 worker path exists but deployment remains isolated work
 - Do not mix R2 deployment with relationship/image/provider cleanup.
 - When resumed: Worker -> secret -> Supabase bridge -> one large EPUB upload -> range/read -> parser -> Library search.
@@ -102,3 +157,10 @@
 - Improvement Room routing/behavior versus intended cross-module optimization inbox.
 - Search/tools separation and current Web Search behavior.
 - Any remaining provider compatibility gaps across nonstandard multi-vendor gateways.
+
+## NEXT THREAD ENTRY POINT
+- Prompt/runtime repair is complete and remotely verified. Do not reopen this diagnosis unless the post-release verification changes.
+- Immediate functional test target: Library upload/parse/Reader/FTS, especially the unexplained few-hundred-KB upload failure.
+- After Library fallback is usable: return to image P0 bugs (non-JSON provider responses, MCP isError, DrawingStudio parser, image health test, gallery delete, multi-turn image visibility/dedup).
+- Then decide legacy-surface retirement (Travel + Letters first; Novel currently kept), followed by relationship-observer semantic rewrite and R2 deployment.
+- Prompt personality/content tuning remains needed after core functions are stable; current three-layer stack is deliberately functional/minimal, not the final Veyr personality package.
