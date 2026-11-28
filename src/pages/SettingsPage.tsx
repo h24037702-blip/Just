@@ -77,6 +77,37 @@ type VisionDiagnosticResult = {
   upstream?: { attempted?: boolean; status?: number | null; protocol?: string | null; url?: string | null; error?: string | null; observationPreview?: string | null }
 }
 
+type ImageDiagnosticResult = {
+  mode?: string
+  ok?: boolean
+  error?: string
+  settings?: {
+    enabled?: boolean
+    providerId?: string | null
+    modelId?: string | null
+    aspectRatio?: string
+    source?: string
+  }
+  provider?: {
+    loaded?: boolean
+    name?: string | null
+    baseUrl?: string | null
+    error?: string | null
+  }
+  upstream?: {
+    attempted?: boolean
+    status?: number | null
+    protocol?: string | null
+    endpoint?: string | null
+    contentType?: string | null
+    mediaType?: string | null
+    byteLength?: number | null
+    parsed?: boolean
+    savedAsset?: boolean
+    error?: string | null
+  }
+}
+
 type ProviderModelOption = {
   id: string
   modelId: string
@@ -327,6 +358,8 @@ const SettingsPage = ({
   const [imageMaxReferences, setImageMaxReferences] = useState(3)
   const [imageSettingsStatus, setImageSettingsStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [imageSettingsError, setImageSettingsError] = useState<string | null>(null)
+  const [imageDiagnosticStatus, setImageDiagnosticStatus] = useState<'idle' | 'testing' | 'done' | 'error'>('idle')
+  const [imageDiagnostic, setImageDiagnostic] = useState<ImageDiagnosticResult | null>(null)
   const pendingDeleteProvider = useMemo(
     () => providers.find((provider) => provider.id === pendingDeleteProviderId) ?? null,
     [pendingDeleteProviderId, providers],
@@ -1183,6 +1216,69 @@ const SettingsPage = ({
       setImageSettingsError(await describeError(error, '保存生图设置失败'))
     }
   }
+
+  const handleTestImageConnection = async () => {
+    const client = supabase
+    if (!client || !supabasePublicConfig) {
+      setImageDiagnosticStatus('error')
+      setImageDiagnostic({ ok: false, error: 'Supabase 客户端未配置。' })
+      return
+    }
+    if (!imageProviderId || !imageModelId.trim()) {
+      setImageDiagnosticStatus('error')
+      setImageDiagnostic({ ok: false, error: '请选择生图 Provider，并选择或手动填写模型 ID。' })
+      return
+    }
+
+    setImageDiagnosticStatus('testing')
+    setImageDiagnostic(null)
+    try {
+      const { data: sessionData, error: sessionError } = await client.auth.getSession()
+      if (sessionError) throw sessionError
+      const accessToken = sessionData.session?.access_token
+      if (!accessToken) throw new Error('登录状态异常，请重新登录')
+
+      const response = await fetch(`${supabasePublicConfig.url}/functions/v1/openrouter-chat`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          apikey: supabasePublicConfig.publishableKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          mode: 'image_diagnostic',
+          messages: [],
+          stream: false,
+          extra: {
+            imageProviderId,
+            imageModelId: imageModelId.trim(),
+            imageAspectRatio,
+          },
+        }),
+      })
+
+      const bodyText = await response.text()
+      let payload: ImageDiagnosticResult | null = null
+      if (bodyText.trim()) {
+        try {
+          payload = JSON.parse(bodyText) as ImageDiagnosticResult
+        } catch {
+          // Preserve the HTTP-level diagnostic below for intermediary HTML/text responses.
+        }
+      }
+
+      if (!response.ok) {
+        throw new Error(payload?.error?.trim() || `生图诊断请求失败（HTTP ${response.status}）`)
+      }
+
+      setImageDiagnostic(payload ?? { ok: false, error: '诊断没有返回数据。' })
+      setImageDiagnosticStatus('done')
+    } catch (error) {
+      setImageDiagnosticStatus('error')
+      setImageDiagnostic({ ok: false, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
 
   const handleTemperatureChange = (value: string) => {
     setTemperatureInput(value)
@@ -2744,9 +2840,43 @@ const SettingsPage = ({
                 <button type="button" className="primary" onClick={() => void handleSaveImageSettings()} disabled={imageSettingsStatus === 'saving'}>
                   {imageSettingsStatus === 'saving' ? '保存中…' : '保存生图模型'}
                 </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => void handleTestImageConnection()}
+                  disabled={imageDiagnosticStatus === 'testing' || !imageProviderId || !imageModelId.trim()}
+                >
+                  {imageDiagnosticStatus === 'testing' ? '测试中…' : '测试生图连接'}
+                </button>
                 {imageSettingsStatus === 'saved' ? <span className="system-prompt-status">生图模型已更新</span> : null}
                 {imageSettingsStatus === 'error' && imageSettingsError ? <span className="field-error">{imageSettingsError}</span> : null}
               </div>
+              <p className="field-hint">连接测试会实际发起一次最小生图请求，可能产生该 Provider 的一次调用费用；测试图片只在内存中验证，不写入图库或聊天。</p>
+              {imageDiagnostic ? (
+                <div className="field-group">
+                  <p className="field-hint"><strong>生图诊断：{imageDiagnostic.ok ? '通过' : '未通过'}</strong></p>
+                  <p className="field-hint">
+                    Provider：{imageDiagnostic.provider?.loaded ? (imageDiagnostic.provider.name || '已读取') : '未读取'}
+                    {' · '}模型：{imageDiagnostic.settings?.modelId || imageModelId || '未配置'}
+                    {' · '}画幅：{imageDiagnostic.settings?.aspectRatio || imageAspectRatio}
+                  </p>
+                  <p className="field-hint">
+                    上游：{imageDiagnostic.upstream?.attempted
+                      ? `HTTP ${imageDiagnostic.upstream.status ?? '—'} · ${imageDiagnostic.upstream.protocol || '未知协议'}`
+                      : '未发起'}
+                    {' · '}解析：{imageDiagnostic.upstream?.parsed ? '成功' : '未成功'}
+                    {' · '}图库写入：{imageDiagnostic.upstream?.savedAsset ? '有' : '无'}
+                  </p>
+                  {imageDiagnostic.upstream?.endpoint ? <p className="field-hint">请求端点：{imageDiagnostic.upstream.endpoint}</p> : null}
+                  {imageDiagnostic.upstream?.contentType ? <p className="field-hint">响应类型：{imageDiagnostic.upstream.contentType}</p> : null}
+                  {imageDiagnostic.upstream?.mediaType || imageDiagnostic.upstream?.byteLength != null ? (
+                    <p className="field-hint">成图：{imageDiagnostic.upstream?.mediaType || '未知格式'} · {imageDiagnostic.upstream?.byteLength?.toLocaleString() ?? '—'} bytes</p>
+                  ) : null}
+                  {imageDiagnostic.provider?.error ? <p className="field-error">{imageDiagnostic.provider.error}</p> : null}
+                  {imageDiagnostic.upstream?.error ? <p className="field-error">{imageDiagnostic.upstream.error}</p> : null}
+                  {imageDiagnostic.error ? <p className="field-error">{imageDiagnostic.error}</p> : null}
+                </div>
+              ) : null}
             </div>
 
             <EmbeddingSettingsPanel userId={user?.id ?? null} providers={providers} onProviderCreated={(provider) => setProviders((current) => [...current, provider])} />
