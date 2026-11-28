@@ -30,6 +30,7 @@
 - `20261128110000_veyr_reasoning_effort_settings.sql` — 新增账号级 Chat / RP 思考强度字段：Auto / Low / Medium / High / XHigh。
 - `20261128120000_veyr_chat_asset_content_hash.sql` — Chat 图片资产内容哈希去重与多轮引用复用。
 - `20261128130000_veyr_rp_branching.sql` — RP 消息树、房间 current/root 指针、原子 append/切分支/安全删除 RPC 与 branch-scoped compression cache。
+- `20261128140000_veyr_wiki_relationship_votes.sql` — 关系观察器新三桶投票 epoch；保留旧 push/hold/score 历史列，按当前可见颜色接棒，新 RPC 每次只记 red/green/blue 一票，平票归蓝，人工改色可重新锚定。
 
 如后续又新增 Supabase migration，必须先追加到本清单与 `scripts/veyr-remote-release.sh` allowlist，再视为可上线。
 

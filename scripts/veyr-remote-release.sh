@@ -123,6 +123,7 @@ approved_migrations=(
   20261128110000_veyr_reasoning_effort_settings.sql
   20261128120000_veyr_chat_asset_content_hash.sql
   20261128130000_veyr_rp_branching.sql
+  20261128140000_veyr_wiki_relationship_votes.sql
 )
 
 release_dir=".veyr-release"
