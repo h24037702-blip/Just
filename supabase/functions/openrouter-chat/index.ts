@@ -96,6 +96,7 @@ type RpSessionCompressionSettingsRow = {
 type RpSummaryPreviousSnapshot = {
   summary_text: string
   compressed_up_to_message_id: string
+  branch_tip_message_id?: string | null
   saved_at: string
 }
 
@@ -1542,38 +1543,47 @@ const fetchCompressionCache = async (
   branchPathMessageIds?: string[],
 ): Promise<CompressionCacheRow | null> => {
   const supabase = buildSupabaseServiceRoleClient()
-  if (module === 'chat') {
-    if (!branchTipMessageId) return null
-    const branchPathIds = new Set(branchPathMessageIds ?? [branchTipMessageId])
-    const { data, error } = await supabase
-      .from('veyr_branch_compression_cache')
-      .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,updated_at')
-      .eq('user_id', userId)
-      .eq('conversation_id', conversationId)
-      .order('updated_at', { ascending: false })
-      .limit(200)
-    if (error) throw new Error(`branch compression cache read failed: ${error.message}`)
-    const rows = (data ?? []) as CompressionCacheRow[]
-    const reusable = rows.find((row) => {
-      const cachedTip = row.branch_tip_message_id ?? ''
-      const cachedBoundary = row.compressed_up_to_message_id ?? ''
-      // A summary is reusable only when both its old leaf and compressed boundary
-      // are ancestors on the currently selected branch. Sibling summaries never match.
-      return branchPathIds.has(cachedTip) && branchPathIds.has(cachedBoundary)
-    })
-    return reusable ? { ...reusable, module: 'chat' } : null
-  }
+  if (!branchTipMessageId) return null
+
+  const branchPathIds = new Set(branchPathMessageIds ?? [branchTipMessageId])
+  const table = module === 'chat'
+    ? 'veyr_branch_compression_cache'
+    : 'veyr_rp_branch_compression_cache'
 
   const { data, error } = await supabase
-    .from('compression_cache')
-    .select('module,conversation_id,compressed_up_to_message_id,summary_text,updated_at')
-    .eq('module', module)
+    .from(table)
+    .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,updated_at')
+    .eq('user_id', userId)
     .eq('conversation_id', conversationId)
     .order('updated_at', { ascending: false })
-    .limit(1)
-    .maybeSingle<CompressionCacheRow>()
-  if (error) throw new Error(`compression_cache read failed: ${error.message}`)
-  return data ?? null
+    .limit(200)
+  if (error) throw new Error(`${module} branch compression cache read failed: ${error.message}`)
+
+  const rows = (data ?? []) as CompressionCacheRow[]
+  const reusable = rows.find((row) => {
+    const cachedTip = row.branch_tip_message_id ?? ''
+    const cachedBoundary = row.compressed_up_to_message_id ?? ''
+    return branchPathIds.has(cachedTip) && branchPathIds.has(cachedBoundary)
+  })
+  if (reusable) return { ...reusable, module }
+
+  // One-time continuity bridge for summaries created before RP branching existed.
+  if (module === 'rp') {
+    const { data: legacy, error: legacyError } = await supabase
+      .from('compression_cache')
+      .select('module,conversation_id,compressed_up_to_message_id,summary_text,updated_at')
+      .eq('module', 'rp')
+      .eq('conversation_id', conversationId)
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle<CompressionCacheRow>()
+    if (legacyError) throw new Error(`legacy RP compression cache read failed: ${legacyError.message}`)
+    if (legacy?.compressed_up_to_message_id && branchPathIds.has(legacy.compressed_up_to_message_id)) {
+      return { ...legacy, module: 'rp', branch_tip_message_id: branchTipMessageId }
+    }
+  }
+
+  return null
 }
 
 const upsertCompressionCache = async (
@@ -1585,34 +1595,31 @@ const upsertCompressionCache = async (
   branchTipMessageId?: string | null,
 ) => {
   const supabase = buildSupabaseServiceRoleClient()
-  if (module === 'chat') {
-    if (!branchTipMessageId) {
-      return { error: { message: 'branch tip missing for chat compression cache', code: 'VEYR_BRANCH_TIP_MISSING', details: '', hint: '' } }
+  if (!branchTipMessageId) {
+    return {
+      error: {
+        message: `branch tip missing for ${module} compression cache`,
+        code: 'VEYR_BRANCH_TIP_MISSING',
+        details: '',
+        hint: '',
+      },
     }
-    return await supabase
-      .from('veyr_branch_compression_cache')
-      .upsert({
-        user_id: userId,
-        conversation_id: conversationId,
-        branch_tip_message_id: branchTipMessageId,
-        compressed_up_to_message_id: compressedUpToMessageId,
-        summary_text: summaryText,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'user_id,conversation_id,branch_tip_message_id' })
   }
 
+  const table = module === 'chat'
+    ? 'veyr_branch_compression_cache'
+    : 'veyr_rp_branch_compression_cache'
+
   return await supabase
-    .from('compression_cache')
-    .upsert(
-      {
-        module,
-        conversation_id: conversationId,
-        compressed_up_to_message_id: compressedUpToMessageId,
-        summary_text: summaryText,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'module,conversation_id' },
-    )
+    .from(table)
+    .upsert({
+      user_id: userId,
+      conversation_id: conversationId,
+      branch_tip_message_id: branchTipMessageId,
+      compressed_up_to_message_id: compressedUpToMessageId,
+      summary_text: summaryText,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'user_id,conversation_id,branch_tip_message_id' })
 }
 
 
@@ -1628,6 +1635,9 @@ const parseRpSummaryPrevious = (value: unknown): RpSummaryPreviousSnapshot | nul
   return {
     summary_text: summaryText,
     compressed_up_to_message_id: boundary,
+    branch_tip_message_id: typeof row.branch_tip_message_id === 'string'
+      ? row.branch_tip_message_id
+      : null,
     saved_at: savedAt || new Date(0).toISOString(),
   }
 }
@@ -1675,6 +1685,7 @@ const snapshotRpSummaryBeforeOverwrite = async (
   userId: string,
   conversationId: string,
   cache: CompressionCacheRow | null,
+  branchTipMessageId: string | null,
 ) => {
   const text = cache?.summary_text?.trim() ?? ''
   const boundary = cache?.compressed_up_to_message_id?.trim() ?? ''
@@ -1682,6 +1693,7 @@ const snapshotRpSummaryBeforeOverwrite = async (
   const snapshot: RpSummaryPreviousSnapshot = {
     summary_text: text,
     compressed_up_to_message_id: boundary,
+    branch_tip_message_id: branchTipMessageId,
     saved_at: new Date().toISOString(),
   }
   await patchOwnedRpSummarySettings(userId, conversationId, {
@@ -1755,21 +1767,52 @@ const fetchRpConversationMessages = async (
   authHeader: string,
   apikey: string,
   conversationId: string,
+  branchTipMessageId?: string | null,
 ): Promise<StoredMessageRow[]> => {
+  const branchResponse = await fetch(`${origin}/rest/v1/rpc/veyr_rp_branch_path`, {
+    method: 'POST',
+    headers: {
+      apikey,
+      Authorization: authHeader,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      p_session_id: conversationId,
+      p_tip_message_id: branchTipMessageId?.trim() || null,
+    }),
+  })
+
+  if (branchResponse.ok) {
+    const rows = (await branchResponse.json()) as Array<Record<string, unknown>>
+    return rows
+      .map((row) => ({
+        id: typeof row.id === 'string' ? row.id : '',
+        role: typeof row.role === 'string' && row.role.trim() ? row.role.trim() : '未知角色',
+        content: typeof row.content === 'string' ? row.content : '',
+      }))
+      .filter((row) => row.id && row.content)
+  }
+
+  const branchErrorText = await branchResponse.text()
+  const migrationUnavailable =
+    branchResponse.status === 404
+    || branchErrorText.includes('PGRST202')
+    || branchErrorText.includes('42883')
+    || branchErrorText.includes('veyr_rp_branch_path')
+  if (!migrationUnavailable) {
+    throw new Error(`load RP branch failed: HTTP ${branchResponse.status} ${branchErrorText.slice(0, 240)}`)
+  }
+
+  // Transitional fallback only while the additive migration is not visible yet.
   const query = new URLSearchParams({
     select: 'id,role,content',
     session_id: `eq.${conversationId}`,
     order: 'created_at.asc',
   })
   const response = await fetch(`${origin}/rest/v1/rp_messages?${query.toString()}`, {
-    headers: {
-      apikey,
-      Authorization: authHeader,
-    },
+    headers: { apikey, Authorization: authHeader },
   })
-  if (!response.ok) {
-    throw new Error('load rp_messages failed')
-  }
+  if (!response.ok) throw new Error('load rp_messages failed')
   const rows = (await response.json()) as Array<Record<string, unknown>>
   return rows
     .map((row) => ({
@@ -1954,15 +1997,29 @@ const runRpSummaryControl = async (
   const canonState = typeof settings.rp_canon_state === 'string'
     ? settings.rp_canon_state
     : ''
-  const previous = parseRpSummaryPrevious(settings.rp_summary_previous)
+  const storedPrevious = parseRpSummaryPrevious(settings.rp_summary_previous)
 
   const history = await fetchRpConversationMessages(
     origin,
     authHeader,
     apiKeyHeader,
     conversationId,
+    payload.branchTipMessageId ?? null,
   )
-  const cache = await fetchCompressionCache('rp', conversationId, userId)
+  const branchTipMessageId =
+    payload.branchTipMessageId?.trim() || history[history.length - 1]?.id || null
+  const previous =
+    storedPrevious
+    && (!storedPrevious.branch_tip_message_id || storedPrevious.branch_tip_message_id === branchTipMessageId)
+      ? storedPrevious
+      : null
+  const cache = await fetchCompressionCache(
+    'rp',
+    conversationId,
+    userId,
+    branchTipMessageId,
+    history.map((message) => message.id),
+  )
   let cacheBoundaryIndex = cache?.compressed_up_to_message_id
     ? history.findIndex((message) => message.id === cache.compressed_up_to_message_id)
     : -1
@@ -2028,6 +2085,7 @@ const runRpSummaryControl = async (
         ? {
             summary_text: cache.summary_text.trim(),
             compressed_up_to_message_id: cache.compressed_up_to_message_id,
+            branch_tip_message_id: branchTipMessageId,
             saved_at: new Date().toISOString(),
           }
         : null
@@ -2038,6 +2096,7 @@ const runRpSummaryControl = async (
       userId,
       previous.compressed_up_to_message_id,
       previous.summary_text,
+      branchTipMessageId,
     )
     if (error) throw new Error(`恢复 RP 摘要失败：${error.message}`)
     await patchOwnedRpSummarySettings(userId, conversationId, {
@@ -2063,13 +2122,14 @@ const runRpSummaryControl = async (
     const boundaryId = history[boundaryIndex]?.id
     if (!boundaryId) throw new Error('当前 RP 还没有可绑定摘要的消息')
 
-    await snapshotRpSummaryBeforeOverwrite(userId, conversationId, cache)
+    await snapshotRpSummaryBeforeOverwrite(userId, conversationId, cache, branchTipMessageId)
     const { error } = await upsertCompressionCache(
       'rp',
       conversationId,
       userId,
       boundaryId,
       nextSummary,
+      branchTipMessageId,
     )
     if (error) throw new Error(`保存 RP 摘要失败：${error.message}`)
     const savedSession = await loadOwnedRpSummarySession(userId, conversationId)
@@ -2144,13 +2204,14 @@ const runRpSummaryControl = async (
 
   const boundaryId = history[targetBoundaryIndex]?.id
   if (!boundaryId) throw new Error('无法确定 RP 摘要边界')
-  await snapshotRpSummaryBeforeOverwrite(userId, conversationId, cache)
+  await snapshotRpSummaryBeforeOverwrite(userId, conversationId, cache, branchTipMessageId)
   const { error } = await upsertCompressionCache(
     'rp',
     conversationId,
     userId,
     boundaryId,
     refreshedSummary,
+    branchTipMessageId,
   )
   if (error) throw new Error(`写入 RP 摘要失败：${error.message}`)
   const savedSession = await loadOwnedRpSummarySession(userId, conversationId)
@@ -2232,7 +2293,13 @@ const maybeCompressRuntimeContext = async (
 
     const fullHistory =
       compressionModule === 'rp'
-        ? await fetchRpConversationMessages(origin, authHeader, apiKeyHeader, conversationId)
+        ? await fetchRpConversationMessages(
+            origin,
+            authHeader,
+            apiKeyHeader,
+            conversationId,
+            payload.branchTipMessageId ?? null,
+          )
         : await fetchConversationMessages(
             origin,
             authHeader,
@@ -2240,9 +2307,8 @@ const maybeCompressRuntimeContext = async (
             conversationId,
             payload.branchTipMessageId ?? null,
           )
-    const branchTipMessageId = compressionModule === 'chat'
-      ? (payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null)
-      : null
+    const branchTipMessageId =
+      payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null
     const totalHistoryMessages = fullHistory.length
     const fullAsMessages: OpenAiMessage[] = formatHistoryMessagesForCompression(compressionModule, fullHistory)
     // Paging and summarization are separate concerns. Even when the user turns
@@ -2410,7 +2476,7 @@ const maybeCompressRuntimeContext = async (
         summaryText = refreshedSummary || summaryText
         if (summaryText) {
           if (compressionModule === 'rp') {
-            await snapshotRpSummaryBeforeOverwrite(userId, conversationId, cache)
+            await snapshotRpSummaryBeforeOverwrite(userId, conversationId, cache, branchTipMessageId)
           }
           const { error } = await upsertCompressionCache(
             compressionModule,
@@ -2536,7 +2602,13 @@ const inspectRuntimeContext = async (
     : (rawKeepRecentMessages ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT)
 
   const fullHistory = compressionModule === 'rp'
-    ? await fetchRpConversationMessages(origin, authHeader, apiKeyHeader, conversationId)
+    ? await fetchRpConversationMessages(
+        origin,
+        authHeader,
+        apiKeyHeader,
+        conversationId,
+        payload.branchTipMessageId ?? null,
+      )
     : await fetchConversationMessages(
         origin,
         authHeader,
@@ -2544,9 +2616,8 @@ const inspectRuntimeContext = async (
         conversationId,
         payload.branchTipMessageId ?? null,
       )
-  const branchTipMessageId = compressionModule === 'chat'
-    ? (payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null)
-    : null
+  const branchTipMessageId =
+    payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null
   const fullAsMessages = formatHistoryMessagesForCompression(compressionModule, fullHistory)
   const fullMessages = [...systemMessages, ...fullAsMessages]
   const contextEstimate = estimateTotalTokens(fullMessages)

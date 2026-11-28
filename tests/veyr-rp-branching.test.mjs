@@ -32,3 +32,14 @@ test('RP summary client can address the current branch tip', () => {
   assert.match(source, /branchTipMessageId/u)
   assert.match(source, /branchTipMessageId \? \{ branchTipMessageId \} : \{\}/u)
 })
+
+
+test('RP Edge runtime rebuilds only the selected branch and isolates summaries by branch tip', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(edge, /rpc\/veyr_rp_branch_path/u)
+  assert.match(edge, /veyr_rp_branch_compression_cache/u)
+  assert.match(edge, /legacy RP compression cache/u)
+  assert.match(edge, /payload\.branchTipMessageId/u)
+  assert.match(edge, /branch_tip_message_id: branchTipMessageId/u)
+  assert.match(edge, /snapshotRpSummaryBeforeOverwrite\(userId, conversationId, cache, branchTipMessageId\)/u)
+})
