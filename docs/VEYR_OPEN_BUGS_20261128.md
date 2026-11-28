@@ -495,6 +495,41 @@
 - Once configured, consider a less chatty policy such as session/checkpoint-triggered extraction or a larger turn interval instead of blindly extracting every 12 user turns.
 - Memory quality is important; change frequency only after measuring candidate yield and cost rather than deleting extraction outright.
 
+### COST-04A Memory extraction cadence: current 12-user-turn / 24-message pairing is internally coherent
+- Current auto extraction trigger is every 12 user messages and the extraction window is the latest 24 chat messages.
+- In a normal alternating conversation, 12 user turns + about 12 assistant turns ~= 24 messages, so consecutive extraction windows are close to non-overlapping. This is not “one memory every 24 turns”.
+- Changing only the trigger to every 24 user turns while keeping a 24-message window would skip roughly half the intervening conversation and is not acceptable.
+- A safe low-risk alternative within the current server recent-message cap is 15 user turns / 30 messages. This reduces extraction-call count by about 20% while preserving roughly one full alternating block per extraction. The token-throughput reduction is smaller than 20% because each call reads a larger window; the main savings are fixed prompt/output overhead and fewer calls.
+- For the user's long, continuity-heavy Chat/RP style, keep 12/24 unless the dedicated Memory Extract model is expensive. First optimize by choosing a cheap extraction model and turning reasoning off/low for that role.
+- The extractor can perform a second merge-model call only when its candidate/ambiguity heuristic says model merge is needed; deterministic dedupe/cluster logic already runs before insertion. Do not disable merge purely for cost until usage telemetry shows it is a material spend.
+- Auto extraction stops before another model call once non-deleted pending candidates reach 50.
+
+### MEMORY-01 Pending candidates are not confirmed memory, but current Chat still injects them
+- `memory_entries.status='pending'` is written by AI extraction; user-created memory is written directly as `confirmed`.
+- Current runtime fetches BOTH confirmed and pending memories for Chat/snack/feed/bubble memory injection.
+- Selection limits are currently:
+  - confirmed: up to 10 relevant, fallback 5;
+  - pending: up to 4 relevant, fallback 2.
+- Therefore “pending” is not inert: unconfirmed AI suggestions can already influence visible model replies.
+- Recommended change: default model-facing memory injection to confirmed-only. Keep pending candidates visible in Memory Vault for review/confirm/discard. If pending injection is ever desired, make it an explicit off-by-default setting and clearly label it as unconfirmed context.
+- This change improves correctness and slightly reduces repeated input tokens.
+
+### MEMORY-02 Keep three continuity mechanisms conceptually separate
+- Thread compression summary:
+  - stored in compression cache;
+  - summarizes old history when context approaches the configured trigger;
+  - exists to keep the CURRENT conversation affordable/within context;
+  - is not a Memory Vault entry.
+- Memory candidate extraction:
+  - runs on a periodic recent-message window;
+  - writes concise long-term suggestions as `pending`;
+  - pending becomes canonical only after confirmation.
+- Session checkpoint:
+  - produced by the same extraction call for active real-world work/task progress;
+  - stored in `veyr_session_checkpoints`;
+  - deliberately excludes ordinary chatting and RP/gameplay;
+  - is neither the compression summary nor long-term memory.
+
 ### COST-05 Compression should be tuned per surface, not made globally aggressive
 - Current defaults: compression enabled, trigger ratio 0.65, Chat keeps 20 recent messages; RP has its own 5–20 recent-message range and context limit.
 - Compression saves repeated long-input cost but each re-summary itself costs a model call and can lose continuity.
