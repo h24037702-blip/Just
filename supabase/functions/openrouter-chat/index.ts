@@ -2259,6 +2259,7 @@ const runRpSummaryControl = async (
     'rp',
     summaryText,
     newMessages,
+    history.slice(targetBoundaryIndex + 1),
     customPrompt,
   )
   if (!refreshedSummary) throw new Error('Summarizer 返回了空摘要')
@@ -2339,6 +2340,10 @@ const maybeCompressRuntimeContext = async (
             MAX_RECENT_UNCOMPRESSED_MESSAGES_RP,
           )
         : (rawKeepRecentMessages ?? DEFAULT_RECENT_UNCOMPRESSED_MESSAGES_CHAT)
+    const summaryRefreshMessages = Math.min(
+      200,
+      Math.max(0, Math.trunc(userSettings?.compression_refresh_messages ?? DEFAULT_SUMMARY_REFRESH_MESSAGES)),
+    )
     let summarizerProvider = provider
     let summarizerModel = userSettings?.summarizer_model?.trim()
       || userSettings?.default_model?.trim()
@@ -2458,8 +2463,12 @@ const maybeCompressRuntimeContext = async (
     const rpSummaryPaused =
       compressionModule === 'rp'
       && rpSessionCompressionSettings?.settings?.rp_summary_paused === true
+    const chatSummaryPaused =
+      compressionModule === 'chat'
+      && (cache?.summary_paused === true || summaryRefreshMessages === 0)
+    const summaryPaused = rpSummaryPaused || chatSummaryPaused
 
-    if (rpSummaryPaused) {
+    if (summaryPaused && hasValidCachedSummary) {
       if (!hasValidCachedSummary || cacheBoundaryIndex < 0) {
         return {
           messages: [...systemMessages, ...fullAsMessages],
@@ -2470,14 +2479,16 @@ const maybeCompressRuntimeContext = async (
       }
       const frozenSummaryMessage: OpenAiMessage = {
         role: 'system',
-        content: `${RP_SUMMARY_MARKER}${summaryText}`,
+        content: compressionModule === 'rp'
+          ? `${RP_SUMMARY_MARKER}${summaryText}`
+          : `${CHAT_SUMMARY_MARKER}\n${summaryText}`,
       }
       const postBoundaryHistory = fullHistory.slice(cacheBoundaryIndex + 1)
       return {
         messages: [
           ...systemMessages,
           frozenSummaryMessage,
-          ...formatHistoryMessagesForCompression('rp', postBoundaryHistory),
+          ...formatHistoryMessagesForCompression(compressionModule, postBoundaryHistory),
         ],
         cacheWriteFailed,
         cacheWriteSucceeded,
@@ -2486,7 +2497,7 @@ const maybeCompressRuntimeContext = async (
     }
 
     const newMessagesCount = targetBoundaryIndex - cacheBoundaryIndex
-    if (hasValidCachedSummary && newMessagesCount < MIN_NEW_MESSAGES_BEFORE_RESUMMARIZE) {
+    if (hasValidCachedSummary && summaryRefreshMessages > 0 && newMessagesCount < summaryRefreshMessages) {
       const compressedUpToIndex = summaryText ? cacheBoundaryIndex : -1
       const { summarizedMessages } = buildSummarizedMessages(
         compressionModule,
@@ -2510,7 +2521,7 @@ const maybeCompressRuntimeContext = async (
     const uncachedCompressibleMessages = targetBoundaryIndex - cacheBoundaryIndex
     const shouldRefreshSummary =
       !summaryText
-      || uncachedCompressibleMessages >= MIN_NEW_MESSAGES_BEFORE_RESUMMARIZE
+      || (summaryRefreshMessages > 0 && uncachedCompressibleMessages >= summaryRefreshMessages)
 
     if (shouldRefreshSummary && cacheBoundaryIndex < targetBoundaryIndex) {
       const newChunkStart = Math.max(cacheBoundaryIndex + 1, 0)
@@ -2530,6 +2541,7 @@ const maybeCompressRuntimeContext = async (
           compressionModule,
           summaryText,
           newCompressibleMessages,
+          fullHistory.slice(refreshBoundaryIndex + 1),
           compressionModule === 'rp' && typeof rpSessionCompressionSettings?.settings?.rp_summary_prompt === 'string'
             ? rpSessionCompressionSettings.settings.rp_summary_prompt
             : null,
@@ -2761,7 +2773,7 @@ const inspectRuntimeContext = async (
   const hasValidCachedSummary = Boolean(summaryText.trim())
   const newMessagesCount = targetBoundaryIndex - cacheBoundaryIndex
 
-  if (hasValidCachedSummary && newMessagesCount < MIN_NEW_MESSAGES_BEFORE_RESUMMARIZE) {
+  if (hasValidCachedSummary && summaryRefreshMessages > 0 && newMessagesCount < summaryRefreshMessages) {
     const { summarizedMessages } = buildSummarizedMessages(
       compressionModule,
       systemMessages,
