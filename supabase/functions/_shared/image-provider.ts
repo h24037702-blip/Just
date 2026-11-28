@@ -1016,19 +1016,25 @@ const callJsonTaskProvider = async (
   target: ReturnType<typeof resolveImageProviderTarget>,
   request: ImageGenerationRequest,
 ): Promise<ImageGenerationResult> => {
-  const headers = {
-    ...buildAuthHeaders(runtime, target.options),
-    'Content-Type': 'application/json',
-  }
-  const body = await buildJsonImageBody(target, request)
+  const requestBody = await buildGenericRequestBody(target, request)
+  const createHeaders = buildAuthHeaders(runtime, target.options)
+  if (!requestBody.multipart) createHeaders['Content-Type'] = 'application/json'
+
   const createResponse = await fetch(target.endpoint, {
     method: 'POST',
-    headers,
-    body: JSON.stringify(body),
+    headers: createHeaders,
+    body: requestBody.body,
     signal: AbortSignal.timeout(30 * 1000),
     redirect: 'error',
   })
-  const created = await readImageJsonResponse(createResponse, target.endpoint)
+  const created = await readFlexibleImageResponse(
+    createResponse,
+    target.endpoint,
+    target.protocol,
+    target.options,
+  )
+  if (created.kind === 'image') return created.result
+
   const taskId = readFirstPath(
     created.payload,
     target.options.taskIdPaths ?? [],
@@ -1072,17 +1078,26 @@ const callJsonTaskProvider = async (
     const pollMethod = target.options.pollMethod ?? 'GET'
     const pollInit: RequestInit = {
       method: pollMethod,
-      headers: pollMethod === 'POST' ? { ...pollHeaders, 'Content-Type': 'application/json' } : pollHeaders,
+      headers: pollHeaders,
       signal: AbortSignal.timeout(20 * 1000),
       redirect: 'error',
     }
     if (pollMethod === 'POST') {
+      pollHeaders['Content-Type'] = 'application/json'
       const pollBody: Record<string, unknown> = {}
       setPath(pollBody, target.options.pollTaskIdField ?? 'task_id', taskId)
       pollInit.body = JSON.stringify(pollBody)
     }
+
     const pollResponse = await fetch(pollEndpoint, pollInit)
-    const polled = await readImageJsonResponse(pollResponse, pollEndpoint)
+    const polled = await readFlexibleImageResponse(
+      pollResponse,
+      pollEndpoint,
+      target.protocol,
+      target.options,
+    )
+    if (polled.kind === 'image') return polled.result
+
     lastStatus = readFirstPath(
       polled.payload,
       target.options.statusPaths ?? [],
