@@ -87,7 +87,7 @@ const assertArchiveSize = (bytes: Uint8Array, parser: string) => {
 
 export const parseDocxDocument = async (bytes: Uint8Array): Promise<ParsedBinaryDocument> => {
   assertArchiveSize(bytes, 'docx')
-  const imported = await import('npm:mammoth@1.13.0/mammoth.browser')
+  const imported = await import('npm:mammoth@1.13.0/mammoth.browser.js')
   const mammoth = (imported.default ?? imported) as unknown as {
     extractRawText: (input: { arrayBuffer: ArrayBuffer }) => Promise<{
       value: string
