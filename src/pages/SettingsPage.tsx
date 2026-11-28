@@ -298,6 +298,7 @@ const SettingsPage = ({
   const [editProviderBaseUrl, setEditProviderBaseUrl] = useState('')
   const [editProviderApiKey, setEditProviderApiKey] = useState('')
   const [showEditProviderApiKey, setShowEditProviderApiKey] = useState(false)
+  const [pendingDeleteProviderId, setPendingDeleteProviderId] = useState<string | null>(null)
   const [allEnabledModels, setAllEnabledModels] = useState<EnabledModelRecord[]>([])
   const [roleProviderCatalogs, setRoleProviderCatalogs] = useState<Record<string, OpenRouterModel[]>>({})
   const [manualModelId, setManualModelId] = useState('')
@@ -318,6 +319,27 @@ const SettingsPage = ({
   const [imageMaxReferences, setImageMaxReferences] = useState(3)
   const [imageSettingsStatus, setImageSettingsStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [imageSettingsError, setImageSettingsError] = useState<string | null>(null)
+  const pendingDeleteProvider = useMemo(
+    () => providers.find((provider) => provider.id === pendingDeleteProviderId) ?? null,
+    [pendingDeleteProviderId, providers],
+  )
+  const pendingDeleteProviderUses = useMemo(() => {
+    if (!pendingDeleteProviderId) return []
+    const uses: string[] = []
+    if (providers.some((provider) => provider.id === pendingDeleteProviderId && provider.active)) uses.push('当前聊天')
+    if (visionProviderId === pendingDeleteProviderId) uses.push('识图')
+    if (imageProviderId === pendingDeleteProviderId) uses.push('生图')
+    if (summarizerProviderId === pendingDeleteProviderId) uses.push('摘要')
+    if (memoryExtractProviderId === pendingDeleteProviderId) uses.push('记忆抽取')
+    return uses
+  }, [
+    pendingDeleteProviderId,
+    providers,
+    visionProviderId,
+    imageProviderId,
+    summarizerProviderId,
+    memoryExtractProviderId,
+  ])
   const [errors, setErrors] = useState<{ temperature?: string; topP?: string; frequencyPenalty?: string; maxTokens?: string; compressionRatio?: string; compressionKeepRecent?: string }>(
     {},
   )
@@ -1107,16 +1129,19 @@ const SettingsPage = ({
     }
   }
 
-  const handleDeleteProvider = async (providerId: string) => {
-    if (!user) {
+  const handleDeleteProvider = async () => {
+    if (!user || !pendingDeleteProviderId) {
       return
     }
+    const providerId = pendingDeleteProviderId
     setProviderStatus('saving')
     setProviderError(null)
     try {
       await deleteProviderAndModels(user.id, providerId)
       const refreshedProviders = await fetchLlmProviders(user.id)
       setProviders(refreshedProviders)
+      if (editingProviderId === providerId) setEditingProviderId(null)
+      setPendingDeleteProviderId(null)
       setProviderStatus('saved')
     } catch (error) {
       console.warn('删除 Provider 失败', error)
@@ -2542,7 +2567,7 @@ const SettingsPage = ({
                             <button type="button" className="ghost" onClick={() => void handleToggleProviderActive(provider.id)}>设为聊天服务</button>
                           ) : null}
                           <button type="button" className="ghost" onClick={() => beginEditProvider(provider)}>编辑 / 查看 Key</button>
-                          <button type="button" className="ghost danger" onClick={() => void handleDeleteProvider(provider.id)}>删除</button>
+                          <button type="button" className="ghost danger" onClick={() => setPendingDeleteProviderId(provider.id)}>删除</button>
                         </div>
                       </>
                     )}
@@ -3634,6 +3659,22 @@ const SettingsPage = ({
 
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingDeleteProviderId !== null}
+        title="删除这个 Provider？"
+        description={
+          pendingDeleteProvider
+            ? pendingDeleteProviderUses.length > 0
+              ? `「${pendingDeleteProvider.displayName}」目前还被这些功能引用：${pendingDeleteProviderUses.join('、')}。删除会同时移除这个 Provider 下已登记的模型，并让这些功能失去对应服务。这个操作无法撤销。`
+              : `「${pendingDeleteProvider.displayName}」及其已登记模型将被永久删除。API Key 也会从 Veyr 的 Provider 记录中消失。这个操作无法撤销。`
+            : '这个 Provider 及其已登记模型将被永久删除。'
+        }
+        confirmLabel={pendingDeleteProviderUses.length > 0 ? '仍然删除' : '确认删除'}
+        cancelLabel="取消"
+        onCancel={() => setPendingDeleteProviderId(null)}
+        onConfirm={() => void handleDeleteProvider()}
+      />
 
       <ConfirmDialog
         open={pendingDisable !== null}
