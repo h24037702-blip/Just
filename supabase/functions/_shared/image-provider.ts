@@ -1,4 +1,5 @@
-import { getProviderApiRoot } from './provider-protocol.ts'
+import { getProviderApiRoot, normalizeModelIdForProvider } from './provider-protocol.ts'
+import { parseSafeProviderBaseUrl } from './provider-security.ts'
 
 type ImageReference = {
   type: 'image_url'
@@ -52,8 +53,8 @@ const aspectRatioToOpenAiSize = (value: string) => {
 const decodeBase64 = (value: string) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0))
 
 const fetchImageUrl = async (url: string): Promise<{ bytes: Uint8Array; mediaType: string }> => {
-  const parsed = new URL(url)
-  if (parsed.protocol !== 'https:') throw new Error('生图 Provider 返回了非 HTTPS 图片地址。')
+  const parsed = parseSafeProviderBaseUrl(url)
+  if (!parsed) throw new Error('生图 Provider 返回了不安全或不可公开访问的图片地址。')
   const response = await fetch(parsed, { redirect: 'error', signal: AbortSignal.timeout(45 * 1000) })
   if (!response.ok) throw new Error(`读取生图结果失败 ${response.status}`)
   const mediaType = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png'
@@ -93,9 +94,10 @@ export const callImageProvider = async (
   request: ImageGenerationRequest,
 ): Promise<ImageGenerationResult> => {
   const apiRoot = getProviderApiRoot(runtime.baseUrl)
+  const modelId = normalizeModelIdForProvider(runtime.modelId, runtime.providerName)
   if (isOpenRouterRuntime(runtime)) {
     const body: Record<string, unknown> = {
-      model: runtime.modelId,
+      model: modelId,
       prompt: request.prompt,
       aspect_ratio: request.aspectRatio,
     }
@@ -127,7 +129,7 @@ export const callImageProvider = async (
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model: runtime.modelId,
+      model: modelId,
       prompt: request.prompt,
       size: aspectRatioToOpenAiSize(request.aspectRatio),
       n: 1,
