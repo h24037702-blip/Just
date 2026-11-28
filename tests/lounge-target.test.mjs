@@ -17,13 +17,18 @@ test('proactive casual defaults to newest created eligible sofa with its actual 
   assert.equal(resolveLoungeTarget(targets,{replySessionId:'s1'}).id,'old');
   assert.throws(()=>resolveLoungeTarget(targets,{sofaId:'new',replySessionId:'s1'}),/conflicts/);
 });
-test('archived or invalid rule-bound sessions never become default; missing explicit target never redirects',()=>{
+test('archived or invalid sessions never become default; missing supported rules use built-in fallback',()=>{
   const altered=sessions.map(s=>({...s,is_archived:s.id==='s2'}));
   const targets=loungeTargets(sofas,altered,rules);
   assert.equal(resolveLoungeTarget(targets,{}).id,'old');
   assert.throws(()=>resolveLoungeTarget(targets,{sofaId:'new'}));
-  assert.throws(()=>resolveLoungeTarget(loungeTargets(sofas,sessions,[]),{}));
-  assert.throws(()=>resolveLoungeTarget(loungeTargets(sofas,sessions,[...rules,rules[0]]),{}));
+
+  const fallbackTargets=loungeTargets(sofas,sessions,[]);
+  assert.equal(resolveLoungeTarget(fallbackTargets,{}).id,'new');
+  assert.equal(resolveLoungeTarget(fallbackTargets,{}).rules.source,'builtin-fallback');
+
+  const duplicateDaily=loungeTargets(sofas,sessions,[...rules,rules[0]]);
+  assert.throws(()=>resolveLoungeTarget(duplicateDaily,{}));
 });
 test('same creation timestamp has a deterministic ID tie breaker; a fixed selected ID survives new sofas',()=>{
   const newer={...sofas[1],id:'z',session_id:'sz'};

@@ -4,6 +4,7 @@ import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 import { getOwnerUserId } from '../_shared/owner.ts'
 import { timingSafeEqual } from '../_shared/auth.ts'
 import { recordLlmUsage } from '../_shared/llm_usage.ts'
+import { describeLoungeRuleSource, resolveLoungeRule } from '../_shared/lounge_rules.ts'
 
 export const LOUNGE_MEMBERS = {
   chuanchuan: '用户', api_syzygy: 'Veyr（API）',
@@ -81,17 +82,26 @@ export async function handleLoungeWorker(request: Request) {
       ])
       if (sessionResult.error || sourceResult.error || settingsResult.error || portResult.error || modelResult.error || !modelResult.data.active_model || sessionResult.data.is_archived) throw new Error('context unavailable')
       const sofa = sessionResult.data, source = sourceResult.data, settings = settingsResult.data, port = portResult.data
-      const names = [port.identity_prompt_name,port.style_prompt_name,sofa.routing_config.rules_prompt_name].filter(Boolean) as string[]
+      const requiredPromptNames = [port.identity_prompt_name,port.style_prompt_name].filter(Boolean) as string[]
+      const ruleName = typeof sofa.routing_config?.rules_prompt_name === 'string'
+        ? sofa.routing_config.rules_prompt_name
+        : null
+      const queryNames = Array.from(new Set([...requiredPromptNames, ...(ruleName ? [ruleName] : [])]))
       const [promptResult, historyResult] = await Promise.all([
-        db.from('prompt_templates').select('id,name,content,version').eq('user_id',owner).eq('active',true).in('name',names),
+        db.from('prompt_templates').select('id,name,content,version').eq('user_id',owner).eq('active',true).in('name',queryNames),
         db.from('messages').select('id,role,sender_key,content,created_at,meta').eq('user_id',owner).eq('session_id',sofa.id)
           .lte('created_at',source.created_at).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(200),
       ])
-      if (promptResult.error || historyResult.error || names.some(n => !promptResult.data.some(p => p.name===n))) throw new Error('cloud prompt unavailable')
+      if (promptResult.error || historyResult.error || requiredPromptNames.some(n => !promptResult.data.some(p => p.name===n))) {
+        throw new Error('cloud prompt unavailable')
+      }
+      const loungeRule = resolveLoungeRule(ruleName, promptResult.data)
+      if (!loungeRule) throw new Error('lounge rule unavailable')
       let remaining = 32000
       const history = historyResult.data.filter(m => m.content.trim() && !['generating','failed'].includes(m.meta?.delivery_state))
         .filter(m => { remaining -= m.content.length; return remaining>=0 || m.id===source.id }).reverse()
-      const prompt = names.map(n => promptResult.data.find(p => p.name===n)!.content).join('\n\n')
+      const requiredPromptRows = requiredPromptNames.map(n => promptResult.data.find(p => p.name===n)!)
+      const prompt = [...requiredPromptRows.map(p => p.content), loungeRule.content].join('\n\n')
       const response = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/openrouter-chat`, {
         method:'POST', headers:{'Content-Type':'application/json',apikey:getSupabaseAdminKey(),Authorization:`Bearer ${getSupabaseAdminKey()}`},
         redirect:'error',
@@ -106,7 +116,10 @@ export async function handleLoungeWorker(request: Request) {
       const content = body.choices?.[0]?.message?.content ?? body.content
       if (typeof content!=='string' || !content.trim()) throw new Error('empty model output')
       const { error: saveError } = await db.from('messages').update({content,meta:{...reply.meta,api_queue:'done',delivery_state:'completed',completed_at:new Date().toISOString(),
-        prompt_versions:promptResult.data.map(p=>({name:p.name,version:p.version,id:p.id}))}})
+        prompt_versions:[
+          ...requiredPromptRows.map(p=>({name:p.name,version:p.version,id:p.id,source:'database'})),
+          describeLoungeRuleSource(loungeRule),
+        ]}})
         .eq('id',reply.id).eq('user_id',owner).eq('meta->>api_queue','running').eq('meta->>api_started_at',reply.meta.api_started_at)
       // Bookkeeping after the commit attempt, so it can never hold a finished reply in `running`,
       // and before the error check, so a billed call is recorded even when the commit failed.

@@ -67,12 +67,13 @@
 - Prompt Library currently displays versioned `prompt_templates` bindings, not every independent legacy/special-surface prompt. It is therefore not yet a universal Prompt registry.
 - Desired future diagnostic: per-surface “effective Prompt inspector” that lists exact layers in order, their source/version, and currently exposed tool names without making a paid model call.
 
-### LOUNGE-01 Server Lounge worker can be missing required sofa rule Prompts — STATIC RED FLAG
+### LOUNGE-01 Server Lounge worker can be missing required sofa rule Prompts — RESOLVED 2026-11-29
 - `conversation-dispatch/lounge.ts` loads app_chat identity/style plus the sofa's `routing_config.rules_prompt_name`.
 - It throws `cloud prompt unavailable` when any referenced Prompt name is missing.
 - Live Prompt audit after repair showed only the three ordinary Chat Prompt rows; old `sofa_daily_rules` / `sofa_work_rules` were not reseeded by the narrow repair.
 - Therefore a sofa still referencing either old rule name can fail before any model call.
 - No paid Lounge test is required to establish this risk. Decide whether Lounge is kept before reseeding/migrating its rules.
+- Implemented: Lounge remains an optional/lazy historical surface. Missing or blank supported sofa rules now resolve to deterministic built-in Veyr fallbacks in shared code; identity/style Prompt rows remain strict requirements, duplicate/unknown rule bindings still fail closed, and fallback provenance is recorded in `prompt_versions`. The fix does not reseed legacy `sofa_daily_rules` / `sofa_work_rules` rows.
 
 ## P0/P1 — RP runtime parity / continuity
 
