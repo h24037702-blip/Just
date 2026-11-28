@@ -90,7 +90,7 @@ test('Wiki people expose relationship colors and repeated mention reminders stay
 })
 
 
-test('retired Letters stays off the app boot path while linked-letter context remains available', () => {
+test('retired Letters stays off the app boot path and normal Chat context', () => {
   const app = read('src/App.tsx')
   assert.doesNotMatch(app, /bootstrapRealtimeLetters/u)
   assert.doesNotMatch(app, /letters-insert-/u)
@@ -99,7 +99,9 @@ test('retired Letters stays off the app boot path while linked-letter context re
   assert.match(app, /const hasUnreadLetters = false/u)
   assert.doesNotMatch(app, /setHasUnreadLetters/u)
   assert.match(app, /onUnreadStateChange=\{\(\) => \{\}\}/u)
-  assert.match(app, /fetchLettersByConversation/u)
+  assert.doesNotMatch(app, /fetchLettersByConversation/u)
+  assert.doesNotMatch(app, /Linked letter events in this conversation/u)
+  assert.doesNotMatch(app, /buildCompactLetterEvents/u)
 })
 
 
