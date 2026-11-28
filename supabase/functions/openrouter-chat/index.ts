@@ -3364,16 +3364,22 @@ serve(async (req) => {
   const visionDiagnosticMode = requestPreview?.mode === 'vision_diagnostic'
   const imageDiagnosticMode = requestPreview?.mode === 'image_diagnostic'
   const rpSummaryMode = requestPreview?.mode === 'rp_summary'
+  const chatSummaryMode = requestPreview?.mode === 'chat_summary'
   const rpSummaryAction = typeof requestPreview?.extra?.action === 'string'
     ? requestPreview.extra.action
     : 'status'
+  const chatSummaryAction = typeof requestPreview?.extra?.action === 'string'
+    ? requestPreview.extra.action
+    : 'status'
   const rpSummaryNeedsModel = rpSummaryMode && rpSummaryAction === 'summarize'
+  const chatSummaryNeedsModel = chatSummaryMode && chatSummaryAction === 'summarize'
   if (
     userId
     && !contextInspectorMode
     && !visionDiagnosticMode
     && !imageDiagnosticMode
     && !(rpSummaryMode && !rpSummaryNeedsModel)
+    && !(chatSummaryMode && !chatSummaryNeedsModel)
   ) {
     const quota = await consumeQuota('openrouter-chat', userId, DAILY_QUOTA)
     if (!quota.allowed) {
@@ -3456,6 +3462,31 @@ serve(async (req) => {
     } catch (error) {
       return new Response(JSON.stringify({
         mode: 'rp_summary',
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      }), {
+        status: 400,
+        headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+      })
+    }
+  }
+
+  if (chatSummaryMode && userId && !internalLounge) {
+    try {
+      const result = await runChatSummaryControl(
+        payload,
+        userId,
+        req.url,
+        authHeader,
+        apiKeyHeader,
+      )
+      return new Response(JSON.stringify({ mode: 'chat_summary', ok: true, ...result }), {
+        status: 200,
+        headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+      })
+    } catch (error) {
+      return new Response(JSON.stringify({
+        mode: 'chat_summary',
         ok: false,
         error: error instanceof Error ? error.message : String(error),
       }), {
