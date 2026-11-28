@@ -2840,9 +2840,9 @@ const SettingsPage = ({
                   <option value="openrouter">OpenRouter</option>
                   <option value="task">Task</option>
                   <option value="gemini">Gemini Native Image</option>
-                  <option value="generic">Generic JSON / Async</option>
+                  <option value="generic">Generic HTTP / Async</option>
                 </select>
-                <p className="field-hint">Task 会把以 /tasks 结尾的 Provider 地址当作任务创建入口；Gemini 使用原生 generateContent；Generic 用于自定义 HTTP/JSON 生图站。</p>
+                <p className="field-hint">Task 会把以 /tasks 结尾的 Provider 地址当作任务创建入口；Gemini 使用原生 generateContent；Generic 可接 JSON 或 multipart 请求，以及 JSON、图片二进制或 SSE 响应。</p>
               </div>
               {(imageProtocol === 'task' || imageProtocol === 'generic') ? (
                 <div className="field-group">
@@ -2855,7 +2855,7 @@ const SettingsPage = ({
                     placeholder={'{\n  "createPath": "/v1/tasks",\n  "pollPathTemplate": "/v1/tasks/{task_id}",\n  "referenceField": "input.image_urls"\n}'}
                     rows={9}
                   />
-                  <p className="field-hint">可选字段：createPath、editPath、pollPathTemplate、authMode、authHeaderName、promptField、modelField、aspectRatioField、referenceField、referenceShape、pollMethod、pollTaskIdField、taskIdPaths、statusPaths、resultPaths、staticBody。凭据仍只保存在 Provider。</p>
+                  <p className="field-hint">可选字段：createPath、editPath、pollPathTemplate、authMode、authHeaderName、promptField、modelField、aspectRatioField、aspectRatioFormat、widthField、heightField、referenceField、referenceShape、requestMode、responseMode、binaryMediaType、pollMethod、pollTaskIdField、taskIdPaths、statusPaths、resultPaths、staticBody、staticHeaders。凭据仍只保存在 Provider。</p>
                 </div>
               ) : null}
               <div className="field-group">
