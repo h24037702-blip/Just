@@ -684,6 +684,54 @@ const SettingsPage = ({
   }, [user])
 
   useEffect(() => {
+    if (!user) {
+      setProviderTrash([])
+      return
+    }
+    let active = true
+    setProviderTrashLoading(true)
+    void fetchProviderTrash(user.id)
+      .then((rows) => {
+        if (active) setProviderTrash(rows)
+      })
+      .catch((error) => {
+        // Keep Settings usable while an additive migration is still propagating.
+        console.warn('加载 Provider 回收站失败', error)
+        if (active) setProviderTrash([])
+      })
+      .finally(() => {
+        if (active) setProviderTrashLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [user])
+
+  useEffect(() => {
+    if (!pendingProviderSafetyId) {
+      setProviderDependencyReport(null)
+      setProviderDependencyLoading(false)
+      return
+    }
+    let active = true
+    setProviderDependencyLoading(true)
+    setProviderDependencyReport(null)
+    void fetchProviderDependencyReport(pendingProviderSafetyId)
+      .then((report) => {
+        if (active) setProviderDependencyReport(report)
+      })
+      .catch((error) => {
+        console.warn('读取 Provider 依赖失败', error)
+      })
+      .finally(() => {
+        if (active) setProviderDependencyLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [pendingProviderSafetyId])
+
+  useEffect(() => {
     if (!user) return
     let active = true
     const loadRoleModels = async () => {
