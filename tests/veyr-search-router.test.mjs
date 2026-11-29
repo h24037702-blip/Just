@@ -5,6 +5,7 @@ import {
   AUTOMATIC_SEARCH_COOLDOWN_MS,
   createSearchRouterTool,
   detectAutomaticSearchIntent,
+  detectRepeatedUnresolvedSearchIntent,
   parseSearchRouterArguments,
   selectSearchSourceTools,
   shouldSuppressAutomaticSearch,
@@ -85,4 +86,46 @@ test('manual automatic and off search states are visible in diagnostics and Insp
   assert.match(diagnostics, /recordChatSearchRouterActivation/u)
   assert.match(inspector, /searchReason: string \| null/u)
   assert.match(page, /由 search_router 按需展开/u)
+})
+
+
+test('repeated unresolved questions trigger search narrowly', () => {
+  assert.equal(
+    detectRepeatedUnresolvedSearchIntent({
+      text: '这个版本到底是哪一个？',
+      previousUserText: '这个版本到底是哪一个？',
+      previousAssistantText: '我目前无法确认，需要搜索核实。',
+    })?.suggestedSource,
+    'web',
+  )
+  assert.equal(
+    detectRepeatedUnresolvedSearchIntent({
+      text: '资料库里的 Vern 原文到底怎么写？',
+      previousUserText: '资料库里的 Vern 原文到底怎么写？',
+      previousAssistantText: '我没找到，信息不足。',
+    })?.suggestedSource,
+    'library',
+  )
+  assert.equal(
+    detectRepeatedUnresolvedSearchIntent({
+      text: '这个版本到底是哪一个？',
+      previousUserText: '这个版本到底是哪一个？',
+      previousAssistantText: '答案是 V4。',
+    }),
+    null,
+  )
+  assert.equal(
+    detectRepeatedUnresolvedSearchIntent({
+      text: '换一个完全不同的问题',
+      previousUserText: '这个版本到底是哪一个？',
+      previousAssistantText: '我目前无法确认。',
+    }),
+    null,
+  )
+})
+
+test('runtime and Inspector both consider repeated unresolved search intent', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /repeatedUnresolvedSearchIntent = detectRepeatedUnresolvedSearchIntent/u)
+  assert.match(app, /previewRepeatedUnresolvedSearchIntent = detectRepeatedUnresolvedSearchIntent/u)
 })
