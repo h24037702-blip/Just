@@ -37,6 +37,14 @@ test('Settings only loads retired and provider-heavy data when its panel is open
   assert.match(settings, /if \(!modelSectionExpanded \|\| !user \|\| !client/u)
 })
 
+test('optional Skill catalog reads metadata without fetching optional bodies every turn', () => {
+  const dispatch = read('supabase/functions/conversation-dispatch/index.ts')
+  assert.match(dispatch, /\.select\('name,description,version'\)/u)
+  assert.match(dispatch, /\.in\('name', normalizedOptionalSkillNames\)/u)
+  assert.match(dispatch, /if \(required && !row\.content\?\.trim\(\)\) return null/u)
+  assert.match(dispatch, /OPTIONAL Skill bodies are available only through read_skill/u)
+})
+
 test('Provider model catalogs are lazy, cached and deduplicated', () => {
   const settings = read('src/pages/SettingsPage.tsx')
   assert.match(settings, /PROVIDER_MODEL_CATALOG_TTL_MS = 5 \* 60_000/u)
