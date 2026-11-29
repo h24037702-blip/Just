@@ -18,9 +18,18 @@ export type McpDiscoveryDiagnostic = {
 export type ChatToolDiagnostic = {
   at: string
   model: string
-  toolsToggle: boolean
+  dailyToggle: boolean
+  archiveToggle: boolean
   searchToggle: boolean
+  searchMode: 'manual' | 'automatic' | 'off'
+  searchReason: string | null
+  searchRouterSources: string[]
   archiveRecallRequested: boolean
+  dailyToolNames: string[]
+  archiveToolNames: string[]
+  searchToolNames: string[]
+  intentGatedToolNames: string[]
+  automaticToolNames: string[]
   fused: boolean
   discoveryError: string | null
   discoveredToolNames: string[]
@@ -149,9 +158,18 @@ export const recordChatToolRequest = (value: {
       ...(existing ?? {
         at: now(),
         model: value.model,
-        toolsToggle: false,
+        dailyToggle: false,
+        archiveToggle: false,
         searchToggle: false,
+        searchMode: 'off',
+        searchReason: null,
+        searchRouterSources: [],
         archiveRecallRequested: false,
+        dailyToolNames: [],
+        archiveToolNames: [],
+        searchToolNames: [],
+        intentGatedToolNames: [],
+        automaticToolNames: [],
         fused: false,
         discoveryError: null,
         discoveredToolNames: [],
@@ -179,6 +197,24 @@ export const recordChatToolResponseStatus = (status: number) => {
   persisted = {
     ...persisted,
     chat: { ...persisted.chat, at: now(), requestStatus: status },
+  }
+  writePersisted()
+}
+
+export const recordChatSearchRouterActivation = (value: {
+  source: string
+  toolNames: string[]
+}) => {
+  if (!persisted.chat) return
+  persisted = {
+    ...persisted,
+    chat: {
+      ...persisted.chat,
+      at: now(),
+      searchRouterSources: [...new Set([...(persisted.chat.searchRouterSources ?? []), value.source])],
+      searchToolNames: [...new Set([...(persisted.chat.searchToolNames ?? []), ...value.toolNames])],
+      selectedToolNames: [...new Set([...(persisted.chat.selectedToolNames ?? []), ...value.toolNames])],
+    },
   }
   writePersisted()
 }
