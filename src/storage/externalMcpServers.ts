@@ -1,3 +1,4 @@
+import { buildEdgeAuthHeaders } from '../lib/edgeAuth'
 import { invalidateMcpToolsCache } from '../lib/mcpTools'
 import { supabase } from '../supabase/client'
 
@@ -78,12 +79,27 @@ export const deleteExternalMcpServer = async (id: string) => {
 }
 
 export const probeExternalMcpServer = async (id: string) => {
-  if (!supabase) throw new Error('Supabase client unavailable')
-  const { data, error } = await supabase.functions.invoke('veyr-external-mcp-proxy', {
-    body: { action: 'probe', server_id: id },
+  const authHeaders = await buildEdgeAuthHeaders()
+  if (!authHeaders) throw new Error('External MCP 测试失败：登录状态或 Supabase API Key 不可用')
+  const endpoint = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/veyr-external-mcp-proxy`
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      ...authHeaders,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ action: 'probe', server_id: id }),
+    signal: AbortSignal.timeout(30_000),
   })
-  if (error) throw error
+  const data = await response.json().catch(() => null) as {
+    servers?: Array<{ status: 'ok' | 'error'; tools: Array<{ name?: string }>; error: string | null }>
+    error?: string
+  } | null
+  if (!response.ok) {
+    throw new Error(`External MCP 测试失败 (HTTP ${response.status})：${data?.error ?? response.statusText ?? '未知错误'}`)
+  }
   const server = Array.isArray(data?.servers) ? data.servers[0] : null
   if (!server) throw new Error('External MCP 测试没有返回 server 结果')
-  return server as { status: 'ok' | 'error'; tools: Array<{ name?: string }>; error: string | null }
+  return server
 }
