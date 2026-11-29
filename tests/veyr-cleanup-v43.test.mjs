@@ -65,3 +65,49 @@ test('Prompt publishing keeps future inactive history bounded without sweeping e
   assert.doesNotMatch(migration, /^delete from public\.prompt_templates/mu)
   assert.match(release, /20261129235500_veyr_prompt_retention\.sql/u)
 })
+
+
+test('Wiki local visuals reuse the shared image library and relationship colors are authoritative', () => {
+  const wiki = read('src/pages/WikiPage.tsx')
+  const storage = read('src/storage/chatAssets.ts')
+  const sync = read('src/storage/supabaseSync.ts')
+  assert.match(wiki, /uploadImageLibraryAsset/u)
+  assert.match(wiki, /本地图片/u)
+  assert.match(wiki, /从已有标签选择/u)
+  assert.match(wiki, /未设置/u)
+  assert.match(wiki, /setWikiRelationshipColor\(savedEntryId, relationshipColor\)/u)
+  assert.match(storage, /uploadImageLibraryAsset/u)
+  assert.match(storage, /\.eq\('content_hash', contentHash\)/u)
+  assert.match(storage, /return existing/u)
+  assert.match(sync, /veyr_wiki_relationship_weights/u)
+  assert.match(sync, /red_votes: color === '红' \? 1 : 0/u)
+  assert.doesNotMatch(sync, /setWikiRelationshipColor[\s\S]*?as any/u)
+})
+
+test('Image Library accepts local images without creating duplicate bytes', () => {
+  const page = read('src/pages/ImageLibraryPage.tsx')
+  const storage = read('src/storage/chatAssets.ts')
+  assert.match(page, /＋ 本地图片/u)
+  assert.match(page, /uploadImageLibraryAsset\(file\)/u)
+  assert.match(storage, /sessionId: string \| null/u)
+  assert.match(storage, /const storageScope = sessionId \?\? 'library'/u)
+})
+
+test('Wiki and RP legacy pink surfaces are hard-overridden by the Veyr skin', () => {
+  const skin = read('src/styles/veyrSkin.css')
+  assert.match(skin, /\/\* Wiki hard guard \*\//u)
+  assert.match(skin, /\.wiki-page::before \{ background: none !important; \}/u)
+  assert.match(skin, /\/\* RP hard guard/u)
+  assert.match(skin, /\.rp-rooms-header,/u)
+  assert.match(skin, /\.rp-create-card,/u)
+  assert.match(skin, /\.rp-list-card,/u)
+})
+
+test('Settings reuses short-lived provider/model catalog caches across route remounts', () => {
+  const settings = read('src/pages/SettingsPage.tsx')
+  assert.match(settings, /SETTINGS_CACHE_TTL_MS = 5 \* 60 \* 1000/u)
+  assert.match(settings, /settingsProviderCache/u)
+  assert.match(settings, /settingsModelCatalogCache/u)
+  assert.match(settings, /isFreshSettingsCache/u)
+  assert.match(settings, /invalidateSettingsProviderCache/u)
+})
