@@ -12,3 +12,18 @@
 @media (max-width: 640px) { .image-library-page .chat-asset-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .image-library-page .chat-image-frame { height: 160px; } .image-library-page .chat-image-frame img { max-height: 160px; } }
 
 .image-library-error{margin:14px 0;padding:14px;border:1px solid color-mix(in srgb,var(--accent-clay) 55%,var(--glass-border));border-radius:14px;background:var(--surface);color:var(--text-main)}.image-library-error p{margin:6px 0;color:var(--text-muted);line-height:1.6}.image-library-error details{margin-top:8px}.image-library-error code{display:block;margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:var(--text-muted)}
+
+
+.image-library-header-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .image-library-header-actions {
+    justify-content: flex-start;
+  }
+}
