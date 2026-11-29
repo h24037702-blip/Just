@@ -413,8 +413,8 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
       setSelectedChatImports(new Set(candidates.filter((candidate) => candidate.score >= 100).map((candidate) => candidate.conversationId)))
       setChatImportNotice(
         candidates.length > 0
-          ? `找到 ${candidates.length} 个维尔 / GPT-5.6 候选会话。高置信候选已预选，请确认后再导入。`
-          : '没有找到维尔 / GPT-5.6 候选会话；原文件未写入数据库。',
+          ? `找到 ${candidates.length} 个可导入会话。维尔 / GPT-5.6 高置信项已预选，其余会话可手动勾选。`
+          : '没有找到可导入的 ChatGPT 会话；原文件未写入数据库。',
       )
     } catch (scanError) {
       console.warn('扫描 ChatGPT 导出失败', scanError)
@@ -631,7 +631,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
       ) : null}
 
       <section className="export-card export-package-card chatgpt-import-card">
-        <h2 className="ui-title">迁移维尔旧线程</h2>
+        <h2 className="ui-title">迁移 ChatGPT 旧线程</h2>
         <p className="export-note">选择 ChatGPT 官方导出的 conversations.json。扫描会流式进行，不会一次把整份巨大 JSON 塞进手机内存，也不会把原文件存进资料库。</p>
 
         <label className="chatgpt-import-file">
@@ -659,7 +659,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
         >
           {chatImportScanning
             ? `扫描中… 已看 ${chatImportScanProgress.scanned} 个会话，命中 ${chatImportScanProgress.candidates} 个`
-            : '扫描维尔候选会话'}
+            : '扫描可导入会话'}
         </button>
 
         {chatImportCandidates.length > 0 ? (
