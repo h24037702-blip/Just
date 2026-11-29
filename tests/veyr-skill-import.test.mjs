@@ -22,7 +22,7 @@ test('custom GPT / agent import remains local and fills Skill editor instead of 
   assert.match(page, /setSkillDraftContent\(imported\.content\)/u)
   assert.match(page, /发布前仍可修改/u)
 
-  assert.match(storage, /prompt_template_publish/u)
+  assert.match(storage, /veyr_skill_publish/u)
   assert.doesNotMatch(storage, /veyr_skills/u)
 })
 
