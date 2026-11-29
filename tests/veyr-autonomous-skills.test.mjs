@@ -31,7 +31,7 @@ test('read_skill is a real function tool constrained to the current catalog', ()
   ]
   const tool = createReadSkillTool(catalog)
   assert.equal(tool?.function.name, 'read_skill')
-  assert.deepEqual(tool?.function.parameters.properties.name.enum, ['skill_required', 'skill_optional'])
+  assert.deepEqual(tool?.function.parameters.properties.name.enum, ['skill_optional'])
   assert.equal(parseReadSkillName('{"name":"SKILL_OPTIONAL"}'), 'skill_optional')
   assert.equal(parseReadSkillName('{bad json'), '')
 })
@@ -47,7 +47,7 @@ test('optional autonomous reads stop at three while required reads remain availa
     })),
   ]
   const optionalReads = new Set(['skill_optional_1', 'skill_optional_2', 'skill_optional_3'])
-  assert.equal(authorizeSkillRead({ name: 'skill_required', catalog, optionalReads }).ok, true)
+  assert.equal(authorizeSkillRead({ name: 'skill_required', catalog, optionalReads }).ok, false)
   assert.equal(authorizeSkillRead({ name: 'skill_optional_2', catalog, optionalReads }).ok, true)
   assert.equal(authorizeSkillRead({ name: 'skill_optional_4', catalog, optionalReads }).ok, false)
 })
@@ -96,4 +96,15 @@ test('mobile Skill UI exposes required optional and off states', () => {
   assert.match(page, />关闭<\/button>/u)
   assert.match(page, /必用 \{session\.skillPromptNames\?\.length/u)
   assert.match(css, /@media \(max-width: 520px\)[^]*\.skill-library-mode-actions button \{ min-height: 44px; \}/u)
+})
+
+
+test('required Skill bodies are embedded directly while optional bodies stay behind read_skill', () => {
+  const dispatch = read('supabase/functions/conversation-dispatch/index.ts')
+  const skillRuntime = read('src/lib/autonomousSkills.ts')
+  assert.match(dispatch, /\[REQUIRED SKILLS\]/u)
+  assert.match(dispatch, /skills\.requiredPrompt/u)
+  assert.match(dispatch, /REQUIRED \(LOADED\)/u)
+  assert.match(skillRuntime, /catalog\.filter\(\(item\) => !item\.required\)/u)
+  assert.match(skillRuntime, /必用 Skill 正文已直接加载/u)
 })
