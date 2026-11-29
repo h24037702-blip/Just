@@ -52,8 +52,33 @@ export type ContextInspectorResult = {
       source: 'prompt_templates' | 'legacy_system_prompt'
     }>
     skillNames: string[]
+    skillPolicy?: {
+      requiredNames: string[]
+      optionalNames: string[]
+      catalog: Array<{
+        name: string
+        description: string
+        version: number
+        required: boolean
+      }>
+    }
     toolNames: string[]
     toolsNote: string | null
+    toolSelection?: {
+      dailyEnabled: boolean
+      archiveEnabled: boolean
+      searchEnabled: boolean
+      searchMode: 'manual' | 'automatic' | 'off'
+      searchReason: string | null
+      searchRouterSources: string[]
+      dailyToolNames: string[]
+      archiveToolNames: string[]
+      searchToolNames: string[]
+      intentGatedToolNames: string[]
+      archiveRecallToolNames: string[]
+      alwaysOnToolNames: string[]
+      finalToolNames: string[]
+    }
   }
   tokenEstimate: number
   historyMessageCount: number

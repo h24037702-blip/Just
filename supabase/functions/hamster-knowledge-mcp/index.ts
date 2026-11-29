@@ -28,16 +28,16 @@ const stripWikiRelationshipTags = (tags: string[]) =>
 
 // 服务器级使用说明：跨工具的共性约定统一放这里，工具描述只写"做什么"。
 const KNOWLEDGE_MCP_INSTRUCTIONS = [
-  '知识域三块：Wiki（用户或与 Veyr 共同形成的原创判断与资料，status 分 draft / published）、记忆档案 archives（十年后仍会被原样引用的既定事实与约定，scope 分 chuanchuan / syzygy）、囤粮处 stash（格子树 + 粮食 + 留言）。学习库图谱已退休，工具已下线。',
-  '写入习惯：add 前先用对应的 search_* / stash_read 查重，已有条目优先 update_* 维护；update 传入的 content / tags / metadata 均为整体替换，改前先读原值。',
-  'Wiki 标签家规：写入前先 list_wiki_tags 看现有分类与标签，能复用不新造；每条 3-5 个，只选会被多条目复用的检索词（人名 / 概念 / 主题域），不造一次性描述短语，日期不进标签。人物卡使用 entry_type=person，可维护 aliases、隐藏 machine_keys、visual_profile、image_prompt_notes，并且只指定 1 张主视觉 + 最多 1 张补充/三视图；其余图片继续留在私有图像资产库。关系:红 / 关系:绿 / 关系:蓝属于专用关系复评状态，普通 add_wiki / update_wiki 不直接创建、覆盖或删除这些标签；模型需要通过关系复评入口记录当前证据的红 / 绿 / 蓝类别。',
-  '囤粮处 stash_*（2026-09-18 起）：平时看到想留的东西一律进囤粮处。囤粮处是颊囊不是胃：格子（stash_folders，自引用树，一次只看一层）+ 粮食（stash_items：title + url / content 至少一样，不分类型，类型语义由格子承担）+ 留言。folder_id 为空即「待归仓」，拿不准放哪就不传 folder_id；用户已授权 Veyr根据自己的判断随时使用相关MCP。链接按归一化 url_key 去重，重复囤会原样返回已有那条而不报错，要补话用 stash_comment。吃掉（读过 / 看过 / 用过）用 stash_update 把 status 改成 eaten。',
+  '知识域包括 Wiki、记忆档案 archives 与囤粮处 stash。',
+  '写入前先用对应搜索或读取工具查重，已有条目优先原地更新；整体替换字段修改前先读取原值。',
+  'Wiki 写入前优先复用现有分类与标签；每条使用少量可复用的人名、概念或主题域标签。人物卡可维护 aliases、machine keys、视觉档案、1 张主视觉与最多 1 张补充视觉；其余图片留在图像库。关系:红 / 绿 / 蓝由专用关系复评流程维护。',
+  '囤粮处由格子、条目和留言组成；folder_id 为空进入待归仓。条目可保存链接或文本，重复链接复用已有条目；补充内容用 stash_comment。读过 / 看过 / 用过的条目可将 status 改为 eaten。',
 ].join('\n')
 
 serveMcp('hamster-knowledge-mcp', (server) => {
   server.registerTool('search_wiki', {
     title: 'Search Wiki',
-    description: '按关键词搜索 Wiki；人物卡会同时匹配标题、正文、普通标签、aliases 与隐藏 machine keys。',
+    description: '按关键词搜索 Wiki；人物卡同时匹配标题、正文、标签、aliases 与 machine keys。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       query: z.string().describe('搜索关键词'),
@@ -68,7 +68,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('read_wiki', {
     title: 'Read Wiki',
-    description: '读取 Wiki 条目列表（更新时间倒序），包括人物卡的 aliases、隐藏 machine keys 与视觉档案字段。',
+    description: '读取 Wiki 条目及人物卡字段。',
     annotations: { readOnlyHint: true },
     inputSchema: { limit: z.number().optional().describe('返回数量，默认20，最大100') },
   }, async ({ limit }) => {
@@ -84,7 +84,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('list_wiki_tags', {
     title: 'List Wiki Tags',
-    description: '列出 Wiki 现有分类与标签及各自使用次数（按频次降序）。写入 / 改标签前先看这份清单，能复用就不新造。',
+    description: '列出 Wiki 现有分类、标签及各自使用次数。',
     annotations: { readOnlyHint: true },
     inputSchema: {},
   }, async () => {
@@ -103,7 +103,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('add_wiki', {
     title: 'Add Wiki Entry',
-    description: '新建 Wiki 条目或人物卡。人物卡可保存 aliases、隐藏 machine keys、视觉档案和 1 主 + 最多 1 补充视觉。',
+    description: '新建 Wiki 条目或人物卡。',
     inputSchema: {
       title: z.string().describe('条目标题'),
       content: z.string().describe('条目正文（Markdown）'),
@@ -147,7 +147,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('open_wiki_relationship_review', {
     title: 'Open Wiki Relationship Review',
-    description: '打开独立关系观察器，对一个已知现实人物做可选的长期关系复评。提及频率只负责打开入口，本身不代表好坏；调用前不展示颜色定义、历史累计或当前颜色。',
+    description: '打开一个已知现实人物的关系复评。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       id: z.string().uuid().describe('候选人物 Wiki 条目 UUID'),
@@ -189,7 +189,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('record_wiki_relationship_vote', {
     title: 'Record Wiki Relationship Vote',
-    description: '在已经主动打开关系复评后，把当前整段互动直接归类为 red / green / blue 一票。程序负责长期累计、压缩与颜色推导；这里不接收方向推动、hold 或历史总分。',
+    description: '记录本轮关系复评的 red / green / blue 分类。',
     inputSchema: {
       id: z.string().uuid().describe('刚刚打开复评的人物 Wiki 条目 UUID'),
       vote: z.enum(['red', 'green', 'blue']).describe('当前证据的直接类别'),
@@ -212,7 +212,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('update_wiki', {
     title: 'Update Wiki Entry',
-    description: '更新 Wiki 条目/人物卡。普通字段与人物视觉字段均为原地更新，不会另造重复条目。',
+    description: '更新 Wiki 条目或人物卡。',
     inputSchema: {
       id: z.string().describe('条目 UUID（用 search_wiki / read_wiki 查询）'),
       title: z.string().optional().describe('新标题'),
@@ -281,9 +281,9 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('list_archive_categories', {
     title: 'List Archive Categories',
-    description: '列出记忆档案分类树，可按 scope 筛选。',
+    description: '列出记忆档案分类树。',
     annotations: { readOnlyHint: true },
-    inputSchema: { scope: z.enum(['chuanchuan', 'syzygy', 'all']).optional().describe('筛选 scope，默认 all') },
+    inputSchema: { scope: z.enum(['chuanchuan', 'syzygy', 'all']).optional().describe('兼容数据分区筛选；读取时通常省略以使用 all') },
   }, async ({ scope }) => {
     try {
       let query = supabase.from('archive_categories').select('id, scope, name, parent_id, sort_order, created_at, updated_at').eq('user_id', USER_ID).order('scope', { ascending: true }).order('sort_order', { ascending: true })
@@ -317,11 +317,11 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('search_archives', {
     title: 'Search Archives',
-    description: '按关键词搜索记忆档案（标题 / 内容 / 关键词）。',
+    description: '按关键词搜索记忆档案。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       query: z.string().describe('搜索关键词'),
-      scope: z.enum(['chuanchuan', 'syzygy', 'all']).optional().describe('限定 scope，默认 all'),
+      scope: z.enum(['chuanchuan', 'syzygy', 'all']).optional().describe('兼容数据分区筛选；读取时通常省略以使用 all'),
       limit: z.number().optional().describe('返回数量上限，默认10，最大50'),
     },
   }, async ({ query, scope, limit }) => {
@@ -341,7 +341,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
     title: 'Add Archive Category',
     description: '新建记忆档案分类。',
     inputSchema: {
-      scope: z.enum(['chuanchuan', 'syzygy']).describe('分类所属 scope'),
+      scope: z.enum(['chuanchuan', 'syzygy']).describe('兼容数据分区；写入时沿用目标分类已有分区'),
       name: z.string().describe('分类名称'),
       parent_id: z.string().optional().describe('父分类 UUID，顶层分类不传'),
       sort_order: z.number().optional().describe('排序序号，默认0'),
@@ -392,7 +392,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('update_archive', {
     title: 'Update Archive Entry',
-    description: '更新记忆档案条目，或用 is_deleted 软删除。',
+    description: '更新记忆档案条目，也可软删除。',
     inputSchema: {
       id: z.string().describe('档案 UUID'),
       title: z.string().optional().describe('新标题'),
@@ -424,7 +424,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('stash_list_folders', {
     title: 'List Stash Folders',
-    description: '列出囤粮处全部格子（树以 parent_id 表达），附每格粮食数与待归仓条数。',
+    description: '列出囤粮处格子树及各格条目数量。',
     annotations: { readOnlyHint: true },
     inputSchema: {},
   }, async () => {
@@ -452,7 +452,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('stash_add_folder', {
     title: 'Add Stash Folder',
-    description: '新建囤粮处格子，parent_id 可挂到已有格子下（层级不限）。建前先 stash_list_folders 看有没有现成的。',
+    description: '新建囤粮处格子，可挂到已有格子下。',
     inputSchema: {
       name: z.string().describe('格子名称'),
       icon: z.string().optional().describe('展示图标（一个 emoji），可空'),
@@ -474,7 +474,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('stash_read', {
     title: 'Read Stash',
-    description: '读囤粮处的粮食：按格子（folder_id，传 inbox 只看待归仓，不传则不限）/ 关键词（标题 / 正文 / 链接 / 标签）/ 状态 / 谁囤的筛选，新囤的在前，每条随带留言。',
+    description: '读取囤粮处内容，可按格子、关键词、状态或写入者筛选。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       folder_id: z.string().optional().describe('格子 UUID（用 stash_list_folders 查询）；传 inbox 只看待归仓；不传则不限格子'),
@@ -521,14 +521,14 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('stash_add', {
     title: 'Add Stash Item',
-    description: '囤一条：链接或文本至少一样（没标题时从链接凑）。拿不准放哪就不传 folder_id（进待归仓）。链接按归一化去重：已囤过会原样返回已有那条，不报错、不重复写。',
+    description: '向囤粮处保存一条链接或文本。',
     inputSchema: {
       title: z.string().optional().describe('标题；有链接时可不传，会从链接凑一个'),
       url: z.string().optional().describe('链接（http / https；裸域名也行）'),
       content: z.string().optional().describe('正文（Markdown），可空；没链接时必填'),
       tags: z.array(z.string()).optional().describe('标签数组，可空'),
       folder_id: z.string().optional().describe('格子 UUID（用 stash_list_folders 查询），不传即待归仓'),
-      added_by: STASH_ADDER_SCHEMA.optional().describe('谁囤的，默认 chuanchuan；端口自己囤请写自己的名字'),
+      added_by: STASH_ADDER_SCHEMA.optional().describe('兼容署名字段；通常省略使用默认记录者，端口自行保存时写自己的名字'),
       metadata: STASH_METADATA_SCHEMA.optional().describe('结构化元数据（如 stars / author / cover），可空'),
     },
   }, async (input) => {
@@ -550,7 +550,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('stash_update', {
     title: 'Update Stash Item',
-    description: '改一条粮食（至少一项）：挪格子（folder_id，传 inbox 挪回待归仓）、吃掉 / 改回囤着（status）、改标题 / 链接 / 正文 / 标签 / metadata（tags / metadata 整体替换）。',
+    description: '更新囤粮内容的格子、状态、标题、链接、正文、标签或 metadata。',
     inputSchema: {
       id: z.string().describe('粮食 UUID（用 stash_read 查询）'),
       folder_id: z.string().optional().describe('新格子 UUID；传 inbox 挪回待归仓'),
@@ -599,7 +599,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('stash_comment', {
     title: 'Comment Stash Item',
-    description: '在某条粮食下留言或回复（用户（兼容 sender=chuanchuan），端口用自己的名字）。',
+    description: '在某条囤粮内容下留言或回复。',
     inputSchema: {
       item_id: z.string().describe('粮食 UUID（用 stash_read 查询）'),
       author: STASH_ADDER_SCHEMA.describe('留言者'),

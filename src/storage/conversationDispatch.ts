@@ -4,6 +4,7 @@ import {
   type ConversationDispatchRequest,
 } from '../lib/conversation-dispatch-client'
 import { supabase, supabasePublicConfig } from '../supabase/client'
+import { normalizeTurnSkillPolicy, type SkillRuntimeCatalogItem, type TurnSkillPolicy } from '../lib/autonomousSkills'
 
 export const dispatchConversation = async (
   request: ConversationDispatchRequest,
@@ -42,10 +43,13 @@ export type ConversationRuntimePrompt = {
   profileKey: string
   promptLayers: ConversationRuntimePromptLayer[]
   skillPromptNames: string[]
+  optionalSkillPromptNames: string[]
+  skillCatalog: SkillRuntimeCatalogItem[]
 }
 
 export const resolveConversationRuntimePrompt = async (
   sessionId: string,
+  skillPolicy?: TurnSkillPolicy,
 ): Promise<ConversationRuntimePrompt> => {
   if (!supabase || !supabasePublicConfig) {
     throw new Error('Supabase 客户端未配置')
@@ -69,7 +73,16 @@ export const resolveConversationRuntimePrompt = async (
         apikey: supabasePublicConfig.publishableKey,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ mode: 'runtime_prompt', session_id: sessionId }),
+      body: JSON.stringify({
+        mode: 'runtime_prompt',
+        session_id: sessionId,
+        ...(skillPolicy
+          ? {
+              required_skill_names: skillPolicy.required,
+              optional_skill_names: skillPolicy.optional,
+            }
+          : {}),
+      }),
     },
   )
   const bodyText = await response.text()
@@ -91,6 +104,8 @@ export const resolveConversationRuntimePrompt = async (
     profile_key?: unknown
     prompt_layers?: unknown
     skill_prompt_names?: unknown
+    optional_skill_prompt_names?: unknown
+    skill_catalog?: unknown
   }
   if (typeof payload.system_prompt !== 'string') {
     throw new Error('会话 Prompt 解析结果无效')
@@ -106,12 +121,28 @@ export const resolveConversationRuntimePrompt = async (
   const skillPromptNames = Array.isArray(payload.skill_prompt_names)
     ? payload.skill_prompt_names.filter((item): item is string => typeof item === 'string')
     : []
+  const optionalSkillPromptNames = Array.isArray(payload.optional_skill_prompt_names)
+    ? payload.optional_skill_prompt_names.filter((item): item is string => typeof item === 'string')
+    : []
+  const policy = normalizeTurnSkillPolicy(skillPromptNames, optionalSkillPromptNames)
+  const skillCatalog = Array.isArray(payload.skill_catalog)
+    ? payload.skill_catalog.filter((item): item is SkillRuntimeCatalogItem => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return false
+        const row = item as Record<string, unknown>
+        return typeof row.name === 'string'
+          && typeof row.description === 'string'
+          && typeof row.version === 'number'
+          && typeof row.required === 'boolean'
+      })
+    : []
 
   return {
     systemPrompt: payload.system_prompt,
     profileKey: typeof payload.profile_key === 'string' ? payload.profile_key : '',
     promptLayers,
-    skillPromptNames,
+    skillPromptNames: policy.required,
+    optionalSkillPromptNames: policy.optional,
+    skillCatalog,
   }
 }
 

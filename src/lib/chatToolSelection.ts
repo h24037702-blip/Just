@@ -1,0 +1,74 @@
+export const DAILY_TOOL_NAMES = new Set([
+  'roll_dice',
+  'recent_timeline',
+  'search_timeline',
+  'add_timeline',
+  'update_timeline',
+  'read_todos',
+  'add_todo',
+  'complete_todo',
+  'list_memos',
+  'list_memo_tags',
+  'add_memo',
+  'update_memo',
+  'delete_memo',
+  'list_event_threads',
+  'read_event_thread',
+  'add_event_thread',
+  'update_event_thread',
+  'add_event_entry',
+  'update_event_entry',
+  'list_trips',
+  'read_trip',
+  'add_trip',
+  'update_trip',
+  'write_trip_plan',
+  'update_trip_stop',
+  'delete_trip_stop',
+  'add_travel_comment',
+])
+
+export const ARCHIVE_TOOL_NAMES = new Set([
+  'list_wiki_tags',
+  'add_wiki',
+  'update_wiki',
+  'list_archive_categories',
+  'read_archives',
+  'search_archives',
+  'add_archive_category',
+  'add_archive',
+  'update_archive',
+  'stash_list_folders',
+  'stash_add_folder',
+  'stash_read',
+  'stash_add',
+  'stash_update',
+  'stash_comment',
+])
+
+export const INTENT_GATED_TOOL_NAMES = new Set([
+  'read_health_steps',
+  'read_device_snapshot',
+  'cli_set_self_alarm',
+])
+
+export const resolveIntentGatedToolNames = (text: string) => {
+  const normalized = text.trim()
+  const selected = new Set<string>()
+  const healthIntent =
+    /(?:查|看|读|显示|告诉|确认|统计|同步).{0,12}(?:步数|走了多少步|HealthKit)/iu.test(normalized)
+    || /(?:步数|走了多少步|HealthKit).{0,12}(?:多少|几步|数据|记录|情况|状态|吗|呢|如何|怎么样)/iu.test(normalized)
+    || /(?:我)?(?:今天|昨日|昨天|本周|最近)?.{0,6}走了多少步/u.test(normalized)
+  const deviceIntent =
+    /(?:查|看|读|显示|告诉|确认|同步).{0,12}(?:位置|电量|充电|天气|设备状态|设备快照|到家|离家)/u.test(normalized)
+    || /(?:位置|电量|充电|天气|设备状态|设备快照|到家|离家).{0,12}(?:多少|哪里|哪儿|怎样|如何|怎么样|状态|记录|数据|情况|了吗|吗|呢)/u.test(normalized)
+    || /我(?:现在|目前)?在(?:哪里|哪儿)/u.test(normalized)
+  const cliAlarmIntent =
+    /(?:请|帮我?|让|安排|设置|计划|预约).{0,18}(?:CLI|命令行)?.{0,12}(?:自主行动|下一次唤醒|唤醒|调度|闹钟)/iu.test(normalized)
+    || /(?:CLI|命令行).{0,18}(?:自主行动|下一次唤醒|唤醒|调度|闹钟).{0,10}(?:安排|设置|执行|开始|一下|吧|吗|呢|怎么)/iu.test(normalized)
+    || /cli_set_self_alarm/iu.test(normalized)
+  if (healthIntent) selected.add('read_health_steps')
+  if (deviceIntent) selected.add('read_device_snapshot')
+  if (cliAlarmIntent) selected.add('cli_set_self_alarm')
+  return new Set([...selected].filter((name) => INTENT_GATED_TOOL_NAMES.has(name)))
+}

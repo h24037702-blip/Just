@@ -1,8 +1,10 @@
 import { supabase } from '../supabase/client'
+import { deriveSkillDescription, normalizeTurnSkillPolicy, type TurnSkillPolicy } from '../lib/autonomousSkills'
 
 export type SkillTemplate = {
   id: string
   name: string
+  description: string
   content: string
   version: number
 }
@@ -18,7 +20,7 @@ export const listSkillTemplates = async (): Promise<SkillTemplate[]> => {
   if (!supabase) return []
   const { data, error } = await supabase
     .from('prompt_templates')
-    .select('id,name,content,version')
+    .select('id,name,description,content,version')
     .eq('category', 'scenario')
     .eq('active', true)
     .like('name', 'skill_%')
@@ -27,6 +29,7 @@ export const listSkillTemplates = async (): Promise<SkillTemplate[]> => {
   return (data ?? []).map((row) => ({
     id: row.id,
     name: row.name,
+    description: row.description.trim() || deriveSkillDescription(row.name, row.content),
     content: row.content,
     version: row.version,
   }))
@@ -34,6 +37,7 @@ export const listSkillTemplates = async (): Promise<SkillTemplate[]> => {
 
 export const publishSkillTemplate = async (input: {
   name: string
+  description?: string
   content: string
   expectedActiveVersion?: number | null
 }): Promise<SkillTemplate> => {
@@ -41,9 +45,10 @@ export const publishSkillTemplate = async (input: {
   const name = normalizeSkillName(input.name)
   const content = input.content.trim()
   if (!content) throw new Error('Skill 内容不能为空')
-  const { data, error } = await supabase.rpc('prompt_template_publish', {
+  const description = input.description?.trim() || deriveSkillDescription(name, content)
+  const { data, error } = await supabase.rpc('veyr_skill_publish', {
     p_name: name,
-    p_category: 'scenario',
+    p_description: description,
     p_content: content,
     p_expected_active_version: input.expectedActiveVersion ?? undefined,
   })
@@ -51,22 +56,49 @@ export const publishSkillTemplate = async (input: {
   return {
     id: data.id,
     name: data.name,
+    description: data.description.trim() || deriveSkillDescription(data.name, data.content),
     content: data.content,
     version: data.version,
   }
 }
 
-export const setSessionSkillPromptNames = async (
+export const setSessionSkillPolicy = async (
   sessionId: string,
-  skillNames: string[],
-): Promise<string[]> => {
+  requiredNames: string[],
+  optionalNames: string[],
+): Promise<TurnSkillPolicy> => {
   if (!supabase) throw new Error('Supabase 客户端未配置')
-  // Additive Veyr RPC may not exist in older generated database.types yet.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabase as any).rpc('veyr_set_session_skills', {
+  const normalized = normalizeTurnSkillPolicy(requiredNames, optionalNames)
+  const { data, error } = await supabase.rpc('veyr_set_session_skill_policy', {
     p_session_id: sessionId,
-    p_skill_names: skillNames,
+    p_required_names: normalized.required,
+    p_optional_names: normalized.optional,
   })
   if (error) throw error
-  return Array.isArray(data) ? data.filter((value): value is string => typeof value === 'string') : []
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return normalized
+  const row = data as Record<string, unknown>
+  return normalizeTurnSkillPolicy(
+    Array.isArray(row.required) ? row.required.filter((value): value is string => typeof value === 'string') : [],
+    Array.isArray(row.optional) ? row.optional.filter((value): value is string => typeof value === 'string') : [],
+  )
+}
+
+export const readSkillTemplate = async (name: string): Promise<SkillTemplate | null> => {
+  if (!supabase || !/^skill_[a-z0-9_]+$/u.test(name)) return null
+  const { data, error } = await supabase
+    .from('prompt_templates')
+    .select('id,name,description,content,version')
+    .eq('name', name)
+    .eq('category', 'scenario')
+    .eq('active', true)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  return {
+    id: data.id,
+    name: data.name,
+    description: data.description.trim() || deriveSkillDescription(data.name, data.content),
+    content: data.content,
+    version: data.version,
+  }
 }

@@ -64,6 +64,11 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261129010000_veyr_provider_trash_safety.sql',
   '20261129110000_veyr_chat_subtree_delete.sql',
   '20261129120000_veyr_summary_budget_settings.sql',
+  '20261129150000_veyr_autonomous_skills.sql',
+  '20261129160000_veyr_external_mcp_registry.sql',
+  '20261129170000_veyr_wiki_name_candidates.sql',
+  '20261129180000_veyr_tts_settings.sql',
+  '20261129190000_veyr_prompt_fallback_seed.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {

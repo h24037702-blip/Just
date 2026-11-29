@@ -105,7 +105,13 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
     } else {
       lines.push(`时间：${formatLocalTimestamp(chat.at)}`)
       lines.push(`模型：${chat.model}`)
-      lines.push(`搜索：${chat.searchToggle ? 'ON' : 'OFF'} · 工具：${chat.toolsToggle ? 'ON' : 'OFF'} · Archive 自动召回：${chat.archiveRecallRequested ? 'YES' : 'NO'} · 模型熔断：${chat.fused ? 'YES' : 'NO'}`)
+      lines.push(`日用：${chat.dailyToggle ? 'ON' : 'OFF'} · 记档：${chat.archiveToggle ? 'ON' : 'OFF'} · 搜索：${(chat.searchMode ?? (chat.searchToggle ? 'manual' : 'off')).toUpperCase()} · Archive 自动召回：${chat.archiveRecallRequested ? 'YES' : 'NO'} · 模型熔断：${chat.fused ? 'YES' : 'NO'}`)
+      if (chat.searchReason) lines.push(`搜索触发：${chat.searchReason}`)
+      lines.push(`Search Router 已展开：${(chat.searchRouterSources ?? []).join(', ') || '无'}`)
+      lines.push(`日用工具：${(chat.dailyToolNames ?? []).join(', ') || '无'}`)
+      lines.push(`记档工具：${(chat.archiveToolNames ?? []).join(', ') || '无'}`)
+      lines.push(`搜索工具：${(chat.searchToolNames ?? []).join(', ') || '无'}`)
+      lines.push(`意图门控：${(chat.intentGatedToolNames ?? []).join(', ') || '无'} · 自动加入：${(chat.automaticToolNames ?? []).join(', ') || '无'}`)
       lines.push(`发现：${chat.discoveredToolNames.length} · 可用：${chat.eligibleToolNames.length} · 选择：${chat.selectedToolNames.length} · 实际发送：${chat.sentToolNames.length}`)
       if (chat.sentToolNames.length > 0) lines.push(`发送工具：${chat.sentToolNames.join(', ')}`)
       if (chat.discoveryError) lines.push(`发现错误：${chat.discoveryError}`)
@@ -147,7 +153,7 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
     )
     const chatWarned = Boolean(
       chat?.fallbackWithoutTools
-      || (chat?.toolsToggle && chat.eligibleToolNames.length === 0)
+      || ((chat?.dailyToggle || chat?.archiveToggle) && chat.eligibleToolNames.length === 0)
     )
 
     return [

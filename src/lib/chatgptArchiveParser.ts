@@ -283,10 +283,118 @@ export async function* streamChatGptConversations(file: Blob): AsyncGenerator<Ch
   if (capturing || depth !== 0) throw new Error('ChatGPT JSON 文件不完整或格式异常')
 }
 
+export const isChatGptMarkdownExport = (file: Blob) => {
+  const name = 'name' in file && typeof (file as File).name === 'string' ? (file as File).name.toLowerCase() : ''
+  const type = file.type.toLowerCase()
+  return name.endsWith('.md') || type.includes('markdown')
+}
+
+const decodeHtmlText = (value: string) => value
+  .replace(/<br\s*\/?\s*>/giu, '\n')
+  .replace(/<[^>]+>/gu, '')
+  .replace(/&#(x[0-9a-f]+|\d+);/giu, (_match, code: string) => {
+    const numeric = code.toLowerCase().startsWith('x')
+      ? Number.parseInt(code.slice(1), 16)
+      : Number.parseInt(code, 10)
+    return Number.isFinite(numeric) ? String.fromCodePoint(numeric) : ''
+  })
+  .replaceAll('&nbsp;', ' ')
+  .replaceAll('&quot;', '"')
+  .replaceAll('&#39;', "'")
+  .replaceAll('&lt;', '<')
+  .replaceAll('&gt;', '>')
+  .replaceAll('&amp;', '&')
+  .trim()
+
+const markdownStableHash = (value: string) => {
+  let hash = 2166136261
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(36)
+}
+
+const MARKDOWN_USER_WRAPPER_RE = /<table\b[^>]*>\s*<tbody>\s*<tr>\s*<td\b[^>]*>\s*<p\b[^>]*>\s*<strong>([\s\S]*?)<\/strong>\s*<\/p>\s*<\/td>\s*<\/tr>\s*<\/tbody>\s*<\/table>/giu
+
+export const parseChatGptMarkdownExport = async (file: Blob) => {
+  const text = await file.text()
+  const matches = [...text.matchAll(MARKDOWN_USER_WRAPPER_RE)]
+  if (matches.length === 0) {
+    throw new Error('没有识别到 ChatGPT Markdown Export 的用户消息结构')
+  }
+
+  const prefix = text.slice(0, matches[0].index ?? 0)
+  const heading = prefix.match(/^#\s+(.+?)\s*$/mu)?.[1]?.trim()
+  const fileName = 'name' in file && typeof (file as File).name === 'string' ? (file as File).name : ''
+  const fallbackTitle = fileName.replace(/\.md$/iu, '').replace(/^\d{4}-\d{2}-\d{2}_/u, '').replaceAll('-', ' ').trim()
+  const title = heading || fallbackTitle || '导入的 ChatGPT Markdown 会话'
+  const conversationId = `markdown-export:${markdownStableHash(text)}`
+  const messages: NormalizedChatGptMessage[] = []
+  let previousId: string | null = null
+
+  const pushMessage = (role: 'user' | 'assistant', content: string, sourceIndex: number) => {
+    const clean = content.trim()
+    if (!clean) return
+    const previous = messages.at(-1)
+    if (previous?.role === role && previous.content === clean) return
+    const id = `${conversationId}:m${messages.length + 1}`
+    messages.push({
+      external_message_id: id,
+      external_parent_message_id: previousId,
+      role,
+      content: clean,
+      created_at: null,
+      branch_position: 0,
+      source_metadata: {
+        source_format: 'chatgpt-markdown-export',
+        source_index: sourceIndex,
+        original_file_name: fileName || null,
+      },
+    })
+    previousId = id
+  }
+
+  matches.forEach((match, index) => {
+    pushMessage('user', decodeHtmlText(match[1] ?? ''), index)
+    const responseStart = (match.index ?? 0) + match[0].length
+    const responseEnd = index + 1 < matches.length ? (matches[index + 1].index ?? text.length) : text.length
+    pushMessage('assistant', text.slice(responseStart, responseEnd).trim(), index)
+  })
+
+  if (messages.length === 0) throw new Error('Markdown 导出中没有可导入的 user / assistant 消息')
+  return {
+    conversationId,
+    title,
+    createdAt: null as string | null,
+    updatedAt: null as string | null,
+    currentExternalMessageId: messages.at(-1)?.external_message_id ?? null,
+    modelSlugs: [] as string[],
+    messages,
+  }
+}
+
 export const scanVeyrChatGptArchive = async (
   file: Blob,
   onProgress?: (scanned: number, candidates: number) => void,
 ): Promise<ChatGptImportCandidate[]> => {
+  if (isChatGptMarkdownExport(file)) {
+    const normalized = await parseChatGptMarkdownExport(file)
+    const textHits = normalized.messages.reduce((count, message) => count + (VEYR_TEXT_RE.test(message.content) ? 1 : 0), 0)
+    const score = VEYR_TEXT_RE.test(normalized.title) ? 120 : textHits > 0 ? 100 : 0
+    onProgress?.(1, 1)
+    return [{
+      conversationId: normalized.conversationId,
+      title: normalized.title,
+      createdAt: null,
+      updatedAt: null,
+      messageCount: normalized.messages.length,
+      score,
+      reasons: score > 0 ? ['Markdown 单线程导出；正文命中“维尔 / Veyr”'] : ['ChatGPT Markdown Export 单线程（手动选择导入）'],
+      currentExternalMessageId: normalized.currentExternalMessageId,
+    }]
+  }
+
   const candidates: ChatGptImportCandidate[] = []
   let scanned = 0
   for await (const conversation of streamChatGptConversations(file)) {

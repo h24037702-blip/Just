@@ -1,5 +1,6 @@
 import type { WikiEntry } from '../types'
 import { listWikiEntries } from './supabaseSync'
+import { noteUnknownWikiNames } from './wikiNameCandidates'
 
 export type WikiRelationshipColor = '红' | '绿' | '蓝'
 export const WIKI_RELATIONSHIP_PREFIX = '关系:'
@@ -208,6 +209,11 @@ export const noteWikiPersonMentions = async (text: string): Promise<string | nul
     const state = loadState()
     const skippedChanged = finalizeSkippedDoors(state)
     const people = await loadPeople()
+    try {
+      await noteUnknownWikiNames(trimmed, people)
+    } catch (error) {
+      console.warn('Wiki 未知名字候选记录失败，本轮继续聊天', error)
+    }
     const mentioned = people.filter((entry) => mentionedBy(entry, trimmed))
 
     if (mentioned.length === 0) {

@@ -1,5 +1,6 @@
 export type ImportedSkillDraft = {
   suggestedName: string
+  description: string
   content: string
   sourceLabel: string
 }
@@ -129,6 +130,7 @@ export const parseSkillImportText = (input: {
   if (!looksJson) {
     return {
       suggestedName: filenameStem(filename),
+      description: '',
       content: validateContent(input.text),
       sourceLabel: filename,
     }
@@ -147,6 +149,9 @@ export const parseSkillImportText = (input: {
 
   return {
     suggestedName: inferJsonName(parsed, selected, filenameStem(filename)),
+    description: isObject(parsed) && typeof parsed.description === 'string'
+      ? parsed.description.trim().slice(0, 500)
+      : '',
     content: validateContent(selected.content),
     sourceLabel: filename,
   }
@@ -165,9 +170,11 @@ export const parseVeyrSkillBundle = (input: { text: string; filename: string }):
     if (!isObject(row)) throw new Error(`Skill 包第 ${index + 1} 项格式无效`)
     const rawName = typeof row.name === 'string' ? row.name : typeof row.displayName === 'string' ? row.displayName : ''
     const content = typeof row.content === 'string' ? row.content : ''
+    const description = typeof row.description === 'string' ? row.description.trim().slice(0, 500) : ''
     if (!rawName.trim()) throw new Error(`Skill 包第 ${index + 1} 项缺少名称`)
     return {
       suggestedName: rawName.trim(),
+      description,
       content: validateContent(content),
       sourceLabel: input.filename,
     }

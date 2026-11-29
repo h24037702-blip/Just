@@ -12,11 +12,15 @@ test('Skill Library reuses prompt_templates and stores only session bindings', (
   assert.match(migration, /p\.category = 'scenario'/u)
 })
 
-test('conversation-dispatch appends active session skills after canonical prompt layers', () => {
+test('conversation-dispatch embeds required Skill bodies and exposes optional Skills through a compact catalog', () => {
   const source = read('supabase/functions/conversation-dispatch/index.ts')
   assert.match(source, /skill_prompt_names/u)
-  assert.match(source, /\[SESSION SKILL: \$\{prompt\.name\}\]/u)
-  assert.match(source, /\[coreSystemPrompt, \.\.\.skillPrompts\]/u)
+  assert.match(source, /\[SKILL CATALOG\]/u)
+  assert.match(source, /OPTIONAL Skill bodies are available only through read_skill/u)
+  assert.match(source, /systemPrompt: \[coreSystemPrompt, skills\.requiredPrompt, skills\.catalogPrompt\]/u)
+  assert.match(source, /\[REQUIRED SKILLS\]/u)
+  assert.match(source, /REQUIRED \(LOADED\)/u)
+  assert.doesNotMatch(source, /\[SESSION SKILL:/u)
 })
 
 test('chat Skill Library creates versioned prompt templates and toggles per-session activation', () => {
@@ -25,7 +29,7 @@ test('chat Skill Library creates versioned prompt templates and toggles per-sess
   assert.match(page, /会话 Skills/u)
   assert.match(page, /publishSkillTemplate/u)
   assert.match(page, /onSetSessionSkills/u)
-  assert.match(storage, /prompt_template_publish/u)
-  assert.match(storage, /veyr_set_session_skills/u)
+  assert.match(storage, /veyr_skill_publish/u)
+  assert.match(storage, /veyr_set_session_skill_policy/u)
   assert.match(storage, /\.eq\('category', 'scenario'\)/u)
 })

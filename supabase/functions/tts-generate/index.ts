@@ -14,7 +14,8 @@ const DAILY_QUOTA = 200;
 
 // Syzygy-1 voice defaults
 const DEFAULTS = {
-  model_id: "eleven_multilingual_v2",
+  voice_id: "mxxVX9LuDFex3uRhDTkw",
+  model_id: "eleven_flash_v2_5",
   speed: 0.85,
   voice_settings: {
     stability: 0.5,
@@ -42,7 +43,7 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const { text, speed, voice_settings } = await req.json();
+    const { text, speed, voice_settings, voice_id, model_id } = await req.json();
 
     if (!text || typeof text !== "string") {
       return new Response(
@@ -59,9 +60,15 @@ Deno.serve(async (req: Request) => {
     }
 
     const apiKey = Deno.env.get("ELEVENLABS_API_KEY");
-    const voiceId = Deno.env.get("ELEVENLABS_VOICE_ID");
+    const voiceId = typeof voice_id === "string" && /^[A-Za-z0-9_-]{10,80}$/.test(voice_id)
+      ? voice_id
+      : Deno.env.get("ELEVENLABS_VOICE_ID") ?? DEFAULTS.voice_id;
+    const allowedModels = new Set(["eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_multilingual_v2"]);
+    const modelId = typeof model_id === "string" && allowedModels.has(model_id)
+      ? model_id
+      : Deno.env.get("ELEVENLABS_MODEL_ID") ?? DEFAULTS.model_id;
 
-    if (!apiKey || !voiceId) {
+    if (!apiKey) {
       return new Response(
         JSON.stringify({ error: "ElevenLabs credentials not configured" }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -80,7 +87,7 @@ Deno.serve(async (req: Request) => {
         redirect: 'error',
         body: JSON.stringify({
           text,
-          model_id: DEFAULTS.model_id,
+          model_id: modelId,
           voice_settings: voice_settings
             ? { ...DEFAULTS.voice_settings, ...voice_settings }
             : DEFAULTS.voice_settings,

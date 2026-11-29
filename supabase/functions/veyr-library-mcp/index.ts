@@ -31,10 +31,9 @@ type HybridSearchRow = {
 }
 
 const LIBRARY_MCP_INSTRUCTIONS = [
-  'Veyr Library 是机器文件 / 解析 / 索引层，与人类收纳层 Stash 分离。',
-  '搜索时先用 library_search；命中后如果需要连续上下文，用 library_neighbors 或 library_read 扩展，不要把单个孤立 chunk 当成完整章节。',
-  'library_search 会在可用时使用 hybrid FTS + substring/trigram + vector；向量不可用会自动退回文本检索。',
-  'PDF source_locator / page_start / page_end 与 EPUB href 可用于向用户说明出处。',
+  '资料库负责文件解析与正文检索，与 Stash 的人工收纳用途分开。',
+  '搜索时先用 library_search；需要连续上下文时用 library_neighbors 或 library_read 扩展。',
+  'PDF 的 source_locator / page_start / page_end 与 EPUB href 可用于说明出处。',
 ].join('\n')
 
 const activeEmbeddingProfile = async (): Promise<ActiveProfileRow | null> => {
@@ -66,7 +65,7 @@ const createQueryEmbedding = async (query: string, profile: ActiveProfileRow | n
 serveMcp('veyr-library-mcp', (server) => {
   server.registerTool('library_list', {
     title: 'List Veyr Library Files',
-    description: '列出机器资料库文件、解析状态与来源关联。',
+    description: '列出资料库文件、解析状态与来源关联。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       limit: z.number().optional().describe('返回数量，默认30，最多100'),
@@ -90,7 +89,7 @@ serveMcp('veyr-library-mcp', (server) => {
 
   server.registerTool('library_search', {
     title: 'Search Veyr Library',
-    description: '在资料库中搜索正文；优先 hybrid 文本+向量，Embedding 不可用时自动回退文本。可附带命中块前后邻居。',
+    description: '搜索资料库正文，可附带命中片段前后的连续上下文。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       query: z.string().min(1).describe('搜索问题或关键词'),
@@ -144,7 +143,7 @@ serveMcp('veyr-library-mcp', (server) => {
 
   server.registerTool('library_read', {
     title: 'Read Veyr Library File',
-    description: '按 chunk 顺序读取一个资料库文件的一段连续正文。',
+    description: '读取一个资料库文件的一段连续正文。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       file_id: z.string().uuid().describe('Library file UUID'),
@@ -175,7 +174,7 @@ serveMcp('veyr-library-mcp', (server) => {
 
   server.registerTool('library_neighbors', {
     title: 'Read Neighboring Library Chunks',
-    description: '读取一个命中 chunk 的前后连续上下文，避免只看孤立碎片。',
+    description: '读取命中片段前后的连续上下文。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       chunk_id: z.string().uuid().describe('命中 chunk UUID'),

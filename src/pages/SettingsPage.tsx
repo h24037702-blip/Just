@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EmbeddingSettingsPanel from '../components/EmbeddingSettingsPanel'
 import WebSearchSettingsPanel from '../components/WebSearchSettingsPanel'
+import ExternalMcpSettingsPanel from '../components/ExternalMcpSettingsPanel'
+import TtsSettingsPanel from '../components/TtsSettingsPanel'
 import RoleProviderQuickAdd from '../components/RoleProviderQuickAdd'
 import type { ReasoningEffort, UserSettings } from '../types'
 import { supabase, supabasePublicConfig } from '../supabase/client'
@@ -3226,6 +3228,8 @@ const SettingsPage = ({
 
             <EmbeddingSettingsPanel userId={user?.id ?? null} providers={providers} onProviderCreated={(provider) => setProviders((current) => [...current, provider])} />
             <WebSearchSettingsPanel userId={user?.id ?? null} />
+            <ExternalMcpSettingsPanel userId={user?.id ?? null} />
+            <TtsSettingsPanel userId={user?.id ?? null} />
 
             {draftEnabledModels.length === 0 ? (
               <div className="empty-state">暂无启用模型，请从下方模型库启用。</div>

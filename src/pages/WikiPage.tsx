@@ -7,6 +7,11 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import { listChatImageAssets, type ChatAsset } from '../storage/chatAssets'
 import { createWikiEntry, deleteWikiEntry, listWikiEntries, updateWikiEntry } from '../storage/supabaseSync'
 import { invalidateWikiPeopleCache, WIKI_RELATIONSHIP_TAGS, type WikiRelationshipColor } from '../storage/wikiSocialContext'
+import {
+  listWikiNameCandidates,
+  resolveWikiNameCandidate,
+  type WikiNameCandidate,
+} from '../storage/wikiNameCandidates'
 import './WikiPage.css'
 
 type EditorState = {
@@ -71,6 +76,10 @@ const WikiPage = () => {
   const [visualPicker, setVisualPicker] = useState<'primary' | 'secondary' | null>(null)
   const [pendingDelete, setPendingDelete] = useState<WikiEntry | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [nameCandidates, setNameCandidates] = useState<WikiNameCandidate[]>([])
+  const [candidateLinks, setCandidateLinks] = useState<Record<string, string>>({})
+  const [candidateError, setCandidateError] = useState<string | null>(null)
+  const [creatingFromCandidateId, setCreatingFromCandidateId] = useState<string | null>(null)
   const browseScrollRef = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -78,6 +87,13 @@ const WikiPage = () => {
     try {
       const data = await listWikiEntries()
       setEntries(data)
+      try {
+        setNameCandidates(await listWikiNameCandidates())
+        setCandidateError(null)
+      } catch (error) {
+        console.warn('读取待认领 Wiki 名字失败', error)
+        setCandidateError('待认领名字暂时无法读取。')
+      }
     } finally {
       setLoading(false)
     }
@@ -180,8 +196,55 @@ const WikiPage = () => {
     setSelectedId(null)
     setReading(false)
     setEditor(emptyEditor())
+    setCreatingFromCandidateId(null)
     setEditing(true)
     window.scrollTo(0, 0)
+  }
+
+  const startCreateCandidate = (candidate: WikiNameCandidate) => {
+    setSelectedId(null)
+    setReading(false)
+    setEditor({
+      ...emptyEditor(),
+      title: candidate.name,
+      category: '人物',
+      entryType: 'person',
+      status: 'draft',
+    })
+    setCreatingFromCandidateId(candidate.id)
+    setEditing(true)
+    window.scrollTo(0, 0)
+  }
+
+  const resolveCandidate = async (
+    candidate: WikiNameCandidate,
+    status: 'fictional' | 'ignored',
+  ) => {
+    try {
+      await resolveWikiNameCandidate(candidate.id, status)
+      await refresh()
+    } catch (error) {
+      console.warn('处理 Wiki 名字候选失败', error)
+      setCandidateError('这个名字暂时无法处理，请稍后重试。')
+    }
+  }
+
+  const linkCandidate = async (candidate: WikiNameCandidate) => {
+    const entry = entries.find((item) => item.id === candidateLinks[candidate.id] && item.entryType === 'person')
+    if (!entry) return
+    const aliases = entry.aliases.some((alias) => alias.toLocaleLowerCase() === candidate.name.toLocaleLowerCase())
+      || entry.title.toLocaleLowerCase() === candidate.name.toLocaleLowerCase()
+      ? entry.aliases
+      : [...entry.aliases, candidate.name]
+    try {
+      await updateWikiEntry(entry.id, { ...entry, aliases })
+      await resolveWikiNameCandidate(candidate.id, 'linked', entry.id)
+      invalidateWikiPeopleCache()
+      await refresh()
+    } catch (error) {
+      console.warn('关联 Wiki 名字候选失败', error)
+      setCandidateError('名字关联暂时失败，请稍后重试。')
+    }
   }
 
   const startEdit = () => {
@@ -223,11 +286,18 @@ const WikiPage = () => {
       imagePromptNotes: editor.entryType === 'person' ? editor.imagePromptNotes : '',
     }
     if (!payload.title || !payload.category) return
+    let savedEntryId = editor.id ?? null
     if (editor.id) {
       await updateWikiEntry(editor.id, payload)
       setSelectedId(editor.id)
     } else {
-      await createWikiEntry(payload)
+      const created = await createWikiEntry(payload)
+      savedEntryId = created.id
+      setSelectedId(created.id)
+    }
+    if (creatingFromCandidateId && savedEntryId) {
+      await resolveWikiNameCandidate(creatingFromCandidateId, 'linked', savedEntryId)
+      setCreatingFromCandidateId(null)
     }
     invalidateWikiPeopleCache()
     setEditing(false)
@@ -288,6 +358,35 @@ const WikiPage = () => {
               )}
             </div>
           </div>
+          {(nameCandidates.length > 0 || candidateError) && (
+            <section className="wiki-candidates" aria-label="待认领名字">
+              <div className="wiki-candidates-heading">
+                <strong>待认领名字</strong>
+                <span>只表示这些称呼近期重复出现；不会自动建卡或参与关系评价。</span>
+              </div>
+              {nameCandidates.map((candidate) => (
+                <div className="wiki-candidate" key={candidate.id}>
+                  <div>
+                    <strong>{candidate.name}</strong>
+                    <span>出现 {candidate.mentionCount} 次</span>
+                  </div>
+                  <div className="wiki-candidate-link">
+                    <select className="wiki-input" value={candidateLinks[candidate.id] ?? ''} onChange={(event) => setCandidateLinks((current) => ({ ...current, [candidate.id]: event.target.value }))}>
+                      <option value="">关联到已有现实人物…</option>
+                      {entries.filter((entry) => entry.entryType === 'person').map((entry) => <option value={entry.id} key={entry.id}>{entry.title}</option>)}
+                    </select>
+                    <button type="button" className="pill" disabled={!candidateLinks[candidate.id]} onClick={() => void linkCandidate(candidate)}>关联</button>
+                  </div>
+                  <div className="wiki-candidate-actions">
+                    <button type="button" className="pill" onClick={() => startCreateCandidate(candidate)}>新建现实人物卡</button>
+                    <button type="button" className="pill" onClick={() => void resolveCandidate(candidate, 'fictional')}>虚构人物</button>
+                    <button type="button" className="pill" onClick={() => void resolveCandidate(candidate, 'ignored')}>不监测</button>
+                  </div>
+                </div>
+              ))}
+              {candidateError ? <p className="wiki-candidate-error">{candidateError}</p> : null}
+            </section>
+          )}
           <div className="wiki-groups">
             {grouped.map(([category, list]) => (
               <section key={category}>

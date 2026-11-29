@@ -1,0 +1,255 @@
+/// <reference types="npm:@supabase/functions-js@2.110.8/src/edge-runtime.d.ts" />
+import { createClient } from '@supabase/supabase-js'
+import { isAllowedBrowserOrigin } from '../_shared/cors.ts'
+import { getOwnerUserId } from '../_shared/owner.ts'
+import { parseSafeProviderBaseUrl } from '../_shared/provider-security.ts'
+import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
+
+type ExternalServerRow = {
+  id: string
+  user_id: string
+  name: string
+  slug: string
+  endpoint_url: string
+  enabled: boolean
+}
+
+type CredentialRow = {
+  server_id: string
+  header_name: string
+  header_value: string
+}
+
+type JsonRpcEnvelope = {
+  jsonrpc?: unknown
+  id?: unknown
+  result?: Record<string, unknown>
+  error?: { code?: unknown; message?: unknown }
+}
+
+const REQUEST_TIMEOUT_MS = 20_000
+const MAX_ENABLED_SERVERS = 20
+const MAX_TOOLS_PER_SERVER = 100
+const ALLOWED_CREDENTIAL_HEADERS = new Set(['Authorization', 'X-API-Key', 'X-Auth-Token'])
+
+const corsHeadersForOrigin = (origin: string): Record<string, string> => ({
+  'Access-Control-Allow-Origin': origin,
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  Vary: 'Origin',
+})
+
+const jsonResponse = (
+  payload: Record<string, unknown>,
+  status: number,
+  corsHeaders: Record<string, string>,
+) => new Response(JSON.stringify(payload), {
+  status,
+  headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+})
+
+const verifyUser = async (supabaseUrl: string, apiKey: string, authorization: string) => {
+  const response = await fetch(new URL('/auth/v1/user', supabaseUrl), {
+    headers: { apikey: apiKey, Authorization: authorization },
+    redirect: 'error',
+  })
+  if (!response.ok) return ''
+  const payload = await response.json().catch(() => null) as { id?: unknown } | null
+  return typeof payload?.id === 'string' ? payload.id : ''
+}
+
+const parseJsonRpcResponse = async (response: Response, requestId: string) => {
+  const contentType = response.headers.get('content-type') ?? ''
+  if (contentType.includes('text/event-stream')) {
+    const text = await response.text()
+    for (const line of text.split('\n')) {
+      if (!line.trim().startsWith('data:')) continue
+      const raw = line.trim().replace(/^data:\s*/u, '')
+      if (!raw || raw === '[DONE]') continue
+      try {
+        const parsed = JSON.parse(raw) as JsonRpcEnvelope
+        if (parsed.id === requestId) return parsed
+      } catch {
+        // Ignore keepalive or non-JSON SSE frames.
+      }
+    }
+    throw new Error('远程 MCP 的 SSE 响应缺少匹配结果')
+  }
+  return await response.json() as JsonRpcEnvelope
+}
+
+const sendRemoteRequest = async ({
+  server,
+  credential,
+  method,
+  params,
+}: {
+  server: ExternalServerRow
+  credential: CredentialRow | null
+  method: 'tools/list' | 'tools/call'
+  params?: Record<string, unknown>
+}) => {
+  const endpoint = parseSafeProviderBaseUrl(server.endpoint_url)
+  if (!endpoint) throw new Error('远程 MCP endpoint 不是安全的公开 HTTPS 地址')
+
+  const requestId = crypto.randomUUID()
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+  }
+  if (credential) {
+    if (!ALLOWED_CREDENTIAL_HEADERS.has(credential.header_name)) {
+      throw new Error('远程 MCP 凭据 header 不在允许范围内')
+    }
+    headers[credential.header_name] = credential.header_value
+  }
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, ...(params ? { params } : {}) }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  })
+  if (!response.ok) {
+    const body = await response.text().catch(() => '')
+    throw new Error(`远程 MCP HTTP ${response.status}: ${body.slice(0, 240)}`)
+  }
+  const envelope = await parseJsonRpcResponse(response, requestId)
+  if (envelope.error) {
+    throw new Error(`远程 MCP JSON-RPC 错误 ${String(envelope.error.code ?? '')}: ${String(envelope.error.message ?? '未知错误')}`)
+  }
+  return envelope.result ?? {}
+}
+
+Deno.serve(async (request) => {
+  const origin = request.headers.get('origin') ?? ''
+  const corsHeaders = corsHeadersForOrigin(origin)
+  if (!isAllowedBrowserOrigin(origin)) {
+    return jsonResponse({ error: '来源不允许' }, 403, corsHeaders)
+  }
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders })
+  if (request.method !== 'POST') return jsonResponse({ error: '只支持 POST' }, 405, corsHeaders)
+
+  const authorization = request.headers.get('authorization') ?? ''
+  const apiKey = request.headers.get('apikey') ?? ''
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
+  if (!authorization || !apiKey || !supabaseUrl) {
+    return jsonResponse({ error: '缺少身份或服务配置' }, 401, corsHeaders)
+  }
+
+  let userId = ''
+  try {
+    userId = await verifyUser(supabaseUrl, apiKey, authorization)
+  } catch {
+    return jsonResponse({ error: '身份令牌无效' }, 401, corsHeaders)
+  }
+  if (!userId) return jsonResponse({ error: '身份令牌无效' }, 401, corsHeaders)
+  if (userId !== getOwnerUserId()) return jsonResponse({ error: '无权访问' }, 403, corsHeaders)
+
+  const body = await request.json().catch(() => null) as {
+    action?: unknown
+    server_id?: unknown
+    tool_name?: unknown
+    arguments?: unknown
+  } | null
+  const action = body?.action
+  if (action !== 'list' && action !== 'probe' && action !== 'call') {
+    return jsonResponse({ error: '未知 action' }, 400, corsHeaders)
+  }
+
+  let admin
+  try {
+    admin = createClient(supabaseUrl, getSupabaseAdminKey(), {
+      auth: { autoRefreshToken: false, persistSession: false },
+    })
+  } catch (error) {
+    console.error('[external-mcp] admin client unavailable', error)
+    return jsonResponse({ error: '服务凭据不可用' }, 500, corsHeaders)
+  }
+
+  let serverQuery = admin
+    .from('veyr_external_mcp_servers')
+    .select('id,user_id,name,slug,endpoint_url,enabled')
+    .eq('user_id', userId)
+  if (action === 'list') {
+    serverQuery = serverQuery.eq('enabled', true).order('created_at', { ascending: true }).limit(MAX_ENABLED_SERVERS)
+  } else {
+    const serverId = typeof body?.server_id === 'string' ? body.server_id : ''
+    if (!serverId) return jsonResponse({ error: '缺少 server_id' }, 400, corsHeaders)
+    serverQuery = serverQuery.eq('id', serverId).limit(1)
+  }
+
+  const { data: serverData, error: serverError } = await serverQuery
+  if (serverError) {
+    console.error('[external-mcp] server query failed', serverError.code)
+    return jsonResponse({ error: '读取 External MCP Registry 失败' }, 500, corsHeaders)
+  }
+  const servers = (serverData ?? []) as ExternalServerRow[]
+  if (action !== 'list' && servers.length === 0) {
+    return jsonResponse({ error: 'External MCP server 不存在' }, 404, corsHeaders)
+  }
+
+  const serverIds = servers.map((server) => server.id)
+  const { data: credentialData, error: credentialError } = serverIds.length > 0
+    ? await admin
+      .schema('private')
+      .from('veyr_external_mcp_credentials')
+      .select('server_id,header_name,header_value')
+      .eq('user_id', userId)
+      .in('server_id', serverIds)
+    : { data: [] as CredentialRow[], error: null }
+  if (credentialError) {
+    console.error('[external-mcp] credential query failed', credentialError.code)
+    return jsonResponse({ error: '读取 External MCP 凭据失败' }, 500, corsHeaders)
+  }
+  const credentialByServer = new Map(
+    ((credentialData ?? []) as CredentialRow[]).map((row) => [row.server_id, row]),
+  )
+
+  if (action === 'call') {
+    const server = servers[0]
+    if (!server.enabled) return jsonResponse({ error: '这个 External MCP 当前已停用' }, 409, corsHeaders)
+    const toolName = typeof body?.tool_name === 'string' ? body.tool_name.trim() : ''
+    if (!toolName || toolName.length > 128) return jsonResponse({ error: '无效 tool_name' }, 400, corsHeaders)
+    const args = body?.arguments && typeof body.arguments === 'object' && !Array.isArray(body.arguments)
+      ? body.arguments as Record<string, unknown>
+      : {}
+    try {
+      const result = await sendRemoteRequest({
+        server,
+        credential: credentialByServer.get(server.id) ?? null,
+        method: 'tools/call',
+        params: { name: toolName, arguments: args },
+      })
+      return jsonResponse({ result }, 200, corsHeaders)
+    } catch (error) {
+      return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 502, corsHeaders)
+    }
+  }
+
+  const targets = action === 'probe' ? servers.slice(0, 1) : servers
+  const results = await Promise.all(targets.map(async (server) => {
+    try {
+      const result = await sendRemoteRequest({
+        server,
+        credential: credentialByServer.get(server.id) ?? null,
+        method: 'tools/list',
+      })
+      const tools = Array.isArray(result.tools)
+        ? result.tools.slice(0, MAX_TOOLS_PER_SERVER)
+        : []
+      return { id: server.id, name: server.name, slug: server.slug, status: 'ok', tools, error: null }
+    } catch (error) {
+      return {
+        id: server.id,
+        name: server.name,
+        slug: server.slug,
+        status: 'error',
+        tools: [],
+        error: error instanceof Error ? error.message : String(error),
+      }
+    }
+  }))
+  return jsonResponse({ servers: results }, 200, corsHeaders)
+})

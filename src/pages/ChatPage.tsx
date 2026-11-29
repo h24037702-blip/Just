@@ -12,7 +12,7 @@ import ReasoningPanel from '../components/ReasoningPanel'
 import FileArtifactDialog from '../components/FileArtifactDialog'
 import { chatTranscriptMarkdown } from '../lib/fileArtifacts'
 import { fetchLettersByConversation, fetchRpSessions, updateRpSessionDashboard } from '../storage/supabaseSync'
-import { useTtsPlayback } from '../hooks/useTtsPlayback'
+import { estimateTtsCredits, useTtsPlayback } from '../hooks/useTtsPlayback'
 import type { ContextInspectorResult } from '../storage/contextInspector'
 import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
 import { readSkillImportFile, readVeyrSkillBundleFile } from '../lib/skillImport'
@@ -24,14 +24,16 @@ export type ChatInjectionOptions = {
   memoEnabled?: boolean
   timelineEnabled?: boolean
   searchEnabled?: boolean
-  toolsEnabled?: boolean
+  dailyToolsEnabled?: boolean
+  archiveToolsEnabled?: boolean
   attachmentIds?: string[]
   referenceAssetIds?: string[]
 }
 
 export type ChatInspectionOptions = {
   searchEnabled?: boolean
-  toolsEnabled?: boolean
+  dailyToolsEnabled?: boolean
+  archiveToolsEnabled?: boolean
   attachmentIds?: string[]
   referenceAssetIds?: string[]
   draftText?: string
@@ -50,7 +52,7 @@ export type ChatPageProps = {
   onBranchFromMessage: (messageId: string, nextContent: string) => Promise<void>
   onRegenerateMessage: (assistantMessageId: string) => Promise<void>
   onInspectContext: (options?: ChatInspectionOptions) => Promise<ContextInspectorResult>
-  onSetSessionSkills: (skillNames: string[]) => Promise<void>
+  onSetSessionSkills: (requiredNames: string[], optionalNames: string[]) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
   onSwitchBranch: (messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => void | Promise<void>
@@ -112,6 +114,22 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
       lines.push(`- ${layer.slot}: ${layer.name} ${layer.version === null ? '(legacy)' : `v${layer.version}`}`)
     }
     lines.push(`Skills: ${result.runtime.skillNames.length ? result.runtime.skillNames.join(', ') : 'none'}`)
+    if (result.runtime.skillPolicy) {
+      lines.push(`Required Skills: ${result.runtime.skillPolicy.requiredNames.join(', ') || 'none'}`)
+      lines.push(`Optional Skills: ${result.runtime.skillPolicy.optionalNames.join(', ') || 'none'}`)
+    }
+    if (result.runtime.toolSelection) {
+      const selection = result.runtime.toolSelection
+      lines.push(`Daily: ${selection.dailyEnabled ? 'ON' : 'OFF'} · ${selection.dailyToolNames.join(', ') || 'none'}`)
+      lines.push(`Archive: ${selection.archiveEnabled ? 'ON' : 'OFF'} · ${selection.archiveToolNames.join(', ') || 'none'}`)
+      lines.push(`Search: ${selection.searchMode.toUpperCase()} · ${selection.searchToolNames.join(', ') || 'deferred via search_router'}`)
+      if (selection.searchReason) lines.push(`Search reason: ${selection.searchReason}`)
+      lines.push(`Search router sources: ${selection.searchRouterSources.join(', ') || 'none yet'}`)
+      lines.push(`Intent gated: ${selection.intentGatedToolNames.join(', ') || 'none'}`)
+      lines.push(`Archive recall: ${selection.archiveRecallToolNames.join(', ') || 'none'}`)
+      lines.push(`Always on: ${selection.alwaysOnToolNames.join(', ') || 'none'}`)
+      lines.push(`Final tools: ${selection.finalToolNames.join(', ') || 'none'}`)
+    }
     lines.push(`Tools: ${result.runtime.toolNames.length ? result.runtime.toolNames.join(', ') : result.runtime.toolsNote ?? 'none'}`, '')
   }
   for (const message of result.messages) {
@@ -244,7 +262,8 @@ const ChatPage = ({
   const [memoToggle, setMemoToggle] = useState(false)
   const [timelineToggle, setTimelineToggle] = useState(false)
   const [searchToggle, setSearchToggle] = useState(false)
-  const [toolsToggle, setToolsToggle] = useState(false)
+  const [dailyToolsToggle, setDailyToolsToggle] = useState(false)
+  const [archiveToolsToggle, setArchiveToolsToggle] = useState(false)
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
   const [actionsMenuPosition, setActionsMenuPosition] = useState<{ top: number; left: number } | null>(null)
   const [openHeaderMenu, setOpenHeaderMenu] = useState(false)
@@ -284,6 +303,7 @@ const ChatPage = ({
   const [skillSaving, setSkillSaving] = useState(false)
   const [skillError, setSkillError] = useState<string | null>(null)
   const [skillDraftName, setSkillDraftName] = useState('')
+  const [skillDraftDescription, setSkillDraftDescription] = useState('')
   const [skillDraftContent, setSkillDraftContent] = useState('')
   const [skillEditingVersion, setSkillEditingVersion] = useState<number | null>(null)
   const [skillImportNote, setSkillImportNote] = useState<string | null>(null)
@@ -328,14 +348,16 @@ const ChatPage = ({
       memoEnabled: memoToggle,
       timelineEnabled: timelineToggle,
       searchEnabled: searchToggle,
-      toolsEnabled: toolsToggle,
+      dailyToolsEnabled: dailyToolsToggle,
+      archiveToolsEnabled: archiveToolsToggle,
       attachmentIds: pendingAssets.map((asset) => asset.id),
       referenceAssetIds: referenceAssets.map((asset) => asset.id),
     }
     setMemoToggle(false)
     setTimelineToggle(false)
     setSearchToggle(false)
-    setToolsToggle(false)
+    setDailyToolsToggle(false)
+    setArchiveToolsToggle(false)
     await onSendMessage(trimmed || '（附件）', options)
     setDraft('')
     setPendingAssets([])
@@ -538,7 +560,8 @@ const ChatPage = ({
     { key: 'memo', label: '备忘录', active: memoToggle, toggle: () => setMemoToggle((current) => !current) },
     { key: 'timeline', label: '时间轴', active: timelineToggle, toggle: () => setTimelineToggle((current) => !current) },
     { key: 'search', label: '搜索', active: searchToggle, toggle: () => setSearchToggle((current) => !current) },
-    { key: 'tools', label: '工具', active: toolsToggle, toggle: () => setToolsToggle((current) => !current) },
+    { key: 'daily', label: '日用', active: dailyToolsToggle, toggle: () => setDailyToolsToggle((current) => !current) },
+    { key: 'archive', label: '记档', active: archiveToolsToggle, toggle: () => setArchiveToolsToggle((current) => !current) },
   ] as const
 
   const activeInjectionCount = injectionOptions.filter((option) => option.active).length
@@ -815,13 +838,15 @@ const ChatPage = ({
     }
   }
 
-  const handleToggleSkill = async (skillName: string) => {
-    const current = session.skillPromptNames ?? []
-    const next = current.includes(skillName)
-      ? current.filter((name) => name !== skillName)
-      : [...current, skillName]
+  const handleSetSkillMode = async (skillName: string, mode: 'off' | 'required' | 'optional') => {
+    const required = new Set(session.skillPromptNames ?? [])
+    const optional = new Set(session.optionalSkillPromptNames ?? [])
+    required.delete(skillName)
+    optional.delete(skillName)
+    if (mode === 'required') required.add(skillName)
+    if (mode === 'optional') optional.add(skillName)
     try {
-      await onSetSessionSkills(next)
+      await onSetSessionSkills([...required], [...optional])
     } catch {
       // App-level handler already surfaces the database error.
     }
@@ -829,6 +854,7 @@ const ChatPage = ({
 
   const handleEditSkill = (skill: SkillTemplate) => {
     setSkillDraftName(skill.name)
+    setSkillDraftDescription(skill.description)
     setSkillDraftContent(skill.content)
     setSkillEditingVersion(skill.version)
     setSkillImportNote(null)
@@ -840,6 +866,7 @@ const ChatPage = ({
     try {
       const imported = await readSkillImportFile(file)
       setSkillDraftName(imported.suggestedName)
+      setSkillDraftDescription(imported.description)
       setSkillDraftContent(imported.content)
       setSkillEditingVersion(null)
       setSkillImportNote(`已从 ${imported.sourceLabel} 导入到编辑器；发布前仍可修改。`)
@@ -865,6 +892,7 @@ const ChatPage = ({
         const current = nextTemplates.find((skill) => skill.name === draft.suggestedName)
         const saved = await publishSkillTemplate({
           name: draft.suggestedName,
+          description: draft.description,
           content: draft.content,
           expectedActiveVersion: current?.version ?? null,
         })
@@ -889,6 +917,7 @@ const ChatPage = ({
       skills: skillTemplates.map((skill) => ({
         name: skill.name,
         displayName: skill.name.replace(/^skill_/, ''),
+        description: skill.description,
         version: skill.version,
         content: skill.content,
       })),
@@ -912,12 +941,14 @@ const ChatPage = ({
     try {
       const saved = await publishSkillTemplate({
         name: skillDraftName,
+        description: skillDraftDescription,
         content: skillDraftContent,
         expectedActiveVersion: skillEditingVersion,
       })
       setSkillTemplates((current) => [...current.filter((skill) => skill.name !== saved.name), saved]
         .sort((left, right) => left.name.localeCompare(right.name)))
       setSkillDraftName('')
+      setSkillDraftDescription('')
       setSkillDraftContent('')
       setSkillEditingVersion(null)
       setSkillImportNote(null)
@@ -1048,7 +1079,8 @@ const ChatPage = ({
     try {
       const result = await onInspectContext({
         searchEnabled: searchToggle,
-        toolsEnabled: toolsToggle,
+        dailyToolsEnabled: dailyToolsToggle,
+        archiveToolsEnabled: archiveToolsToggle,
         attachmentIds: pendingAssets.map((asset) => asset.id),
         referenceAssetIds: referenceAssets.map((asset) => asset.id),
         draftText: draft,
@@ -1196,7 +1228,7 @@ const ChatPage = ({
                     type="button"
                     onClick={() => void handleOpenSkillLibrary()}
                   >
-                    会话 Skills{session.skillPromptNames?.length ? ` · ${session.skillPromptNames.length}` : ''}
+                    会话 Skills · 必用 {session.skillPromptNames?.length ?? 0} / 可选 {session.optionalSkillPromptNames?.length ?? 0}
                   </button>
                   <button
                     type="button"
@@ -1317,6 +1349,7 @@ const ChatPage = ({
                   {message.role === 'assistant' ? (() => {
                     const ttsState = ttsStates[message.id]
                     const isTooLongForTts = message.content.trim().length > ttsTextLimit
+                    const ttsCharacters = message.content.trim().length
                     return (
                       <div className="message-footer">
                         {message.meta?.model ? (
@@ -1324,14 +1357,23 @@ const ChatPage = ({
                             {message.meta.model === 'mock-model' ? '模拟模型' : message.meta.model}
                           </span>
                         ) : null}
+                        <span className="message-tts-estimate">{ttsCharacters} 字符 · 约 {estimateTtsCredits(message.content)} credits</span>
                         <button
                           type="button"
                           className={`message-tts-button${ttsState ? ` message-tts-button--${ttsState}` : ''}`}
-                          onClick={() => void handleTtsClick(message.id, message.content)}
-                          disabled={ttsState === 'loading' || isTooLongForTts}
+                          onClick={(event) => {
+                            const selection = window.getSelection()
+                            const bubble = event.currentTarget.closest('.bubble')
+                            const selectedText = selection && bubble && selection.anchorNode && selection.focusNode
+                              && bubble.contains(selection.anchorNode) && bubble.contains(selection.focusNode)
+                              ? selection.toString().trim()
+                              : ''
+                            void handleTtsClick(message.id, selectedText || message.content)
+                          }}
+                          disabled={ttsState === 'loading'}
                           aria-label={ttsState === 'playing' ? '暂停语音' : '播放语音'}
                           aria-pressed={ttsState === 'playing'}
-                          title={isTooLongForTts ? '文本超过 2000 字符，无法生成语音' : '播放 Veyr 回复'}
+                          title={isTooLongForTts ? '整条文本超过 2000 字符；可先选中较短文字再朗读' : '播放 Veyr 回复；先选中文字可只朗读选区'}
                         >
                           {ttsState === 'loading' ? (
                             <span className="message-tts-spinner" aria-hidden="true" />
@@ -1898,7 +1940,7 @@ const ChatPage = ({
                 <div className="skill-library-header">
                   <div>
                     <h3>会话 Skills</h3>
-                    <p>Skill 复用版本化 Prompt；这里只决定当前会话启用哪些，不修改全局身份与规则。</p>
+                    <p>必用 Skill 每轮必须读取；可选 Skill 由模型按需读取，每个用户回合最多 3 个。模型起始只看到名称与描述。</p>
                   </div>
                   <div className="skill-library-header-actions">
                     <button type="button" className="ghost" disabled={skillTemplates.length === 0} onClick={handleExportSkills}>导出 Skills</button>
@@ -1909,14 +1951,20 @@ const ChatPage = ({
                 {skillError ? <p className="skill-library-error">{skillError}</p> : null}
                 <div className="skill-library-list">
                   {skillTemplates.map((skill) => {
-                    const enabled = session.skillPromptNames?.includes(skill.name) ?? false
+                    const required = session.skillPromptNames?.includes(skill.name) ?? false
+                    const optional = session.optionalSkillPromptNames?.includes(skill.name) ?? false
+                    const enabled = required || optional
                     return (
                       <div key={skill.id} className={`skill-library-item${enabled ? ' skill-library-item--enabled' : ''}`}>
-                        <button type="button" className="skill-library-toggle" onClick={() => void handleToggleSkill(skill.name)}>
-                          <span>{enabled ? '✓' : '○'}</span>
+                        <div className="skill-library-summary">
                           <span>{skill.name}</span>
-                          <small>v{skill.version}</small>
-                        </button>
+                          <small>{skill.description} · v{skill.version}</small>
+                        </div>
+                        <div className="skill-library-mode-actions" aria-label={`${skill.name} 使用方式`}>
+                          <button type="button" className={required ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'required')}>必用</button>
+                          <button type="button" className={optional ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'optional')}>可选</button>
+                          <button type="button" className={!enabled ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'off')}>关闭</button>
+                        </div>
                         <button type="button" className="ghost" onClick={() => handleEditSkill(skill)}>编辑</button>
                       </div>
                     )
@@ -1958,6 +2006,13 @@ const ChatPage = ({
                     placeholder="名称，例如 research / rp_reading（会自动补 skill_）"
                     disabled={skillSaving || skillEditingVersion !== null}
                   />
+                  <input
+                    value={skillDraftDescription}
+                    onChange={(event) => setSkillDraftDescription(event.target.value)}
+                    placeholder="简短描述：模型会先看到这一行，再决定是否读取正文"
+                    maxLength={500}
+                    disabled={skillSaving}
+                  />
                   <textarea
                     rows={7}
                     value={skillDraftContent}
@@ -1969,6 +2024,7 @@ const ChatPage = ({
                     {skillEditingVersion ? (
                       <button type="button" className="ghost" onClick={() => {
                         setSkillDraftName('')
+                        setSkillDraftDescription('')
                         setSkillDraftContent('')
                         setSkillEditingVersion(null)
                         setSkillImportNote(null)
@@ -2067,6 +2123,25 @@ const ChatPage = ({
                           <span>Skills：{contextInspectorResult.runtime.skillNames.length
                             ? contextInspectorResult.runtime.skillNames.join('、')
                             : '无'}</span>
+                          {contextInspectorResult.runtime.skillPolicy ? (
+                            <>
+                              <span>必用 Skills：{contextInspectorResult.runtime.skillPolicy.requiredNames.join('、') || '无'}</span>
+                              <span>可选 Skills：{contextInspectorResult.runtime.skillPolicy.optionalNames.join('、') || '无'}</span>
+                            </>
+                          ) : null}
+                          {contextInspectorResult.runtime.toolSelection ? (
+                            <>
+                              <span>日用：{contextInspectorResult.runtime.toolSelection.dailyEnabled ? 'ON' : 'OFF'} · {contextInspectorResult.runtime.toolSelection.dailyToolNames.join('、') || '无'}</span>
+                              <span>记档：{contextInspectorResult.runtime.toolSelection.archiveEnabled ? 'ON' : 'OFF'} · {contextInspectorResult.runtime.toolSelection.archiveToolNames.join('、') || '无'}</span>
+                              <span>搜索：{contextInspectorResult.runtime.toolSelection.searchMode.toUpperCase()} · {contextInspectorResult.runtime.toolSelection.searchToolNames.join('、') || '由 search_router 按需展开'}</span>
+                              {contextInspectorResult.runtime.toolSelection.searchReason ? <span>搜索原因：{contextInspectorResult.runtime.toolSelection.searchReason}</span> : null}
+                              <span>已展开来源：{contextInspectorResult.runtime.toolSelection.searchRouterSources.join('、') || '尚无'}</span>
+                              <span>意图门控：{contextInspectorResult.runtime.toolSelection.intentGatedToolNames.join('、') || '无'}</span>
+                              <span>跨线程自动召回：{contextInspectorResult.runtime.toolSelection.archiveRecallToolNames.join('、') || '无'}</span>
+                              <span>常驻：{contextInspectorResult.runtime.toolSelection.alwaysOnToolNames.join('、') || '无'}</span>
+                              <span>最终发送：{contextInspectorResult.runtime.toolSelection.finalToolNames.join('、') || '无'}</span>
+                            </>
+                          ) : null}
                           <span>工具：{contextInspectorResult.runtime.toolNames.length
                             ? contextInspectorResult.runtime.toolNames.join('、')
                             : contextInspectorResult.runtime.toolsNote ?? '无'}</span>

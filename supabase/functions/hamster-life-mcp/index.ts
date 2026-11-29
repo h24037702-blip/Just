@@ -4,7 +4,8 @@ import { serveMcp, supabase } from '../_shared/mcp_common.ts'
 import { formatToolCallResult, pruneJson, slimLuckinPayload, slimMcdPayload, slimToolList } from './slim.ts'
 
 const TTS_DEFAULTS = {
-  model_id: 'eleven_multilingual_v2',
+  voice_id: 'mxxVX9LuDFex3uRhDTkw',
+  model_id: 'eleven_flash_v2_5',
   speed: 0.85,
   voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0.20, use_speaker_boost: true },
 }
@@ -146,8 +147,9 @@ serveMcp('hamster-life-mcp', (server) => {
   }, async ({ text, speed }) => {
     try {
       const apiKey = Deno.env.get('ELEVENLABS_API_KEY')
-      const voiceId = Deno.env.get('ELEVENLABS_VOICE_ID')
-      if (!apiKey || !voiceId) return { content: [{ type: 'text' as const, text: 'Error: ElevenLabs credentials not configured' }] }
+      const voiceId = Deno.env.get('ELEVENLABS_VOICE_ID') ?? TTS_DEFAULTS.voice_id
+      const modelId = Deno.env.get('ELEVENLABS_MODEL_ID') ?? TTS_DEFAULTS.model_id
+      if (!apiKey) return { content: [{ type: 'text' as const, text: 'Error: ElevenLabs credentials not configured' }] }
       if (text.length > 2000) return { content: [{ type: 'text' as const, text: 'Error: Text exceeds 2000 character limit' }] }
       const ttsRes = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
         method: 'POST',
@@ -155,7 +157,7 @@ serveMcp('hamster-life-mcp', (server) => {
         redirect: 'error',
         body: JSON.stringify({
           text,
-          model_id: TTS_DEFAULTS.model_id,
+          model_id: modelId,
           voice_settings: TTS_DEFAULTS.voice_settings,
           speed: speed ?? TTS_DEFAULTS.speed,
         }),

@@ -21,6 +21,10 @@ test('edge push validates without failing solely because deploy secrets are abse
   const workflow = readFileSync('.github/workflows/deploy-edge-functions.yml', 'utf8')
   assert.match(workflow, /Detect deploy credentials/)
   assert.match(workflow, /ready=false/)
-  assert.match(workflow, /No deployment was attempted/)
-  assert.match(workflow, /if: steps\.deploy_credentials\.outputs\.ready == 'true'/)
+  assert.match(workflow, /Supabase deployment skipped/)
+  assert.match(workflow, /VEYR_SUPABASE_ACCESS_TOKEN is not configured/)
+  assert.match(
+    workflow,
+    /if: steps\.migration_changes\.outputs\.changed != 'true' && steps\.deploy_credentials\.outputs\.ready == 'true'/,
+  )
 })

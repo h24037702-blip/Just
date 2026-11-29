@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { buildEdgeAuthHeaders } from '../lib/edgeAuth'
+import { DEFAULT_TTS_SETTINGS, fetchTtsSettings } from '../storage/ttsSettings'
 
 const TTS_GENERATE_ENDPOINT = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/tts-generate`
 export const TTS_TEXT_LIMIT = 2000
+export const estimateTtsCredits = (text: string) => text.trim().length
 
 export type TtsPlaybackState = 'loading' | 'playing'
 
@@ -78,7 +80,15 @@ export const useTtsPlayback = () => {
     abortPendingTts()
     resetActiveTts()
 
-    const cached = ttsCacheRef.current.get(id)
+    let settings
+    try {
+      settings = await fetchTtsSettings()
+    } catch (error) {
+      console.warn('读取 TTS 设置失败，使用默认声音', error)
+      settings = DEFAULT_TTS_SETTINGS
+    }
+    const cacheKey = `${id}:${settings?.voiceId ?? 'default'}:${settings?.modelId ?? 'default'}:${text}`
+    const cached = ttsCacheRef.current.get(cacheKey)
     if (cached) {
       cached.audio.currentTime = 0
       activeTtsRef.current = { id, audio: cached.audio }
@@ -106,7 +116,10 @@ export const useTtsPlayback = () => {
       const response = await fetch(TTS_GENERATE_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({
+          text,
+          ...(settings ? { voice_id: settings.voiceId, model_id: settings.modelId } : {}),
+        }),
         signal: controller.signal,
       })
 
@@ -134,7 +147,7 @@ export const useTtsPlayback = () => {
         setTtsState(id, null)
       }
 
-      ttsCacheRef.current.set(id, { audio, objectUrl })
+      ttsCacheRef.current.set(cacheKey, { audio, objectUrl })
       activeTtsRef.current = { id, audio }
       await audio.play()
       setTtsState(id, 'playing')

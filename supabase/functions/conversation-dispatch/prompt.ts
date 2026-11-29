@@ -2,6 +2,7 @@ export const USER_BACKGROUND_PROMPT_NAME = 'user_background'
 
 export type ConversationPromptRow = {
   name: string
+  description?: string
   content: string
   version: number
 }
