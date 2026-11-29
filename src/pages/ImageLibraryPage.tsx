@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ChatAssetGallery from '../components/ChatAssetGallery'
-import { deleteChatAsset, inspectChatAssetDeleteImpact, listChatImageAssets, type ChatAsset } from '../storage/chatAssets'
+import { deleteChatAsset, inspectChatAssetDeleteImpact, listChatImageAssets, uploadImageLibraryAsset, type ChatAsset } from '../storage/chatAssets'
 import './ImageLibraryPage.css'
 
 type SourceFilter = 'all' | 'upload' | 'generated'
@@ -14,6 +14,8 @@ const ImageLibraryPage = () => {
   const [errorDetail, setErrorDetail] = useState<string | null>(null)
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null)
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const uploadInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     let active = true
@@ -43,6 +45,27 @@ const ImageLibraryPage = () => {
   }, [source])
 
   const assetIds = useMemo(() => assets.map((asset) => asset.id), [assets])
+
+  const handleLocalUpload = async (files: FileList | null) => {
+    const file = files?.[0]
+    if (!file || uploading) return
+    setUploading(true)
+    setDeleteNotice(null)
+    try {
+      const asset = await uploadImageLibraryAsset(file)
+      if (source === 'generated') {
+        setSource('upload')
+      } else {
+        setAssets((current) => [asset, ...current.filter((item) => item.id !== asset.id)])
+      }
+      setDeleteNotice('图片已加入图库；如果内容相同，已复用已有资产。')
+    } catch (error) {
+      setDeleteNotice(error instanceof Error ? error.message : '上传图片失败')
+    } finally {
+      setUploading(false)
+      if (uploadInputRef.current) uploadInputRef.current.value = ''
+    }
+  }
 
   const handleReference = (asset: ChatAsset) => {
     sessionStorage.setItem('veyr.chat.pending-reference-assets.v1', JSON.stringify([asset.id]))
@@ -88,7 +111,19 @@ const ImageLibraryPage = () => {
           <h1 className="ui-title">图库</h1>
           <p>统一浏览上传图和生成图。原图保持私有，只在打开时读取临时地址。</p>
         </div>
-        <button type="button" className="primary" onClick={() => navigate('/draw')}>去绘图</button>
+        <div className="image-library-header-actions">
+          <button type="button" className="ghost" disabled={uploading} onClick={() => uploadInputRef.current?.click()}>
+            {uploading ? '上传中…' : '＋ 本地图片'}
+          </button>
+          <button type="button" className="primary" onClick={() => navigate('/draw')}>去绘图</button>
+          <input
+            ref={uploadInputRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(event) => void handleLocalUpload(event.target.files)}
+          />
+        </div>
       </header>
 
       <div className="image-library-toolbar" role="group" aria-label="图像来源">
