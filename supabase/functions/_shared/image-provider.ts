@@ -1268,6 +1268,7 @@ const callJsonTaskProvider = async (
     throw new Error(`${effectiveTarget.protocol} 任务创建后立即失败 · task=${taskId} · status=${initialStatus}`)
   }
 
+  const createdResultEndpoint = resolveResultEndpoint(effectiveTarget, created.payload, taskId)
   const pollEndpoint = resolvePollEndpoint(effectiveTarget, created.payload, taskId)
   const pollIntervalMs = Number.isFinite(runtime.taskPollIntervalMs)
     ? Math.max(0, Math.min(10_000, Number(runtime.taskPollIntervalMs)))
@@ -1326,6 +1327,7 @@ const callJsonTaskProvider = async (
         throw new Error(`${effectiveTarget.protocol} 生图完成状态包含错误 · task=${taskId} · error=${taskError}`)
       }
       const resultEndpoint = resolveResultEndpoint(effectiveTarget, polled.payload, taskId)
+        || createdResultEndpoint
       if (resultEndpoint) {
         const resultHeaders = buildAuthHeaders(runtime, effectiveTarget.options)
         const resultMethod = effectiveTarget.options.resultMethod ?? 'GET'
