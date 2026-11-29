@@ -5611,6 +5611,7 @@ export type Database = {
           updated_at: string
           user_id: string
           voice_id: string
+          saved_voices: Json
           voice_name: string
         }
         Insert: {
@@ -5619,6 +5620,7 @@ export type Database = {
           updated_at?: string
           user_id: string
           voice_id?: string
+          saved_voices?: Json
           voice_name?: string
         }
         Update: {
@@ -5627,6 +5629,7 @@ export type Database = {
           updated_at?: string
           user_id?: string
           voice_id?: string
+          saved_voices?: Json
           voice_name?: string
         }
         Relationships: []
