@@ -243,7 +243,23 @@ Vision 应复用 Chat transport 的 multimodal converter。
 
 ---
 
-# H. CI / 自动静态验收
+# H. TTS 成本控制 / 声音选择
+
+当前 ElevenLabs TTS 仍存在模型固定、声音依赖环境变量的问题；日常高频朗读需要优先控制成本。
+
+要求：
+
+- TTS 模型必须可选，不再把 `eleven_multilingual_v2` 作为所有入口的固定模型。
+- 日常默认优先使用账号实际支持的低成本 Flash / Turbo 类模型；高质量 multilingual 模型保留为手动切换。
+- 当前首选声音候选为 **Vellum Hush**，但不得把产品永久绑定到单一 voice ID。
+- 设置页 / Provider UI 提供已保存声音切换，并允许后续替换默认声音。
+- 增加短固定文本试听，用于比较“声音 × 模型”，避免为了试听整段长回复反复消耗额度。
+- 前端明确显示实际使用的 TTS Provider / model；发生 fallback 时显示真实结果，不静默暗换。
+- 保留显式点击播放，不默认自动合成长回复。
+- 普通 Chat 与其他共用 TTS 后端的界面默认复用同一选择；只有明确配置的 surface override 才例外。
+- 模型不可用、额度不足或上游拒绝时优雅失败，不影响正文聊天。
+
+# I. CI / 自动静态验收
 
 必须让机器尽可能替用户测试：
 
@@ -270,7 +286,7 @@ Vision 应复用 Chat transport 的 multimodal converter。
 
 ---
 
-# I. 明确禁止
+# J. 明确禁止
 
 - 禁止重构整个 App。
 - 禁止更换 `llm_providers + enabled_models` canonical Provider 架构。
@@ -284,7 +300,7 @@ Vision 应复用 Chat transport 的 multimodal converter。
 
 ---
 
-# J. 完成定义
+# K. 完成定义
 
 Work 完成后必须给出：
 
