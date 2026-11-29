@@ -77,6 +77,56 @@ type OpenRouterModel = {
   capabilities?: Record<string, boolean>
 }
 
+const PROVIDER_MODEL_CATALOG_TTL_MS = 5 * 60_000
+const providerModelCatalogCache = new Map<string, { models: OpenRouterModel[]; expiresAt: number }>()
+const providerModelCatalogInFlight = new Map<string, Promise<OpenRouterModel[]>>()
+
+const fetchProviderModelCatalog = async (
+  providerId: string,
+  options?: { force?: boolean },
+): Promise<OpenRouterModel[]> => {
+  const force = options?.force === true
+  const cached = providerModelCatalogCache.get(providerId)
+  if (!force && cached && cached.expiresAt > Date.now()) {
+    return cached.models
+  }
+  if (!force) {
+    const inFlight = providerModelCatalogInFlight.get(providerId)
+    if (inFlight) return inFlight
+  }
+  if (!supabase) throw new Error('Supabase 未配置')
+
+  const request = supabase.functions
+    .invoke('openrouter-models', { body: { provider_id: providerId } })
+    .then(({ data, error }) => {
+      if (error) throw error
+      const models = (data?.models ?? []) as OpenRouterModel[]
+      providerModelCatalogCache.set(providerId, {
+        models,
+        expiresAt: Date.now() + PROVIDER_MODEL_CATALOG_TTL_MS,
+      })
+      return models
+    })
+    .finally(() => {
+      if (providerModelCatalogInFlight.get(providerId) === request) {
+        providerModelCatalogInFlight.delete(providerId)
+      }
+    })
+
+  providerModelCatalogInFlight.set(providerId, request)
+  return request
+}
+
+const invalidateProviderModelCatalog = (providerId?: string | null) => {
+  if (providerId) {
+    providerModelCatalogCache.delete(providerId)
+    providerModelCatalogInFlight.delete(providerId)
+    return
+  }
+  providerModelCatalogCache.clear()
+  providerModelCatalogInFlight.clear()
+}
+
 type VisionDiagnosticResult = {
   mode?: string
   ok?: boolean
@@ -781,21 +831,22 @@ const SettingsPage = ({
 
   useEffect(() => {
     const client = supabase
-    if (!modelSectionExpanded || !user || !client) {
+    if (!user || !client) {
       setRoleProviderCatalogs({})
       return
     }
+    if (!modelSectionExpanded) return
     const providerIds = Array.from(new Set(
       [visionProviderId, imageProviderId, summarizerProviderId, memoryExtractProviderId].filter(Boolean),
     ))
     if (providerIds.length === 0) return
+    if (providerIds.every((providerId) => roleProviderCatalogs[providerId]?.length)) return
 
     let active = true
     void Promise.all(providerIds.map(async (providerId) => {
       try {
-        const { data, error } = await client.functions.invoke('openrouter-models', { body: { provider_id: providerId } })
-        if (error) throw error
-        return [providerId, (data?.models ?? []) as OpenRouterModel[]] as const
+        const models = await fetchProviderModelCatalog(providerId)
+        return [providerId, models] as const
       } catch (error) {
         console.warn('读取角色 Provider 模型目录失败', providerId, error)
         return [providerId, null] as const
@@ -870,23 +921,15 @@ const SettingsPage = ({
 
     const loadCatalogAndEnabled = async () => {
       const [catalogResult, enabledResult] = await Promise.allSettled([
-        client.functions.invoke('openrouter-models', { body: { provider_id: activeProvider.id } }),
+        fetchProviderModelCatalog(activeProvider.id),
         fetchEnabledModelsForProvider(user.id, activeProvider.id),
       ])
       if (!active) return
 
       if (catalogResult.status === 'fulfilled') {
-        const { data, error } = catalogResult.value
-        if (error) {
-          console.warn('加载模型目录失败', error)
-          setCatalogStatus('error')
-          setCatalogError(await describeError(error, '模型目录加载失败'))
-        } else {
-          const models = (data?.models ?? []) as OpenRouterModel[]
-          setCatalog(models)
-          setCatalogStatus('idle')
-          setCatalogError(null)
-        }
+        setCatalog(catalogResult.value)
+        setCatalogStatus('idle')
+        setCatalogError(null)
       } else {
         console.warn('加载模型目录失败', catalogResult.reason)
         setCatalog([])
@@ -1148,7 +1191,13 @@ const SettingsPage = ({
     setModelStatus('saving')
     setModelError(null)
     try {
-      const enabledRows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
+      const [enabledRows, refreshedCatalog] = await Promise.all([
+        fetchEnabledModelsForProvider(user.id, activeProvider.id),
+        fetchProviderModelCatalog(activeProvider.id, { force: true }),
+      ])
+      setCatalog(refreshedCatalog)
+      setCatalogStatus('idle')
+      setCatalogError(null)
       setDraftEnabledModels(enabledRows.map((row) => row.modelId))
       setEnabledModelRecords(enabledRows)
       setDraftDefaultModel(enabledRows.find((row) => row.isDefault)?.modelId ?? enabledRows[0]?.modelId ?? defaultModelId)
@@ -1182,6 +1231,7 @@ const SettingsPage = ({
     setProviderError(null)
     try {
       const created = await createLlmProvider(user.id, { name, displayName, baseUrl, apiKey })
+      invalidateProviderModelCatalog(created.id)
       setProviders((current) => [...current, created])
       setNewProviderName('')
       setNewProviderDisplayName('')
@@ -1212,7 +1262,8 @@ const SettingsPage = ({
     setProviderStatus('saving')
     setProviderError(null)
     try {
-      const updated = await updateLlmProvider(user.id, editingProviderId, {
+      const updated = invalidateProviderModelCatalog(editingProviderId)
+      await updateLlmProvider(user.id, editingProviderId, {
         displayName: editProviderDisplayName,
         baseUrl: editProviderBaseUrl,
         apiKey: editProviderApiKey,
@@ -1311,6 +1362,7 @@ const SettingsPage = ({
     setProviderError(null)
     setProviderSafetyNotice(null)
     try {
+      invalidateProviderModelCatalog(providerId)
       await deleteProviderAndModels(user.id, providerId)
       await refreshProviderSafetyUi()
       if (editingProviderId === providerId) setEditingProviderId(null)
