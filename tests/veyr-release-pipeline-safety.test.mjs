@@ -31,7 +31,7 @@ test('Edge migration gate checks the whole push range', () => {
   assert.match(edge, /\[0-9\]\{14\}_veyr_/u)
 })
 
-test('main validation checks every Edge entrypoint before runtime smoke and production build', () => {
+test('PR validation checks every Edge entrypoint while production deploy reuses that result', () => {
   const workflow = read('.github/workflows/validate-main.yml')
   const edgeWorkflow = read('.github/workflows/deploy-edge-functions.yml')
   const checkAll = read('scripts/edge-check-all.sh')
@@ -39,8 +39,8 @@ test('main validation checks every Edge entrypoint before runtime smoke and prod
 
   assert.match(workflow, /Check every Edge entrypoint without executing servers/u)
   assert.match(workflow, /bash scripts\/edge-check-all\.sh/u)
-  assert.match(edgeWorkflow, /bash scripts\/edge-check-all\.sh/u)
-  assert.match(edgeWorkflow, /scripts\/edge-check-all\.sh/u)
+  assert.doesNotMatch(edgeWorkflow, /bash scripts\/edge-check-all\.sh/u)
+  assert.match(edgeWorkflow, /PR validation already covered tests and Edge import checks/u)
   assert.match(checkAll, /find supabase\/functions/u)
   assert.match(checkAll, /deno@2\.5\.6 check/u)
   assert.match(smoke, /const authSmokeFunctions = \[/u)
