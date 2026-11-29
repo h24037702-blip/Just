@@ -66,6 +66,9 @@ test('Web Search keeps external-content trust boundary outside the concise tool 
 
 test('socialWikiReminder remains owned by the existing relationship flow', () => {
   const source = read('src/storage/wikiSocialContext.ts')
-  assert.match(source, /socialWikiReminder/u)
+  const app = read('src/App.tsx')
+  assert.match(source, /关系复评门槛/u)
   assert.match(source, /open_wiki_relationship_review/u)
+  assert.match(app, /const socialWikiReminder = await noteWikiPersonMentions/u)
+  assert.match(app, /content: socialWikiReminder/u)
 })
