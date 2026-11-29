@@ -14,7 +14,7 @@ import { chatTranscriptMarkdown } from '../lib/fileArtifacts'
 import { fetchLettersByConversation, fetchRpSessions, updateRpSessionDashboard } from '../storage/supabaseSync'
 import { useTtsPlayback } from '../hooks/useTtsPlayback'
 import type { ContextInspectorResult } from '../storage/contextInspector'
-import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
+import { listSkillTemplates, publishSkillTemplate, retireSkillTemplate, type SkillTemplate } from '../storage/skills'
 import { readSkillImportFile, readVeyrSkillBundleFile } from '../lib/skillImport'
 import { fetchSessionCheckpoints, type SessionCheckpoint } from '../storage/sessionCheckpoints'
 import { fetchChatSummaryStatus, restoreChatSummary, saveChatSummaryText, setChatSummaryPaused, summarizeChatNow, type ChatSummaryStatus } from '../storage/chatSummary'
@@ -849,6 +849,28 @@ const ChatPage = ({
       await onSetSessionSkills([...required], [...optional])
     } catch {
       // App-level handler already surfaces the database error.
+    }
+  }
+
+  const handleDeleteSkill = async (skill: SkillTemplate) => {
+    const confirmed = window.confirm(`确认删除 ${skill.name} 吗？它会从 Skill Library 消失，并从所有会话的必用/可选绑定中解除；历史版本仍保留用于恢复。`)
+    if (!confirmed || skillSaving) return
+    setSkillSaving(true)
+    setSkillError(null)
+    try {
+      const retired = await retireSkillTemplate(skill.name, skill.version)
+      setSkillTemplates((current) => current.filter((item) => item.name !== retired.name))
+      if (skillDraftName === retired.name) {
+        setSkillDraftName('')
+        setSkillDraftDescription('')
+        setSkillDraftContent('')
+        setSkillEditingVersion(null)
+      }
+      setSkillImportNote(`已删除 ${retired.name}；已从 ${retired.unboundSessions} 个会话解绑。`)
+    } catch (error) {
+      setSkillError(error instanceof Error ? error.message : 'Skill 删除失败')
+    } finally {
+      setSkillSaving(false)
     }
   }
 
@@ -1979,7 +2001,10 @@ const ChatPage = ({
                           <button type="button" className={optional ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'optional')}>可选</button>
                           <button type="button" className={!enabled ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'off')}>关闭</button>
                         </div>
-                        <button type="button" className="ghost" onClick={() => handleEditSkill(skill)}>编辑</button>
+                        <div className="skill-library-item-actions">
+                          <button type="button" className="ghost" disabled={skillSaving} onClick={() => handleEditSkill(skill)}>编辑</button>
+                          <button type="button" className="ghost danger-text" disabled={skillSaving} onClick={() => void handleDeleteSkill(skill)}>删除</button>
+                        </div>
                       </div>
                     )
                   })}

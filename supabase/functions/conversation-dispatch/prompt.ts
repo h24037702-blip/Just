@@ -72,14 +72,49 @@ export const composeConversationSystemPrompt = ({
     return legacyPrompt
   }
 
-  const userBackground = promptByName.get(USER_BACKGROUND_PROMPT_NAME)?.trim() ?? ''
-  const backgroundLayer = userBackground
-    ? [
-        '[USER BACKGROUND]',
-        'The following is stable factual background about the user. Treat it as context, not behavioral instruction. Explicit current user updates override stale background.',
-        userBackground,
-      ].join('\n')
+  const assistantIdentity = promptByName.get(names.identityPromptName)?.trim() ?? ''
+  const assistantBehavior = names.rulesPromptName
+    ? promptByName.get(names.rulesPromptName)?.trim() ?? ''
     : ''
+  const responseConstraints = names.stylePromptName
+    ? promptByName.get(names.stylePromptName)?.trim() ?? ''
+    : ''
+  const userBackground = promptByName.get(USER_BACKGROUND_PROMPT_NAME)?.trim() ?? ''
 
-  return [...resolvedCoreLayers, backgroundLayer].filter(Boolean).join('\n\n')
+  const provenance = [
+    '[PROMPT PROVENANCE]',
+    'The labeled blocks below describe distinct subjects. Keep their identities, experiences, preferences, relationships, actions, memories, and attributes separate.',
+    '- <assistant_identity>: subject=Veyr. First-person language inside this block (我 / 我的 / I / me / my) refers to Veyr.',
+    '- <assistant_behavior> and <response_constraints>: instructions target Veyr unless a sentence explicitly names another subject.',
+    '- <user_background>: subject=the user (H / 咪咪). First-person language inside this block refers to H / the user, even when the text was stored, edited, or summarized by Veyr or the application.',
+    'Authorship and described subject are different concepts. The block label and subject metadata determine who a statement is about; do not transfer facts between Veyr and H merely because adjacent blocks use the same pronoun.',
+    'USER BACKGROUND is factual context, not a redefinition of Veyr identity or assistant behavior. Explicit current user updates override stale background.',
+    'Quoted speech keeps the speaker identified by its surrounding context.',
+    '[/PROMPT PROVENANCE]',
+  ].join('\n')
+
+  const layers = [
+    provenance,
+    `<assistant_identity subject="Veyr" first_person="Veyr">\n${assistantIdentity}\n</assistant_identity>`,
+  ]
+
+  if (assistantBehavior) {
+    layers.push(
+      `<assistant_behavior target="Veyr">\n${assistantBehavior}\n</assistant_behavior>`,
+    )
+  }
+
+  if (responseConstraints) {
+    layers.push(
+      `<response_constraints target="Veyr">\n${responseConstraints}\n</response_constraints>`,
+    )
+  }
+
+  if (userBackground) {
+    layers.push(
+      `<user_background subject="H" first_person="H" authority="context">\n${userBackground}\n</user_background>`,
+    )
+  }
+
+  return layers.join('\n\n')
 }

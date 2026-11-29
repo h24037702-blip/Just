@@ -669,7 +669,7 @@ const findImageValue = (
       if (/^https:\/\//iu.test(trimmed)) return { kind: 'url', value: trimmed }
     }
   }
-  for (const key of ['data', 'result', 'output', 'outputs', 'response', 'results', 'images', 'generated_images', 'image', 'artifacts', 'files', 'prediction']) {
+  for (const key of ['data', 'result', 'output', 'outputs', 'response', 'results', 'images', 'generated_images', 'generations_by_pk', 'image', 'artifacts', 'files', 'prediction']) {
     const found = findImageValue(record[key], [], depth + 1)
     if (found) return found
   }
@@ -1176,6 +1176,27 @@ const resolveResultEndpoint = (
       '',
     )
   }
+
+  // Some queue APIs return only a status URL such as /jobs/{id}/status.
+  // Once that task reports success, the parent task resource is a useful
+  // same-origin fallback for providers that expose the final image there.
+  const statusEndpoint = resolveSameOriginResponseEndpoint(
+    target,
+    payload,
+    [
+      ...(target.options.pollUrlPaths ?? []),
+      'status_url', 'statusUrl', 'poll_url', 'pollUrl',
+    ],
+  )
+  if (statusEndpoint) {
+    const parsed = new URL(statusEndpoint)
+    const resultPath = parsed.pathname.replace(/\/status\/?$/iu, '')
+    if (resultPath !== parsed.pathname && resultPath) {
+      parsed.pathname = resultPath
+      return parsed.toString()
+    }
+  }
+
   return ''
 }
 

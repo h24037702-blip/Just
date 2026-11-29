@@ -34,6 +34,7 @@
 - `20261128141000_veyr_wiki_relationship_vote_compression.sql` — 三桶投票达到 30 次时确定性压缩到约 15 次的比例规模，保留非零桶，让长期历史中新的证据仍能改变关系颜色；不触碰旧 push/hold/score 审计历史。
 - `20261129110000_veyr_chat_subtree_delete.sql` — Chat 分支删除预览与原子子树删除；根节点拒绝按分支删除；删除当前分支时优先切到最近的同级幸存分支。
 - `20261129120000_veyr_summary_budget_settings.sql` — Chat/RP 摘要输出预算改为账号设置；保留现有默认值，同时取消运行时固定输出预算。
+- `20261130010000_veyr_skill_retire.sql` — Skill Library 安全删除：退役当前 active Skill、保留不可变历史版本，并原子解除所有会话的必用/可选绑定。
 
 如后续又新增 Supabase migration，必须先追加到本清单与 `scripts/veyr-remote-release.sh` allowlist，再视为可上线。
 
