@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import test from 'node:test'
+import {
+  createExternalMcpRouterTool,
+  parseExternalMcpRouterArguments,
+  selectExternalMcpServerTools,
+} from '../src/lib/externalMcpRouting.ts'
+
+const read = (path) => fs.readFileSync(path, 'utf8')
+
+test('external MCP credentials stay in private schema behind owner RPCs', () => {
+  const sql = read('supabase/migrations/20261129160000_veyr_external_mcp_registry.sql')
+  assert.match(sql, /create table if not exists private\.veyr_external_mcp_credentials/u)
+  assert.match(sql, /revoke all on table private\.veyr_external_mcp_credentials from public, anon, authenticated/u)
+  assert.match(sql, /security definer/u)
+  assert.match(sql, /where id = v_id and user_id = v_owner/u)
+  assert.match(sql, /p_clear_credential/u)
+  assert.doesNotMatch(sql, /grant select on table private\.veyr_external_mcp_credentials to authenticated/u)
+})
+
+test('proxy validates owner, public HTTPS endpoints, redirects, and credential headers', () => {
+  const proxy = read('supabase/functions/veyr-external-mcp-proxy/index.ts')
+  assert.match(proxy, /userId !== getOwnerUserId\(\)/u)
+  assert.match(proxy, /parseSafeProviderBaseUrl\(server\.endpoint_url\)/u)
+  assert.match(proxy, /redirect: 'error'/u)
+  assert.match(proxy, /ALLOWED_CREDENTIAL_HEADERS/u)
+  assert.match(proxy, /AbortSignal\.timeout\(REQUEST_TIMEOUT_MS\)/u)
+  assert.match(proxy, /Promise\.all\(targets\.map/u)
+  assert.match(proxy, /status: 'error'/u)
+})
+
+test('external tools are namespaced and opened only after the tiny server router', () => {
+  const tools = [
+    { type: 'function', function: { name: 'ext_notes__search', description: '[External MCP: Notes] Search', parameters: {} } },
+    { type: 'function', function: { name: 'ext_notes__read', description: '[External MCP: Notes] Read', parameters: {} } },
+    { type: 'function', function: { name: 'ext_music__find', description: '[External MCP: Music] Find', parameters: {} } },
+  ]
+  const router = createExternalMcpRouterTool(tools)
+  assert.ok(router)
+  assert.equal(router.function.name, 'external_mcp_router')
+  assert.deepEqual(router.function.parameters.properties.server_slug.enum, ['notes', 'music'])
+  assert.deepEqual(parseExternalMcpRouterArguments('{"server_slug":"NOTES"}'), { serverSlug: 'notes', reason: '' })
+  assert.deepEqual(
+    selectExternalMcpServerTools(tools, 'notes').map((tool) => tool.function.name),
+    ['ext_notes__search', 'ext_notes__read'],
+  )
+})
+
+test('Chat keeps external schemas deferred and proxy routes real calls', () => {
+  const app = read('src/App.tsx')
+  const client = read('src/lib/mcpTools.ts')
+  assert.match(app, /availableExternalMcpTools = eligibleTools\.filter/u)
+  assert.match(app, /selectedTools\.set\(EXTERNAL_MCP_ROUTER_TOOL_NAME/u)
+  assert.match(app, /call\.name === EXTERNAL_MCP_ROUTER_TOOL_NAME/u)
+  assert.match(client, /kind: 'external'/u)
+  assert.match(client, /server_id: route\.serverId/u)
+  assert.match(client, /tool_name: route\.originalName/u)
+  assert.match(client, /duplicate external tool name ignored/u)
+})
+
+test('Settings UI manages registry without reading stored credential values', () => {
+  const panel = read('src/components/ExternalMcpSettingsPanel.tsx')
+  const storage = read('src/storage/externalMcpServers.ts')
+  assert.match(panel, /测试连接/u)
+  assert.match(panel, /清除已保存凭据/u)
+  assert.match(panel, /凭据不会从服务端回显/u)
+  assert.match(storage, /veyr_external_mcp_upsert/u)
+  assert.match(storage, /veyr_external_mcp_delete/u)
+  assert.doesNotMatch(storage, /header_value.*select/u)
+})
