@@ -4,8 +4,8 @@ import type { WikiEntry, WikiEntryStatus, WikiEntryType } from '../types'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ChatAssetGallery from '../components/ChatAssetGallery'
 import ConfirmDialog from '../components/ConfirmDialog'
-import { listChatImageAssets, type ChatAsset } from '../storage/chatAssets'
-import { createWikiEntry, deleteWikiEntry, listWikiEntries, updateWikiEntry } from '../storage/supabaseSync'
+import { listChatImageAssets, uploadImageLibraryAsset, type ChatAsset } from '../storage/chatAssets'
+import { createWikiEntry, deleteWikiEntry, listWikiEntries, setWikiRelationshipColor, updateWikiEntry } from '../storage/supabaseSync'
 import { invalidateWikiPeopleCache, WIKI_RELATIONSHIP_TAGS, type WikiRelationshipColor } from '../storage/wikiSocialContext'
 import {
   listWikiNameCandidates,
@@ -74,6 +74,7 @@ const WikiPage = () => {
   const [editor, setEditor] = useState<EditorState>(emptyEditor())
   const [imageAssets, setImageAssets] = useState<ChatAsset[]>([])
   const [visualPicker, setVisualPicker] = useState<'primary' | 'secondary' | null>(null)
+  const [visualUploading, setVisualUploading] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<WikiEntry | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [nameCandidates, setNameCandidates] = useState<WikiNameCandidate[]>([])
@@ -81,6 +82,8 @@ const WikiPage = () => {
   const [candidateError, setCandidateError] = useState<string | null>(null)
   const [creatingFromCandidateId, setCreatingFromCandidateId] = useState<string | null>(null)
   const browseScrollRef = useRef(0)
+  const visualUploadInputRef = useRef<HTMLInputElement | null>(null)
+  const visualUploadTargetRef = useRef<'primary' | 'secondary' | null>(null)
 
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -270,12 +273,35 @@ const WikiPage = () => {
     })
   }
 
+  const uploadLocalVisual = async (files: FileList | null) => {
+    const file = files?.[0]
+    const target = visualUploadTargetRef.current
+    if (!file || !target || visualUploading) return
+    setVisualUploading(true)
+    try {
+      const asset = await uploadImageLibraryAsset(file)
+      setImageAssets((current) => [asset, ...current.filter((item) => item.id !== asset.id)])
+      setEditor((prev) => target === 'primary'
+        ? { ...prev, primaryAssetId: asset.id, secondaryAssetId: prev.secondaryAssetId === asset.id ? null : prev.secondaryAssetId }
+        : { ...prev, secondaryAssetId: asset.id, primaryAssetId: prev.primaryAssetId === asset.id ? null : prev.primaryAssetId })
+      setVisualPicker(null)
+    } catch (error) {
+      console.warn('Wiki 本地图片上传失败', error)
+      window.alert(error instanceof Error ? error.message : '上传图片失败')
+    } finally {
+      setVisualUploading(false)
+      visualUploadTargetRef.current = null
+      if (visualUploadInputRef.current) visualUploadInputRef.current.value = ''
+    }
+  }
+
   const save = async () => {
+    const relationshipColor = editor.entryType === 'person' ? editorRelationshipColor : null
     const payload = {
       title: editor.title.trim(),
       content: editor.content,
       category: editor.category.trim(),
-      tags: parseTags(editor.tags),
+      tags: parseTags(editor.tags).filter((tag) => !WIKI_RELATIONSHIP_TAGS.includes(tag as typeof WIKI_RELATIONSHIP_TAGS[number])),
       status: editor.status,
       entryType: editor.entryType,
       aliases: parseTags(editor.aliases),
@@ -294,6 +320,9 @@ const WikiPage = () => {
       const created = await createWikiEntry(payload)
       savedEntryId = created.id
       setSelectedId(created.id)
+    }
+    if (savedEntryId && editor.entryType === 'person') {
+      await setWikiRelationshipColor(savedEntryId, relationshipColor)
     }
     if (creatingFromCandidateId && savedEntryId) {
       await resolveWikiNameCandidate(creatingFromCandidateId, 'linked', savedEntryId)
@@ -324,6 +353,12 @@ const WikiPage = () => {
 
   const view = editing ? 'edit' : reading && selected ? 'read' : 'browse'
   const editorTags = parseTags(editor.tags)
+  const editorRelationshipColor = (['红', '绿', '蓝'] as WikiRelationshipColor[])
+    .find((color) => editorTags.includes(`关系:${color}`)) ?? null
+  const availableEditorTags = rankedTags.filter((tag) =>
+    !editorTags.includes(tag)
+    && !WIKI_RELATIONSHIP_TAGS.includes(tag as typeof WIKI_RELATIONSHIP_TAGS[number])
+  )
 
   return (
     <div className="wiki-page">
@@ -474,14 +509,28 @@ const WikiPage = () => {
             <datalist id="wiki-category-options">
               {categories.map((category) => <option key={category} value={category} />)}
             </datalist>
-            <input className="wiki-input" placeholder="标签（逗号分隔，优先复用下方已有标签）" value={editor.tags} onChange={(e) => setEditor((prev) => ({ ...prev, tags: e.target.value }))} />
-            {rankedTags.length > 0 && (
+            <input className="wiki-input" placeholder="标签（逗号分隔）" value={editor.tags} onChange={(e) => setEditor((prev) => ({ ...prev, tags: e.target.value }))} />
+            {rankedTags.length > 0 ? (
               <div className="wiki-tag-suggest">
-                {rankedTags.slice(0, 15).map((tag) => (
-                  <button key={tag} type="button" className={editorTags.includes(tag) ? 'pill active' : 'pill'} onClick={() => toggleEditorTag(tag)}>{tag}</button>
-                ))}
+                <select
+                  className="wiki-input wiki-tag-picker"
+                  value=""
+                  onChange={(event) => {
+                    const tag = event.target.value
+                    if (tag) toggleEditorTag(tag)
+                    event.currentTarget.value = ''
+                  }}
+                >
+                  <option value="">＋ 从已有标签选择…</option>
+                  {availableEditorTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+                </select>
+                {editorTags
+                  .filter((tag) => !WIKI_RELATIONSHIP_TAGS.includes(tag as typeof WIKI_RELATIONSHIP_TAGS[number]))
+                  .map((tag) => (
+                    <button key={tag} type="button" className="pill active" onClick={() => toggleEditorTag(tag)}>{tag} ×</button>
+                  ))}
               </div>
-            )}
+            ) : null}
             <select className="wiki-input" value={editor.status} onChange={(e) => setEditor((prev) => ({ ...prev, status: e.target.value as WikiEntryStatus }))}>
               <option value="draft">draft</option>
               <option value="published">published</option>
@@ -492,19 +541,23 @@ const WikiPage = () => {
                   <strong>我的人际关系</strong>
                   <span className="tips">红 / 绿 / 蓝显示累计关系档位；人物反复出现在对话中时，模型可自行决定是否打开复评并提交一次方向推动，你也可以手动修改。</span>
                   <div className="wiki-relationship-buttons">
-                    {(['红','绿','蓝'] as WikiRelationshipColor[]).map((color) => {
-                      const tag = `关系:${color}`
-                      return (
-                        <button
-                          key={color}
-                          type="button"
-                          className={editorTags.includes(tag) ? `pill active relation-${color}` : `pill relation-${color}`}
-                          onClick={() => setRelationshipColor(editorTags.includes(tag) ? null : color)}
-                        >
-                          {color}
-                        </button>
-                      )
-                    })}
+                    <button
+                      type="button"
+                      className={editorRelationshipColor === null ? 'pill active' : 'pill'}
+                      onClick={() => setRelationshipColor(null)}
+                    >
+                      未设置
+                    </button>
+                    {(['红','绿','蓝'] as WikiRelationshipColor[]).map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        className={editorRelationshipColor === color ? `pill active relation-${color}` : `pill relation-${color}`}
+                        onClick={() => setRelationshipColor(color)}
+                      >
+                        {color}
+                      </button>
+                    ))}
                   </div>
                 </div>
                 <textarea className="wiki-textarea wiki-visual-profile" placeholder="视觉档案：五官、体态、服装、材质、色彩、固定识别特征……" value={editor.visualProfile} onChange={(e) => setEditor((prev) => ({ ...prev, visualProfile: e.target.value }))} />
@@ -513,14 +566,29 @@ const WikiPage = () => {
                   <div>
                     <strong>主视觉</strong>
                     {editor.primaryAssetId ? <ChatAssetGallery assetIds={[editor.primaryAssetId]} /> : <span>未选择</span>}
-                    <div className="wiki-visual-actions"><button type="button" className="pill" onClick={() => setVisualPicker('primary')}>从图像库选择</button>{editor.primaryAssetId ? <button type="button" className="pill" onClick={() => setEditor((prev) => ({ ...prev, primaryAssetId: null }))}>清除</button> : null}</div>
+                    <div className="wiki-visual-actions">
+                      <button type="button" className="pill" onClick={() => setVisualPicker('primary')}>从图像库选择</button>
+                      <button type="button" className="pill" disabled={visualUploading} onClick={() => { visualUploadTargetRef.current = 'primary'; visualUploadInputRef.current?.click() }}>{visualUploading ? '上传中…' : '本地图片'}</button>
+                      {editor.primaryAssetId ? <button type="button" className="pill" onClick={() => setEditor((prev) => ({ ...prev, primaryAssetId: null }))}>清除</button> : null}
+                    </div>
                   </div>
                   <div>
                     <strong>补充 / 三视图</strong>
                     {editor.secondaryAssetId ? <ChatAssetGallery assetIds={[editor.secondaryAssetId]} /> : <span>未选择</span>}
-                    <div className="wiki-visual-actions"><button type="button" className="pill" onClick={() => setVisualPicker('secondary')}>从图像库选择</button>{editor.secondaryAssetId ? <button type="button" className="pill" onClick={() => setEditor((prev) => ({ ...prev, secondaryAssetId: null }))}>清除</button> : null}</div>
+                    <div className="wiki-visual-actions">
+                      <button type="button" className="pill" onClick={() => setVisualPicker('secondary')}>从图像库选择</button>
+                      <button type="button" className="pill" disabled={visualUploading} onClick={() => { visualUploadTargetRef.current = 'secondary'; visualUploadInputRef.current?.click() }}>{visualUploading ? '上传中…' : '本地图片'}</button>
+                      {editor.secondaryAssetId ? <button type="button" className="pill" onClick={() => setEditor((prev) => ({ ...prev, secondaryAssetId: null }))}>清除</button> : null}
+                    </div>
                   </div>
                 </div>
+                <input
+                  ref={visualUploadInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(event) => void uploadLocalVisual(event.target.files)}
+                />
                 {visualPicker ? (
                   <div className="wiki-visual-picker">
                     <div className="wiki-reader-top"><strong>选择{visualPicker === 'primary' ? '主视觉' : '补充视觉'}</strong><button type="button" className="wiki-back" onClick={() => setVisualPicker(null)}>关闭</button></div>
