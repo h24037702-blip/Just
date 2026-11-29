@@ -415,13 +415,32 @@ export const loadHomeSettings = (): HomeSettingsState | null => {
   return null
 }
 
+const stripInlineWidgetImage = (widget: DecorativeWidget): DecorativeWidget =>
+  widget.type === 'image'
+    ? { ...widget, imageDataUrl: undefined }
+    : widget
+
+const stripInlineIconImage = (config: AppIconConfig): AppIconConfig =>
+  config.type === 'image'
+    ? { type: 'image', imageKey: config.imageKey }
+    : config
+
+const stripInlineIconMap = (configs: Record<string, AppIconConfig> | undefined) =>
+  configs
+    ? Object.fromEntries(
+        Object.entries(configs).map(([id, config]) => [id, stripInlineIconImage(config)]),
+      )
+    : undefined
+
 export const saveHomeSettings = (state: HomeSettingsState) => {
   const pageLayouts = state.pageLayouts ?? DEFAULT_PAGE_LAYOUTS
   const nextState: HomeSettingsState = {
     ...state,
+    homeBackgroundImageDataUrl: undefined,
+    appIconConfigs: stripInlineIconMap(state.appIconConfigs),
     layoutVersion: VEYR_HOME_LAYOUT_VERSION,
     widgets: state.widgets.map((widget) => ({
-      ...widget,
+      ...stripInlineWidgetImage(widget),
       size: widget.size ?? '1x1',
     })),
     checkinSize: state.checkinSize ?? '1x1',
@@ -429,25 +448,28 @@ export const saveHomeSettings = (state: HomeSettingsState) => {
       page1: {
         ...pageLayouts.page1,
         widgets: pageLayouts.page1.widgets.map((widget) => ({
-          ...widget,
+          ...stripInlineWidgetImage(widget),
           size: widget.size ?? '1x1',
         })),
+        appIconConfigs: stripInlineIconMap(pageLayouts.page1.appIconConfigs),
         checkinSize: pageLayouts.page1.checkinSize ?? '1x1',
       },
       page2: {
         ...pageLayouts.page2,
         widgets: pageLayouts.page2.widgets.map((widget) => ({
-          ...widget,
+          ...stripInlineWidgetImage(widget),
           size: widget.size ?? '1x1',
         })),
+        appIconConfigs: stripInlineIconMap(pageLayouts.page2.appIconConfigs),
         checkinSize: pageLayouts.page2.checkinSize ?? '1x1',
       },
       page3: {
         ...pageLayouts.page3,
         widgets: pageLayouts.page3.widgets.map((widget) => ({
-          ...widget,
+          ...stripInlineWidgetImage(widget),
           size: widget.size ?? '1x1',
         })),
+        appIconConfigs: stripInlineIconMap(pageLayouts.page3.appIconConfigs),
         checkinSize: pageLayouts.page3.checkinSize ?? '1x1',
       },
     },

@@ -1760,3 +1760,12 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 180px;
 }
+
+
+.message-tts-error {
+  margin-top: 6px;
+  color: var(--danger, #c97b7b);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}

@@ -27,7 +27,6 @@ import {
   type HomePageLayoutState,
   createDefaultHomePageLayouts,
 } from "../storage/homeLayout";
-import SyzygyFeedEntryCard from "../components/SyzygyFeedEntryCard";
 import "./HomePage.css";
 
 type HomePageProps = {
@@ -1104,8 +1103,9 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
       await saveImageDataUrl(imageDataUrl, key);
       setAppIconConfigs((current) => ({
         ...current,
-        [iconId]: { type: "image", imageKey: key, imageDataUrl },
+        [iconId]: { type: "image", imageKey: key },
       }));
+      setAppIconImageUrls((current) => ({ ...current, [iconId]: imageDataUrl }));
       if (previous?.type === "image" && previous.imageKey) {
         await removeImageData(previous.imageKey);
       }
@@ -1489,11 +1489,6 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
           {showPreviewPanel ? (
             <div className="home-page__content app-shell__content">
               <div className="home-layout">
-                {activePage === "page3" ? (
-                  <section className="home-feature-stage" aria-label="Veyr 动态入口">
-                    <SyzygyFeedEntryCard user={user} />
-                  </section>
-                ) : null}
                 <section
                   className="widget-grid home-widget-stage"
                   aria-label="Widgets"

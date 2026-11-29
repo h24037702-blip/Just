@@ -25,7 +25,7 @@ test('TTS edge keeps the API key server-only and validates client preferences', 
   assert.match(edge, /model_id: modelId/u)
 })
 
-test('Settings and playback expose manual voice/model control and cost estimate', () => {
+test('Settings and playback expose manual voice/model control with per-message on-demand TTS', () => {
   const panel = read('src/components/TtsSettingsPanel.tsx')
   const hook = read('src/hooks/useTtsPlayback.ts')
   const chat = read('src/pages/ChatPage.tsx')
@@ -37,6 +37,9 @@ test('Settings and playback expose manual voice/model control and cost estimate'
   assert.match(panel, /默认保持手动朗读/u)
   assert.match(hook, /voice_id: settings\.voiceId/u)
   assert.match(hook, /model_id: settings\.modelId/u)
-  assert.match(chat, /约 \{estimateTtsCredits\(message\.content\)\} credits/u)
-  assert.match(chat, /selection\.toString\(\)\.trim\(\)/u)
+  assert.match(hook, /errorBody\?\.error/u)
+  assert.match(hook, /ttsCacheRef\.current\.clear\(\)/u)
+  assert.match(chat, /朗读本条/u)
+  assert.doesNotMatch(chat, /message-tts-estimate/u)
+  assert.doesNotMatch(chat, /estimateTtsCredits/u)
 })

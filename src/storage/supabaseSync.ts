@@ -3014,7 +3014,7 @@ export const fetchPendingMemoryCount = async (userId: string): Promise<number> =
   return count ?? 0
 }
 
-export const createMemory = async (content: string): Promise<MemoryEntry> => {
+export const createMemory = async (content: string, status: 'confirmed' | 'pending' = 'confirmed'): Promise<MemoryEntry> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
   }
@@ -3026,7 +3026,7 @@ export const createMemory = async (content: string): Promise<MemoryEntry> => {
       user_id: userId,
       content,
       source: 'user_created',
-      status: 'confirmed',
+      status,
       created_at: now,
       updated_at: now,
       is_deleted: false,
