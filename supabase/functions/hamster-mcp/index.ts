@@ -909,13 +909,13 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('cli_set_self_alarm', {
     title: '安排自主行动闹钟',
-    description: 'Claude/Codex 自主行动：北京时间每端每天11–16点、17–21点各安排一次随机唤醒；CLI可另行自主预约多次闹钟；不预约就没有自动续链。当前运行任务可约未来24小时（可跨日），同CLI至少隔1小时、跨CLI半小时、固定任务前后1小时。自定闹钟不限时段，无需额外理由或沙发报备；target_role可托付另一CLI，note写明为何来、先看什么。只有ok=true才算安排成功。close_day取消本人当天未执行预约，当天不重开。旧relay模式仍沿用原规则。',
+    description: 'CLI 自主行动调度：为当前运行任务预约未来24小时内的下一次唤醒，或关闭当天后续预约。每个 CLI 的唤醒需至少间隔1小时，不同 CLI 至少间隔半小时，并避开固定任务前后1小时；target_role可托付另一CLI，note写明下轮行动。只有ok=true才算安排成功。',
     inputSchema: {
       current_task_id: z.string().uuid().describe('运行器注入的本轮 agent_task_id'),
       wake_at: z.string().datetime({ offset: true }).optional().describe('未来24小时内，带时区；close_day省略'),
       action: z.enum(['schedule', 'close_day']).default('schedule'),
       note: z.string().max(2000).optional().describe('下轮行动和要读的线索；托付必填，用户可见'),
-      target_role: z.enum(['codex_cli_syzygy','claude_code_cli_syzygy']).optional().describe('省略为自己；托付时填接手端口'),
+      target_role: z.enum(['codex_cli_syzygy','claude_code_cli_syzygy']).optional().describe('省略为当前 CLI；托付时选择兼容接手端口'),
       reason: z.string().max(2000).optional().describe('可选补充说明；任意时段均不强制理由或沙发报备'),
     },
   }, async ({ current_task_id, wake_at, note, action, target_role, reason }) => {
@@ -955,12 +955,12 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('add_timeline', {
     title: 'Add Timeline Entry',
-    description: '新增一条时间轴事件（里程碑 / 心动瞬间 / 纪念日 / 重要进展），全端共享的长期记忆。',
+    description: '新增一条有日期的时间轴留痕（里程碑 / 心动瞬间 / 纪念日 / 重要进展）。Timeline 只表示按日期保存的事件记录。',
     inputSchema: {
       event_date: z.string().describe('事件日期 YYYY-MM-DD'),
       summary: z.string().describe('事件摘要'),
-      recorder: z.string().optional().describe('记录者: chuanchuan 或 syzygy，默认syzygy'),
-      source: TIMELINE_SOURCE_SCHEMA.optional().describe('写入端，默认 claude'),
+      recorder: z.string().optional().describe('兼容记录者字段；通常省略，由运行时记录'),
+      source: TIMELINE_SOURCE_SCHEMA.optional().describe('兼容写入端字段；通常省略，由运行时记录'),
     },
   }, async ({ event_date, summary, recorder, source }) => {
     const { data, error } = await supabase.from('timeline_entries').insert({
@@ -1143,7 +1143,7 @@ serveMcp('hamster-mcp', (server) => {
       content: z.string().describe('备忘内容'),
       tags: z.array(z.string()).optional().describe('标签名数组，不存在的标签会自动创建'),
       is_pinned: z.boolean().optional().describe('是否置顶，默认 false'),
-      source: MEMO_SOURCE_SCHEMA.optional().describe('来源端，默认 claude'),
+      source: MEMO_SOURCE_SCHEMA.optional().describe('兼容归因字段；通常省略，由运行时记录'),
     },
   }, async ({ content, tags, is_pinned, source }) => {
     try {
@@ -1372,7 +1372,7 @@ serveMcp('hamster-mcp', (server) => {
       thread_id: z.string().describe('事件线 UUID'),
       content: z.string().describe('条目正文'),
       entry_date: z.string().optional().describe('事件日期 YYYY-MM-DD，默认今天（上海时区）'),
-      source: EVENT_ENTRY_SOURCE_SCHEMA.optional().describe('记录端，默认 claude'),
+      source: EVENT_ENTRY_SOURCE_SCHEMA.optional().describe('兼容归因字段；通常省略，由运行时记录'),
       current_status: z.string().optional().describe('顺手更新事件线的当前状态行（整体替换）'),
     },
   }, async ({ thread_id, content, entry_date, source, current_status }) => {
@@ -1541,7 +1541,7 @@ serveMcp('hamster-mcp', (server) => {
       start_date: z.string().optional().describe('出发日期 YYYY-MM-DD'),
       end_date: z.string().optional().describe('结束日期 YYYY-MM-DD'),
       status: TRAVEL_TRIP_STATUS_SCHEMA.optional().describe('planning（默认）/ ongoing / done'),
-      created_by: TRAVEL_AUTHOR_SCHEMA.optional().describe('写入端，默认 claude'),
+      created_by: TRAVEL_AUTHOR_SCHEMA.optional().describe('兼容归因字段；通常省略，由运行时记录'),
     },
   }, async ({ title, destination, start_date, end_date, status, created_by }) => {
     try {
@@ -1605,7 +1605,7 @@ serveMcp('hamster-mcp', (server) => {
       stops: z.array(TRAVEL_STOP_SCHEMA).describe(`计划停留点，按游览顺序排列，一次最多 ${MAX_TRAVEL_STOPS_PER_WRITE} 个`),
       mode: z.enum(['append', 'replace']).optional().describe('append（默认）/ replace'),
       confirm: z.boolean().optional().describe('mode=replace 时必须显式传 true'),
-      written_by: TRAVEL_AUTHOR_SCHEMA.optional().describe('写入端，默认 claude'),
+      written_by: TRAVEL_AUTHOR_SCHEMA.optional().describe('兼容归因字段；通常省略，由运行时记录'),
     },
   }, async ({ trip_id, stops, mode, confirm, written_by }) => {
     try {
@@ -1715,7 +1715,7 @@ serveMcp('hamster-mcp', (server) => {
     inputSchema: {
       checkin_id: z.string().describe('打卡 UUID'),
       content: z.string().describe('留言正文'),
-      author: TRAVEL_AUTHOR_SCHEMA.optional().describe('留言端，默认 claude'),
+      author: TRAVEL_AUTHOR_SCHEMA.optional().describe('兼容归因字段；通常省略，由运行时记录'),
     },
   }, async ({ checkin_id, content, author }) => {
     try {
