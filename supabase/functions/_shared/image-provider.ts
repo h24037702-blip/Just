@@ -273,9 +273,23 @@ const sameOriginEndpoint = (
   return safeResolved.toString().replace(/\/$/u, '')
 }
 
-const getTaskEndpoint = (baseUrl: string, options: ImageProtocolOptions) => {
+const expandEndpointTemplate = (value: string | undefined, modelId: string, taskId?: string) => {
+  if (!value) return value
+  const encodedModel = encodeURIComponent(modelId)
+  const encodedModelPath = modelId
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+  return value
+    .replace(/\{model\}/gu, modelId)
+    .replace(/\{model_encoded\}/gu, encodedModel)
+    .replace(/\{model_path\}/gu, encodedModelPath)
+    .replace(/\{task_id\}/gu, taskId ? encodeURIComponent(taskId) : '{task_id}')
+}
+
+const getTaskEndpoint = (baseUrl: string, options: ImageProtocolOptions, modelId: string) => {
   const trimmed = baseUrl.trim().replace(/\/+$/u, '')
-  if (options.createPath) return sameOriginEndpoint(baseUrl, options.createPath, '')
+  if (options.createPath) return sameOriginEndpoint(baseUrl, expandEndpointTemplate(options.createPath, modelId), '')
   if (/\/tasks$/iu.test(trimmed)) return trimmed
   return sameOriginEndpoint(baseUrl, undefined, 'tasks')
 }
@@ -328,14 +342,14 @@ export const resolveImageProviderTarget = (runtime: ImageProviderRuntime) => {
               : 'openai-compatible-images'
 
   if (protocol === 'task-media') {
-    return { endpoint: getTaskEndpoint(runtime.baseUrl, options), protocol, modelId, options }
+    return { endpoint: getTaskEndpoint(runtime.baseUrl, options, modelId), protocol, modelId, options }
   }
   if (protocol === 'gemini-native-image') {
     return { endpoint: getGeminiEndpoint(runtime.baseUrl, modelId), protocol, modelId, options }
   }
   if (protocol === 'generic-json-image') {
     return {
-      endpoint: sameOriginEndpoint(runtime.baseUrl, options.createPath, ''),
+      endpoint: sameOriginEndpoint(runtime.baseUrl, expandEndpointTemplate(options.createPath, modelId), ''),
       protocol,
       modelId,
       options,
@@ -1118,7 +1132,7 @@ const resolvePollEndpoint = (
   if (target.options.pollPathTemplate) {
     return sameOriginEndpoint(
       target.endpoint,
-      target.options.pollPathTemplate.replace(/\{task_id\}/gu, encodeURIComponent(taskId)),
+      expandEndpointTemplate(target.options.pollPathTemplate, target.modelId, taskId),
       '',
     )
   }
@@ -1139,7 +1153,7 @@ const resolveResultEndpoint = (
   if (target.options.resultPathTemplate) {
     return sameOriginEndpoint(
       target.endpoint,
-      target.options.resultPathTemplate.replace(/\{task_id\}/gu, encodeURIComponent(taskId)),
+      expandEndpointTemplate(target.options.resultPathTemplate, target.modelId, taskId),
       '',
     )
   }
