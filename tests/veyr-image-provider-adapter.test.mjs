@@ -630,3 +630,262 @@ test('Generic HTTP strips credential-like static headers and nested secret field
   })
 })
 
+
+
+test('Task media retries a nested input object only after an explicit schema rejection', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  const posted = []
+
+  globalThis.fetch = async (_input, init = {}) => {
+    const body = init.body ? JSON.parse(String(init.body)) : null
+    posted.push(body)
+    if (posted.length === 1) {
+      return new Response(JSON.stringify({
+        error: { message: 'invalid input: must be a JSON object' },
+      }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    assert.equal(body.model, 'image-model')
+    assert.deepEqual(body.input, {
+      prompt: 'hello nested task',
+      aspect_ratio: '16:9',
+    })
+    return new Response(JSON.stringify({
+      data: [{ b64_json: Buffer.from('nested-task-image').toString('base64') }],
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'task-provider',
+      baseUrl: 'https://tasks.example.com/v1/tasks',
+      apiKey: 'key',
+      modelId: 'image-model',
+      protocol: 'task',
+      taskPollIntervalMs: 0,
+      taskMaxPollAttempts: 1,
+    }, {
+      prompt: 'hello nested task',
+      aspectRatio: '16:9',
+      references: [],
+    })
+    assert.equal(posted.length, 2)
+    assert.equal(posted[0].prompt, 'hello nested task')
+    assert.equal(posted[0].input, undefined)
+    assert.equal(Buffer.from(result.bytes).toString(), 'nested-task-image')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Generic JSON requestTemplate maps nested provider schemas without provider-specific code', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  let postedBody = null
+
+  globalThis.fetch = async (_input, init = {}) => {
+    postedBody = JSON.parse(String(init.body))
+    return new Response(JSON.stringify({
+      output: [{ b64_json: Buffer.from('templated-image').toString('base64') }],
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'templated',
+      baseUrl: 'https://images.example.com/create',
+      apiKey: 'key',
+      modelId: 'owner/model:version',
+      protocol: 'generic',
+      protocolOptions: {
+        requestTemplate: {
+          version: '{{model}}',
+          input: {
+            prompt: '{{prompt}}',
+            ratio: '{{aspect_ratio}}',
+            width: '{{width}}',
+            height: '{{height}}',
+            refs: '{{reference_urls}}',
+          },
+        },
+      },
+    }, {
+      prompt: 'template prompt',
+      aspectRatio: '9:16',
+      references: [],
+    })
+
+    assert.deepEqual(postedBody, {
+      version: 'owner/model:version',
+      input: {
+        prompt: 'template prompt',
+        ratio: '9:16',
+        width: 1024,
+        height: 1536,
+        refs: [],
+      },
+    })
+    assert.equal(Buffer.from(result.bytes).toString(), 'templated-image')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Generic async supports queue status -> separate result endpoint and custom Authorization prefix', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  const calls = []
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input)
+    const headers = new Headers(init.headers)
+    calls.push({ url, method: String(init.method ?? 'GET').toUpperCase(), auth: headers.get('Authorization') })
+
+    if (url.endsWith('/submit')) {
+      return new Response(JSON.stringify({
+        request_id: 'req-1',
+        status: 'IN_QUEUE',
+        status_url: 'https://queue.example.com/jobs/req-1/status',
+      }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    if (url.endsWith('/status')) {
+      return new Response(JSON.stringify({
+        request_id: 'req-1',
+        status: 'COMPLETED',
+        response_url: 'https://queue.example.com/jobs/req-1',
+      }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify({
+      images: [{ b64_json: Buffer.from('queue-result').toString('base64') }],
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'queue-provider',
+      baseUrl: 'https://queue.example.com/submit',
+      apiKey: 'queue-key',
+      modelId: 'queue-model',
+      protocol: 'generic',
+      protocolOptions: {
+        authMode: 'custom-header',
+        authHeaderName: 'Authorization',
+        authPrefix: 'Key',
+        taskIdPaths: ['request_id'],
+        statusPaths: ['status'],
+        pollUrlPaths: ['status_url'],
+        resultUrlPaths: ['response_url'],
+        successStates: ['COMPLETED'],
+        failureStates: ['FAILED'],
+      },
+      taskPollIntervalMs: 0,
+      taskMaxPollAttempts: 2,
+    }, {
+      prompt: 'queued',
+      aspectRatio: '1:1',
+      references: [],
+    })
+
+    assert.deepEqual(calls.map(({ url, method }) => ({ url, method })), [
+      { url: 'https://queue.example.com/submit', method: 'POST' },
+      { url: 'https://queue.example.com/jobs/req-1/status', method: 'GET' },
+      { url: 'https://queue.example.com/jobs/req-1', method: 'GET' },
+    ])
+    assert.ok(calls.every((call) => call.auth === 'Key queue-key'))
+    assert.equal(Buffer.from(result.bytes).toString(), 'queue-result')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Generic multipart can number reference fields for providers that require input_image_0 style names', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  let postedForm = null
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input)
+    if (url.startsWith('https://assets.example.com/')) {
+      return new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      })
+    }
+    postedForm = init.body
+    return new Response(new Uint8Array([9, 9, 9]), {
+      status: 200,
+      headers: { 'content-type': 'image/png' },
+    })
+  }
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'multipart',
+      baseUrl: 'https://images.example.com/render',
+      apiKey: 'key',
+      modelId: 'model',
+      protocol: 'generic',
+      protocolOptions: {
+        requestMode: 'multipart',
+        responseMode: 'binary',
+        referenceShape: 'files',
+        referenceFieldTemplate: 'input_image_{index}',
+      },
+    }, {
+      prompt: 'two refs',
+      aspectRatio: '1:1',
+      references: [
+        { type: 'image_url', image_url: { url: 'https://assets.example.com/a.png' } },
+        { type: 'image_url', image_url: { url: 'https://assets.example.com/b.png' } },
+      ],
+    })
+
+    assert.ok(postedForm instanceof FormData)
+    assert.ok(postedForm.get('input_image_0') instanceof Blob)
+    assert.ok(postedForm.get('input_image_1') instanceof Blob)
+    assert.equal(Buffer.from(result.bytes).toString(), Buffer.from([9, 9, 9]).toString())
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('generic image option schema persists request recipes, lifecycle states and result routing', () => {
+  const adapter = read('supabase/functions/_shared/image-provider.ts')
+  const store = read('src/storage/imageGenerationSettings.ts')
+  const settings = read('src/pages/SettingsPage.tsx')
+
+  for (const field of [
+    'requestTemplate',
+    'authPrefix',
+    'referenceFieldTemplate',
+    'pollUrlPaths',
+    'resultUrlPaths',
+    'resultPathTemplate',
+    'successStates',
+    'failureStates',
+  ]) {
+    assert.ok(adapter.includes(field), 'adapter missing ' + field)
+    assert.ok(store.includes(field), 'settings store missing ' + field)
+  }
+  assert.ok(adapter.includes("'fail', 'failed'"))
+  assert.ok(settings.includes('{{reference_data_urls}}'))
+  assert.ok(settings.includes('resultPathTemplate'))
+})
