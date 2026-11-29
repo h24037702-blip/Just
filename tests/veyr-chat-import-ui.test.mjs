@@ -7,7 +7,7 @@ const page = readFileSync(new URL('../src/pages/ExportPage.tsx', import.meta.url
 test('data migration page scans before importing and never uploads raw ChatGPT JSON to library storage', () => {
   assert.match(page, /scanVeyrChatGptArchive/)
   assert.match(page, /importSelectedVeyrConversations/)
-  assert.match(page, /扫描维尔候选会话/)
+  assert.match(page, /扫描可导入会话/)
   assert.match(page, /导入选中的/)
   assert.doesNotMatch(page, /veyr-library-files|storage\.from\(['\"]veyr-library/)
 })
