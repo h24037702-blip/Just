@@ -121,19 +121,19 @@ const MemoryVaultPage = ({
     }
   }
 
-  const handleCreate = async () => {
+  const handleCreate = async (status: 'confirmed' | 'pending' = 'confirmed') => {
     const trimmed = newMemory.trim()
     if (!trimmed) {
       return
     }
     setSaving(true)
     try {
-      await createMemory(trimmed)
+      await createMemory(trimmed, status)
       setNewMemory('')
       await loadMemories()
     } catch (createError) {
       console.warn('创建记忆失败', createError)
-      setError('创建记忆失败，请稍后重试')
+      setError(status === 'pending' ? '创建候选记忆失败，请稍后重试' : '创建记忆失败，请稍后重试')
     } finally {
       setSaving(false)
     }
@@ -267,14 +267,24 @@ const MemoryVaultPage = ({
             placeholder="写下一条需要长期保留的记忆…"
             rows={3}
           />
-          <button
-            type="button"
-            className="memory-save-sticker"
-            onClick={handleCreate}
-            disabled={saving || !newMemory.trim()}
-          >
-            Save
-          </button>
+          <div className="memory-create-actions">
+            <button
+              type="button"
+              className="memory-save-sticker"
+              onClick={() => void handleCreate('confirmed')}
+              disabled={saving || !newMemory.trim()}
+            >
+              保存为已确认
+            </button>
+            <button
+              type="button"
+              className="ghost memory-pending-sticker"
+              onClick={() => void handleCreate('pending')}
+              disabled={saving || !newMemory.trim()}
+            >
+              加入候选
+            </button>
+          </div>
         </div>
         <div className="memory-list memory-list--archive">
           {confirmed.length === 0 ? <p className="tips">暂无 confirmed 记忆</p> : null}
