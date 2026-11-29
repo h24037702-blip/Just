@@ -45,6 +45,7 @@ type SessionRow = {
   override_model: string | null
   override_reasoning: boolean | null
   skill_prompt_names: string[] | null
+  optional_skill_prompt_names: string[] | null
 }
 
 type UserSettingsRow = {
@@ -82,6 +83,13 @@ type RuntimePromptLayer = {
   source: 'prompt_templates' | 'legacy_system_prompt'
 }
 
+type RuntimeSkillCatalogItem = {
+  name: string
+  description: string
+  version: number
+  required: boolean
+}
+
 // This Edge bundle intentionally stays decoupled from the 100 KB generated
 // browser type file; request/row contracts above provide the narrow boundary.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -90,6 +98,57 @@ type UserClient = SupabaseClient<any, 'public', 'public', any, any>
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 const HISTORY_PAGE_SIZE = 100
+
+const normalizeSkillNames = (names: string[]) => [...new Set(
+  names
+    .map((name) => name.trim().toLowerCase())
+    .filter((name) => /^skill_[a-z0-9_]+$/.test(name)),
+)]
+
+const deriveSkillDescription = (name: string, description: string | undefined, content: string) => {
+  const explicit = description?.trim()
+  if (explicit) return explicit.slice(0, 500)
+  const firstLine = content
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s{0,3}#{1,6}\s*/, '').trim())
+    .find(Boolean)
+  return (firstLine || name.replace(/^skill_/, '').replaceAll('_', ' ')).slice(0, 240)
+}
+
+const composeSkillCatalog = (
+  requiredNames: string[],
+  optionalNames: string[],
+  rows: ConversationPromptRow[],
+) => {
+  const rowByName = new Map(rows.map((row) => [row.name, row]))
+  const required = normalizeSkillNames(requiredNames)
+  const requiredSet = new Set(required)
+  const optional = normalizeSkillNames(optionalNames).filter((name) => !requiredSet.has(name))
+  const catalog: RuntimeSkillCatalogItem[] = [...required, ...optional]
+    .map((name) => {
+      const row = rowByName.get(name)
+      if (!row?.content?.trim()) return null
+      return {
+        name: row.name,
+        description: deriveSkillDescription(row.name, row.description, row.content),
+        version: row.version,
+        required: requiredSet.has(row.name),
+      }
+    })
+    .filter((item): item is RuntimeSkillCatalogItem => Boolean(item))
+  const requiredResolved = catalog.filter((item) => item.required).map((item) => item.name)
+  const optionalResolved = catalog.filter((item) => !item.required).map((item) => item.name)
+  const catalogPrompt = catalog.length > 0
+    ? [
+        '[SKILL CATALOG]',
+        'Only Skill names and descriptions are listed here. Full Skill bodies are available only through the executable read_skill tool for this user turn.',
+        'Call read_skill for every REQUIRED Skill before answering. REQUIRED reads do not count toward the optional limit.',
+        'You may autonomously read at most 3 OPTIONAL Skills this turn. Never guess or reconstruct a Skill body from its description.',
+        ...catalog.map((item) => `- ${item.required ? 'REQUIRED' : 'OPTIONAL'} ${item.name} (v${item.version}): ${item.description}`),
+      ].join('\n')
+    : ''
+  return { catalog, requiredResolved, optionalResolved, catalogPrompt }
+}
 
 const resolveConversationOwnerUserId = async (supabaseUrl: string): Promise<string> => {
   try {
@@ -144,8 +203,14 @@ const loadActiveConversationGeneration = async (
   profileKey: string,
   profile: ConversationProfileRow,
   legacySystemPrompt: string,
-  skillPromptNames: string[] = [],
+  requiredSkillPromptNames: string[] = [],
+  optionalSkillPromptNames: string[] = [],
 ) => {
+  const normalizedRequiredSkillNames = normalizeSkillNames(requiredSkillPromptNames)
+  const requiredSkillSet = new Set(normalizedRequiredSkillNames)
+  const normalizedOptionalSkillNames = normalizeSkillNames(optionalSkillPromptNames)
+    .filter((name) => !requiredSkillSet.has(name))
+  const requestedSkillNames = [...normalizedRequiredSkillNames, ...normalizedOptionalSkillNames]
   const portResult = await client
     .from('generation_ports')
     .select('identity_prompt_name,style_prompt_name,model_channel_name')
@@ -158,16 +223,38 @@ const loadActiveConversationGeneration = async (
     if (profileKey === 'app_companion') {
       throw new Error('active app companion generation port was not found')
     }
+    const fallbackSkillResult = requestedSkillNames.length > 0
+      ? await client
+        .from('prompt_templates')
+        .select('name,description,content,version')
+        .eq('user_id', userId)
+        .eq('category', 'scenario')
+        .eq('active', true)
+        .in('name', requestedSkillNames)
+        .returns<ConversationPromptRow[]>()
+      : { data: [] as ConversationPromptRow[], error: null }
+    const fallbackSkills = composeSkillCatalog(
+      normalizedRequiredSkillNames,
+      normalizedOptionalSkillNames,
+      fallbackSkillResult.data ?? [],
+    )
     return {
-      systemPrompt: legacySystemPrompt.trim(),
+      systemPrompt: [legacySystemPrompt.trim(), fallbackSkills.catalogPrompt].filter(Boolean).join('\n\n'),
       activeModel: null,
       promptLayers: [{
         slot: 'legacy',
         name: 'user_settings.system_prompt',
         version: null,
         source: 'legacy_system_prompt',
-      }] as RuntimePromptLayer[],
-      skillPromptNames: [] as string[],
+      }, ...fallbackSkills.catalog.map((item) => ({
+        slot: 'skill' as const,
+        name: item.name,
+        version: item.version,
+        source: 'prompt_templates' as const,
+      }))] as RuntimePromptLayer[],
+      skillPromptNames: fallbackSkills.requiredResolved,
+      optionalSkillPromptNames: fallbackSkills.optionalResolved,
+      skillCatalog: fallbackSkills.catalog,
     }
   }
 
@@ -176,19 +263,17 @@ const loadActiveConversationGeneration = async (
     stylePromptName: portResult.data.style_prompt_name,
     rulesPromptName: profile.rules_prompt_name,
   }
-  const normalizedSkillPromptNames = [...new Set(skillPromptNames)]
-    .filter((name) => /^skill_[a-z0-9_]+$/.test(name))
   const requiredPromptNames = [
     promptNames.identityPromptName,
     promptNames.rulesPromptName,
     promptNames.stylePromptName,
     USER_BACKGROUND_PROMPT_NAME,
-    ...normalizedSkillPromptNames,
+    ...requestedSkillNames,
   ].filter((name): name is string => Boolean(name))
   const [promptsResult, channelResult] = await Promise.all([
     client
       .from('prompt_templates')
-      .select('name,content,version')
+      .select('name,description,content,version')
       .eq('user_id', userId)
       .eq('active', true)
       .in('name', requiredPromptNames)
@@ -216,12 +301,11 @@ const loadActiveConversationGeneration = async (
         activePrompts,
         legacySystemPrompt,
       })
-  const skillRows = normalizedSkillPromptNames
-    .map((name) => activePrompts.find((prompt) => prompt.name === name))
-    .filter((prompt): prompt is ConversationPromptRow => Boolean(prompt?.content?.trim()))
-  const skillPrompts = skillRows
-    .map((prompt) => `[SESSION SKILL: ${prompt.name}]
-${prompt.content.trim()}`)
+  const skills = composeSkillCatalog(
+    normalizedRequiredSkillNames,
+    normalizedOptionalSkillNames,
+    activePrompts,
+  )
 
   const promptByName = new Map(activePrompts.map((prompt) => [prompt.name, prompt]))
   const orderedCoreLayers = [
@@ -258,20 +342,22 @@ ${prompt.content.trim()}`)
       source: 'prompt_templates',
     })
   }
-  for (const row of skillRows) {
+  for (const item of skills.catalog) {
     promptLayers.push({
       slot: 'skill',
-      name: row.name,
-      version: row.version,
+      name: item.name,
+      version: item.version,
       source: 'prompt_templates',
     })
   }
 
   return {
-    systemPrompt: [coreSystemPrompt, ...skillPrompts].filter(Boolean).join('\n\n'),
+    systemPrompt: [coreSystemPrompt, skills.catalogPrompt].filter(Boolean).join('\n\n'),
     activeModel,
     promptLayers,
-    skillPromptNames: skillRows.map((row) => row.name),
+    skillPromptNames: skills.requiredResolved,
+    optionalSkillPromptNames: skills.optionalResolved,
+    skillCatalog: skills.catalog,
   }
 }
 
@@ -280,11 +366,12 @@ const loadConversationRuntimePrompt = async (
   client: UserClient,
   userId: string,
   sessionId: string,
+  skillPolicyOverride?: { required: string[]; optional: string[] },
 ) => {
   const [sessionResult, settingsResult] = await Promise.all([
     client
       .from('sessions')
-      .select('id,session_key,conversation_profile_key,override_model,override_reasoning,skill_prompt_names')
+      .select('id,session_key,conversation_profile_key,override_model,override_reasoning,skill_prompt_names,optional_skill_prompt_names')
       .eq('id', sessionId)
       .eq('user_id', userId)
       .maybeSingle<SessionRow>(),
@@ -313,7 +400,8 @@ const loadConversationRuntimePrompt = async (
     profileKey,
     profile,
     settingsResult.data.system_prompt,
-    sessionResult.data.skill_prompt_names ?? [],
+    skillPolicyOverride?.required ?? sessionResult.data.skill_prompt_names ?? [],
+    skillPolicyOverride?.optional ?? sessionResult.data.optional_skill_prompt_names ?? [],
   )
 
   return {
@@ -321,6 +409,8 @@ const loadConversationRuntimePrompt = async (
     profileKey,
     promptLayers: generation.promptLayers,
     skillPromptNames: generation.skillPromptNames,
+    optionalSkillPromptNames: generation.optionalSkillPromptNames,
+    skillCatalog: generation.skillCatalog,
   }
 }
 
@@ -603,7 +693,7 @@ const loadConversationRequest = async (
     client
       .from('sessions')
       .select(
-        'id,session_key,conversation_profile_key,override_model,override_reasoning,skill_prompt_names',
+        'id,session_key,conversation_profile_key,override_model,override_reasoning,skill_prompt_names,optional_skill_prompt_names',
       )
       .eq('id', sessionId)
       .eq('user_id', userId)
@@ -637,6 +727,7 @@ const loadConversationRequest = async (
     profile,
     settings.system_prompt,
     session.skill_prompt_names ?? [],
+    session.optional_skill_prompt_names ?? [],
   )
   const systemPrompt = generation.systemPrompt
   const selectedModel = profileKey === 'app_companion'
@@ -772,11 +863,24 @@ Deno.serve(async (request) => {
         corsHeaders,
       )
     }
+    const hasSkillPolicyOverride = Array.isArray(loungeBody.required_skill_names)
+      || Array.isArray(loungeBody.optional_skill_names)
+    const skillPolicyOverride = hasSkillPolicyOverride
+      ? {
+          required: Array.isArray(loungeBody.required_skill_names)
+            ? loungeBody.required_skill_names.filter((value: unknown): value is string => typeof value === 'string')
+            : [],
+          optional: Array.isArray(loungeBody.optional_skill_names)
+            ? loungeBody.optional_skill_names.filter((value: unknown): value is string => typeof value === 'string')
+            : [],
+        }
+      : undefined
     try {
       const runtimePrompt = await loadConversationRuntimePrompt(
         client,
         userId,
         sessionId,
+        skillPolicyOverride,
       )
       return jsonResponse(
         {
@@ -784,6 +888,8 @@ Deno.serve(async (request) => {
           profile_key: runtimePrompt.profileKey,
           prompt_layers: runtimePrompt.promptLayers,
           skill_prompt_names: runtimePrompt.skillPromptNames,
+          optional_skill_prompt_names: runtimePrompt.optionalSkillPromptNames,
+          skill_catalog: runtimePrompt.skillCatalog,
         },
         200,
         corsHeaders,
