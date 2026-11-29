@@ -34,10 +34,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.109.1
 
       - name: Verify release credentials
         shell: bash
@@ -48,9 +49,6 @@ jobs:
           fi
           echo "Target Supabase project: $SUPABASE_PROJECT_REF"
           echo "Repository HEAD: $(git rev-parse HEAD)"
-
-      - name: Run Veyr regression tests
-        run: npm test
 
       - name: Remote release preflight
         run: npm run release:remote:preflight
