@@ -32,6 +32,7 @@ const MemoryVaultPage = ({
   const [confirmed, setConfirmed] = useState<MemoryEntry[]>([])
   const [pending, setPending] = useState<MemoryEntry[]>([])
   const [newMemory, setNewMemory] = useState('')
+  const [pendingDraft, setPendingDraft] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingDraft, setEditingDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -134,6 +135,27 @@ const MemoryVaultPage = ({
     } catch (createError) {
       console.warn('创建记忆失败', createError)
       setError('创建记忆失败，请稍后重试')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleCreatePending = async () => {
+    const trimmed = pendingDraft.trim()
+    if (!trimmed) return
+    if (pending.length >= 50) {
+      setError('pending 已达到 50 条；先确认或删除一些候选记忆。')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      await createMemory(trimmed, 'pending')
+      setPendingDraft('')
+      await loadMemories()
+    } catch (createError) {
+      console.warn('创建 pending 记忆失败', createError)
+      setError('创建 pending 记忆失败，请稍后重试')
     } finally {
       setSaving(false)
     }
@@ -338,6 +360,22 @@ const MemoryVaultPage = ({
       <section className="memory-section memory-section--pending">
         <div className="memory-section-heading">
           <h2 className="ui-title">候选记忆</h2>
+        </div>
+        <div className="memory-memo-pad memory-memo-pad--pending">
+          <textarea
+            value={pendingDraft}
+            onChange={(event) => setPendingDraft(event.target.value)}
+            placeholder="手动写一条待确认的候选记忆…"
+            rows={3}
+          />
+          <button
+            type="button"
+            className="memory-save-sticker"
+            onClick={() => void handleCreatePending()}
+            disabled={saving || !pendingDraft.trim() || pending.length >= 50}
+          >
+            Add pending
+          </button>
         </div>
         <div className="memory-control-bar">
           <div className="memory-toggle-group">
