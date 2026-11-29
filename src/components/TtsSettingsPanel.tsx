@@ -4,12 +4,14 @@ import {
   fetchTtsSettings,
   saveTtsSettings,
   type TtsModelId,
+  type TtsVoicePreset,
 } from '../storage/ttsSettings'
 import { describeError } from '../utils/errorDetails'
 
 const TtsSettingsPanel = ({ userId }: { userId: string | null }) => {
   const [voiceId, setVoiceId] = useState(DEFAULT_TTS_SETTINGS.voiceId)
   const [voiceName, setVoiceName] = useState(DEFAULT_TTS_SETTINGS.voiceName)
+  const [savedVoices, setSavedVoices] = useState<TtsVoicePreset[]>(DEFAULT_TTS_SETTINGS.savedVoices)
   const [modelId, setModelId] = useState<TtsModelId>(DEFAULT_TTS_SETTINGS.modelId)
   const [status, setStatus] = useState<'idle' | 'loading' | 'saving' | 'saved' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -24,6 +26,7 @@ const TtsSettingsPanel = ({ userId }: { userId: string | null }) => {
       if (!active) return
       setVoiceId(settings.voiceId)
       setVoiceName(settings.voiceName)
+      setSavedVoices(settings.savedVoices)
       setModelId(settings.modelId)
       setStatus('idle')
     }).catch(async (cause) => {
@@ -37,12 +40,44 @@ const TtsSettingsPanel = ({ userId }: { userId: string | null }) => {
     }
   }, [userId])
 
+  const selectSavedVoice = (id: string) => {
+    const selected = savedVoices.find((voice) => voice.id === id)
+    if (!selected) return
+    setVoiceId(selected.id)
+    setVoiceName(selected.name)
+    setStatus('idle')
+  }
+
+  const keepCurrentVoice = () => {
+    const id = voiceId.trim()
+    const name = voiceName.trim()
+    if (!/^[A-Za-z0-9_-]{10,80}$/.test(id) || !name) return
+    setSavedVoices((current) => {
+      const next = current.filter((voice) => voice.id !== id)
+      return [...next, { id, name }].slice(-32)
+    })
+    setStatus('idle')
+  }
+
+  const removeCurrentVoice = () => {
+    if (voiceId === DEFAULT_TTS_SETTINGS.voiceId) return
+    const next = savedVoices.filter((voice) => voice.id !== voiceId)
+    const fallback = next[0] ?? DEFAULT_TTS_SETTINGS.savedVoices[0]
+    setSavedVoices(next.length > 0 ? next : DEFAULT_TTS_SETTINGS.savedVoices)
+    setVoiceId(fallback.id)
+    setVoiceName(fallback.name)
+    setStatus('idle')
+  }
+
   const save = async () => {
     if (!userId) return
     setStatus('saving')
     setError(null)
     try {
-      await saveTtsSettings(userId, { voiceId, voiceName, modelId })
+      const saved = await saveTtsSettings(userId, { voiceId, voiceName, modelId, savedVoices })
+      setVoiceId(saved.voiceId)
+      setVoiceName(saved.voiceName)
+      setSavedVoices(saved.savedVoices)
       setStatus('saved')
     } catch (cause) {
       setStatus('error')
@@ -57,13 +92,24 @@ const TtsSettingsPanel = ({ userId }: { userId: string | null }) => {
         <p>默认保持手动朗读。API key 只配置在服务端；这里保存声音 ID、显示名与模型选择。</p>
       </div>
       <div className="field-group">
+        <label htmlFor="tts-saved-voice">已保存声音</label>
+        <select id="tts-saved-voice" value={savedVoices.some((voice) => voice.id === voiceId) ? voiceId : ''} onChange={(event) => selectSavedVoice(event.target.value)}>
+          {!savedVoices.some((voice) => voice.id === voiceId) ? <option value="">当前输入尚未保存</option> : null}
+          {savedVoices.map((voice) => <option key={voice.id} value={voice.id}>{voice.name} · {voice.id}</option>)}
+        </select>
+      </div>
+      <div className="field-group">
         <label htmlFor="tts-voice-name">声音显示名</label>
         <input id="tts-voice-name" value={voiceName} onChange={(event) => { setVoiceName(event.target.value); setStatus('idle') }} />
       </div>
       <div className="field-group">
         <label htmlFor="tts-voice-id">ElevenLabs Voice ID</label>
         <input id="tts-voice-id" value={voiceId} onChange={(event) => { setVoiceId(event.target.value); setStatus('idle') }} autoComplete="off" />
-        <p className="field-hint">当前预设：Vellum Hush · mxxVX9LuDFex3uRhDTkw</p>
+        <p className="field-hint">默认预设：Vellum Hush · mxxVX9LuDFex3uRhDTkw</p>
+      </div>
+      <div className="system-prompt-actions">
+        <button type="button" className="ghost" disabled={!voiceId.trim() || !voiceName.trim()} onClick={keepCurrentVoice}>保存到声音列表</button>
+        <button type="button" className="ghost" disabled={voiceId === DEFAULT_TTS_SETTINGS.voiceId || !savedVoices.some((voice) => voice.id === voiceId)} onClick={removeCurrentVoice}>从列表移除</button>
       </div>
       <div className="field-group">
         <label htmlFor="tts-model-id">TTS 模型</label>
