@@ -243,6 +243,49 @@
 }
 
 /* People/Wiki character cards. Machine-facing keys stay collapsed by default. */
+.wiki-candidates {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid rgba(122, 91, 118, 0.24);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.5);
+  display: grid;
+  gap: 12px;
+}
+
+.wiki-candidates-heading,
+.wiki-candidate,
+.wiki-candidate > div:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.wiki-candidates-heading span,
+.wiki-candidate span {
+  color: var(--text-muted, #766b76);
+  font-size: 0.82rem;
+}
+
+.wiki-candidate {
+  padding-top: 10px;
+  border-top: 1px solid rgba(122, 91, 118, 0.16);
+}
+
+.wiki-candidate-link,
+.wiki-candidate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.wiki-candidate-link .wiki-input { flex: 1 1 210px; }
+.wiki-candidate-error { color: #9f4747; }
+
+@media (max-width: 560px) {
+  .wiki-candidate-actions > button { flex: 1 1 auto; }
+}
+
 .wiki-person-mark { margin-left: 7px; padding: 2px 6px; border-radius: 999px; background: rgba(150, 120, 170, .12); color: #745d82; font-size: 10px; }
 .wiki-person-card { display: grid; gap: 14px; margin: 12px 0 18px; padding: 14px; border: 1px solid rgba(120, 90, 115, .14); border-radius: 16px; background: rgba(255, 250, 253, .72); }
 .wiki-person-card h3 { margin: 0 0 6px; color: #6d4e63; }
