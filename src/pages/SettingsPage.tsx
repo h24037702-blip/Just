@@ -326,7 +326,7 @@ const SettingsPage = ({
   const [draftBubbleChatMaxTokensInput, setDraftBubbleChatMaxTokensInput] = useState('200')
   const [draftBubbleChatTemperatureInput, setDraftBubbleChatTemperatureInput] = useState('0.8')
   const [bubbleChatStatus, setBubbleChatStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const [autoLetterLoading, setAutoLetterLoading] = useState(true)
+  const [autoLetterLoading, setAutoLetterLoading] = useState(false)
   const [autoLetterLoadError, setAutoLetterLoadError] = useState<string | null>(null)
   const [autoLetterConfig, setAutoLetterConfig] = useState<AutoLetterConfigRow | null>(null)
   const [autoLetterStatus, setAutoLetterStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -505,6 +505,10 @@ const SettingsPage = ({
   }, [settings])
 
   useEffect(() => {
+    if (!autoLetterSectionExpanded) {
+      setAutoLetterLoading(false)
+      return
+    }
     if (!user || !supabase) {
       setAutoLetterLoading(false)
       setAutoLetterConfig(null)
@@ -551,50 +555,15 @@ const SettingsPage = ({
       enabled: row.enabled,
     })
 
-    const ensureAutoLetterConfig = async () => {
+    const loadAutoLetterConfig = async () => {
       const selectColumns = 'user_id,enabled,t2_mode,t2_interval_hours,t2_daily_limit,t2_random_probability,active_hour_start,active_hour_end'
       const { data: existing, error: fetchError } = await client
         .from('auto_letter_config')
         .select(selectColumns)
         .eq('user_id', user.id)
         .maybeSingle()
-      if (fetchError) {
-        throw fetchError
-      }
-      if (existing) {
-        return mapConfigRow(existing as Partial<AutoLetterConfigRow>)
-      }
-
-      const defaults = {
-        user_id: user.id,
-        enabled: false,
-        t2_mode: 'off' as const,
-        t2_interval_hours: 24,
-        t2_daily_limit: 1,
-        t2_random_probability: 0.5,
-        active_hour_start: 0,
-        active_hour_end: 23,
-      }
-      const { data: created, error: insertError } = await client
-        .from('auto_letter_config')
-        .insert(defaults)
-        .select(selectColumns)
-        .single()
-      if (insertError) {
-        if (insertError.code === '23505') {
-          const { data: retry, error: retryError } = await client
-            .from('auto_letter_config')
-            .select(selectColumns)
-            .eq('user_id', user.id)
-            .single()
-          if (retryError) {
-            throw retryError
-          }
-          return mapConfigRow(retry as Partial<AutoLetterConfigRow>)
-        }
-        throw insertError
-      }
-      return mapConfigRow(created as Partial<AutoLetterConfigRow>)
+      if (fetchError) throw fetchError
+      return mapConfigRow(existing as Partial<AutoLetterConfigRow> | null)
     }
 
     const loadAutoLetterData = async () => {
@@ -602,7 +571,7 @@ const SettingsPage = ({
       setAutoLetterLoadError(null)
       try {
         const [configRow, specialDatesResult] = await Promise.all([
-          ensureAutoLetterConfig(),
+          loadAutoLetterConfig(),
           client
             .from('special_dates')
             .select('id,month,day,label,enabled')
@@ -636,9 +605,12 @@ const SettingsPage = ({
     return () => {
       active = false
     }
-  }, [user])
+  }, [user, autoLetterSectionExpanded])
 
   useEffect(() => {
+    if (!syzygySectionExpanded && !letterSectionExpanded) {
+      return
+    }
     if (!user || !supabase) {
       return
     }
@@ -665,10 +637,10 @@ const SettingsPage = ({
     return () => {
       active = false
     }
-  }, [user])
+  }, [user, syzygySectionExpanded, letterSectionExpanded])
 
   useEffect(() => {
-    if (!user) {
+    if (!user || !modelSectionExpanded) {
       return
     }
     let active = true
@@ -691,11 +663,12 @@ const SettingsPage = ({
     return () => {
       active = false
     }
-  }, [user])
+  }, [user, modelSectionExpanded])
 
   useEffect(() => {
-    if (!user) {
+    if (!user || !modelSectionExpanded) {
       setProviderTrash([])
+      setProviderTrashLoading(false)
       return
     }
     let active = true
@@ -715,7 +688,7 @@ const SettingsPage = ({
     return () => {
       active = false
     }
-  }, [user])
+  }, [user, modelSectionExpanded])
 
   useEffect(() => {
     if (!pendingProviderSafetyId) {
@@ -742,7 +715,7 @@ const SettingsPage = ({
   }, [pendingProviderSafetyId])
 
   useEffect(() => {
-    if (!user) return
+    if (!user || !modelSectionExpanded) return
     let active = true
     const loadRoleModels = async () => {
       try {
@@ -771,10 +744,10 @@ const SettingsPage = ({
     }
     void loadRoleModels()
     return () => { active = false }
-  }, [user, providers])
+  }, [user, modelSectionExpanded])
 
   useEffect(() => {
-    if (!user) {
+    if (!user || !modelSectionExpanded) {
       setImageSettingsLoaded(false)
       return
     }
@@ -804,11 +777,11 @@ const SettingsPage = ({
     }
     void loadImageSettings()
     return () => { active = false }
-  }, [user])
+  }, [user, modelSectionExpanded])
 
   useEffect(() => {
     const client = supabase
-    if (!user || !client) {
+    if (!modelSectionExpanded || !user || !client) {
       setRoleProviderCatalogs({})
       return
     }
@@ -839,7 +812,7 @@ const SettingsPage = ({
     })
 
     return () => { active = false }
-  }, [user, visionProviderId, imageProviderId, summarizerProviderId, memoryExtractProviderId])
+  }, [user, modelSectionExpanded, visionProviderId, imageProviderId, summarizerProviderId, memoryExtractProviderId])
 
   const activeProvider = useMemo(
     () => providers.find((item) => item.active) ?? null,
@@ -886,7 +859,7 @@ const SettingsPage = ({
 
   useEffect(() => {
     const client = supabase
-    if (!user || !client || !activeProvider) {
+    if (!modelSectionExpanded || !user || !client || !activeProvider) {
       return
     }
     let active = true
@@ -939,7 +912,7 @@ const SettingsPage = ({
       active = false
       window.clearTimeout(timer)
     }
-  }, [activeProvider, user])
+  }, [activeProvider, user, modelSectionExpanded])
 
   const catalogMap = useMemo(() => {
     return new Map(catalog.map((model) => [model.id, model.name ?? model.id]))
@@ -2346,7 +2319,8 @@ const SettingsPage = ({
     try {
       const { data, error } = await supabase
         .from('auto_letter_config')
-        .update({
+        .upsert({
+          user_id: user.id,
           enabled: autoLetterConfig.enabled,
           t2_mode: autoLetterConfig.t2_mode,
           t2_interval_hours: parsedAutoLetterIntervalHours,
@@ -2354,8 +2328,7 @@ const SettingsPage = ({
           t2_random_probability: parsedAutoLetterProbability,
           active_hour_start: parsedActiveHourStart,
           active_hour_end: parsedActiveHourEnd,
-        })
-        .eq('user_id', user.id)
+        }, { onConflict: 'user_id' })
         .select('user_id,enabled,t2_mode,t2_interval_hours,t2_daily_limit,t2_random_probability,active_hour_start,active_hour_end')
         .single()
       if (error) {
