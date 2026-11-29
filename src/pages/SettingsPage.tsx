@@ -2174,13 +2174,15 @@ const SettingsPage = ({
   const autoLetterMode = autoLetterConfig?.t2_mode ?? 'off'
   const autoLetterSummary = autoLetterLoading
     ? '加载中…'
-    : autoLetterConfig?.enabled
-      ? autoLetterMode === 'fixed'
-        ? `已开启 · 固定 ${autoLetterConfig.t2_interval_hours}h`
-        : autoLetterMode === 'random'
-          ? `已开启 · 随机 ${autoLetterConfig.t2_daily_limit}/天`
-          : '已开启 · T2 关闭'
-      : '未开启'
+    : !autoLetterConfig
+      ? '按需加载'
+      : autoLetterConfig.enabled
+        ? autoLetterMode === 'fixed'
+          ? `已开启 · 固定 ${autoLetterConfig.t2_interval_hours}h`
+          : autoLetterMode === 'random'
+            ? `已开启 · 随机 ${autoLetterConfig.t2_daily_limit}/天`
+            : '已开启 · T2 关闭'
+        : '未开启'
   const parsedAutoLetterIntervalHours = Number.parseInt(autoLetterConfig?.t2_interval_hours?.toString() ?? '', 10)
   const parsedAutoLetterDailyLimit = Number.parseInt(autoLetterConfig?.t2_daily_limit?.toString() ?? '', 10)
   const parsedAutoLetterProbability = Number(autoLetterConfig?.t2_random_probability ?? 0)
