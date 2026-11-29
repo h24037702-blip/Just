@@ -46,13 +46,13 @@ export const deriveSkillDescription = (name: string, content: string) => {
 export const createReadSkillTool = (
   catalog: SkillRuntimeCatalogItem[],
 ): McpToolDefinition | null => {
-  const names = [...new Set(catalog.map((item) => item.name))]
+  const names = [...new Set(catalog.filter((item) => !item.required).map((item) => item.name))]
   if (names.length === 0) return null
   return {
     type: 'function',
     function: {
       name: READ_SKILL_TOOL_NAME,
-      description: `读取当前会话 Skill 的完整正文。必用 Skill 应先读取；可选 Skill 每个用户回合最多自主读取 ${OPTIONAL_SKILL_READ_LIMIT} 个。`,
+      description: `读取当前会话可选 Skill 的完整正文。必用 Skill 正文已直接加载；每个用户回合最多自主读取 ${OPTIONAL_SKILL_READ_LIMIT} 个可选 Skill。`,
       parameters: {
         type: 'object',
         properties: {
@@ -93,7 +93,10 @@ export const authorizeSkillRead = ({
   if (!item) {
     return { ok: false as const, error: '这个 Skill 不在当前会话的必用或可选白名单中。' }
   }
-  if (!item.required && !optionalReads.has(item.name) && optionalReads.size >= OPTIONAL_SKILL_READ_LIMIT) {
+  if (item.required) {
+    return { ok: false as const, error: '这个必用 Skill 的正文已经直接加载到本轮 Prompt。' }
+  }
+  if (!optionalReads.has(item.name) && optionalReads.size >= OPTIONAL_SKILL_READ_LIMIT) {
     return {
       ok: false as const,
       error: `本回合最多自主读取 ${OPTIONAL_SKILL_READ_LIMIT} 个可选 Skill；必用 Skill 不计入此上限。`,
