@@ -374,7 +374,7 @@ const MemoryVaultPage = ({
             onClick={() => void handleCreatePending()}
             disabled={saving || !pendingDraft.trim() || pending.length >= 50}
           >
-            Add pending
+            加入待确认
           </button>
         </div>
         <div className="memory-control-bar">
