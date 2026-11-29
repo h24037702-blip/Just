@@ -37,6 +37,23 @@ test('Settings only loads retired and provider-heavy data when its panel is open
   assert.match(settings, /if \(!modelSectionExpanded \|\| !user \|\| !client/u)
 })
 
+test('Provider model catalogs are lazy, cached and deduplicated', () => {
+  const settings = read('src/pages/SettingsPage.tsx')
+  assert.match(settings, /PROVIDER_MODEL_CATALOG_TTL_MS = 5 \* 60_000/u)
+  assert.match(settings, /providerModelCatalogInFlight/u)
+  assert.match(settings, /fetchProviderModelCatalog\(providerId\)/u)
+  assert.match(settings, /fetchProviderModelCatalog\(activeProvider\.id, \{ force: true \}\)/u)
+})
+
+test('Home image persistence stores bytes in IndexedDB and drops redundant DataURL copies when a key exists', () => {
+  const storage = read('src/storage/homeLayout.ts')
+  assert.match(storage, /store\.put\(blob, key\)/u)
+  assert.match(storage, /homeBackgroundImageDataUrl: state\.homeBackgroundImageKey[\s\S]*?\? undefined/u)
+  assert.match(storage, /stripImageDataUrlFromIconConfigs/u)
+  assert.match(storage, /stripImageDataUrlFromWidgets/u)
+  assert.match(storage, /if \(isImageDataUrl\(result\)\)[\s\S]*?store\.put\(migratedBlob, key\)/u)
+})
+
 test('retired Feed does not mount a data-reading card on Home Page 3', () => {
   const home = read('src/pages/HomePage.tsx')
   assert.doesNotMatch(home, /import SyzygyFeedEntryCard/u)
@@ -67,5 +84,7 @@ test('Prompt retention is a gated inactive-only exception to append-only history
   assert.match(sql, /where user_id = v_owner_id[\s\S]*?and name = v_name[\s\S]*?and not active[\s\S]*?offset 4/u)
   assert.match(sql, /where not active[\s\S]*?retention_rank > 4/u)
   assert.match(sql, /prompt_templates rows are append-only and cannot be deleted/u)
+  assert.match(sql, /name not like 'machine_doc_%'/u)
+  assert.match(sql, /name not like 'machine_job_%'/u)
   assert.match(release, /20261129235500_veyr_prompt_retention\.sql/u)
 })
