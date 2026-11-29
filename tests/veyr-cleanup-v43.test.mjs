@@ -81,7 +81,11 @@ test('Wiki local visuals reuse the shared image library and relationship colors 
   assert.match(storage, /return existing/u)
   assert.match(sync, /veyr_wiki_relationship_weights/u)
   assert.match(sync, /red_votes: color === '红' \? 1 : 0/u)
-  assert.doesNotMatch(sync, /setWikiRelationshipColor[\s\S]*?as any/u)
+  const relationshipSetterStart = sync.indexOf('export const setWikiRelationshipColor')
+  const relationshipSetterEnd = sync.indexOf('export const deleteWikiEntry', relationshipSetterStart)
+  const relationshipSetter = sync.slice(relationshipSetterStart, relationshipSetterEnd)
+  assert.ok(relationshipSetterStart >= 0 && relationshipSetterEnd > relationshipSetterStart)
+  assert.doesNotMatch(relationshipSetter, /as any/u)
 })
 
 test('Image Library accepts local images without creating duplicate bytes', () => {
