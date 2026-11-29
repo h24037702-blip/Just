@@ -107,13 +107,16 @@ const fetchProviderModelCatalog = async (
       })
       return models
     })
-    .finally(() => {
+
+  if (!force) {
+    providerModelCatalogInFlight.set(providerId, request)
+    const cleanup = () => {
       if (providerModelCatalogInFlight.get(providerId) === request) {
         providerModelCatalogInFlight.delete(providerId)
       }
-    })
-
-  providerModelCatalogInFlight.set(providerId, request)
+    }
+    void request.then(cleanup, cleanup)
+  }
   return request
 }
 
