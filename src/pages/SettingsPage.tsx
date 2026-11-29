@@ -77,6 +77,15 @@ type OpenRouterModel = {
   capabilities?: Record<string, boolean>
 }
 
+const SETTINGS_CACHE_TTL_MS = 5 * 60 * 1000
+const settingsProviderCache = new Map<string, { rows: LlmProvider[]; fetchedAt: number }>()
+const settingsModelCatalogCache = new Map<string, { models: OpenRouterModel[]; fetchedAt: number }>()
+
+const isFreshSettingsCache = (fetchedAt: number) => Date.now() - fetchedAt < SETTINGS_CACHE_TTL_MS
+const invalidateSettingsProviderCache = (userId: string | null | undefined) => {
+  if (userId) settingsProviderCache.delete(userId)
+}
+
 type VisionDiagnosticResult = {
   mode?: string
   ok?: boolean
@@ -643,12 +652,20 @@ const SettingsPage = ({
       return
     }
     let active = true
+    const cachedProviders = settingsProviderCache.get(user.id)
+    if (cachedProviders && isFreshSettingsCache(cachedProviders.fetchedAt)) {
+      setProviders(cachedProviders.rows)
+      return () => {
+        active = false
+      }
+    }
     const loadProviders = async () => {
       try {
         const rows = await fetchLlmProviders(user.id)
         if (!active) {
           return
         }
+        settingsProviderCache.set(user.id, { rows, fetchedAt: Date.now() })
         setProviders(rows)
       } catch (error) {
         if (!active) {
@@ -789,11 +806,32 @@ const SettingsPage = ({
     if (providerIds.length === 0) return
 
     let active = true
-    void Promise.all(providerIds.map(async (providerId) => {
+    const cachedEntries = providerIds.flatMap((providerId) => {
+      const cached = settingsModelCatalogCache.get(providerId)
+      return cached && isFreshSettingsCache(cached.fetchedAt) ? [[providerId, cached.models] as const] : []
+    })
+    if (cachedEntries.length) {
+      setRoleProviderCatalogs((current) => {
+        const next = { ...current }
+        for (const [providerId, models] of cachedEntries) next[providerId] = models
+        return next
+      })
+    }
+    const providerIdsToLoad = providerIds.filter((providerId) => {
+      const cached = settingsModelCatalogCache.get(providerId)
+      return !cached || !isFreshSettingsCache(cached.fetchedAt)
+    })
+    if (providerIdsToLoad.length === 0) {
+      return () => { active = false }
+    }
+
+    void Promise.all(providerIdsToLoad.map(async (providerId) => {
       try {
         const { data, error } = await client.functions.invoke('openrouter-models', { body: { provider_id: providerId } })
         if (error) throw error
-        return [providerId, (data?.models ?? []) as OpenRouterModel[]] as const
+        const models = (data?.models ?? []) as OpenRouterModel[]
+        settingsModelCatalogCache.set(providerId, { models, fetchedAt: Date.now() })
+        return [providerId, models] as const
       } catch (error) {
         console.warn('读取角色 Provider 模型目录失败', providerId, error)
         return [providerId, null] as const
@@ -861,30 +899,35 @@ const SettingsPage = ({
       return
     }
     let active = true
-    const timer = window.setTimeout(() => {
-      setCatalogStatus('loading')
-      setCatalogError(null)
-    }, 0)
+    const cachedAtOpen = settingsModelCatalogCache.get(activeProvider.id)
+    const timer = cachedAtOpen && isFreshSettingsCache(cachedAtOpen.fetchedAt)
+      ? null
+      : window.setTimeout(() => {
+          setCatalogStatus('loading')
+          setCatalogError(null)
+        }, 0)
 
     const loadCatalogAndEnabled = async () => {
+      const cachedCatalog = settingsModelCatalogCache.get(activeProvider.id)
+      const catalogPromise = cachedCatalog && isFreshSettingsCache(cachedCatalog.fetchedAt)
+        ? Promise.resolve({ cached: true as const, models: cachedCatalog.models })
+        : client.functions.invoke('openrouter-models', { body: { provider_id: activeProvider.id } })
+            .then(({ data, error }) => {
+              if (error) throw error
+              const models = (data?.models ?? []) as OpenRouterModel[]
+              settingsModelCatalogCache.set(activeProvider.id, { models, fetchedAt: Date.now() })
+              return { cached: false as const, models }
+            })
       const [catalogResult, enabledResult] = await Promise.allSettled([
-        client.functions.invoke('openrouter-models', { body: { provider_id: activeProvider.id } }),
+        catalogPromise,
         fetchEnabledModelsForProvider(user.id, activeProvider.id),
       ])
       if (!active) return
 
       if (catalogResult.status === 'fulfilled') {
-        const { data, error } = catalogResult.value
-        if (error) {
-          console.warn('加载模型目录失败', error)
-          setCatalogStatus('error')
-          setCatalogError(await describeError(error, '模型目录加载失败'))
-        } else {
-          const models = (data?.models ?? []) as OpenRouterModel[]
-          setCatalog(models)
-          setCatalogStatus('idle')
-          setCatalogError(null)
-        }
+        setCatalog(catalogResult.value.models)
+        setCatalogStatus('idle')
+        setCatalogError(null)
       } else {
         console.warn('加载模型目录失败', catalogResult.reason)
         setCatalog([])
@@ -908,7 +951,7 @@ const SettingsPage = ({
 
     return () => {
       active = false
-      window.clearTimeout(timer)
+      if (timer !== null) window.clearTimeout(timer)
     }
   }, [activeProvider, modelSectionExpanded, user])
 
@@ -1180,6 +1223,7 @@ const SettingsPage = ({
     setProviderError(null)
     try {
       const created = await createLlmProvider(user.id, { name, displayName, baseUrl, apiKey })
+      invalidateSettingsProviderCache(user.id)
       setProviders((current) => [...current, created])
       setNewProviderName('')
       setNewProviderDisplayName('')
@@ -1215,6 +1259,8 @@ const SettingsPage = ({
         baseUrl: editProviderBaseUrl,
         apiKey: editProviderApiKey,
       })
+      invalidateSettingsProviderCache(user.id)
+      settingsModelCatalogCache.delete(editingProviderId)
       setProviders((current) => current.map((item) => item.id === updated.id ? updated : item))
       setEditingProviderId(null)
       setProviderStatus('saved')
@@ -1232,6 +1278,7 @@ const SettingsPage = ({
     setProviderError(null)
     try {
       await setActiveProvider(user.id, providerId)
+      invalidateSettingsProviderCache(user.id)
       setProviders((current) => current.map((item) => ({ ...item, active: item.id === providerId })))
       setProviderStatus('saved')
     } catch (error) {
@@ -1243,6 +1290,8 @@ const SettingsPage = ({
 
   const refreshProviderSafetyUi = async () => {
     if (!user) return
+    invalidateSettingsProviderCache(user.id)
+    settingsModelCatalogCache.clear()
     const [providersResult, modelsResult, trashResult, visionResult, summarizerResult, memoryResult, imageResult] =
       await Promise.allSettled([
         fetchLlmProviders(user.id),
@@ -1254,7 +1303,10 @@ const SettingsPage = ({
         fetchImageGenerationSettings(user.id, { force: true }),
       ])
 
-    if (providersResult.status === 'fulfilled') setProviders(providersResult.value)
+    if (providersResult.status === 'fulfilled') {
+      settingsProviderCache.set(user.id, { rows: providersResult.value, fetchedAt: Date.now() })
+      setProviders(providersResult.value)
+    }
     if (modelsResult.status === 'fulfilled') setAllEnabledModels(modelsResult.value)
     if (trashResult.status === 'fulfilled') setProviderTrash(trashResult.value)
     if (visionResult.status === 'fulfilled') {
