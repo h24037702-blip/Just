@@ -867,6 +867,26 @@ test('Generic multipart can number reference fields for providers that require i
   }
 })
 
+
+
+test('Generic endpoint templates can place model ids in same-origin URL paths', async () => {
+  const { resolveImageProviderTarget } = await loadImageAdapter()
+  const target = resolveImageProviderTarget({
+    providerName: 'path-model-provider',
+    baseUrl: 'https://api.example.com/client/v4/accounts/account-1/ai',
+    apiKey: 'key',
+    modelId: '@cf/black-forest-labs/flux-1-schnell',
+    protocol: 'generic',
+    protocolOptions: {
+      createPath: '/client/v4/accounts/account-1/ai/run/{model_path}',
+    },
+  })
+  assert.equal(
+    target.endpoint,
+    'https://api.example.com/client/v4/accounts/account-1/ai/run/%40cf/black-forest-labs/flux-1-schnell',
+  )
+})
+
 test('generic image option schema persists request recipes, lifecycle states and result routing', () => {
   const adapter = read('supabase/functions/_shared/image-provider.ts')
   const store = read('src/storage/imageGenerationSettings.ts')
