@@ -326,6 +326,9 @@ const GATED_WIKI_RELATIONSHIP_TOOL_NAMES = new Set([
   WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
   WIKI_RELATIONSHIP_VOTE_TOOL_NAME,
 ])
+const GENERIC_CHAT_EXCLUDED_TOOL_NAMES = new Set([
+  'cli_set_self_alarm',
+])
 const SEARCH_TOOL_NAMES = new Set([
   'web_search',
   'search_wiki',
@@ -1807,7 +1810,8 @@ const App = () => {
               const imageToolEnabled = alwaysOnNames.has(IMAGE_GENERATION_TOOL_NAME)
               const eligibleTools = listedTools.filter((tool) =>
                 (tool.function.name !== IMAGE_GENERATION_TOOL_NAME || imageToolEnabled)
-                && !GATED_WIKI_RELATIONSHIP_TOOL_NAMES.has(tool.function.name),
+                && !GATED_WIKI_RELATIONSHIP_TOOL_NAMES.has(tool.function.name)
+                && !GENERIC_CHAT_EXCLUDED_TOOL_NAMES.has(tool.function.name),
               )
               availableSearchTools = selectToolsByNames(eligibleTools, SEARCH_TOOL_NAMES)
               availableExternalMcpTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
@@ -2829,7 +2833,8 @@ const App = () => {
             const imageToolEnabled = alwaysOnNames.has(IMAGE_GENERATION_TOOL_NAME)
             const eligibleTools = listedTools.filter((tool) =>
               (tool.function.name !== IMAGE_GENERATION_TOOL_NAME || imageToolEnabled)
-              && !GATED_WIKI_RELATIONSHIP_TOOL_NAMES.has(tool.function.name),
+              && !GATED_WIKI_RELATIONSHIP_TOOL_NAMES.has(tool.function.name)
+                && !GENERIC_CHAT_EXCLUDED_TOOL_NAMES.has(tool.function.name),
             )
             const selectedTools = new Map<string, McpToolDefinition>()
             if (previewReadSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, previewReadSkillTool)
