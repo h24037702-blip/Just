@@ -600,6 +600,13 @@ const decodeDataUri = (value: string): { bytes: Uint8Array; mediaType: string } 
   }
 }
 
+const looksLikeBase64Image = (value: string) => {
+  const compact = value.replace(/\s+/gu, '')
+  return compact.length >= 64
+    && compact.length % 4 === 0
+    && /^[A-Za-z0-9+/]+={0,2}$/u.test(compact)
+}
+
 const findImageValue = (
   value: unknown,
   resultPaths: string[] = [],
@@ -628,7 +635,7 @@ const findImageValue = (
   }
   const record = asRecord(value)
   if (!record) return null
-  for (const key of ['b64_json', 'image_base64', 'base64', 'b64', 'data']) {
+  for (const key of ['b64_json', 'image_base64', 'base64', 'b64', 'data', 'dataB64']) {
     const raw = record[key]
     if (typeof raw === 'string' && raw.trim() && !/^https?:\/\//iu.test(raw.trim())) {
       return {
@@ -642,6 +649,18 @@ const findImageValue = (
       }
     }
   }
+  const imageRaw = record.image
+  if (typeof imageRaw === 'string' && looksLikeBase64Image(imageRaw)) {
+    return {
+      kind: 'base64',
+      value: imageRaw.replace(/\s+/gu, ''),
+      mediaType: typeof record.media_type === 'string'
+        ? record.media_type
+        : typeof record.mime_type === 'string'
+          ? record.mime_type
+          : undefined,
+    }
+  }
   for (const key of ['image_url', 'output_url', 'result_url', 'url', 'uri']) {
     const raw = record[key]
     if (typeof raw === 'string' && raw.trim()) {
@@ -650,7 +669,7 @@ const findImageValue = (
       if (/^https:\/\//iu.test(trimmed)) return { kind: 'url', value: trimmed }
     }
   }
-  for (const key of ['data', 'result', 'output', 'response', 'images', 'image', 'artifacts', 'files', 'prediction']) {
+  for (const key of ['data', 'result', 'output', 'outputs', 'response', 'results', 'images', 'generated_images', 'image', 'artifacts', 'files', 'prediction']) {
     const found = findImageValue(record[key], [], depth + 1)
     if (found) return found
   }
