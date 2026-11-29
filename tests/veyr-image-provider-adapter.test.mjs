@@ -887,6 +887,74 @@ test('Generic endpoint templates can place model ids in same-origin URL paths', 
   )
 })
 
+
+
+test('Generic parser accepts result.image base64 and nested generated_images URLs', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  let mode = 'base64'
+
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    if (url === 'https://cdn.example.com/final.png') {
+      return new Response(new Uint8Array([4, 5, 6]), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      })
+    }
+    if (mode === 'base64') {
+      return new Response(JSON.stringify({
+        result: {
+          image: Buffer.from('cloudflare-style-image'.repeat(8)).toString('base64'),
+        },
+      }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify({
+      generations_by_pk: {
+        status: 'COMPLETE',
+        generated_images: [{ url: 'https://cdn.example.com/final.png' }],
+      },
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  try {
+    const base64Result = await callImageProvider({
+      providerName: 'generic',
+      baseUrl: 'https://api.example.com/render',
+      apiKey: 'key',
+      modelId: 'model',
+      protocol: 'generic',
+    }, {
+      prompt: 'base64',
+      aspectRatio: '1:1',
+      references: [],
+    })
+    assert.equal(Buffer.from(base64Result.bytes).toString(), 'cloudflare-style-image'.repeat(8))
+
+    mode = 'url'
+    const urlResult = await callImageProvider({
+      providerName: 'generic',
+      baseUrl: 'https://api.example.com/render',
+      apiKey: 'key',
+      modelId: 'model',
+      protocol: 'generic',
+    }, {
+      prompt: 'nested url',
+      aspectRatio: '1:1',
+      references: [],
+    })
+    assert.deepEqual(Array.from(urlResult.bytes), [4, 5, 6])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('generic image option schema persists request recipes, lifecycle states and result routing', () => {
   const adapter = read('supabase/functions/_shared/image-provider.ts')
   const store = read('src/storage/imageGenerationSettings.ts')
