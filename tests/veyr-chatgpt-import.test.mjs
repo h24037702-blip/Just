@@ -94,3 +94,20 @@ test('scanner selects Veyr/model candidates and stores only compact candidate me
   assert.ok(candidates[0].reasons.length > 0)
   assert.equal('messages' in candidates[0], false)
 })
+
+test('scanner exposes one unrelated conversation as a manual single-thread import candidate', async () => {
+  const unrelated = sample({
+    conversation_id: 'manual-single',
+    title: 'H的TV Tropes标签',
+    default_model_slug: 'gpt-4o',
+    mapping: {
+      a1: { id: 'a1', parent: null, message: { id: 'x1', author: { role: 'user' }, content: { parts: ['旧线程内容'] } } },
+    },
+  })
+  const file = new Blob([JSON.stringify([unrelated])])
+  const candidates = await scanVeyrChatGptArchive(file)
+  assert.equal(candidates.length, 1)
+  assert.equal(candidates[0].conversationId, 'manual-single')
+  assert.match(candidates[0].reasons.join(' '), /单线程手动导入/)
+})
+
