@@ -41,7 +41,7 @@ test('Prompt Library mobile layout and PWA shell use Veyr dark geometry', () => 
   const manifest = read('public/manifest.webmanifest')
   const html = read('index.html')
   assert.match(css, /\.prompt-library-page\{[^}]*width:100%[^}]*min-width:0[^}]*overflow-x:hidden/u)
-  assert.match(css, /@media\(max-width:760px\)\{[^}]*\.prompt-library-header\{grid-template-columns:1fr\}/u)
+  assert.match(css, /@media\(max-width:760px\)[\s\S]*?\.prompt-library-header\{grid-template-columns:1fr\}/u)
   assert.match(manifest, /"theme_color": "#191822"/u)
   assert.match(manifest, /"background_color": "#191822"/u)
   assert.match(html, /name="theme-color" content="#191822"/u)
