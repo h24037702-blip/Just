@@ -1221,18 +1221,18 @@ const callJsonTaskProvider = async (
   if (!taskId || successStates.has(initialStatus) || !initialStatus) {
     const immediate = await parseFlexibleImagePayload(
       created.payload,
-      target.protocol,
+      effectiveTarget.protocol,
       created.request,
-      target.options.resultPaths ?? [],
+      effectiveTarget.options.resultPaths ?? [],
     )
     if (immediate) return immediate
   }
 
   if (!taskId) {
-    throw new Error(`${target.protocol} 创建响应没有 task id，也没有图片结果 · body=${compactBodyPreview(JSON.stringify(created.payload))}`)
+    throw new Error(`${effectiveTarget.protocol} 创建响应没有 task id，也没有图片结果 · body=${compactBodyPreview(JSON.stringify(created.payload))}`)
   }
   if (failureStates.has(initialStatus)) {
-    throw new Error(`${target.protocol} 任务创建后立即失败 · task=${taskId} · status=${initialStatus}`)
+    throw new Error(`${effectiveTarget.protocol} 任务创建后立即失败 · task=${taskId} · status=${initialStatus}`)
   }
 
   const pollEndpoint = resolvePollEndpoint(effectiveTarget, created.payload, taskId)
@@ -1246,7 +1246,7 @@ const callJsonTaskProvider = async (
 
   for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
     if (pollIntervalMs > 0) await new Promise((resolve) => setTimeout(resolve, pollIntervalMs))
-    const pollHeaders = buildAuthHeaders(runtime, target.options)
+    const pollHeaders = buildAuthHeaders(runtime, effectiveTarget.options)
     const pollMethod = effectiveTarget.options.pollMethod ?? 'GET'
     const pollInit: RequestInit = {
       method: pollMethod,
@@ -1323,7 +1323,7 @@ const callJsonTaskProvider = async (
   }
 
   const waitedSeconds = Math.round((maxPollAttempts * pollIntervalMs) / 1000)
-  throw new Error(`${target.protocol} 轮询超时 · task=${taskId} · last_status=${lastStatus} · waited≈${waitedSeconds}s`)
+  throw new Error(`${effectiveTarget.protocol} 轮询超时 · task=${taskId} · last_status=${lastStatus} · waited≈${waitedSeconds}s`)
 }
 
 const parseGeminiImageResponse = (
