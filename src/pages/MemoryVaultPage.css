@@ -135,8 +135,18 @@
   outline: none;
 }
 
-.memory-save-sticker {
+.memory-create-actions {
   margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.memory-pending-sticker {
+  border: 1px dashed rgba(117, 135, 141, 0.72);
+}
+
+.memory-save-sticker {
   border: none;
   border-radius: 999px;
   background: #75878d;
