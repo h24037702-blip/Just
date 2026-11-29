@@ -34,7 +34,7 @@ const ALLOWED_CREDENTIAL_HEADERS = new Set(['Authorization', 'X-API-Key', 'X-Aut
 
 const corsHeadersForOrigin = (origin: string): Record<string, string> => ({
   'Access-Control-Allow-Origin': origin,
-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   Vary: 'Origin',
 })
