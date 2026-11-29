@@ -15,6 +15,7 @@ type CachedTtsAudio = {
 
 export const useTtsPlayback = () => {
   const [ttsStates, setTtsStates] = useState<Record<string, TtsPlaybackState>>({})
+  const [ttsErrors, setTtsErrors] = useState<Record<string, string>>({})
   const ttsCacheRef = useRef<Map<string, CachedTtsAudio>>(new Map())
   const activeTtsRef = useRef<{ id: string; audio: HTMLAudioElement } | null>(null)
   const pendingTtsRef = useRef<{ id: string; controller: AbortController } | null>(null)
@@ -56,9 +57,18 @@ export const useTtsPlayback = () => {
 
   const handleTtsClick = useCallback(async (id: string, content: string) => {
     const text = content.trim()
-    if (!text || text.length > TTS_TEXT_LIMIT || ttsStates[id] === 'loading') {
+    setTtsErrors((current) => {
+      if (!current[id]) return current
+      const next = { ...current }
+      delete next[id]
+      return next
+    })
+    if (!text) return
+    if (text.length > TTS_TEXT_LIMIT) {
+      setTtsErrors((current) => ({ ...current, [id]: `本条超过 ${TTS_TEXT_LIMIT} 字符，暂不生成语音。` }))
       return
     }
+    if (ttsStates[id] === 'loading') return
 
     const active = activeTtsRef.current
     if (active?.id === id) {
@@ -124,7 +134,14 @@ export const useTtsPlayback = () => {
       })
 
       if (!response.ok) {
-        throw new Error('TTS generation failed')
+        let detail = ''
+        try {
+          const payload = await response.json() as { error?: unknown }
+          if (typeof payload?.error === 'string') detail = payload.error
+        } catch {
+          // Ignore non-JSON error bodies.
+        }
+        throw new Error(detail || `TTS generation failed (${response.status})`)
       }
 
       const blob = await response.blob()
@@ -147,6 +164,12 @@ export const useTtsPlayback = () => {
         setTtsState(id, null)
       }
 
+      ttsCacheRef.current.forEach(({ audio: cachedAudio, objectUrl: cachedUrl }, cachedKey) => {
+        if (cachedKey === cacheKey) return
+        cachedAudio.pause()
+        URL.revokeObjectURL(cachedUrl)
+        ttsCacheRef.current.delete(cachedKey)
+      })
       ttsCacheRef.current.set(cacheKey, { audio, objectUrl })
       activeTtsRef.current = { id, audio }
       await audio.play()
@@ -154,6 +177,10 @@ export const useTtsPlayback = () => {
     } catch (ttsError) {
       if (!controller.signal.aborted) {
         console.warn('TTS 生成失败', ttsError)
+        setTtsErrors((current) => ({
+          ...current,
+          [id]: ttsError instanceof Error ? ttsError.message : 'TTS 生成失败',
+        }))
         setTtsState(id, null)
       }
     } finally {
@@ -182,6 +209,7 @@ export const useTtsPlayback = () => {
   return {
     handleTtsClick,
     ttsStates,
+    ttsErrors,
     ttsTextLimit: TTS_TEXT_LIMIT,
   }
 }
