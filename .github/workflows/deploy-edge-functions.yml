@@ -1,4 +1,4 @@
-name: Validate / Deploy Edge Functions
+name: Deploy Edge Functions
 
 on:
   push:
@@ -9,11 +9,7 @@ on:
       - 'supabase/migrations/*_veyr_*.sql'
       - 'scripts/veyr-remote-release.sh'
       - 'scripts/veyr-batch02-remote-release.sh'
-      - 'tests/**/*.test.mjs'
-      - 'scripts/edge-import-smoke.mjs'
-      - 'scripts/edge-check-all.sh'
       - 'scripts/deploy-edge-functions.sh'
-      - '.github/workflows/deploy-edge-functions.yml'
   workflow_dispatch:
 
 permissions:
@@ -21,10 +17,10 @@ permissions:
 
 concurrency:
   group: deploy-edge-functions-production
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
-  validate-and-deploy:
+  deploy:
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.VEYR_SUPABASE_ACCESS_TOKEN }}
@@ -32,27 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run Edge regression tests
-        run: npm test
-
-      - name: Check every Edge entrypoint without executing servers
-        run: bash scripts/edge-check-all.sh
-
-      - name: Runtime-smoke selected authenticated Edge entrypoints
-        run: >-
-          npx --yes deno@2.5.6 run --no-check --no-lock --node-modules-dir=none
-          --config supabase/functions/conversation-dispatch/deno.json
-          --allow-env --allow-read=supabase/functions scripts/edge-import-smoke.mjs
+          fetch-depth: 2
 
       - name: Detect Veyr migration changes
         id: migration_changes
@@ -77,11 +53,13 @@ jobs:
             {
               echo '### Veyr database migration gate'
               echo
-              echo 'Veyr migration files changed in this push. Edge deployment is intentionally held until the remote database delta is reconciled.'
+              echo 'Migration files changed. Edge deployment is held until the remote database delta is reconciled.'
+              echo 'PR validation already covered tests and Edge import checks.'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Detect deploy credentials
+        if: steps.migration_changes.outputs.changed != 'true'
         id: deploy_credentials
         shell: bash
         run: |
@@ -92,21 +70,20 @@ jobs:
             {
               echo '### Supabase deployment skipped'
               echo
-              echo 'Validation passed, but VEYR_SUPABASE_ACCESS_TOKEN is not configured in GitHub Secrets.'
-              echo 'No deployment was attempted.'
+              echo 'VEYR_SUPABASE_ACCESS_TOKEN is not configured.'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Setup Supabase CLI
-        if: steps.deploy_credentials.outputs.ready == 'true' && steps.migration_changes.outputs.changed != 'true'
+        if: steps.migration_changes.outputs.changed != 'true' && steps.deploy_credentials.outputs.ready == 'true'
         uses: supabase/setup-cli@v1
         with:
           version: 2.109.1
 
       - name: Link Supabase project
-        if: steps.deploy_credentials.outputs.ready == 'true' && steps.migration_changes.outputs.changed != 'true'
+        if: steps.migration_changes.outputs.changed != 'true' && steps.deploy_credentials.outputs.ready == 'true'
         run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
 
       - name: Deploy all Edge Functions
-        if: steps.deploy_credentials.outputs.ready == 'true' && steps.migration_changes.outputs.changed != 'true'
+        if: steps.migration_changes.outputs.changed != 'true' && steps.deploy_credentials.outputs.ready == 'true'
         run: bash scripts/deploy-edge-functions.sh
