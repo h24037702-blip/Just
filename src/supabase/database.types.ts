@@ -3208,6 +3208,7 @@ export type Database = {
           category: string
           content: string
           created_at: string
+          description: string
           id: string
           name: string
           updated_at: string
@@ -3219,6 +3220,7 @@ export type Database = {
           category: string
           content: string
           created_at?: string
+          description?: string
           id?: string
           name: string
           updated_at?: string
@@ -3230,6 +3232,7 @@ export type Database = {
           category?: string
           content?: string
           created_at?: string
+          description?: string
           id?: string
           name?: string
           updated_at?: string
@@ -3666,6 +3669,7 @@ export type Database = {
           is_archived: boolean
           override_model: string | null
           override_reasoning: boolean | null
+          optional_skill_prompt_names: string[]
           root_message_id: string | null
           routing_config: Json
           session_key: string | null
@@ -3689,6 +3693,7 @@ export type Database = {
           is_archived?: boolean
           override_model?: string | null
           override_reasoning?: boolean | null
+          optional_skill_prompt_names?: string[]
           root_message_id?: string | null
           routing_config?: Json
           session_key?: string | null
@@ -3712,6 +3717,7 @@ export type Database = {
           is_archived?: boolean
           override_model?: string | null
           override_reasoning?: boolean | null
+          optional_skill_prompt_names?: string[]
           root_message_id?: string | null
           routing_config?: Json
           session_key?: string | null
@@ -5523,6 +5529,108 @@ export type Database = {
           },
         ]
       }
+      veyr_external_mcp_servers: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          endpoint_url: string
+          id: string
+          name: string
+          slug: string
+          transport: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          enabled?: boolean
+          endpoint_url: string
+          id?: string
+          name: string
+          slug: string
+          transport?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          endpoint_url?: string
+          id?: string
+          name?: string
+          slug?: string
+          transport?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_wiki_name_candidates: {
+        Row: {
+          first_seen_at: string
+          id: string
+          last_seen_at: string
+          linked_wiki_entry_id: string | null
+          mention_count: number
+          name: string
+          normalized_name: string
+          resolved_at: string | null
+          status: string
+          user_id: string
+        }
+        Insert: {
+          first_seen_at?: string
+          id?: string
+          last_seen_at?: string
+          linked_wiki_entry_id?: string | null
+          mention_count?: number
+          name: string
+          normalized_name: string
+          resolved_at?: string | null
+          status?: string
+          user_id: string
+        }
+        Update: {
+          first_seen_at?: string
+          id?: string
+          last_seen_at?: string
+          linked_wiki_entry_id?: string | null
+          mention_count?: number
+          name?: string
+          normalized_name?: string
+          resolved_at?: string | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_tts_settings: {
+        Row: {
+          created_at: string
+          model_id: string
+          updated_at: string
+          user_id: string
+          voice_id: string
+          voice_name: string
+        }
+        Insert: {
+          created_at?: string
+          model_id?: string
+          updated_at?: string
+          user_id: string
+          voice_id?: string
+          voice_name?: string
+        }
+        Update: {
+          created_at?: string
+          model_id?: string
+          updated_at?: string
+          user_id?: string
+          voice_id?: string
+          voice_name?: string
+        }
+        Relationships: []
+      }
       veyr_web_search_settings: {
         Row: {
           api_key: string
@@ -6049,6 +6157,7 @@ export type Database = {
           is_archived: boolean
           override_model: string | null
           override_reasoning: boolean | null
+          optional_skill_prompt_names: string[]
           root_message_id: string | null
           routing_config: Json
           session_key: string | null
@@ -6294,6 +6403,7 @@ export type Database = {
           category: string
           content: string
           created_at: string
+          description: string
           id: string
           name: string
           updated_at: string
@@ -6814,6 +6924,35 @@ export type Database = {
         Args: { p_model_id: string; p_provider_id: string }
         Returns: undefined
       }
+      veyr_external_mcp_delete: {
+        Args: { p_id: string }
+        Returns: boolean
+      }
+      veyr_external_mcp_upsert: {
+        Args: {
+          p_clear_credential?: boolean
+          p_enabled: boolean
+          p_endpoint_url: string
+          p_header_name?: string | null
+          p_header_value?: string | null
+          p_id: string | null
+          p_name: string
+          p_slug: string
+        }
+        Returns: Database["public"]["Tables"]["veyr_external_mcp_servers"]["Row"]
+      }
+      veyr_wiki_candidate_note: {
+        Args: { p_name: string }
+        Returns: Database["public"]["Tables"]["veyr_wiki_name_candidates"]["Row"]
+      }
+      veyr_wiki_candidate_resolve: {
+        Args: {
+          p_id: string
+          p_linked_wiki_entry_id?: string | null
+          p_status: string
+        }
+        Returns: Database["public"]["Tables"]["veyr_wiki_name_candidates"]["Row"]
+      }
       veyr_set_embedding_job_status: {
         Args: { p_action: string; p_job_id: string }
         Returns: string
@@ -6828,6 +6967,40 @@ export type Database = {
       veyr_set_session_skills: {
         Args: { p_session_id: string; p_skill_names: string[] }
         Returns: string[]
+      }
+      veyr_set_session_skill_policy: {
+        Args: {
+          p_optional_names: string[]
+          p_required_names: string[]
+          p_session_id: string
+        }
+        Returns: Json
+      }
+      veyr_skill_publish: {
+        Args: {
+          p_content: string
+          p_description: string
+          p_expected_active_version?: number
+          p_name: string
+        }
+        Returns: {
+          active: boolean
+          category: string
+          content: string
+          created_at: string
+          description: string
+          id: string
+          name: string
+          updated_at: string
+          user_id: string
+          version: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "prompt_templates"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       veyr_switch_chat_sibling: {
         Args: { p_direction: number; p_message_id: string }
