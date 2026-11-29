@@ -196,7 +196,7 @@ test('Web editor publishes a new version instead of updating Prompt content', as
   assert.match(saveHandler, /p_expected_active_version: activeTemplate\.version/u)
   assert.doesNotMatch(saveHandler, /\.from\('prompt_templates'\)[\s\S]*?\.update\(/u)
   assert.match(source, /发布新版本/u)
-  assert.match(source, /旧版本保留用于审计与回滚/u)
+  assert.match(source, /最近历史版本保留用于审计与回滚/u)
 })
 
 test('Web editor locks Prompt selection and drafting while a publish is pending', async () => {
