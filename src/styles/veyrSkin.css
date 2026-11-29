@@ -221,3 +221,122 @@ body.settings-page-active .settings-page .model-id,
 body.settings-page-active .settings-page .section-title p {
   color: var(--veyr-sub) !important;
 }
+
+
+/* Wiki hard guard */
+.wiki-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
+.wiki-page::before { background: none !important; }
+.wiki-nav,
+.wiki-main,
+.wiki-filter-card,
+.wiki-reader,
+.wiki-editor,
+.wiki-person-card,
+.wiki-person-editor,
+.wiki-tag-suggest,
+.wiki-candidates,
+.wiki-candidate,
+.wiki-visual-picker,
+.wiki-visual-slots > div {
+  background: var(--veyr-surface) !important;
+  border-color: var(--veyr-border) !important;
+  color: var(--veyr-text) !important;
+  box-shadow: none !important;
+}
+.wiki-page h1,
+.wiki-page h2,
+.wiki-page h3,
+.wiki-reader-title,
+.wiki-editor-heading,
+.wiki-group-title,
+.wiki-item,
+.wiki-person-card h3 {
+  color: var(--veyr-text) !important;
+}
+.wiki-kicker,
+.wiki-meta,
+.wiki-linked,
+.wiki-empty,
+.wiki-group-count,
+.wiki-candidates-heading span,
+.wiki-candidate span,
+.wiki-page .tips {
+  color: var(--veyr-sub) !important;
+}
+.wiki-back,
+.wiki-create,
+.wiki-page .pill,
+.wiki-group-title,
+.wiki-item,
+.wiki-tags-toggle {
+  background: var(--veyr-surface-2) !important;
+  border-color: var(--veyr-border) !important;
+  color: var(--veyr-text) !important;
+  box-shadow: none !important;
+}
+.wiki-page .pill.active {
+  background: #3f3951 !important;
+  border-color: #686183 !important;
+  color: var(--veyr-text) !important;
+}
+.wiki-relationship-buttons .relation-红.active { border-color: #8f6268 !important; }
+.wiki-relationship-buttons .relation-绿.active { border-color: #647d6c !important; }
+.wiki-relationship-buttons .relation-蓝.active { border-color: #686183 !important; }
+.wiki-content-body code,
+.wiki-content-body pre,
+.wiki-textarea,
+.wiki-editor-actions {
+  background: var(--veyr-input) !important;
+  border-color: var(--veyr-border) !important;
+  color: var(--veyr-text) !important;
+}
+
+/* RP hard guard for recovered pink card/button styles. */
+.rp-rooms-header,
+.rp-create-card,
+.rp-list-card,
+.rp-dashboard-section,
+.rp-room-card,
+.rp-context-section,
+.rp-model-empty-hint {
+  background: var(--veyr-surface) !important;
+  background-image: none !important;
+  border-color: var(--veyr-border) !important;
+  color: var(--veyr-text) !important;
+  box-shadow: none !important;
+}
+.rp-rooms-page .rp-tabs,
+.rp-rooms-page .rp-back-btn,
+.rp-rooms-page .rp-create-btn,
+.rp-dashboard-page button.primary,
+.rp-dashboard-page button.ghost,
+.rp-room-chat-page .ghost,
+.rp-chat-composer,
+.message.narration .bubble {
+  background: var(--veyr-surface-2) !important;
+  background-image: none !important;
+  border-color: var(--veyr-border) !important;
+  color: var(--veyr-text) !important;
+  box-shadow: none !important;
+}
+.rp-rooms-page .rp-tabs button,
+.rp-kicker,
+.rp-create-kicker,
+.rp-dashboard-page > h2.ui-title,
+.rp-dashboard-section h3,
+.rp-dashboard-section label {
+  color: var(--veyr-sub) !important;
+}
+.rp-rooms-page .rp-tabs button.active,
+.rp-dashboard-page button.primary {
+  background: #3f3951 !important;
+  color: var(--veyr-text) !important;
+}
+.rp-room-dashboard-page::before,
+.rp-rooms-page::before,
+.rp-rooms-page::after,
+.rp-create-card::after {
+  background: none !important;
+  background-image: none !important;
+  opacity: 0 !important;
+}

@@ -5762,6 +5762,65 @@ export type Database = {
         }
         Relationships: []
       }
+      veyr_wiki_relationship_weights: {
+        Row: {
+          blue_pushes: number
+          blue_votes: number
+          created_at: string
+          green_pushes: number
+          green_votes: number
+          holds: number
+          last_reviewed_at: string | null
+          last_vote_at: string | null
+          red_pushes: number
+          red_votes: number
+          score: number
+          updated_at: string
+          user_id: string
+          wiki_entry_id: string
+        }
+        Insert: {
+          blue_pushes?: number
+          blue_votes?: number
+          created_at?: string
+          green_pushes?: number
+          green_votes?: number
+          holds?: number
+          last_reviewed_at?: string | null
+          last_vote_at?: string | null
+          red_pushes?: number
+          red_votes?: number
+          score?: number
+          updated_at?: string
+          user_id?: string
+          wiki_entry_id: string
+        }
+        Update: {
+          blue_pushes?: number
+          blue_votes?: number
+          created_at?: string
+          green_pushes?: number
+          green_votes?: number
+          holds?: number
+          last_reviewed_at?: string | null
+          last_vote_at?: string | null
+          red_pushes?: number
+          red_votes?: number
+          score?: number
+          updated_at?: string
+          user_id?: string
+          wiki_entry_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_wiki_relationship_weights_wiki_entry_id_fkey"
+            columns: ["wiki_entry_id"]
+            isOneToOne: false
+            referencedRelation: "wiki_entries"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       wiki_entries: {
         Row: {
           aliases: string[]

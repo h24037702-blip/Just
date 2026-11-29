@@ -120,7 +120,7 @@ const sha256Blob = async (blob: Blob) => {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export const uploadChatAsset = async (userId: string, sessionId: string, file: File): Promise<ChatAsset> => {
+export const uploadChatAsset = async (userId: string, sessionId: string | null, file: File): Promise<ChatAsset> => {
   if (!supabase) throw new Error('Supabase 客户端未配置')
   if (file.size <= 0) throw new Error('文件为空')
   if (file.size > MAX_UPLOAD_BYTES) throw new Error('附件不能超过 25MB')
@@ -178,7 +178,8 @@ export const uploadChatAsset = async (userId: string, sessionId: string, file: F
     return asset
   }
 
-  const storagePath = `${userId}/${sessionId}/${assetId}/${filename}`
+  const storageScope = sessionId ?? 'library'
+  const storagePath = `${userId}/${storageScope}/${assetId}/${filename}`
   const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, file, {
     contentType: file.type || 'application/octet-stream',
     upsert: false,
@@ -189,7 +190,7 @@ export const uploadChatAsset = async (userId: string, sessionId: string, file: F
   if (kind === 'image') {
     const thumbnail = await makeImageThumbnail(file)
     if (thumbnail) {
-      thumbnailPath = `${userId}/${sessionId}/${assetId}/thumb.webp`
+      thumbnailPath = `${userId}/${storageScope}/${assetId}/thumb.webp`
       const { error: thumbError } = await supabase.storage.from(BUCKET).upload(thumbnailPath, thumbnail.blob, {
         contentType: 'image/webp',
         upsert: false,
@@ -225,6 +226,38 @@ export const uploadChatAsset = async (userId: string, sessionId: string, file: F
   const asset = mapAsset(data as Record<string, unknown>)
   assetCache.set(asset.id, asset)
   return asset
+}
+
+export const uploadImageLibraryAsset = async (file: File): Promise<ChatAsset> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  if (!file.type.startsWith('image/')) throw new Error('请选择图片文件')
+  if (file.size <= 0) throw new Error('文件为空')
+  if (file.size > MAX_UPLOAD_BYTES) throw new Error('图片不能超过 25MB')
+
+  const { data: authData, error: authError } = await supabase.auth.getUser()
+  if (authError) throw authError
+  const userId = authData.user?.id
+  if (!userId) throw new Error('需要先登录才能上传图片')
+
+  const contentHash = await sha256Blob(file)
+  const { data: existingData, error: existingError } = await db().from('veyr_chat_assets')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('kind', 'image')
+    .eq('source', 'upload')
+    .eq('content_hash', contentHash)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (!existingError && existingData) {
+    const existing = mapAsset(existingData as Record<string, unknown>)
+    assetCache.set(existing.id, existing)
+    return existing
+  }
+  if (existingError && !isMissingContentHashColumn(existingError)) throw existingError
+
+  return uploadChatAsset(userId, null, file)
 }
 
 export const listChatImageAssets = async (options: {
