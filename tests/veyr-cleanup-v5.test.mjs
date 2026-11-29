@@ -11,7 +11,7 @@ test('Memory Vault can manually create a tentative pending candidate without cha
   assert.match(storage, /source: 'user_created',[\s\S]*?status,/u)
   assert.match(page, /createMemory\(trimmed, 'pending'\)/u)
   assert.match(page, /pending\.length >= 50/u)
-  assert.match(page, /Add pending/u)
+  assert.match(page, /加入待确认/u)
 })
 
 test('empty pending assistant shells stay hidden and TTS is opt-in per message', () => {
