@@ -682,6 +682,22 @@ Implementation note:
 - Requirement: one stored asset should remain visually available for several subsequent turns without re-uploading bytes to Storage; explicit re-reference should extend/restart visibility.
 - Add content-hash reuse/dedup so the same local image is not stored again unnecessarily.
 
+## P1 — TTS cost control / voice selection
+
+### TTS-01 Make TTS model selectable instead of hard-coded
+- Current ElevenLabs paths still default to `eleven_multilingual_v2` in the life MCP and the dedicated `tts-generate` Edge path is voice-ID driven rather than exposing a user-facing model selector.
+- Requirement: add a visible TTS model selector in Veyr settings/provider UI. Do not bake one ElevenLabs model into every surface.
+- Keep model selection shared by ordinary Chat and any other surface that calls the same TTS backend, unless a surface explicitly overrides it.
+- Default should favor the lowest-cost model that gives acceptable Chinese output (Flash/Turbo-class when supported by the configured account/provider), with a higher-quality multilingual model available as an opt-in choice for occasional use.
+- Preserve graceful fallback when a configured model is unavailable; surface the actual provider/model used instead of silently switching.
+
+### TTS-02 Keep a cheap daily voice path
+- User intent: TTS is for frequent lightweight listening, so daily use must not assume an expensive model.
+- Current preferred voice candidate: **Vellum Hush**; retain the ability to switch among saved voices rather than coupling the product to one permanent voice ID.
+- Add a short fixed-text voice/model preview so the user can compare voices without sending a long message.
+- Show enough cost metadata to distinguish “cheap daily” from “higher-quality / higher-cost” models before generation.
+- Do not automatically synthesize whole long replies when a shorter selection/preview is requested; preserve the existing explicit-play interaction.
+
 ## P0/P1 — Relationship observer system
 
 ### REL-01 Direct category voting — IMPLEMENTED / DEPLOYED
