@@ -7038,6 +7038,13 @@ export type Database = {
         }
         Returns: Json
       }
+      veyr_skill_retire: {
+        Args: {
+          p_expected_active_version?: number
+          p_name: string
+        }
+        Returns: Json
+      }
       veyr_skill_publish: {
         Args: {
           p_content: string
