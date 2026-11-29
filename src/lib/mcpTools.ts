@@ -1,4 +1,4 @@
-import { recordMcpDiscovery } from './runtimeToolDiagnostics'
+import { recordMcpDiscovery, type McpServerDiagnostic } from './runtimeToolDiagnostics'
 
 // Veyr MCP 客户端：聚合主兼容工具箱、机器资料库与可选 Web Search 工具箱。
 // 工具 schema 一律来自服务端 tools/list，前端不硬编码参数结构。
@@ -26,6 +26,10 @@ type JsonRpcResponse = {
 
 type McpServerKey = 'main' | 'library' | 'knowledge' | 'web'
 
+type McpToolRoute =
+  | { kind: 'internal'; serverKey: McpServerKey }
+  | { kind: 'external'; serverId: string; originalName: string }
+
 type McpServerDefinition = {
   key: McpServerKey
   functionName: string
@@ -45,13 +49,13 @@ const IMAGE_GENERATION_TIMEOUT_MS = 120 * 1000
 
 let cachedTools: McpToolDefinition[] | null = null
 let cachedToolsExpiresAt = 0
-const toolServerByName = new Map<string, McpServerKey>()
+const toolRouteByName = new Map<string, McpToolRoute>()
 
 
 export const invalidateMcpToolsCache = () => {
   cachedTools = null
   cachedToolsExpiresAt = 0
-  toolServerByName.clear()
+  toolRouteByName.clear()
 }
 
 const buildEndpoint = (server: McpServerDefinition) =>
@@ -190,6 +194,93 @@ const listServerTools = async (
     .filter((tool): tool is McpToolDefinition => tool !== null)
 }
 
+type ExternalMcpServerResult = {
+  id: string
+  name: string
+  slug: string
+  status: 'ok' | 'error'
+  tools?: Array<Record<string, unknown>>
+  error: string | null
+}
+
+const externalMcpEndpoint = () =>
+  `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/veyr-external-mcp-proxy`
+
+const externalToolName = (slug: string, originalName: string) => {
+  const safeSlug = slug.toLowerCase().replace(/[^a-z0-9_]/gu, '_').slice(0, 24)
+  const safeName = originalName.toLowerCase().replace(/[^a-z0-9_-]/gu, '_')
+  return `ext_${safeSlug}__${safeName}`.slice(0, 64)
+}
+
+const requestExternalMcp = async (
+  auth: McpAuth,
+  body: Record<string, unknown>,
+  signal?: AbortSignal,
+) => {
+  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  const response = await fetch(externalMcpEndpoint(), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${auth.accessToken}`,
+      apikey: auth.anonKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+    signal: signal ? combineSignals(signal, timeoutSignal) : timeoutSignal,
+  })
+  const payload = await response.json().catch(() => null) as Record<string, unknown> | null
+  if (!response.ok) {
+    const message = typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`
+    throw new Error(`External MCP Registry 请求失败: ${message}`)
+  }
+  return payload ?? {}
+}
+
+const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
+  const payload = await requestExternalMcp(auth, { action: 'list' }, signal)
+  const servers = Array.isArray(payload.servers)
+    ? payload.servers.filter((item): item is ExternalMcpServerResult => Boolean(
+        item
+        && typeof item === 'object'
+        && typeof (item as ExternalMcpServerResult).id === 'string'
+        && typeof (item as ExternalMcpServerResult).slug === 'string',
+      ))
+    : []
+  const tools: McpToolDefinition[] = []
+  const routes = new Map<string, McpToolRoute>()
+  const diagnostics: McpServerDiagnostic[] = []
+
+  for (const server of servers) {
+    const serverToolNames: string[] = []
+    if (server.status === 'ok') {
+      for (const rawTool of Array.isArray(server.tools) ? server.tools : []) {
+        const converted = toOpenAiTool(rawTool)
+        if (!converted) continue
+        const originalName = converted.function.name
+        const namespacedName = externalToolName(server.slug, originalName)
+        if (routes.has(namespacedName)) continue
+        converted.function.name = namespacedName
+        converted.function.description = `[External MCP: ${server.name}] ${converted.function.description ?? originalName}`
+        routes.set(namespacedName, {
+          kind: 'external',
+          serverId: server.id,
+          originalName,
+        })
+        serverToolNames.push(namespacedName)
+        tools.push(converted)
+      }
+    }
+    diagnostics.push({
+      key: `external:${server.slug}`,
+      functionName: server.name,
+      status: server.status === 'error' ? 'error' : serverToolNames.length > 0 ? 'ok' : 'empty',
+      toolNames: serverToolNames,
+      error: server.error,
+    })
+  }
+  return { tools, routes, diagnostics }
+}
+
 /**
  * 动态聚合主 MCP 与 Library MCP 工具列表（OpenAI function calling 格式），带 5 分钟缓存。
  * 任一 server 暂时不可用时保留其余 server，避免 Library 故障拖垮普通工具箱。
@@ -211,9 +302,9 @@ export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise
   )
 
   const tools: McpToolDefinition[] = []
-  const nextRoutes = new Map<string, McpServerKey>()
+  const nextRoutes = new Map<string, McpToolRoute>()
   const failures: string[] = []
-  const serverDiagnostics = settled.map((result, index) => {
+  const serverDiagnostics: McpServerDiagnostic[] = settled.map((result, index) => {
     const server = MCP_SERVERS[index]
     if (result.status === 'rejected') {
       const error = result.reason instanceof Error ? result.reason.message : String(result.reason)
@@ -246,9 +337,37 @@ export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise
         console.warn(`[Veyr MCP] duplicate tool name ignored: ${name} from ${server.functionName}`)
         continue
       }
-      nextRoutes.set(name, server.key)
+      nextRoutes.set(name, { kind: 'internal', serverKey: server.key })
       tools.push(tool)
     }
+  }
+
+  try {
+    const external = await listExternalMcpTools(auth, signal)
+    serverDiagnostics.push(...external.diagnostics)
+    for (const tool of external.tools) {
+      const name = tool.function.name
+      const route = external.routes.get(name)
+      if (!route || nextRoutes.has(name)) {
+        console.warn(`[Veyr MCP] duplicate external tool name ignored: ${name}`)
+        continue
+      }
+      nextRoutes.set(name, route)
+      tools.push(tool)
+    }
+    for (const diagnostic of external.diagnostics) {
+      if (diagnostic.status === 'error' && diagnostic.error) failures.push(diagnostic.error)
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    failures.push(message)
+    serverDiagnostics.push({
+      key: 'external:registry',
+      functionName: 'External MCP Registry',
+      status: 'error',
+      toolNames: [],
+      error: message,
+    })
   }
 
   const nextExpiry = Date.now() + (failures.length > 0 ? PARTIAL_TOOLS_CACHE_TTL_MS : TOOLS_CACHE_TTL_MS)
@@ -267,8 +386,8 @@ export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise
     console.warn(`[Veyr MCP] 部分工具服务暂不可用: ${failures.join(' | ')}`)
   }
 
-  toolServerByName.clear()
-  for (const [name, key] of nextRoutes) toolServerByName.set(name, key)
+  toolRouteByName.clear()
+  for (const [name, route] of nextRoutes) toolRouteByName.set(name, route)
   cachedTools = tools
   cachedToolsExpiresAt = nextExpiry
   return tools
@@ -322,18 +441,25 @@ export const callMcpTool = async (
   }
   try {
     const timeoutMs = name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS : REQUEST_TIMEOUT_MS
-    const serverKey = toolServerByName.get(name) ?? fallbackServerForTool(name)
-    const result = await sendJsonRpc(
-      auth,
-      serverKey,
-      'tools/call',
-      {
-        name,
-        arguments: parsedArguments,
-      },
-      signal,
-      timeoutMs,
-    )
+    const route = toolRouteByName.get(name)
+    const result = route?.kind === 'external'
+      ? ((await requestExternalMcp(auth, {
+          action: 'call',
+          server_id: route.serverId,
+          tool_name: route.originalName,
+          arguments: parsedArguments,
+        }, signal)).result as Record<string, unknown> ?? {})
+      : await sendJsonRpc(
+          auth,
+          route?.kind === 'internal' ? route.serverKey : fallbackServerForTool(name),
+          'tools/call',
+          {
+            name,
+            arguments: parsedArguments,
+          },
+          signal,
+          timeoutMs,
+        )
     const text = flattenToolResultContent(result.content)
     if (result.isError) {
       return { ok: false, text: `工具执行报错: ${text || '未知错误'}` }
