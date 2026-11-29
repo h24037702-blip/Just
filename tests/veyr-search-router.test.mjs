@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import test from 'node:test'
+import {
+  AUTOMATIC_SEARCH_COOLDOWN_MS,
+  createSearchRouterTool,
+  detectAutomaticSearchIntent,
+  parseSearchRouterArguments,
+  selectSearchSourceTools,
+  shouldSuppressAutomaticSearch,
+} from '../src/lib/searchRouting.ts'
+
+const read = (path) => fs.readFileSync(path, 'utf8')
+
+test('search_router is a tiny real tool that opens one source at a time', () => {
+  const tool = createSearchRouterTool()
+  assert.equal(tool.function.name, 'search_router')
+  assert.deepEqual(
+    tool.function.parameters.properties.source.enum,
+    ['web', 'wiki', 'library', 'chat_archive'],
+  )
+  assert.deepEqual(parseSearchRouterArguments('{"source":"library","reason":"need the full file"}'), {
+    source: 'library',
+    reason: 'need the full file',
+  })
+  assert.equal(parseSearchRouterArguments('{"source":"unknown"}').source, null)
+})
+
+test('source expansion exposes only the selected real retrieval tools', () => {
+  const tools = [
+    'web_search', 'search_wiki', 'read_wiki', 'library_search', 'library_read',
+    'search_chat_archive', 'read_chat_context', 'roll_dice',
+  ].map((name) => ({ type: 'function', function: { name, parameters: {} } }))
+  assert.deepEqual(
+    selectSearchSourceTools(tools, 'library').map((tool) => tool.function.name),
+    ['library_search', 'library_read'],
+  )
+  assert.deepEqual(
+    selectSearchSourceTools(tools, 'web').map((tool) => tool.function.name),
+    ['web_search'],
+  )
+})
+
+test('automatic search intent is narrow and chooses the likely source', () => {
+  assert.equal(detectAutomaticSearchIntent('今天心情不错'), null)
+  assert.equal(detectAutomaticSearchIntent('帮我查一下最新版本')?.suggestedSource, 'web')
+  assert.equal(detectAutomaticSearchIntent('搜索资料库里的 Vern 原文')?.suggestedSource, 'library')
+  assert.equal(detectAutomaticSearchIntent('查一下 Wiki 人物卡')?.suggestedSource, 'wiki')
+  assert.equal(detectAutomaticSearchIntent('翻一下之前聊天原话')?.suggestedSource, 'chat_archive')
+})
+
+test('automatic search cooldown suppresses only the same recent intent', () => {
+  const intent = detectAutomaticSearchIntent('帮我查一下最新版本')
+  assert.ok(intent)
+  const now = 10_000
+  assert.equal(shouldSuppressAutomaticSearch({
+    intent,
+    previous: { fingerprint: intent.fingerprint, at: now - AUTOMATIC_SEARCH_COOLDOWN_MS + 1 },
+    now,
+  }), true)
+  assert.equal(shouldSuppressAutomaticSearch({
+    intent,
+    previous: { fingerprint: 'different', at: now - 1 },
+    now,
+  }), false)
+})
+
+test('Chat expands search tools only after local router execution', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /searchMode !== 'off'\) selectedTools\.set\(SEARCH_ROUTER_TOOL_NAME, searchRouterTool\)/u)
+  assert.match(app, /call\.name === SEARCH_ROUTER_TOOL_NAME/u)
+  assert.match(app, /mcpTools = Array\.from\(nextTools\.values\(\)\)/u)
+  assert.match(app, /available_next_round/u)
+  assert.doesNotMatch(app, /const searchTools = turnInjectionOptions\.searchEnabled/u)
+})
+
+test('manual automatic and off search states are visible in diagnostics and Inspector', () => {
+  const app = read('src/App.tsx')
+  const diagnostics = read('src/lib/runtimeToolDiagnostics.ts')
+  const inspector = read('src/storage/contextInspector.ts')
+  const page = read('src/pages/ChatPage.tsx')
+  assert.match(app, /const searchMode: SearchActivationMode/u)
+  assert.match(app, /automaticSearchStateRef/u)
+  assert.match(diagnostics, /searchMode: 'manual' \| 'automatic' \| 'off'/u)
+  assert.match(diagnostics, /recordChatSearchRouterActivation/u)
+  assert.match(inspector, /searchReason: string \| null/u)
+  assert.match(page, /由 search_router 按需展开/u)
+})
