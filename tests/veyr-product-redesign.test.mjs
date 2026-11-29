@@ -50,9 +50,9 @@ test('Veyr skin is loaded after App and uses the approved low-saturation palette
   const main = read('src/main.tsx')
   const skin = read('src/styles/veyrSkin.css')
   assert.ok(main.indexOf("import App from './App.tsx'") < main.indexOf("import './styles/veyrSkin.css'"))
-  assert.match(skin, /--veyr-bg:\s*#1d1c26/)
-  assert.match(skin, /--veyr-blue:\s*#686183/)
-  assert.match(skin, /--veyr-green:\s*#686183/)
+  assert.match(skin, /--veyr-bg:\s*#1A1830/)
+  assert.match(skin, /--veyr-blue:\s*#5E5A7A/)
+  assert.match(skin, /--veyr-green:\s*#5E5A7A/)
 })
 
 
