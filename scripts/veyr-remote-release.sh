@@ -139,6 +139,7 @@ approved_migrations=(
   20261129170000_veyr_wiki_name_candidates.sql
   20261129180000_veyr_tts_settings.sql
   20261129190000_veyr_prompt_fallback_seed.sql
+  20261129235500_veyr_prompt_retention.sql
 )
 
 release_dir=".veyr-release"
