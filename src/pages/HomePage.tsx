@@ -76,7 +76,17 @@ const PAGE_LABELS: Record<HomeLayoutPageId, string> = {
 };
 const createDefaultPageLayouts = () => createDefaultHomePageLayouts();
 
+const HOME_IMAGE_CACHE_LIMIT = 32;
 const imageCache = new Map<string, string>();
+const cacheHomeImage = (key: string, dataUrl: string) => {
+  imageCache.delete(key);
+  imageCache.set(key, dataUrl);
+  while (imageCache.size > HOME_IMAGE_CACHE_LIMIT) {
+    const oldestKey = imageCache.keys().next().value;
+    if (typeof oldestKey !== "string") break;
+    imageCache.delete(oldestKey);
+  }
+};
 
 const hexToRgb = (hex: string) => {
   const sanitized = hex.replace("#", "").trim();
@@ -605,7 +615,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
           typeof widget.imageDataUrl === "string" &&
           widget.imageDataUrl.length > 0
         ) {
-          imageCache.set(widget.id, widget.imageDataUrl);
+          cacheHomeImage(widget.id, widget.imageDataUrl);
           return [widget.id, widget.imageDataUrl] as const;
         }
         const imageKey = widget.imageKey;
@@ -649,7 +659,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
         if (!dataUrl) {
           return null;
         }
-        imageCache.set(widget.imageKey, dataUrl);
+        cacheHomeImage(widget.imageKey, dataUrl);
         return { id: widget.id, url: dataUrl };
       }),
     ).then((results) => {
@@ -671,7 +681,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
   useEffect(() => {
     if (homeBackgroundImageDataUrl) {
       if (homeBackgroundImageKey) {
-        imageCache.set(homeBackgroundImageKey, homeBackgroundImageDataUrl);
+        cacheHomeImage(homeBackgroundImageKey, homeBackgroundImageDataUrl);
       }
       return;
     }
@@ -689,7 +699,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
       if (!dataUrl || dataUrl === homeBackgroundImageDataUrl) {
         return;
       }
-      imageCache.set(homeBackgroundImageKey, dataUrl);
+      cacheHomeImage(homeBackgroundImageKey, dataUrl);
       setHomeBackgroundImageDataUrl(dataUrl);
     });
   }, [homeBackgroundImageDataUrl, homeBackgroundImageKey]);
@@ -712,7 +722,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
       .map(({ id, imageKey, imageDataUrl }) => {
         if (typeof imageDataUrl === "string" && imageDataUrl.length > 0) {
           if (imageKey) {
-            imageCache.set(imageKey, imageDataUrl);
+            cacheHomeImage(imageKey, imageDataUrl);
           }
           return [id, imageDataUrl] as const;
         }
@@ -753,7 +763,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
         if (!dataUrl) {
           return null;
         }
-        imageCache.set(imageKey, dataUrl);
+        cacheHomeImage(imageKey, dataUrl);
         return { id, url: dataUrl };
       }),
     ).then((results) => {
@@ -992,7 +1002,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
         await removeImageData(oldKey);
       }
 
-      imageCache.set(imageKey, dataUrl);
+      cacheHomeImage(imageKey, dataUrl);
       setWidgets((current) =>
         current.map((widget) =>
           widget.id === widgetId && widget.type === "image"
