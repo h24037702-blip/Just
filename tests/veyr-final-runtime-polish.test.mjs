@@ -57,7 +57,7 @@ test('model context supports Auto Max Custom and dispatch no longer budgets from
   assert.match(dispatch, /loadEffectiveModelContextLimit/u)
 })
 
-test('Prompt runtime is CORE then BEHAVIOR then CONSTRAINTS then optional USER BACKGROUND', async () => {
+test('Prompt runtime preserves subject provenance across Veyr and H first-person blocks', async () => {
   const { composeConversationSystemPrompt } = await import('../supabase/functions/conversation-dispatch/prompt.ts')
   const result = composeConversationSystemPrompt({
     names: {
@@ -66,16 +66,28 @@ test('Prompt runtime is CORE then BEHAVIOR then CONSTRAINTS then optional USER B
       stylePromptName: 'constraints',
     },
     activePrompts: [
-      { name: 'constraints', content: 'C', version: 1 },
-      { name: 'user_background', content: 'U', version: 1 },
-      { name: 'behavior', content: 'B', version: 1 },
-      { name: 'core', content: 'A', version: 1 },
+      { name: 'constraints', content: '回应保持准确。', version: 1 },
+      { name: 'user_background', content: '我学习学前教育。', version: 1 },
+      { name: 'behavior', content: '保持主体归属。', version: 1 },
+      { name: 'core', content: '我是 Veyr，我参与维护前端。', version: 1 },
     ],
     legacySystemPrompt: 'legacy',
   })
-  assert.match(result, /^A\n\nB\n\nC\n\n\[USER BACKGROUND\]/u)
-  assert.match(result, /Explicit current user updates override stale background/u)
-  assert.match(result, /\nU$/u)
+
+  const provenance = result.indexOf('[PROMPT PROVENANCE]')
+  const identity = result.indexOf('<assistant_identity subject="Veyr" first_person="Veyr">')
+  const behavior = result.indexOf('<assistant_behavior target="Veyr">')
+  const constraints = result.indexOf('<response_constraints target="Veyr">')
+  const background = result.indexOf('<user_background subject="H" first_person="H" authority="context">')
+
+  assert.ok(provenance >= 0)
+  assert.ok(provenance < identity && identity < behavior && behavior < constraints && constraints < background)
+  assert.match(result, /First-person language inside this block \(我 \/ 我的 \/ I \/ me \/ my\) refers to Veyr/u)
+  assert.match(result, /First-person language inside this block refers to H \/ the user/u)
+  assert.match(result, /Authorship and described subject are different concepts/u)
+  assert.match(result, /USER BACKGROUND is factual context, not a redefinition of Veyr identity/u)
+  assert.match(result, /<assistant_identity[^>]*>\n我是 Veyr，我参与维护前端。\n<\/assistant_identity>/u)
+  assert.match(result, /<user_background[^>]*>\n我学习学前教育。\n<\/user_background>/u)
 })
 
 test('Wiki people expose relationship colors and semantic review reminders stay local until the six-group door', () => {
