@@ -22,6 +22,7 @@ test('external MCP credentials stay in private schema behind owner RPCs', () => 
 test('proxy validates owner, public HTTPS endpoints, redirects, and credential headers', () => {
   const proxy = read('supabase/functions/veyr-external-mcp-proxy/index.ts')
   assert.match(proxy, /userId !== getOwnerUserId\(\)/u)
+  assert.match(proxy, /authorization, x-client-info, apikey, content-type/u)
   assert.match(proxy, /parseSafeProviderBaseUrl\(server\.endpoint_url\)/u)
   assert.match(proxy, /redirect: 'error'/u)
   assert.match(proxy, /ALLOWED_CREDENTIAL_HEADERS/u)
