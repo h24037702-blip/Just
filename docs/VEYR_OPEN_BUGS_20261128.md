@@ -643,7 +643,7 @@ Implementation note:
 | 11 | ◐ BLOCKED ON ONE SECRET | **R2 deployment/integration** | Worker, owner isolation, range read, parser/provider bridge, Supabase fallback and deployment smoke path are implemented. First production deploy stopped before any infrastructure mutation because the GitHub Actions secret `VEYR_LIBRARY_BRIDGE_SECRET` is absent. |
 | 12 | ⬜ OPTIONAL | **Remaining cleanup**: Travel/Forum/Snacks/Feed decisions, advanced regex, per-session effort override, possible Search Auto mode | Non-blocking. Do not let legacy cleanup delay the branch-safe RP runtime. |
 
-**Current next package:** Order 11, R2 deployment/integration. Order 10 is released and must not be reopened unless a regression is reproduced. R2 currently requires one repository-level Actions secret before the isolated deployment workflow can test bucket permissions, create/verify the private bucket, smoke the Worker and wire Supabase. Orders 1 and 3–10 otherwise remain closed; Order 2's remaining route/data cleanup is optional and evidence-driven.
+**Current next package:** Order 11, R2 deployment/integration verification. Order 10 is released and must not be reopened unless a regression is reproduced. The repository secret `VEYR_LIBRARY_BRIDGE_SECRET` has already been added after the first failed attempt; the remaining task is to verify a post-secret isolated workflow run and the resulting Worker/Supabase wiring. Orders 1 and 3–10 otherwise remain closed; Order 2's remaining route/data cleanup is optional and evidence-driven.
 
 ## 2026-11-30 CURRENT-MAIN RECONCILIATION
 
@@ -651,7 +651,7 @@ Implementation note:
 - **Improvement Room carry-over: RESOLVED ON CURRENT MAIN.** `ImprovementRoomPage` now contains a real read-only module inbox aggregating model/Provider, MCP, chat tool-chain, memory, timeline and fuse diagnostics instead of acting as a thin redirect.
 - **Search/tools separation carry-over: RESOLVED ON CURRENT MAIN.** Search has its own `/search` page and router; runtime diagnostics expose Daily / Archive / Search as distinct groups and no longer collapse them into a single generic tools toggle. Console/diagnostics remains a separate maintenance surface.
 - **Nonstandard image/provider compatibility: ACTIVE ELSEWHERE.** Work is already isolated on `veyr/image-provider-compat-20261130`; do not duplicate or rewrite that adapter work from the visual repair branch.
-- **R2 remains BLOCKED ON EXTERNAL CONFIGURATION.** Source architecture is ready; production integration still depends on repository secret `VEYR_LIBRARY_BRIDGE_SECRET`. This is not a code defect to “repair around”.
+- **R2 secret blocker is stale.** `VEYR_LIBRARY_BRIDGE_SECRET` was added by the user after the first failed deployment attempt. The historical run `46143986394` therefore only proves the pre-secret failure. Current status is **deployment / Supabase wiring verification pending**, not “secret missing”. Do not ask the user to recreate the secret merely because the old failed run remains visible.
 
 
 
@@ -1086,7 +1086,7 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 
 ## NEXT THREAD ENTRY POINT
 - Orders 1 and 3–10 are implemented; Order 2 first-pass runtime retirement is complete.
-- **Next engineering target: Order 11 R2 deployment/integration.** The source path is already implemented and the first production workflow attempt proved the remaining blocker is the missing repository Actions secret `VEYR_LIBRARY_BRIDGE_SECRET`.
+- **Next engineering target: Order 11 R2 deployment/integration verification.** The source path is already implemented. The first production workflow attempt failed before the secret existed; `VEYR_LIBRARY_BRIDGE_SECRET` was subsequently added. Verify a later isolated deploy/smoke and Supabase wiring instead of treating the secret as still missing.
 - Do not rework the R2 Worker/parser/provider architecture before the deployment retry. Keep Supabase Storage fallback active.
 - Once the secret exists, trigger the isolated R2 workflow and inspect bucket permission/create -> Worker deploy -> temporary-object smoke -> Supabase secret wiring. Only after those pass, run a real large EPUB upload/range-read/parser/Library-search smoke.
 - Relationship observer semantic rewrite is complete and deployed; do not reopen it unless a reproducible regression appears. The live K/core Wiki row still needs stable manual-only tagging verification if that policy is required for that specific person record.
