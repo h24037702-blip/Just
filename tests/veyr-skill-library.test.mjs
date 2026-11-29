@@ -16,7 +16,7 @@ test('conversation-dispatch exposes a compact Skill catalog without appending Sk
   const source = read('supabase/functions/conversation-dispatch/index.ts')
   assert.match(source, /skill_prompt_names/u)
   assert.match(source, /\[SKILL CATALOG\]/u)
-  assert.match(source, /Full Skill bodies are available only through the executable read_skill tool/u)
+  assert.match(source, /OPTIONAL Skill bodies are available only through read_skill/u)
   assert.match(source, /systemPrompt: \[coreSystemPrompt, skills\.catalogPrompt\]/u)
   assert.doesNotMatch(source, /\[SESSION SKILL:/u)
 })
