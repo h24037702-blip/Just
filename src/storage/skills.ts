@@ -62,6 +62,28 @@ export const publishSkillTemplate = async (input: {
   }
 }
 
+export const retireSkillTemplate = async (
+  name: string,
+  expectedActiveVersion: number,
+): Promise<{ name: string; retiredVersion: number; unboundSessions: number }> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const normalizedName = normalizeSkillName(name)
+  const { data, error } = await supabase.rpc('veyr_skill_retire', {
+    p_name: normalizedName,
+    p_expected_active_version: expectedActiveVersion,
+  })
+  if (error) throw error
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Skill 删除结果无效')
+  }
+  const row = data as Record<string, unknown>
+  return {
+    name: typeof row.name === 'string' ? row.name : normalizedName,
+    retiredVersion: typeof row.retired_version === 'number' ? row.retired_version : expectedActiveVersion,
+    unboundSessions: typeof row.unbound_sessions === 'number' ? row.unbound_sessions : 0,
+  }
+}
+
 export const setSessionSkillPolicy = async (
   sessionId: string,
   requiredNames: string[],
