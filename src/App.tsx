@@ -140,6 +140,7 @@ import {
 import {
   createSearchRouterTool,
   detectAutomaticSearchIntent,
+  detectRepeatedUnresolvedSearchIntent,
   parseSearchRouterArguments,
   SEARCH_ROUTER_TOOL_NAME,
   selectSearchSourceTools,
@@ -1615,9 +1616,16 @@ const App = () => {
             })
           }
           const archiveRecallRequested = requestsChatArchiveRecall(content)
+          const previousUserMessage = [...currentSessionMessages].reverse().find((message) => message.role === 'user')
+          const previousAssistantMessage = [...currentSessionMessages].reverse().find((message) => message.role === 'assistant')
+          const repeatedUnresolvedSearchIntent = detectRepeatedUnresolvedSearchIntent({
+            text: content,
+            previousUserText: previousUserMessage?.content,
+            previousAssistantText: previousAssistantMessage?.content,
+          })
           const automaticSearchIntent = archiveRecallRequested
             ? null
-            : detectAutomaticSearchIntent(content)
+            : detectAutomaticSearchIntent(content) ?? repeatedUnresolvedSearchIntent
           const automaticSearchSuppressed = automaticSearchIntent
             ? shouldSuppressAutomaticSearch({
                 intent: automaticSearchIntent,
@@ -2725,9 +2733,10 @@ const App = () => {
       }
 
       const session = sessionsRef.current.find((item) => item.id === sessionId)
+      const selectedBranchMessages = selectCurrentBranchMessages(session, messagesRef.current)
       const messagesPayload = buildOpenAiMessages(
         sessionId,
-        selectCurrentBranchMessages(session, messagesRef.current),
+        selectedBranchMessages,
         systemPrompt,
         'daily-chat/context-inspector',
       )
@@ -2761,9 +2770,16 @@ const App = () => {
       const previewSearchRouterTool = createSearchRouterTool()
       const previewIntentToolNames = resolveIntentGatedToolNames(inspectionOptions?.draftText ?? '')
       const previewArchiveRecall = requestsChatArchiveRecall(inspectionOptions?.draftText ?? '')
+      const previewPreviousUser = [...selectedBranchMessages].reverse().find((message) => message.role === 'user')
+      const previewPreviousAssistant = [...selectedBranchMessages].reverse().find((message) => message.role === 'assistant')
+      const previewRepeatedUnresolvedSearchIntent = detectRepeatedUnresolvedSearchIntent({
+        text: inspectionOptions?.draftText ?? '',
+        previousUserText: previewPreviousUser?.content,
+        previousAssistantText: previewPreviousAssistant?.content,
+      })
       const previewAutomaticSearchIntent = previewArchiveRecall
         ? null
-        : detectAutomaticSearchIntent(inspectionOptions?.draftText ?? '')
+        : detectAutomaticSearchIntent(inspectionOptions?.draftText ?? '') ?? previewRepeatedUnresolvedSearchIntent
       const previewSearchMode: SearchActivationMode = inspectionOptions?.searchEnabled
         ? 'manual'
         : previewAutomaticSearchIntent
