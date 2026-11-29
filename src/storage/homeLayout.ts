@@ -165,7 +165,7 @@ const IMAGE_CACHE_LIMIT = 32
 const imageCache = new Map<string, string>()
 const cacheImageDataUrl = (key: string, dataUrl: string) => {
   imageCache.delete(key)
-  cacheImageDataUrl(key, dataUrl)
+  imageCache.set(key, dataUrl)
   while (imageCache.size > IMAGE_CACHE_LIMIT) {
     const oldestKey = imageCache.keys().next().value
     if (typeof oldestKey !== 'string') break
