@@ -69,7 +69,16 @@ test('active Prompt layers replace the legacy system Prompt in declared order', 
     legacySystemPrompt: 'legacy',
   })
 
-  assert.equal(result, '你是 Syzygy\n\n温柔直接')
+  assert.match(result, /^\[PROMPT PROVENANCE\]/u)
+  const identity = result.indexOf('<assistant_identity subject="Veyr" first_person="Veyr">')
+  const constraints = result.indexOf('<response_constraints target="Veyr">')
+  assert.ok(identity > 0)
+  assert.ok(constraints > identity)
+  assert.match(result, /<assistant_identity[^>]*>\n你是 Syzygy\n<\/assistant_identity>/u)
+  assert.match(result, /<response_constraints[^>]*>\n温柔直接\n<\/response_constraints>/u)
+  assert.doesNotMatch(result, /<assistant_behavior/u)
+  assert.doesNotMatch(result, /undefined/u)
+  assert.doesNotMatch(result, /legacy/u)
 })
 
 test('missing active Prompt layers fail safely to the legacy system Prompt', () => {
