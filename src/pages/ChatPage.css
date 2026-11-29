@@ -1760,3 +1760,16 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 180px;
 }
+
+
+.message-tts-error {
+  margin-top: 6px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--accent-strong) 28%, var(--glass-border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
