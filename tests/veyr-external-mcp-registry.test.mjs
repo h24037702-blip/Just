@@ -28,6 +28,12 @@ test('proxy validates owner, public HTTPS endpoints, redirects, and credential h
   assert.match(proxy, /AbortSignal\.timeout\(REQUEST_TIMEOUT_MS\)/u)
   assert.match(proxy, /Promise\.all\(targets\.map/u)
   assert.match(proxy, /status: 'error'/u)
+  assert.match(proxy, /method: 'initialize'/u)
+  assert.match(proxy, /MCP_LEGACY_PROTOCOL_VERSION = '2025-11-25'/u)
+  assert.match(proxy, /Mcp-Session-Id/u)
+  assert.match(proxy, /MCP-Protocol-Version/u)
+  assert.match(proxy, /notifications\/initialized/u)
+  assert.match(proxy, /method: 'DELETE'/u)
 })
 
 test('external tools are namespaced and opened only after the tiny server router', () => {
