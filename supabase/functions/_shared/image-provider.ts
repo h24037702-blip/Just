@@ -18,12 +18,15 @@ type ImageProtocolOptions = {
   createPath?: string
   editPath?: string
   pollPathTemplate?: string
+  resultPathTemplate?: string
   authMode?: ImageAuthMode
   authHeaderName?: string
+  authPrefix?: string
   promptField?: string
   modelField?: string
   aspectRatioField?: string
   referenceField?: string
+  referenceFieldTemplate?: string
   referenceShape?: ReferenceShape
   requestMode?: RequestMode
   responseMode?: ResponseMode
@@ -33,9 +36,15 @@ type ImageProtocolOptions = {
   heightField?: string
   pollMethod?: PollMethod
   pollTaskIdField?: string
+  resultMethod?: PollMethod
   taskIdPaths?: string[]
   statusPaths?: string[]
+  pollUrlPaths?: string[]
+  resultUrlPaths?: string[]
   resultPaths?: string[]
+  successStates?: string[]
+  failureStates?: string[]
+  requestTemplate?: Record<string, unknown>
   staticBody?: Record<string, unknown>
   staticHeaders?: Record<string, string>
 }
@@ -177,17 +186,28 @@ const normalizeProtocolOptions = (value: unknown): ImageProtocolOptions => {
   const staticBody = staticBodyRaw && typeof staticBodyRaw === 'object' && !Array.isArray(staticBodyRaw)
     ? staticBodyRaw as Record<string, unknown>
     : undefined
+  const requestTemplateRaw = sanitizeStaticJson(row.requestTemplate)
+  const requestTemplate = requestTemplateRaw && typeof requestTemplateRaw === 'object' && !Array.isArray(requestTemplateRaw)
+    ? requestTemplateRaw as Record<string, unknown>
+    : undefined
+  const resultMethod: PollMethod | undefined =
+    row.resultMethod === 'POST' ? 'POST' : row.resultMethod === 'GET' ? 'GET' : undefined
+  const authPrefixRaw = cleanString(row.authPrefix, 40)
+  const authPrefix = authPrefixRaw && !/[\r\n]/u.test(authPrefixRaw) ? authPrefixRaw : undefined
 
   return Object.fromEntries(Object.entries({
     createPath: cleanString(row.createPath),
     editPath: cleanString(row.editPath),
     pollPathTemplate: cleanString(row.pollPathTemplate),
+    resultPathTemplate: cleanString(row.resultPathTemplate),
     authMode,
     authHeaderName: cleanString(row.authHeaderName, 120),
+    authPrefix,
     promptField: cleanString(row.promptField, 160),
     modelField: cleanString(row.modelField, 160),
     aspectRatioField: cleanString(row.aspectRatioField, 160),
     referenceField: cleanString(row.referenceField, 160),
+    referenceFieldTemplate: cleanString(row.referenceFieldTemplate, 160),
     referenceShape,
     requestMode,
     responseMode,
@@ -197,9 +217,15 @@ const normalizeProtocolOptions = (value: unknown): ImageProtocolOptions => {
     heightField: cleanString(row.heightField, 160),
     pollMethod,
     pollTaskIdField: cleanString(row.pollTaskIdField, 160),
+    resultMethod,
     taskIdPaths: cleanStringArray(row.taskIdPaths),
     statusPaths: cleanStringArray(row.statusPaths),
+    pollUrlPaths: cleanStringArray(row.pollUrlPaths),
+    resultUrlPaths: cleanStringArray(row.resultUrlPaths),
     resultPaths: cleanStringArray(row.resultPaths),
+    successStates: cleanStringArray(row.successStates),
+    failureStates: cleanStringArray(row.failureStates),
+    requestTemplate,
     staticBody,
     staticHeaders: cleanStaticHeaders(row.staticHeaders),
   }).filter(([, item]) => item !== undefined)) as ImageProtocolOptions
@@ -697,8 +723,11 @@ const readFirstPath = (payload: Record<string, unknown>, paths: string[], fallba
   return ''
 }
 
-const TASK_SUCCESS_STATES = new Set(['success', 'succeeded', 'completed', 'complete', 'done', 'finished'])
-const TASK_FAILURE_STATES = new Set(['failed', 'failure', 'error', 'cancelled', 'canceled', 'rejected', 'expired'])
+const DEFAULT_TASK_SUCCESS_STATES = ['success', 'succeeded', 'completed', 'complete', 'done', 'finished']
+const DEFAULT_TASK_FAILURE_STATES = ['fail', 'failed', 'failure', 'error', 'cancelled', 'canceled', 'rejected', 'expired']
+
+const configuredTaskStates = (configured: string[] | undefined, fallback: string[]) =>
+  new Set((configured?.length ? configured : fallback).map((value) => value.trim().toLowerCase()).filter(Boolean))
 
 const buildAuthHeaders = (
   runtime: ImageProviderRuntime,
@@ -727,10 +756,12 @@ const buildAuthHeaders = (
     ) {
       throw new Error('Generic image 自定义鉴权 Header 名无效或不安全。')
     }
-    headers[name] = runtime.apiKey
+    const prefix = options.authPrefix?.trim()
+    headers[name] = prefix ? `${prefix} ${runtime.apiKey}` : runtime.apiKey
     return headers
   }
-  headers.Authorization = `Bearer ${runtime.apiKey}`
+  const prefix = options.authPrefix?.trim() || 'Bearer'
+  headers.Authorization = `${prefix} ${runtime.apiKey}`
   return headers
 }
 
@@ -782,26 +813,93 @@ const applyAspectFields = (
   if (options.heightField) setPath(target, options.heightField, dimensions.height)
 }
 
+const hydrateImageRequestTemplate = async (
+  value: unknown,
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  request: ImageGenerationRequest,
+): Promise<unknown> => {
+  if (Array.isArray(value)) {
+    return Promise.all(value.map((item) => hydrateImageRequestTemplate(item, target, request)))
+  }
+  const record = asRecord(value)
+  if (record) {
+    const out: Record<string, unknown> = {}
+    for (const [key, item] of Object.entries(record)) {
+      out[key] = await hydrateImageRequestTemplate(item, target, request)
+    }
+    return out
+  }
+  if (typeof value !== 'string') return value
+
+  const dimensions = aspectRatioDimensions(request.aspectRatio)
+  const exact: Record<string, unknown> = {
+    '{{model}}': target.modelId,
+    '{{prompt}}': request.prompt,
+    '{{aspect_ratio}}': request.aspectRatio,
+    '{{size}}': dimensions.size,
+    '{{width}}': dimensions.width,
+    '{{height}}': dimensions.height,
+    '{{reference_urls}}': request.references.map((reference) => reference.image_url.url),
+    '{{reference_objects}}': request.references,
+  }
+  if (Object.prototype.hasOwnProperty.call(exact, value)) return exact[value]
+  if (value === '{{reference_data_urls}}') {
+    return buildReferenceValue(request.references, 'data_urls')
+  }
+  if (value === '{{reference_base64}}') {
+    return buildReferenceValue(request.references, 'base64_strings')
+  }
+
+  return value
+    .replace(/\{\{model\}\}/gu, target.modelId)
+    .replace(/\{\{prompt\}\}/gu, request.prompt)
+    .replace(/\{\{aspect_ratio\}\}/gu, request.aspectRatio)
+    .replace(/\{\{size\}\}/gu, dimensions.size)
+    .replace(/\{\{width\}\}/gu, String(dimensions.width))
+    .replace(/\{\{height\}\}/gu, String(dimensions.height))
+}
+
 const buildJsonImageBody = async (
   target: ReturnType<typeof resolveImageProviderTarget>,
   request: ImageGenerationRequest,
 ) => {
   const options = target.options
-  const body: Record<string, unknown> = structuredClone(options.staticBody ?? {})
-  setPath(body, options.modelField ?? 'model', target.modelId)
-  setPath(body, options.promptField ?? 'prompt', request.prompt)
-  if (options.aspectRatioField || options.widthField || options.heightField) {
-    applyAspectFields(body, options, request.aspectRatio)
-  } else {
-    setPath(body, 'aspect_ratio', request.aspectRatio)
-  }
-  if (request.references.length > 0) {
-    const referenceField = options.referenceField?.trim() || (target.protocol === 'task-media' ? 'image_urls' : '')
-    if (!referenceField) {
-      throw new Error('当前 Generic HTTP 生图有参考图，但尚未配置 referenceField；请求已停止，参考图不会被静默丢弃。')
+  const templated = options.requestTemplate
+    ? await hydrateImageRequestTemplate(structuredClone(options.requestTemplate), target, request)
+    : null
+  const body: Record<string, unknown> = asRecord(templated) ?? structuredClone(options.staticBody ?? {})
+
+  if (!options.requestTemplate) {
+    setPath(body, options.modelField ?? 'model', target.modelId)
+    setPath(body, options.promptField ?? 'prompt', request.prompt)
+    if (options.aspectRatioField || options.widthField || options.heightField) {
+      applyAspectFields(body, options, request.aspectRatio)
+    } else {
+      setPath(body, 'aspect_ratio', request.aspectRatio)
     }
-    const referenceValue = await buildReferenceValue(request.references, options.referenceShape ?? 'urls')
-    setPath(body, referenceField, referenceValue)
+  } else {
+    if (options.modelField) setPath(body, options.modelField, target.modelId)
+    if (options.promptField) setPath(body, options.promptField, request.prompt)
+    if (options.aspectRatioField || options.widthField || options.heightField) {
+      applyAspectFields(body, options, request.aspectRatio)
+    }
+  }
+
+  if (request.references.length > 0 && !options.requestTemplate) {
+    const shape = options.referenceShape ?? 'urls'
+    const referenceValue = await buildReferenceValue(request.references, shape)
+    if (options.referenceFieldTemplate) {
+      const values = Array.isArray(referenceValue) ? referenceValue : [referenceValue]
+      for (let index = 0; index < values.length; index += 1) {
+        setPath(body, options.referenceFieldTemplate.replace(/\{index\}/gu, String(index)), values[index])
+      }
+    } else {
+      const referenceField = options.referenceField?.trim() || (target.protocol === 'task-media' ? 'image_urls' : '')
+      if (!referenceField) {
+        throw new Error('当前 Generic HTTP 生图有参考图，但尚未配置 referenceField；请求已停止，参考图不会被静默丢弃。')
+      }
+      setPath(body, referenceField, referenceValue)
+    }
   }
   return body
 }
@@ -849,8 +947,11 @@ const buildMultipartImageBody = async (
       for (let index = 0; index < request.references.length; index += 1) {
         const image = await fetchReferenceImage(request.references[index])
         const extension = image.mediaType.split('/')[1]?.replace(/[^a-z0-9.+-]/giu, '') || 'png'
+        const fieldName = options.referenceFieldTemplate
+          ? options.referenceFieldTemplate.replace(/\{index\}/gu, String(index))
+          : referenceField
         form.append(
-          referenceField,
+          fieldName,
           new Blob([image.bytes], { type: image.mediaType }),
           `reference-${index + 1}.${extension}`,
         )
@@ -988,19 +1089,32 @@ const buildGenericRequestBody = async (
   }
 }
 
-const resolvePollEndpoint = (
+const resolveSameOriginResponseEndpoint = (
   target: ReturnType<typeof resolveImageProviderTarget>,
   payload: Record<string, unknown>,
-  taskId: string,
+  paths: string[],
 ) => {
   const baseOrigin = new URL(target.endpoint).origin
-  const responsePaths = ['status_url', 'statusUrl', 'poll_url', 'pollUrl', 'task_url', 'taskUrl']
-  for (const path of responsePaths) {
+  for (const path of paths) {
     const value = readFirstPath(payload, [path, `data.${path}`, `result.${path}`], [])
     if (!value) continue
     const parsed = parseSafeProviderBaseUrl(value)
     if (parsed && parsed.origin === baseOrigin) return parsed.toString()
   }
+  return ''
+}
+
+const resolvePollEndpoint = (
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  payload: Record<string, unknown>,
+  taskId: string,
+) => {
+  const responsePaths = [
+    ...(target.options.pollUrlPaths ?? []),
+    'status_url', 'statusUrl', 'poll_url', 'pollUrl', 'task_url', 'taskUrl',
+  ]
+  const responseEndpoint = resolveSameOriginResponseEndpoint(target, payload, responsePaths)
+  if (responseEndpoint) return responseEndpoint
   if (target.options.pollPathTemplate) {
     return sameOriginEndpoint(
       target.endpoint,
@@ -1011,42 +1125,100 @@ const resolvePollEndpoint = (
   return `${target.endpoint.replace(/\/+$/u, '')}/${encodeURIComponent(taskId)}`
 }
 
+const resolveResultEndpoint = (
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  payload: Record<string, unknown>,
+  taskId: string,
+) => {
+  const responsePaths = [
+    ...(target.options.resultUrlPaths ?? []),
+    'response_url', 'responseUrl', 'result_url', 'resultUrl',
+  ]
+  const responseEndpoint = resolveSameOriginResponseEndpoint(target, payload, responsePaths)
+  if (responseEndpoint) return responseEndpoint
+  if (target.options.resultPathTemplate) {
+    return sameOriginEndpoint(
+      target.endpoint,
+      target.options.resultPathTemplate.replace(/\{task_id\}/gu, encodeURIComponent(taskId)),
+      '',
+    )
+  }
+  return ''
+}
+
 const callJsonTaskProvider = async (
   runtime: ImageProviderRuntime,
   target: ReturnType<typeof resolveImageProviderTarget>,
   request: ImageGenerationRequest,
 ): Promise<ImageGenerationResult> => {
-  const requestBody = await buildGenericRequestBody(target, request)
-  const createHeaders = buildAuthHeaders(runtime, target.options)
+  let effectiveTarget = target
+  let requestBody = await buildGenericRequestBody(effectiveTarget, request)
+  const createHeaders = buildAuthHeaders(runtime, effectiveTarget.options)
   if (!requestBody.multipart) createHeaders['Content-Type'] = 'application/json'
 
-  const createResponse = await fetch(target.endpoint, {
+  let createResponse = await fetch(effectiveTarget.endpoint, {
     method: 'POST',
     headers: createHeaders,
     body: requestBody.body,
     signal: AbortSignal.timeout(30 * 1000),
     redirect: 'error',
   })
+
+  // Many async image APIs use { model, input: { ... } } while others use a flat body.
+  // Only retry after an explicit 400/422 schema rejection saying input must be an object,
+  // so a successfully-created (billable) task is never submitted twice.
+  if (
+    effectiveTarget.protocol === 'task-media'
+    && !effectiveTarget.options.requestTemplate
+    && !effectiveTarget.options.promptField
+    && (createResponse.status === 400 || createResponse.status === 422)
+  ) {
+    const rejectionText = await createResponse.clone().text()
+    if (/\binput\b.{0,100}(?:must|should|expected|required).{0,60}(?:object|json)/iu.test(rejectionText)) {
+      effectiveTarget = {
+        ...effectiveTarget,
+        options: {
+          ...effectiveTarget.options,
+          promptField: 'input.prompt',
+          aspectRatioField: 'input.aspect_ratio',
+          referenceField: 'input.image_urls',
+        },
+      }
+      requestBody = await buildGenericRequestBody(effectiveTarget, request)
+      const retryHeaders = buildAuthHeaders(runtime, effectiveTarget.options)
+      if (!requestBody.multipart) retryHeaders['Content-Type'] = 'application/json'
+      createResponse = await fetch(effectiveTarget.endpoint, {
+        method: 'POST',
+        headers: retryHeaders,
+        body: requestBody.body,
+        signal: AbortSignal.timeout(30 * 1000),
+        redirect: 'error',
+      })
+    }
+  }
+
   const created = await readFlexibleImageResponse(
     createResponse,
-    target.endpoint,
-    target.protocol,
-    target.options,
+    effectiveTarget.endpoint,
+    effectiveTarget.protocol,
+    effectiveTarget.options,
   )
   if (created.kind === 'image') return created.result
 
+  const successStates = configuredTaskStates(effectiveTarget.options.successStates, DEFAULT_TASK_SUCCESS_STATES)
+  const failureStates = configuredTaskStates(effectiveTarget.options.failureStates, DEFAULT_TASK_FAILURE_STATES)
   const taskId = readFirstPath(
     created.payload,
-    target.options.taskIdPaths ?? [],
+    effectiveTarget.options.taskIdPaths ?? [],
     ['task_id', 'taskId', 'id', 'prediction_id', 'request_id'],
   )
   const initialStatus = readFirstPath(
     created.payload,
-    target.options.statusPaths ?? [],
+    effectiveTarget.options.statusPaths ?? [],
     ['status', 'state'],
   ).toLowerCase()
 
-  if (!taskId || TASK_SUCCESS_STATES.has(initialStatus) || !initialStatus) {
+  if (!taskId || successStates.has(initialStatus) || !initialStatus) {
     const immediate = await parseFlexibleImagePayload(
       created.payload,
       target.protocol,
@@ -1059,11 +1231,11 @@ const callJsonTaskProvider = async (
   if (!taskId) {
     throw new Error(`${target.protocol} 创建响应没有 task id，也没有图片结果 · body=${compactBodyPreview(JSON.stringify(created.payload))}`)
   }
-  if (TASK_FAILURE_STATES.has(initialStatus)) {
+  if (failureStates.has(initialStatus)) {
     throw new Error(`${target.protocol} 任务创建后立即失败 · task=${taskId} · status=${initialStatus}`)
   }
 
-  const pollEndpoint = resolvePollEndpoint(target, created.payload, taskId)
+  const pollEndpoint = resolvePollEndpoint(effectiveTarget, created.payload, taskId)
   const pollIntervalMs = Number.isFinite(runtime.taskPollIntervalMs)
     ? Math.max(0, Math.min(10_000, Number(runtime.taskPollIntervalMs)))
     : 1500
@@ -1075,7 +1247,7 @@ const callJsonTaskProvider = async (
   for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
     if (pollIntervalMs > 0) await new Promise((resolve) => setTimeout(resolve, pollIntervalMs))
     const pollHeaders = buildAuthHeaders(runtime, target.options)
-    const pollMethod = target.options.pollMethod ?? 'GET'
+    const pollMethod = effectiveTarget.options.pollMethod ?? 'GET'
     const pollInit: RequestInit = {
       method: pollMethod,
       headers: pollHeaders,
@@ -1085,7 +1257,7 @@ const callJsonTaskProvider = async (
     if (pollMethod === 'POST') {
       pollHeaders['Content-Type'] = 'application/json'
       const pollBody: Record<string, unknown> = {}
-      setPath(pollBody, target.options.pollTaskIdField ?? 'task_id', taskId)
+      setPath(pollBody, effectiveTarget.options.pollTaskIdField ?? 'task_id', taskId)
       pollInit.body = JSON.stringify(pollBody)
     }
 
@@ -1093,30 +1265,60 @@ const callJsonTaskProvider = async (
     const polled = await readFlexibleImageResponse(
       pollResponse,
       pollEndpoint,
-      target.protocol,
-      target.options,
+      effectiveTarget.protocol,
+      effectiveTarget.options,
     )
     if (polled.kind === 'image') return polled.result
 
     lastStatus = readFirstPath(
       polled.payload,
-      target.options.statusPaths ?? [],
+      effectiveTarget.options.statusPaths ?? [],
       ['status', 'state'],
     ).toLowerCase() || lastStatus
 
     const image = await parseFlexibleImagePayload(
       polled.payload,
-      target.protocol,
+      effectiveTarget.protocol,
       polled.request,
-      target.options.resultPaths ?? [],
+      effectiveTarget.options.resultPaths ?? [],
     )
     if (image) return image
 
-    if (TASK_FAILURE_STATES.has(lastStatus)) {
-      throw new Error(`${target.protocol} 生图失败 · task=${taskId} · status=${lastStatus} · body=${compactBodyPreview(JSON.stringify(polled.payload))}`)
+    if (failureStates.has(lastStatus)) {
+      throw new Error(`${effectiveTarget.protocol} 生图失败 · task=${taskId} · status=${lastStatus} · body=${compactBodyPreview(JSON.stringify(polled.payload))}`)
     }
-    if (TASK_SUCCESS_STATES.has(lastStatus)) {
-      throw new Error(`${target.protocol} 已完成但响应里没有可读取图片 · task=${taskId} · body=${compactBodyPreview(JSON.stringify(polled.payload))}`)
+    if (successStates.has(lastStatus)) {
+      const taskError = probeErrorMessage(polled.payload)
+      if (taskError) {
+        throw new Error(`${effectiveTarget.protocol} 生图完成状态包含错误 · task=${taskId} · error=${taskError}`)
+      }
+      const resultEndpoint = resolveResultEndpoint(effectiveTarget, polled.payload, taskId)
+      if (resultEndpoint) {
+        const resultHeaders = buildAuthHeaders(runtime, effectiveTarget.options)
+        const resultMethod = effectiveTarget.options.resultMethod ?? 'GET'
+        const resultResponse = await fetch(resultEndpoint, {
+          method: resultMethod,
+          headers: resultHeaders,
+          signal: AbortSignal.timeout(20 * 1000),
+          redirect: 'error',
+        })
+        const resultPayload = await readFlexibleImageResponse(
+          resultResponse,
+          resultEndpoint,
+          effectiveTarget.protocol,
+          effectiveTarget.options,
+        )
+        if (resultPayload.kind === 'image') return resultPayload.result
+        const resultImage = await parseFlexibleImagePayload(
+          resultPayload.payload,
+          effectiveTarget.protocol,
+          resultPayload.request,
+          effectiveTarget.options.resultPaths ?? [],
+        )
+        if (resultImage) return resultImage
+        throw new Error(`${effectiveTarget.protocol} result endpoint 已返回但没有可读取图片 · task=${taskId} · body=${compactBodyPreview(JSON.stringify(resultPayload.payload))}`)
+      }
+      throw new Error(`${effectiveTarget.protocol} 已完成但响应里没有可读取图片 · task=${taskId} · body=${compactBodyPreview(JSON.stringify(polled.payload))}`)
     }
   }
 
