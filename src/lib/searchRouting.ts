@@ -1,0 +1,117 @@
+import type { McpToolDefinition } from './mcpTools'
+
+export const SEARCH_ROUTER_TOOL_NAME = 'search_router'
+export const AUTOMATIC_SEARCH_COOLDOWN_MS = 5 * 60 * 1000
+
+export type SearchSource = 'web' | 'wiki' | 'library' | 'chat_archive'
+export type SearchActivationMode = 'manual' | 'automatic' | 'off'
+
+export type AutomaticSearchIntent = {
+  reason: string
+  suggestedSource: SearchSource
+  fingerprint: string
+}
+
+export const SEARCH_SOURCE_TOOL_NAMES: Record<SearchSource, ReadonlySet<string>> = {
+  web: new Set(['web_search']),
+  wiki: new Set(['search_wiki', 'read_wiki']),
+  library: new Set(['library_list', 'library_search', 'library_read', 'library_neighbors']),
+  chat_archive: new Set(['search_chat_archive', 'read_chat_context', 'list_chat_sessions']),
+}
+
+const compactFingerprint = (text: string) => text
+  .toLowerCase()
+  .replace(/[\s\p{P}\p{S}]+/gu, '')
+  .slice(0, 180)
+
+export const detectAutomaticSearchIntent = (text: string): AutomaticSearchIntent | null => {
+  const normalized = text.trim()
+  if (!normalized) return null
+
+  const explicitSearch = /(搜索|搜一下|查一下|查查|查证|核实|联网(?:查|搜|找)|找(?:一下)?资料|找(?:一下)?出处|翻(?:一下)?.{0,10}(?:资料|文档|档案|聊天|线程|原话|记录)|给我来源|给出来源)/u.test(normalized)
+  const currentInformation = /(最新|最近(?:发生|更新|发布)|今天(?:的)?(?:新闻|天气|赛程|比分|价格|汇率|政策|规定|版本|发布|更新)|刚发布|当前版本|现行(?:法律|规则|标准)|现在(?:的)?(?:价格|汇率|天气|赛程|比分|政策|规定|版本))/u.test(normalized)
+  const wikiSearch = /(?:搜索|查|找).{0,8}(?:Wiki|wiki|维基|人物卡|关系卡)/u.test(normalized)
+  const librarySearch = /(?:搜索|查|找|翻).{0,8}(?:资料库|文档|小说|档案|原文|文件)/u.test(normalized)
+  const archiveSearch = /(?:搜索|查|找|翻).{0,10}(?:以前|之前|旧聊天|旧线程|聊天记录|对话原话)/u.test(normalized)
+
+  if (!explicitSearch && !currentInformation) return null
+
+  const suggestedSource: SearchSource = archiveSearch
+    ? 'chat_archive'
+    : librarySearch
+      ? 'library'
+      : wikiSearch
+        ? 'wiki'
+        : 'web'
+  return {
+    reason: currentInformation
+      ? '当前问题包含明显的时效性信息，需要检索后再回答。'
+      : '用户明确要求搜索、查证或提供来源。',
+    suggestedSource,
+    fingerprint: compactFingerprint(normalized),
+  }
+}
+
+export const createSearchRouterTool = (): McpToolDefinition => ({
+  type: 'function',
+  function: {
+    name: SEARCH_ROUTER_TOOL_NAME,
+    description: '为当前问题按需开启一个最合适的检索来源。先选择 Web、Wiki、资料库或聊天档案；下一轮才会提供该来源的真实搜索/读取工具。',
+    parameters: {
+      type: 'object',
+      properties: {
+        source: {
+          type: 'string',
+          enum: ['web', 'wiki', 'library', 'chat_archive'],
+          description: 'web=外部实时资料；wiki=固定人物/术语/关系卡；library=长文档/小说/文件；chat_archive=以前聊天原话与上下文',
+        },
+        reason: {
+          type: 'string',
+          maxLength: 160,
+          description: '为什么当前问题需要这个来源；简短说明即可',
+        },
+      },
+      required: ['source'],
+      additionalProperties: false,
+    },
+  },
+})
+
+export const parseSearchRouterArguments = (argumentsText: string): {
+  source: SearchSource | null
+  reason: string
+} => {
+  try {
+    const parsed = argumentsText.trim()
+      ? JSON.parse(argumentsText) as { source?: unknown; reason?: unknown }
+      : {}
+    const source = typeof parsed.source === 'string' && parsed.source in SEARCH_SOURCE_TOOL_NAMES
+      ? parsed.source as SearchSource
+      : null
+    return {
+      source,
+      reason: typeof parsed.reason === 'string' ? parsed.reason.trim().slice(0, 160) : '',
+    }
+  } catch {
+    return { source: null, reason: '' }
+  }
+}
+
+export const selectSearchSourceTools = (
+  tools: McpToolDefinition[],
+  source: SearchSource,
+) => tools.filter((tool) => SEARCH_SOURCE_TOOL_NAMES[source].has(tool.function.name))
+
+export const shouldSuppressAutomaticSearch = ({
+  intent,
+  previous,
+  now,
+}: {
+  intent: AutomaticSearchIntent
+  previous?: { fingerprint: string; at: number } | null
+  now: number
+}) => Boolean(
+  previous
+  && previous.fingerprint === intent.fingerprint
+  && now - previous.at < AUTOMATIC_SEARCH_COOLDOWN_MS,
+)
