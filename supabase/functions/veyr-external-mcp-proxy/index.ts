@@ -78,6 +78,120 @@ const parseJsonRpcResponse = async (response: Response, requestId: string) => {
   return await response.json() as JsonRpcEnvelope
 }
 
+const MCP_LEGACY_PROTOCOL_VERSION = '2025-11-25'
+const MCP_CLIENT_INFO = { name: 'Veyr External MCP Proxy', version: '1.0.0' }
+
+const buildRemoteHeaders = (
+  credential: CredentialRow | null,
+  protocolVersion?: string,
+  sessionId?: string | null,
+): Record<string, string> => {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+  }
+  if (credential) {
+    if (!ALLOWED_CREDENTIAL_HEADERS.has(credential.header_name)) {
+      throw new Error('远程 MCP 凭据 header 不在允许范围内')
+    }
+    headers[credential.header_name] = credential.header_value
+  }
+  if (protocolVersion) headers['MCP-Protocol-Version'] = protocolVersion
+  if (sessionId) headers['Mcp-Session-Id'] = sessionId
+  return headers
+}
+
+const postRemoteJsonRpc = async ({
+  endpoint,
+  credential,
+  envelope,
+  protocolVersion,
+  sessionId,
+}: {
+  endpoint: URL
+  credential: CredentialRow | null
+  envelope: Record<string, unknown>
+  protocolVersion?: string
+  sessionId?: string | null
+}) => {
+  return await fetch(endpoint, {
+    method: 'POST',
+    headers: buildRemoteHeaders(credential, protocolVersion, sessionId),
+    body: JSON.stringify(envelope),
+    redirect: 'error',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  })
+}
+
+const initializeRemoteMcp = async (
+  endpoint: URL,
+  credential: CredentialRow | null,
+): Promise<{ protocolVersion: string; sessionId: string | null }> => {
+  const requestId = crypto.randomUUID()
+  const response = await postRemoteJsonRpc({
+    endpoint,
+    credential,
+    envelope: {
+      jsonrpc: '2.0',
+      id: requestId,
+      method: 'initialize',
+      params: {
+        protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: MCP_CLIENT_INFO,
+      },
+    },
+  })
+  if (!response.ok) {
+    const body = await response.text().catch(() => '')
+    throw new Error(`远程 MCP initialize HTTP ${response.status}: ${body.slice(0, 240)}`)
+  }
+  const sessionId = response.headers.get('mcp-session-id')
+  const envelope = await parseJsonRpcResponse(response, requestId)
+  if (envelope.error) {
+    throw new Error(`远程 MCP initialize 错误 ${String(envelope.error.code ?? '')}: ${String(envelope.error.message ?? '未知错误')}`)
+  }
+  const negotiated = typeof envelope.result?.protocolVersion === 'string'
+    ? envelope.result.protocolVersion
+    : MCP_LEGACY_PROTOCOL_VERSION
+
+  const initialized = await postRemoteJsonRpc({
+    endpoint,
+    credential,
+    protocolVersion: negotiated,
+    sessionId,
+    envelope: { jsonrpc: '2.0', method: 'notifications/initialized' },
+  })
+  if (!initialized.ok) {
+    const body = await initialized.text().catch(() => '')
+    throw new Error(`远程 MCP initialized HTTP ${initialized.status}: ${body.slice(0, 240)}`)
+  }
+
+  return { protocolVersion: negotiated, sessionId }
+}
+
+const closeRemoteMcpSession = async (
+  endpoint: URL,
+  credential: CredentialRow | null,
+  protocolVersion: string,
+  sessionId: string | null,
+) => {
+  if (!sessionId) return
+  try {
+    const response = await fetch(endpoint, {
+      method: 'DELETE',
+      headers: buildRemoteHeaders(credential, protocolVersion, sessionId),
+      redirect: 'error',
+      signal: AbortSignal.timeout(5_000),
+    })
+    if (!response.ok && response.status !== 404 && response.status !== 405) {
+      console.warn('[external-mcp] remote session cleanup failed', response.status)
+    }
+  } catch (error) {
+    console.warn('[external-mcp] remote session cleanup failed', error)
+  }
+}
+
 const sendRemoteRequest = async ({
   server,
   credential,
@@ -92,34 +206,28 @@ const sendRemoteRequest = async ({
   const endpoint = parseSafeProviderBaseUrl(server.endpoint_url)
   if (!endpoint) throw new Error('远程 MCP endpoint 不是安全的公开 HTTPS 地址')
 
-  const requestId = crypto.randomUUID()
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json, text/event-stream',
-  }
-  if (credential) {
-    if (!ALLOWED_CREDENTIAL_HEADERS.has(credential.header_name)) {
-      throw new Error('远程 MCP 凭据 header 不在允许范围内')
+  const { protocolVersion, sessionId } = await initializeRemoteMcp(endpoint, credential)
+  try {
+    const requestId = crypto.randomUUID()
+    const response = await postRemoteJsonRpc({
+      endpoint,
+      credential,
+      protocolVersion,
+      sessionId,
+      envelope: { jsonrpc: '2.0', id: requestId, method, ...(params ? { params } : {}) },
+    })
+    if (!response.ok) {
+      const body = await response.text().catch(() => '')
+      throw new Error(`远程 MCP HTTP ${response.status}: ${body.slice(0, 240)}`)
     }
-    headers[credential.header_name] = credential.header_value
+    const envelope = await parseJsonRpcResponse(response, requestId)
+    if (envelope.error) {
+      throw new Error(`远程 MCP JSON-RPC 错误 ${String(envelope.error.code ?? '')}: ${String(envelope.error.message ?? '未知错误')}`)
+    }
+    return envelope.result ?? {}
+  } finally {
+    await closeRemoteMcpSession(endpoint, credential, protocolVersion, sessionId)
   }
-
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, ...(params ? { params } : {}) }),
-    redirect: 'error',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  })
-  if (!response.ok) {
-    const body = await response.text().catch(() => '')
-    throw new Error(`远程 MCP HTTP ${response.status}: ${body.slice(0, 240)}`)
-  }
-  const envelope = await parseJsonRpcResponse(response, requestId)
-  if (envelope.error) {
-    throw new Error(`远程 MCP JSON-RPC 错误 ${String(envelope.error.code ?? '')}: ${String(envelope.error.message ?? '未知错误')}`)
-  }
-  return envelope.result ?? {}
 }
 
 Deno.serve(async (request) => {
