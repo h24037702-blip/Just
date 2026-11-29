@@ -72,7 +72,13 @@ export const composeConversationSystemPrompt = ({
     return legacyPrompt
   }
 
-  const [assistantIdentity, assistantBehavior, responseConstraints] = resolvedCoreLayers
+  const assistantIdentity = promptByName.get(names.identityPromptName)?.trim() ?? ''
+  const assistantBehavior = names.rulesPromptName
+    ? promptByName.get(names.rulesPromptName)?.trim() ?? ''
+    : ''
+  const responseConstraints = names.stylePromptName
+    ? promptByName.get(names.stylePromptName)?.trim() ?? ''
+    : ''
   const userBackground = promptByName.get(USER_BACKGROUND_PROMPT_NAME)?.trim() ?? ''
 
   const provenance = [
@@ -90,9 +96,19 @@ export const composeConversationSystemPrompt = ({
   const layers = [
     provenance,
     `<assistant_identity subject="Veyr" first_person="Veyr">\n${assistantIdentity}\n</assistant_identity>`,
-    `<assistant_behavior target="Veyr">\n${assistantBehavior}\n</assistant_behavior>`,
-    `<response_constraints target="Veyr">\n${responseConstraints}\n</response_constraints>`,
   ]
+
+  if (assistantBehavior) {
+    layers.push(
+      `<assistant_behavior target="Veyr">\n${assistantBehavior}\n</assistant_behavior>`,
+    )
+  }
+
+  if (responseConstraints) {
+    layers.push(
+      `<response_constraints target="Veyr">\n${responseConstraints}\n</response_constraints>`,
+    )
+  }
 
   if (userBackground) {
     layers.push(
