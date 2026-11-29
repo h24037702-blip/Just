@@ -1103,8 +1103,9 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
       await saveImageDataUrl(imageDataUrl, key);
       setAppIconConfigs((current) => ({
         ...current,
-        [iconId]: { type: "image", imageKey: key, imageDataUrl },
+        [iconId]: { type: "image", imageKey: key },
       }));
+      setAppIconImageUrls((current) => ({ ...current, [iconId]: imageDataUrl }));
       if (previous?.type === "image" && previous.imageKey) {
         await removeImageData(previous.imageKey);
       }
