@@ -526,3 +526,67 @@
   justify-content: flex-end;
   gap: 0.5rem;
 }
+
+/* Veyr Nightmist RP dashboard repair: palette-only override. */
+.rp-room-dashboard-page,
+.rp-room-chat-page {
+  background: var(--page-bg);
+  color: var(--text-main);
+}
+.rp-room-dashboard-page::before {
+  background: none;
+  background-image: none;
+  opacity: 0;
+}
+.rp-room-header-dashboard {
+  background: rgba(26, 24, 48, .95);
+  background-image: none;
+  color: var(--text-main);
+  border-color: var(--glass-border);
+  box-shadow: none;
+}
+.rp-room-header-dashboard h1,
+.rp-room-header-dashboard .ghost {
+  color: var(--text-main);
+}
+.rp-chat-composer,
+.rp-chat-composer .ghost,
+.rp-trigger-row select,
+.message.narration .bubble,
+.rp-dashboard-section,
+.rp-room-card,
+.rp-context-section {
+  background: var(--surface);
+  background-image: none;
+  border-color: var(--glass-border);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.rp-dashboard-section select,
+.rp-dashboard-section input,
+.rp-dashboard-section textarea {
+  background: var(--surface-deep);
+  border-color: var(--glass-border);
+  color: var(--text-main);
+}
+.rp-dashboard-section h3,
+.rp-dashboard-section label,
+.rp-dashboard-helper,
+.rp-room-subtitle,
+.rp-room-meta,
+.rp-dashboard-section .tips,
+.rp-reasoning-toggle,
+.rp-speaker {
+  color: var(--text-subtle);
+}
+.rp-dashboard-page button.primary,
+.rp-dashboard-page button.ghost {
+  background: var(--surface-2);
+  border-color: var(--glass-border);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.rp-dashboard-page button.primary {
+  background: var(--veyr-feather-secondary);
+  border-color: var(--veyr-feather-secondary);
+}
