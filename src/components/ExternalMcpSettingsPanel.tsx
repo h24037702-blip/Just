@@ -10,6 +10,11 @@ import { describeError } from '../utils/errorDetails'
 
 type Props = { userId: string | null }
 
+const externalMcpPresets = [
+  { name: 'GitHub MCP', slug: 'github' },
+  { name: 'Scrapling MCP', slug: 'scrapling' },
+] as const
+
 const emptyDraft = {
   id: null as string | null,
   name: '',
@@ -58,6 +63,11 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
       clearCredential: false,
     })
     setMessage('凭据不会从服务端回显；留空会保留现有凭据。')
+  }
+
+  const applyPreset = (preset: (typeof externalMcpPresets)[number]) => {
+    setDraft({ ...emptyDraft, name: preset.name, slug: preset.slug })
+    setMessage(`${preset.name} 预设已填入；请填写实际 HTTPS Endpoint 与需要的凭据。`)
   }
 
   const save = async () => {
@@ -138,6 +148,15 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
       ))}
 
       <div className="provider-edit-panel">
+        <div className="field-group">
+          <label>首批预设</label>
+          <div className="catalog-actions">
+            {externalMcpPresets.map((preset) => (
+              <button type="button" className="ghost small" key={preset.slug} onClick={() => applyPreset(preset)}>{preset.name}</button>
+            ))}
+          </div>
+          <p className="field-hint">Scrapling 作为 Web Reader / crawler 在 VPS 或独立服务侧运行；这里仅登记它的 Streamable HTTP endpoint，不把爬虫源码装进前端。</p>
+        </div>
         <div className="field-group">
           <label htmlFor="external-mcp-name">名称</label>
           <input id="external-mcp-name" value={draft.name} onChange={(event) => setDraft((value) => ({ ...value, name: event.target.value }))} placeholder="例如 Notes MCP" />
