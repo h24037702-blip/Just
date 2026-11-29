@@ -138,16 +138,25 @@ const composeSkillCatalog = (
     .filter((item): item is RuntimeSkillCatalogItem => Boolean(item))
   const requiredResolved = catalog.filter((item) => item.required).map((item) => item.name)
   const optionalResolved = catalog.filter((item) => !item.required).map((item) => item.name)
+  const requiredPrompt = requiredResolved.length > 0
+    ? [
+        '[REQUIRED SKILLS]',
+        'These Skill bodies were explicitly required by the user for this turn and are already loaded. Apply them directly; do not call read_skill for them.',
+        ...requiredResolved.map((name) => {
+          const row = rowByName.get(name)!
+          return `[${row.name} v${row.version}]\n${row.content.trim()}`
+        }),
+      ].join('\n\n')
+    : ''
   const catalogPrompt = catalog.length > 0
     ? [
         '[SKILL CATALOG]',
-        'Only Skill names and descriptions are listed here. Full Skill bodies are available only through the executable read_skill tool for this user turn.',
-        'Call read_skill for every REQUIRED Skill before answering. REQUIRED reads do not count toward the optional limit.',
+        'REQUIRED Skill bodies are already loaded above. OPTIONAL Skill bodies are available only through read_skill for this user turn.',
         'You may autonomously read at most 3 OPTIONAL Skills this turn. Never guess or reconstruct a Skill body from its description.',
-        ...catalog.map((item) => `- ${item.required ? 'REQUIRED' : 'OPTIONAL'} ${item.name} (v${item.version}): ${item.description}`),
+        ...catalog.map((item) => `- ${item.required ? 'REQUIRED (LOADED)' : 'OPTIONAL'} ${item.name} (v${item.version}): ${item.description}`),
       ].join('\n')
     : ''
-  return { catalog, requiredResolved, optionalResolved, catalogPrompt }
+  return { catalog, requiredResolved, optionalResolved, requiredPrompt, catalogPrompt }
 }
 
 const resolveConversationOwnerUserId = async (supabaseUrl: string): Promise<string> => {
@@ -239,7 +248,7 @@ const loadActiveConversationGeneration = async (
       fallbackSkillResult.data ?? [],
     )
     return {
-      systemPrompt: [legacySystemPrompt.trim(), fallbackSkills.catalogPrompt].filter(Boolean).join('\n\n'),
+      systemPrompt: [legacySystemPrompt.trim(), fallbackSkills.requiredPrompt, fallbackSkills.catalogPrompt].filter(Boolean).join('\n\n'),
       activeModel: null,
       promptLayers: [{
         slot: 'legacy',
@@ -352,7 +361,7 @@ const loadActiveConversationGeneration = async (
   }
 
   return {
-    systemPrompt: [coreSystemPrompt, skills.catalogPrompt].filter(Boolean).join('\n\n'),
+    systemPrompt: [coreSystemPrompt, skills.requiredPrompt, skills.catalogPrompt].filter(Boolean).join('\n\n'),
     activeModel,
     promptLayers,
     skillPromptNames: skills.requiredResolved,
