@@ -4775,6 +4775,53 @@ export const updateWikiEntry = async (
   }
 }
 
+export const setWikiRelationshipColor = async (
+  entryId: string,
+  color: '红' | '绿' | '蓝' | null,
+): Promise<void> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const userId = await requireAuthenticatedUserId()
+  const { data: entry, error: entryError } = await supabase
+    .from('wiki_entries')
+    .select('id,tags,entry_type')
+    .eq('id', entryId)
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (entryError) throw entryError
+  if (!entry || entry.entry_type !== 'person') {
+    throw new Error('关系颜色只能用于人物卡')
+  }
+
+  const relationshipTags = new Set(['关系:红', '关系:绿', '关系:蓝'])
+  const tags = ((entry.tags ?? []) as string[]).filter((tag) => !relationshipTags.has(tag))
+  if (color) tags.push(`关系:${color}`)
+
+  const now = new Date().toISOString()
+  const { error: wikiError } = await supabase
+    .from('wiki_entries')
+    .update({ tags, updated_at: now })
+    .eq('id', entryId)
+    .eq('user_id', userId)
+  if (wikiError) throw wikiError
+
+  const voteAnchor = {
+    user_id: userId,
+    wiki_entry_id: entryId,
+    red_votes: color === '红' ? 1 : 0,
+    green_votes: color === '绿' ? 1 : 0,
+    blue_votes: color === '蓝' ? 1 : 0,
+    last_vote_at: null,
+    last_reviewed_at: null,
+    updated_at: now,
+  }
+  const { error: weightError } = await supabase
+    .from('veyr_wiki_relationship_weights')
+    .upsert(voteAnchor, { onConflict: 'user_id,wiki_entry_id' })
+  if (weightError) throw weightError
+}
+
 export const deleteWikiEntry = async (entryId: string): Promise<void> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
