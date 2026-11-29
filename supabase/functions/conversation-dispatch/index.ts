@@ -228,7 +228,6 @@ const loadActiveConversationGeneration = async (
   const requiredSkillSet = new Set(normalizedRequiredSkillNames)
   const normalizedOptionalSkillNames = normalizeSkillNames(optionalSkillPromptNames)
     .filter((name) => !requiredSkillSet.has(name))
-  const requestedSkillNames = [...normalizedRequiredSkillNames, ...normalizedOptionalSkillNames]
   const portResult = await client
     .from('generation_ports')
     .select('identity_prompt_name,style_prompt_name,model_channel_name')
