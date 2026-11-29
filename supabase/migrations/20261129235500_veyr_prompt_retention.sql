@@ -1,5 +1,6 @@
 -- Bound Prompt history growth without weakening normal append-only publishing.
--- Keep one active row plus the four most recent inactive versions per (user_id, name).
+-- Keep one active row plus the four most recent inactive versions per ordinary (user_id, name).
+-- Machine document/job Prompts keep their full audit history.
 
 set lock_timeout = '5s';
 set statement_timeout = '2min';
@@ -136,17 +137,20 @@ begin
 
   -- Retention is the only supported delete path. The trigger still rejects
   -- ordinary DELETEs and any attempt to remove the active row.
-  perform set_config('veyr.prompt_retention', 'on', true);
-  delete from public.prompt_templates
-  where id in (
-    select id
-    from public.prompt_templates
-    where user_id = v_owner_id
-      and name = v_name
-      and not active
-    order by version desc, created_at desc, id desc
-    offset 4
-  );
+  if v_name not like 'machine_doc_%'
+     and v_name not like 'machine_job_%' then
+    perform set_config('veyr.prompt_retention', 'on', true);
+    delete from public.prompt_templates
+    where id in (
+      select id
+      from public.prompt_templates
+      where user_id = v_owner_id
+        and name = v_name
+        and not active
+      order by version desc, created_at desc, id desc
+      offset 4
+    );
+  end if;
 
   return v_result;
 end
@@ -164,6 +168,8 @@ with ranked as (
     ) as retention_rank
   from public.prompt_templates
   where not active
+    and name not like 'machine_doc_%'
+    and name not like 'machine_job_%'
 )
 delete from public.prompt_templates as prompt
 using ranked
