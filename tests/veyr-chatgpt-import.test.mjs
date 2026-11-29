@@ -78,7 +78,7 @@ test('normalizer skips system nodes but preserves branch parents through nearest
   assert.equal(normalized.currentExternalMessageId, 'm3')
 })
 
-test('scanner selects Veyr/model candidates and stores only compact candidate metadata', async () => {
+test('scanner exposes all valid conversations while retaining Veyr/model confidence metadata', async () => {
   const unrelated = sample({
     conversation_id: 'other',
     title: '天气',
@@ -89,13 +89,17 @@ test('scanner selects Veyr/model candidates and stores only compact candidate me
   })
   const file = new Blob([JSON.stringify([sample(), unrelated])])
   const candidates = await scanVeyrChatGptArchive(file)
-  assert.equal(candidates.length, 1)
+  assert.equal(candidates.length, 2)
   assert.equal(candidates[0].conversationId, 'conv-1')
   assert.ok(candidates[0].reasons.length > 0)
   assert.equal('messages' in candidates[0], false)
+  const ordinary = candidates.find((candidate) => candidate.conversationId === 'other')
+  assert.ok(ordinary)
+  assert.equal(ordinary.score, 0)
+  assert.match(ordinary.reasons.join(' '), /手动选择导入/)
 })
 
-test('scanner exposes one unrelated conversation as a manual single-thread import candidate', async () => {
+test('scanner exposes one unrelated conversation as a manual import candidate', async () => {
   const unrelated = sample({
     conversation_id: 'manual-single',
     title: 'H的TV Tropes标签',
@@ -108,6 +112,6 @@ test('scanner exposes one unrelated conversation as a manual single-thread impor
   const candidates = await scanVeyrChatGptArchive(file)
   assert.equal(candidates.length, 1)
   assert.equal(candidates[0].conversationId, 'manual-single')
-  assert.match(candidates[0].reasons.join(' '), /单线程手动导入/)
+  assert.match(candidates[0].reasons.join(' '), /手动选择导入/)
 })
 
