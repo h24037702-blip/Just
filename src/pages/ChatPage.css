@@ -1603,6 +1603,10 @@
 .skill-library-mode-actions { display: flex; gap: 4px; flex-wrap: wrap; }
 .skill-library-mode-actions button { min-height: 36px; padding: 6px 9px; border: 1px solid rgba(128,128,128,.28); border-radius: 9px; background: rgba(127,127,127,.08); color: inherit; }
 .skill-library-mode-actions button.is-active { border-color: rgba(59,130,246,.64); background: rgba(59,130,246,.18); }
+.skill-library-item-actions { display: flex; align-items: center; gap: 6px; }
+.skill-library-item-actions .danger-text { color: #c7a0aa; border-color: rgba(199,160,170,.38); }
+.skill-library-item-actions .danger-text:hover:not(:disabled) { background: #3a2a31; border-color: #674a55; }
+
 .skill-library-editor { display: grid; gap: 9px; padding-top: 14px; border-top: 1px solid rgba(128,128,128,.2); }
 .skill-library-editor h4 { margin: 0; }
 .skill-library-editor input, .skill-library-editor textarea { box-sizing: border-box; width: 100%; border: 1px solid rgba(128,128,128,.28); border-radius: 12px; background: rgba(255,255,255,.06); color: inherit; padding: 10px 12px; font: inherit; }
