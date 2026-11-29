@@ -279,6 +279,8 @@ const SettingsPage = ({
   const [compressionRatioInput, setCompressionRatioInput] = useState('0.65')
   const [compressionKeepRecentInput, setCompressionKeepRecentInput] = useState('20')
   const [compressionRefreshMessagesInput, setCompressionRefreshMessagesInput] = useState('12')
+  const [chatSummaryMaxTokensInput, setChatSummaryMaxTokensInput] = useState('1800')
+  const [rpSummaryMaxTokensInput, setRpSummaryMaxTokensInput] = useState('2800')
   const [draftSummarizerModel, setDraftSummarizerModel] = useState<string | null>(null)
   const [displayModeSectionExpanded, setDisplayModeSectionExpanded] = useState(false)
   const [modelSectionExpanded, setModelSectionExpanded] = useState(false)
@@ -415,7 +417,7 @@ const SettingsPage = ({
     if (providerDependencyReport?.enabledModels) uses.push(`已启用模型 ×${providerDependencyReport.enabledModels}`)
     return [...new Set(uses)]
   }, [pendingProviderLocalUses, providerDependencyReport])
-  const [errors, setErrors] = useState<{ temperature?: string; topP?: string; frequencyPenalty?: string; maxTokens?: string; compressionRatio?: string; compressionKeepRecent?: string; compressionRefreshMessages?: string }>(
+  const [errors, setErrors] = useState<{ temperature?: string; topP?: string; frequencyPenalty?: string; maxTokens?: string; compressionRatio?: string; compressionKeepRecent?: string; compressionRefreshMessages?: string; chatSummaryMaxTokens?: string; rpSummaryMaxTokens?: string }>(
     {},
   )
   const pendingNavigationRef = useRef<null | (() => void)>(null)
@@ -444,6 +446,8 @@ const SettingsPage = ({
       setCompressionRatioInput(settings.compressionTriggerRatio.toString())
       setCompressionKeepRecentInput(settings.compressionKeepRecentMessages.toString())
       setCompressionRefreshMessagesInput(settings.compressionRefreshMessages.toString())
+      setChatSummaryMaxTokensInput(settings.chatSummaryMaxTokens.toString())
+      setRpSummaryMaxTokensInput(settings.rpSummaryMaxTokens.toString())
       setDraftSummarizerModel(settings.summarizerModel)
       setDraftMemoryExtractModel(settings.memoryExtractModel)
       setDraftChatReasoning(settings.chatReasoningEnabled)
@@ -973,6 +977,8 @@ const SettingsPage = ({
   const parsedCompressionRatio = Number(compressionRatioInput)
   const parsedCompressionKeepRecent = Number.parseInt(compressionKeepRecentInput, 10)
   const parsedCompressionRefreshMessages = Number.parseInt(compressionRefreshMessagesInput, 10)
+  const parsedChatSummaryMaxTokens = Number.parseInt(chatSummaryMaxTokensInput, 10)
+  const parsedRpSummaryMaxTokens = Number.parseInt(rpSummaryMaxTokensInput, 10)
   const temperatureValid = !Number.isNaN(parsedTemperature) && parsedTemperature >= 0 && parsedTemperature <= 2
   const topPValid = !Number.isNaN(parsedTopP) && parsedTopP >= 0 && parsedTopP <= 1
   const frequencyPenaltyValid = !Number.isNaN(parsedFrequencyPenalty) && parsedFrequencyPenalty >= -2 && parsedFrequencyPenalty <= 2
@@ -980,7 +986,9 @@ const SettingsPage = ({
   const compressionRatioValid = !Number.isNaN(parsedCompressionRatio) && parsedCompressionRatio >= 0.1 && parsedCompressionRatio <= 0.95
   const compressionKeepRecentValid = !Number.isNaN(parsedCompressionKeepRecent) && parsedCompressionKeepRecent >= 1 && parsedCompressionKeepRecent <= 200
   const compressionRefreshMessagesValid = !Number.isNaN(parsedCompressionRefreshMessages) && parsedCompressionRefreshMessages >= 0 && parsedCompressionRefreshMessages <= 200
-  const generationDraftValid = temperatureValid && topPValid && frequencyPenaltyValid && maxTokensValid && compressionRatioValid && compressionKeepRecentValid && compressionRefreshMessagesValid
+  const chatSummaryMaxTokensValid = !Number.isNaN(parsedChatSummaryMaxTokens) && parsedChatSummaryMaxTokens >= 128 && parsedChatSummaryMaxTokens <= MAX_OUTPUT_TOKENS_HARD_LIMIT
+  const rpSummaryMaxTokensValid = !Number.isNaN(parsedRpSummaryMaxTokens) && parsedRpSummaryMaxTokens >= 128 && parsedRpSummaryMaxTokens <= MAX_OUTPUT_TOKENS_HARD_LIMIT
+  const generationDraftValid = temperatureValid && topPValid && frequencyPenaltyValid && maxTokensValid && compressionRatioValid && compressionKeepRecentValid && compressionRefreshMessagesValid && chatSummaryMaxTokensValid && rpSummaryMaxTokensValid
 
   const hasUnsavedModelSettings = false
 
@@ -993,6 +1001,8 @@ const SettingsPage = ({
       settings.compressionTriggerRatio !== parsedCompressionRatio ||
       settings.compressionKeepRecentMessages !== parsedCompressionKeepRecent ||
       settings.compressionRefreshMessages !== parsedCompressionRefreshMessages ||
+      settings.chatSummaryMaxTokens !== parsedChatSummaryMaxTokens ||
+      settings.rpSummaryMaxTokens !== parsedRpSummaryMaxTokens ||
       (settings.summarizerModel ?? '') !== (draftSummarizerModel ?? '') ||
       settings.chatReasoningEnabled !== draftChatReasoning ||
       settings.rpReasoningEnabled !== draftRpReasoning ||
@@ -1601,6 +1611,36 @@ const SettingsPage = ({
     setGenerationStatus('idle')
   }
 
+  const handleChatSummaryMaxTokensChange = (value: string) => {
+    setChatSummaryMaxTokensInput(value)
+    const parsed = Number.parseInt(value, 10)
+    if (Number.isNaN(parsed)) {
+      setErrors((prev) => ({ ...prev, chatSummaryMaxTokens: '请输入整数' }))
+      return
+    }
+    if (parsed < 128 || parsed > MAX_OUTPUT_TOKENS_HARD_LIMIT) {
+      setErrors((prev) => ({ ...prev, chatSummaryMaxTokens: `Chat 摘要输出上限需在 128 到 ${MAX_OUTPUT_TOKENS_HARD_LIMIT} 之间` }))
+      return
+    }
+    setErrors((prev) => ({ ...prev, chatSummaryMaxTokens: undefined }))
+    setGenerationStatus('idle')
+  }
+
+  const handleRpSummaryMaxTokensChange = (value: string) => {
+    setRpSummaryMaxTokensInput(value)
+    const parsed = Number.parseInt(value, 10)
+    if (Number.isNaN(parsed)) {
+      setErrors((prev) => ({ ...prev, rpSummaryMaxTokens: '请输入整数' }))
+      return
+    }
+    if (parsed < 128 || parsed > MAX_OUTPUT_TOKENS_HARD_LIMIT) {
+      setErrors((prev) => ({ ...prev, rpSummaryMaxTokens: `RP 摘要输出上限需在 128 到 ${MAX_OUTPUT_TOKENS_HARD_LIMIT} 之间` }))
+      return
+    }
+    setErrors((prev) => ({ ...prev, rpSummaryMaxTokens: undefined }))
+    setGenerationStatus('idle')
+  }
+
   const ensureRoleModelEnabled = async (providerId: string, modelId: string, capabilities: Record<string, boolean>) => {
     if (!user) return
     const normalized = modelId.trim()
@@ -1748,6 +1788,8 @@ const SettingsPage = ({
       compressionTriggerRatio: parsedCompressionRatio,
       compressionKeepRecentMessages: parsedCompressionKeepRecent,
       compressionRefreshMessages: parsedCompressionRefreshMessages,
+      chatSummaryMaxTokens: parsedChatSummaryMaxTokens,
+      rpSummaryMaxTokens: parsedRpSummaryMaxTokens,
       summarizerModel: draftSummarizerModel,
       chatReasoningEnabled: draftChatReasoning,
       rpReasoningEnabled: draftRpReasoning,
@@ -3778,6 +3820,31 @@ const SettingsPage = ({
             />
             {errors.compressionRefreshMessages ? <span className="field-error">{errors.compressionRefreshMessages}</span> : null}
             <p className="field-hint">默认 12。达到上下文阈值后，已有摘要每累计这么多条可压缩消息再刷新；0 只暂停自动刷新，手动“立即摘要”仍可用。</p>
+
+            <label htmlFor="chatSummaryMaxTokens">Chat 摘要最大输出 Token</label>
+            <input
+              id="chatSummaryMaxTokens"
+              type="number"
+              min="128"
+              max={MAX_OUTPUT_TOKENS_HARD_LIMIT}
+              step="128"
+              value={chatSummaryMaxTokensInput}
+              onChange={(event) => handleChatSummaryMaxTokensChange(event.target.value)}
+            />
+            {errors.chatSummaryMaxTokens ? <span className="field-error">{errors.chatSummaryMaxTokens}</span> : null}
+
+            <label htmlFor="rpSummaryMaxTokens">RP 摘要最大输出 Token</label>
+            <input
+              id="rpSummaryMaxTokens"
+              type="number"
+              min="128"
+              max={MAX_OUTPUT_TOKENS_HARD_LIMIT}
+              step="128"
+              value={rpSummaryMaxTokensInput}
+              onChange={(event) => handleRpSummaryMaxTokensChange(event.target.value)}
+            />
+            {errors.rpSummaryMaxTokens ? <span className="field-error">{errors.rpSummaryMaxTokens}</span> : null}
+            <p className="field-hint">这两个值是真正传给 Summarizer 的输出预算；可按摘要模型、费用和连续性需求调整，不再由后台固定。</p>
 
             <div className="model-role-card">
               <RoleProviderQuickAdd

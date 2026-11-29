@@ -133,6 +133,7 @@ approved_migrations=(
   20261129001000_veyr_chat_summary_v2.sql
   20261129010000_veyr_provider_trash_safety.sql
   20261129110000_veyr_chat_subtree_delete.sql
+  20261129120000_veyr_summary_budget_settings.sql
 )
 
 release_dir=".veyr-release"

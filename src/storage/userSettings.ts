@@ -24,6 +24,8 @@ type UserSettingsRow = {
   compression_trigger_ratio: number | null
   compression_keep_recent_messages: number | null
   compression_refresh_messages: number | null
+  chat_summary_max_tokens: number | null
+  rp_summary_max_tokens: number | null
   summarizer_model: string | null
   memory_merge_enabled: boolean | null
   memory_auto_extract_enabled: boolean | null
@@ -77,6 +79,15 @@ const isMissingCompressionRefreshColumn = (error: unknown) => {
     .filter((value): value is string => typeof value === 'string')
     .join(' ')
   return /compression_refresh_messages|column.*not found|schema cache/i.test(text)
+}
+
+const isMissingSummaryBudgetColumns = (error: unknown) => {
+  if (!error || typeof error !== 'object') return false
+  const record = error as Record<string, unknown>
+  const text = [record.message, record.details, record.hint, record.code]
+    .filter((value): value is string => typeof value === 'string')
+    .join(' ')
+  return /chat_summary_max_tokens|rp_summary_max_tokens|column.*not found|schema cache/i.test(text)
 }
 
 const REASONING_EFFORTS = new Set<ReasoningEffort>(['auto', 'low', 'medium', 'high', 'xhigh'])
@@ -140,6 +151,8 @@ export const createDefaultSettings = (userId: string): UserSettings => ({
   compressionTriggerRatio: 0.65,
   compressionKeepRecentMessages: 20,
   compressionRefreshMessages: 12,
+  chatSummaryMaxTokens: 1800,
+  rpSummaryMaxTokens: 2800,
   summarizerModel: 'openai/gpt-4o-mini',
   memoryExtractModel: null,
   memoryMergeEnabled: true,
@@ -174,6 +187,8 @@ const mapSettingsRow = (row: UserSettingsRow): UserSettings => ({
   compressionTriggerRatio: row.compression_trigger_ratio ?? 0.65,
   compressionKeepRecentMessages: row.compression_keep_recent_messages ?? 20,
   compressionRefreshMessages: row.compression_refresh_messages ?? 12,
+  chatSummaryMaxTokens: row.chat_summary_max_tokens ?? 1800,
+  rpSummaryMaxTokens: row.rp_summary_max_tokens ?? 2800,
   summarizerModel: row.summarizer_model?.trim() ? row.summarizer_model : null,
   memoryExtractModel: row.memory_extract_model?.trim() ? row.memory_extract_model : null,
   memoryMergeEnabled: row.memory_merge_enabled ?? true,
@@ -255,20 +270,33 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
   let { data, error } = await supabase
     .from('user_settings')
     .select(
-      'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,compression_refresh_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,chat_reasoning_effort,rp_reasoning_effort,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+      'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,compression_refresh_messages,chat_summary_max_tokens,rp_summary_max_tokens,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,chat_reasoning_effort,rp_reasoning_effort,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
     )
     .eq('user_id', userId)
     .maybeSingle()
+  if (error && isMissingSummaryBudgetColumns(error)) {
+    const legacySummaryBudget = await supabase
+      .from('user_settings')
+      .select(
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,compression_refresh_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,chat_reasoning_effort,rp_reasoning_effort,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+      )
+      .eq('user_id', userId)
+      .maybeSingle()
+    data = legacySummaryBudget.data
+      ? ({ ...legacySummaryBudget.data, chat_summary_max_tokens: 1800, rp_summary_max_tokens: 2800 } as typeof data)
+      : null
+    error = legacySummaryBudget.error
+  }
   if (error && isMissingCompressionRefreshColumn(error)) {
     const legacyRefresh = await supabase
       .from('user_settings')
       .select(
-        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,chat_reasoning_effort,rp_reasoning_effort,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
+        'user_id,enabled_models,default_model,memory_extract_model,compression_enabled,compression_trigger_ratio,compression_keep_recent_messages,chat_summary_max_tokens,rp_summary_max_tokens,summarizer_model,memory_merge_enabled,memory_auto_extract_enabled,memory_auto_extract_cooldown_minutes,temperature,top_p,frequency_penalty,max_tokens,system_prompt,snack_system_prompt,syzygy_post_system_prompt,syzygy_reply_system_prompt,letter_reply_system_prompt,enable_reasoning,chat_reasoning_enabled,rp_reasoning_enabled,chat_reasoning_effort,rp_reasoning_effort,bubble_chat_model,bubble_chat_system_prompt,bubble_chat_max_tokens,bubble_chat_temperature,lounge_scene_prompt,updated_at',
       )
       .eq('user_id', userId)
       .maybeSingle()
     data = legacyRefresh.data
-      ? ({ ...legacyRefresh.data, compression_refresh_messages: 12 } as typeof data)
+      ? ({ ...legacyRefresh.data, compression_refresh_messages: 12, chat_summary_max_tokens: 1800, rp_summary_max_tokens: 2800 } as typeof data)
       : null
     error = legacyRefresh.error
   }
@@ -281,7 +309,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
       .eq('user_id', userId)
       .maybeSingle()
     data = legacyReasoning.data
-      ? ({ ...legacyReasoning.data, compression_refresh_messages: 12, chat_reasoning_effort: 'auto', rp_reasoning_effort: 'auto' } as typeof data)
+      ? ({ ...legacyReasoning.data, compression_refresh_messages: 12, chat_summary_max_tokens: 1800, rp_summary_max_tokens: 2800, chat_reasoning_effort: 'auto', rp_reasoning_effort: 'auto' } as typeof data)
       : null
     error = legacyReasoning.error
   }
@@ -294,7 +322,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
       .eq('user_id', userId)
       .maybeSingle()
     data = legacyCooldown.data
-      ? ({ ...legacyCooldown.data, compression_refresh_messages: 12, memory_auto_extract_cooldown_minutes: 15 } as typeof data)
+      ? ({ ...legacyCooldown.data, compression_refresh_messages: 12, chat_summary_max_tokens: 1800, rp_summary_max_tokens: 2800, memory_auto_extract_cooldown_minutes: 15 } as typeof data)
       : null
     error = legacyCooldown.error
   }
@@ -307,7 +335,7 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
       .eq('user_id', userId)
       .maybeSingle()
     data = legacy.data
-      ? ({ ...legacy.data, compression_refresh_messages: 12, frequency_penalty: 0, memory_auto_extract_cooldown_minutes: 15 } as typeof data)
+      ? ({ ...legacy.data, compression_refresh_messages: 12, chat_summary_max_tokens: 1800, rp_summary_max_tokens: 2800, frequency_penalty: 0, memory_auto_extract_cooldown_minutes: 15 } as typeof data)
       : null
     error = legacy.error
   }
@@ -328,6 +356,8 @@ export const ensureUserSettings = async (userId: string): Promise<UserSettings> 
         compression_trigger_ratio: defaults.compressionTriggerRatio,
         compression_keep_recent_messages: defaults.compressionKeepRecentMessages,
         compression_refresh_messages: defaults.compressionRefreshMessages,
+        chat_summary_max_tokens: defaults.chatSummaryMaxTokens,
+        rp_summary_max_tokens: defaults.rpSummaryMaxTokens,
         summarizer_model: defaults.summarizerModel,
         memory_merge_enabled: defaults.memoryMergeEnabled,
         memory_auto_extract_enabled: defaults.memoryAutoExtractEnabled,
@@ -382,6 +412,8 @@ export const updateUserSettings = async (settings: UserSettings): Promise<void> 
       compression_trigger_ratio: settings.compressionTriggerRatio,
       compression_keep_recent_messages: settings.compressionKeepRecentMessages,
       compression_refresh_messages: settings.compressionRefreshMessages,
+      chat_summary_max_tokens: settings.chatSummaryMaxTokens,
+      rp_summary_max_tokens: settings.rpSummaryMaxTokens,
       summarizer_model: settings.summarizerModel,
       memory_merge_enabled: settings.memoryMergeEnabled,
       memory_auto_extract_enabled: settings.memoryAutoExtractEnabled,
@@ -409,7 +441,7 @@ export const updateUserSettings = async (settings: UserSettings): Promise<void> 
     })
     .eq('user_id', settings.userId)
   const reasoningEffortColumnsMissing = Boolean(error && isMissingReasoningEffortColumn(error))
-  if (error && (reasoningEffortColumnsMissing || isMissingMemoryCooldownColumn(error) || isMissingFrequencyPenaltyColumn(error) || isMissingCompressionRefreshColumn(error))) {
+  if (error && (reasoningEffortColumnsMissing || isMissingMemoryCooldownColumn(error) || isMissingFrequencyPenaltyColumn(error) || isMissingCompressionRefreshColumn(error) || isMissingSummaryBudgetColumns(error))) {
     const { error: legacyError } = await supabase
       .from('user_settings')
       .update({
