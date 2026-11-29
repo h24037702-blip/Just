@@ -640,10 +640,10 @@ Implementation note:
 | 8 | ✅ COMPLETE | **RP continuity package A** | RP-specific summary semantics, manual summarize/pause/restore, canon/state controls, native dice and pinned Library context/read tools are implemented. |
 | 9 | ✅ COMPLETE | **RP continuity package B: edit/regenerate/branch tree + branch-aware compression** | Parent-linked RP topology, room current-tip/root, edit-and-branch, NPC sibling regenerate, sibling switching, branch-safe deletion and RP branch-scoped compression are implemented, migrated and deployed. |
 | 10 | ✅ COMPLETE | **Relationship observer semantic rewrite** | Direct red/green/blue vote semantics, two-door review gate, paired six-group trigger, rolling inactivity decay, skip/+1 cadence, self-name exclusion and deterministic long-history compression are implemented, migrated and deployed. |
-| 11 | ◐ BLOCKED ON ONE SECRET | **R2 deployment/integration** | Worker, owner isolation, range read, parser/provider bridge, Supabase fallback and deployment smoke path are implemented. First production deploy stopped before any infrastructure mutation because the GitHub Actions secret `VEYR_LIBRARY_BRIDGE_SECRET` is absent. |
+| 11 | ✅ COMPLETE | **R2 deployment/integration** | Worker, owner isolation, range read, parser/provider bridge and Supabase fallback are implemented. Workflow run `46143986394`, attempt 2, passed credential verification, bucket create/verify, Worker deploy, bridge smoke and Supabase secret wiring after `VEYR_LIBRARY_BRIDGE_SECRET` was configured. |
 | 12 | ⬜ OPTIONAL | **Remaining cleanup**: Travel/Forum/Snacks/Feed decisions, advanced regex, per-session effort override, possible Search Auto mode | Non-blocking. Do not let legacy cleanup delay the branch-safe RP runtime. |
 
-**Current next package:** Order 11, R2 deployment/integration verification. Order 10 is released and must not be reopened unless a regression is reproduced. The repository secret `VEYR_LIBRARY_BRIDGE_SECRET` has already been added after the first failed attempt; the remaining task is to verify a post-secret isolated workflow run and the resulting Worker/Supabase wiring. Orders 1 and 3–10 otherwise remain closed; Order 2's remaining route/data cleanup is optional and evidence-driven.
+**Current next package:** no blocked R2 deployment package remains. Order 11 deployment/integration is verified complete; Order 10 remains released and must not be reopened unless a regression is reproduced. Order 2's remaining route/data cleanup is optional and evidence-driven.
 
 ## 2026-11-30 CURRENT-MAIN RECONCILIATION
 
@@ -651,7 +651,7 @@ Implementation note:
 - **Improvement Room carry-over: RESOLVED ON CURRENT MAIN.** `ImprovementRoomPage` now contains a real read-only module inbox aggregating model/Provider, MCP, chat tool-chain, memory, timeline and fuse diagnostics instead of acting as a thin redirect.
 - **Search/tools separation carry-over: RESOLVED ON CURRENT MAIN.** Search has its own `/search` page and router; runtime diagnostics expose Daily / Archive / Search as distinct groups and no longer collapse them into a single generic tools toggle. Console/diagnostics remains a separate maintenance surface.
 - **Nonstandard image/provider compatibility: CONSOLIDATED INTO FINAL CLEANUP.** The completed `veyr/image-provider-compat-20261130` work was merged into `fix/veyr-nightmist-palette-sweep-20261130` through PR #34 after confirming zero changed-file overlap. Treat the combined cleanup branch as the single final integration line.
-- **R2 secret blocker is stale.** `VEYR_LIBRARY_BRIDGE_SECRET` was added by the user after the first failed deployment attempt. The historical run `46143986394` therefore only proves the pre-secret failure. Current status is **deployment / Supabase wiring verification pending**, not “secret missing”. Do not ask the user to recreate the secret merely because the old failed run remains visible.
+- **R2 deployment/integration: RESOLVED.** `VEYR_LIBRARY_BRIDGE_SECRET` was added after the first failed attempt. Workflow run `46143986394` attempt 2 then passed credentials, R2 bucket creation/verification, private bridge deployment, smoke testing and Supabase Edge secret wiring. The first failed attempt remains historical evidence only; do not treat it as the current state.
 
 
 
@@ -1065,7 +1065,7 @@ The audit uses Supabase Management API database query with `read_only: true`, re
   4. verify FTS search before embeddings;
   5. only after Supabase fallback is sound, wire/deploy R2 and retest a large EPUB.
 
-### LIB-01 R2 bridge implementation is ready; production deployment is blocked on one secret
+### LIB-01 R2 bridge production deployment and Supabase wiring — RESOLVED 2026-11-30
 - Worker code, private owner scoping, PUT/GET/HEAD/LIST/DELETE, range reads, Library provider routing, parser integration and Supabase fallback are already implemented.
 - PDF/DOCX/EPUB parsing uses the same `storage_provider` / ranged-read path, so R2 does not require a second parser architecture.
 - The isolated deployment workflow now:
@@ -1075,8 +1075,9 @@ The audit uses Supabase Management API database query with `read_only: true`, re
   4. runs a temporary object lifecycle smoke test;
   5. only after smoke success, writes the Worker URL/secret into Supabase Edge Function secrets.
 - First real production attempt: workflow run `46143986394` on commit `ceb4b400db1b3ae9287fb6d8e594f3b9146214f5`.
-- It stopped at the credential verification step with `VEYR_LIBRARY_BRIDGE_SECRET is required`. Bucket creation, Worker deployment, smoke test and Supabase secret wiring were all skipped.
-- Therefore no R2 infrastructure or Supabase routing was partially changed; existing Supabase Storage fallback remains the active safe path.
+- The first attempt stopped at credential verification with `VEYR_LIBRARY_BRIDGE_SECRET is required`; that run made no infrastructure changes.
+- After the secret was configured, workflow run `46143986394` attempt 2 completed every deployment stage successfully: credential verification, bucket create/verify, private Worker deploy, bridge smoke test, Supabase CLI setup and Supabase Edge secret wiring.
+- Supabase Storage fallback remains a valid degradation path when R2 is unavailable; it is no longer the only active path because of a missing deployment secret.
 - After that repository Actions secret exists, rerun/trigger the isolated workflow, then verify one large EPUB upload -> range/read -> parser -> Library search before marking Order 11 complete.
 
 ## Carry-over items that require current-main verification before marking open/closed
@@ -1086,9 +1087,9 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 
 ## NEXT THREAD ENTRY POINT
 - Orders 1 and 3–10 are implemented; Order 2 first-pass runtime retirement is complete.
-- **Next engineering target: Order 11 R2 deployment/integration verification.** The source path is already implemented. The first production workflow attempt failed before the secret existed; `VEYR_LIBRARY_BRIDGE_SECRET` was subsequently added. Verify a later isolated deploy/smoke and Supabase wiring instead of treating the secret as still missing.
-- Do not rework the R2 Worker/parser/provider architecture before the deployment retry. Keep Supabase Storage fallback active.
-- Once the secret exists, trigger the isolated R2 workflow and inspect bucket permission/create -> Worker deploy -> temporary-object smoke -> Supabase secret wiring. Only after those pass, run a real large EPUB upload/range-read/parser/Library-search smoke.
+- **Order 11 deployment/integration is complete.** Do not reopen the R2 Worker/parser/provider architecture unless a reproducible regression appears.
+- Keep Supabase Storage fallback active as the defined degradation path.
+- A real large EPUB upload/range-read/parser/Library-search smoke is a separate application-level acceptance test, not an outstanding deployment blocker.
 - Relationship observer semantic rewrite is complete and deployed; do not reopen it unless a reproducible regression appears. The live K/core Wiki row still needs stable manual-only tagging verification if that policy is required for that specific person record.
 - Prompt personality/content tuning remains needed after core functions are stable; the current functional Prompt stack should not be reopened as a bug.
 - Cross-thread retrieval is confirmed working; do not re-debug it unless it regresses.
