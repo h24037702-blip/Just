@@ -3,17 +3,17 @@
 :root {
   color-scheme: dark;
   /* Canon follows the approved Veyr reference sheet, not the older green skin. */
-  --veyr-bg: #1d1c26;
-  --veyr-deep: #15141b;
-  --veyr-surface: #292735;
-  --veyr-surface-2: #333044;
-  --veyr-input: #24222f;
-  --veyr-border: #514b63;
-  --veyr-text: #ded9da;
-  --veyr-sub: #b1aab5;
-  --veyr-muted: #888290;
-  --veyr-blue: #686183;
-  --veyr-green: #686183;
+  --veyr-bg: #1A1830;
+  --veyr-deep: #0F0E1A;
+  --veyr-surface: #2A2642;
+  --veyr-surface-2: #3B3658;
+  --veyr-input: #1A1830;
+  --veyr-border: #5E5A7A;
+  --veyr-text: #C7C4D6;
+  --veyr-sub: color-mix(in srgb, var(--veyr-text) 78%, var(--veyr-border));
+  --veyr-muted: color-mix(in srgb, var(--veyr-text) 58%, var(--veyr-border));
+  --veyr-blue: #5E5A7A;
+  --veyr-green: #5E5A7A;
   --veyr-clay: #9f755f;
   --veyr-gold: #bd8c5c;
   --veyr-highlight: #d2bec6;
@@ -35,7 +35,7 @@ html, body, #root { background: var(--veyr-deep); color: var(--veyr-text); }
 }
 #root input::placeholder, #root textarea::placeholder { color: var(--veyr-muted) !important; }
 #root .ghost { color: var(--veyr-text); }
-#root .primary, #root .btn-primary { background: #4a4359 !important; color: var(--veyr-text) !important; border-color: #686183 !important; }
+#root .primary, #root .btn-primary { background: #3B3658 !important; color: var(--veyr-text) !important; border-color: #5E5A7A !important; }
 #root .field-error { background: #3a302e !important; color: #c6a5a0 !important; border-color: #674f4c !important; }
 
 /* Home */
@@ -50,8 +50,8 @@ html, body, #root { background: var(--veyr-deep); color: var(--veyr-text); }
   box-shadow: none !important;
 }
 .home-page .home-mode-toggle button { color: var(--veyr-sub) !important; }
-.home-page .home-mode-toggle button.active { background: #3f3951 !important; color: var(--veyr-text) !important; }
-.home-page .app-tile { border-color: #474256 !important; box-shadow: none !important; }
+.home-page .home-mode-toggle button.active { background: #3B3658 !important; color: var(--veyr-text) !important; }
+.home-page .app-tile { border-color: #5E5A7A !important; box-shadow: none !important; }
 
 .home-page .home-page-switch {
   background: color-mix(in srgb, var(--veyr-surface) 90%, transparent) !important;
@@ -64,7 +64,7 @@ html, body, #root { background: var(--veyr-deep); color: var(--veyr-text); }
   color: var(--veyr-text) !important;
 }
 .home-page .home-page-switch button.active {
-  background: #3f3951 !important;
+  background: #3B3658 !important;
   color: var(--veyr-text) !important;
 }
 .home-page .checkin-streak-hero,
@@ -81,7 +81,7 @@ html, body, #root { background: var(--veyr-deep); color: var(--veyr-text); }
 .home-page .checkin-stamp-button.checked {
   color: var(--veyr-text) !important;
   border-color: var(--veyr-border) !important;
-  background: linear-gradient(90deg, #3f3951 0%, #514b63 100%) !important;
+  background: linear-gradient(90deg, #3B3658 0%, #5E5A7A 100%) !important;
   box-shadow: none !important;
 }
 .home-page .home-notice,
@@ -91,7 +91,7 @@ html, body, #root { background: var(--veyr-deep); color: var(--veyr-text); }
 }
 
 /* Chat */
-.chat-page .app-shell__header { background: #24222f !important; border-color: var(--veyr-border) !important; }
+.chat-page .app-shell__header { background: #1A1830 !important; border-color: var(--veyr-border) !important; }
 .chat-page .header-menu, .chat-page .actions-menu, .chat-page .injection-menu,
 body > .actions-menu.actions-menu-portal,
 body > .header-menu,
@@ -104,7 +104,7 @@ body > .injection-menu {
 body > .actions-menu.actions-menu-portal button:hover,
 body > .header-menu button:hover,
 body > .injection-menu .injection-menu__item:hover {
-  background: #3f3951 !important;
+  background: #3B3658 !important;
 }
 body > .actions-menu.actions-menu-portal button,
 body > .header-menu button,
@@ -115,29 +115,29 @@ body > .injection-menu .injection-menu__item {
 
 /* Settings / providers */
 .settings-shell, .settings-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
-.settings-header { background: #201f2af2 !important; border-color: var(--veyr-border) !important; }
+.settings-header { background: rgba(26,24,48,.95) !important; border-color: var(--veyr-border) !important; }
 .settings-header h1, .settings-header .ghost, .settings-page h2, .settings-page h3, .settings-page strong { color: var(--veyr-text) !important; }
 .settings-page .settings-group, .settings-page .settings-panel, .settings-page .setting-row, .settings-page .catalog-dropdown,
 .settings-page .catalog-result-item, .settings-page .model-detail, .settings-page .empty-state {
   background: var(--veyr-surface) !important; border-color: var(--veyr-border) !important; color: var(--veyr-text) !important; box-shadow: none !important;
 }
-.settings-page .setting-row + .setting-row, .settings-page .settings-section + .settings-section { border-color: #474256 !important; }
+.settings-page .setting-row + .setting-row, .settings-page .settings-section + .settings-section { border-color: #5E5A7A !important; }
 .settings-page .section-title p, .settings-page .field-hint, .settings-page .catalog-hint, .settings-page .catalog-meta small,
 .settings-page .settings-loading { color: var(--veyr-sub) !important; }
-.settings-page .section-icon { background: #302d3c !important; color: var(--veyr-blue) !important; }
+.settings-page .section-icon { background: #2A2642 !important; color: var(--veyr-blue) !important; }
 .settings-ribbon-line { border-color: #6a627c !important; }
 
 /* RP list/dashboard/chat */
 .rp-rooms-page, .rp-room-dashboard-page, .rp-room-chat-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
 .rp-room-dashboard-page::before, .rp-rooms-page::before, .rp-rooms-page::after { background-image: none !important; opacity: 0 !important; }
-.rp-room-header-dashboard, .rp-rooms-top { background: #201f2af2 !important; border-color: var(--veyr-border) !important; box-shadow: none !important; }
+.rp-room-header-dashboard, .rp-rooms-top { background: rgba(26,24,48,.95) !important; border-color: var(--veyr-border) !important; box-shadow: none !important; }
 .rp-room-header-dashboard h1, .rp-room-header-dashboard .ghost, .rp-rooms-page h1, .rp-rooms-page h2, .rp-rooms-page h3 { color: var(--veyr-text) !important; }
 .rp-dashboard-section, .rp-room-card, .rp-room-create-card, .rp-context-section {
   background: var(--veyr-surface) !important; border-color: var(--veyr-border) !important; box-shadow: none !important; color: var(--veyr-text) !important;
 }
 .rp-dashboard-helper, .rp-room-subtitle, .rp-room-meta, .rp-room-card p, .rp-dashboard-section .tips { color: var(--veyr-sub) !important; }
 .rp-skill-chip, .rp-tool-item { background: var(--veyr-surface-2) !important; border-color: var(--veyr-border) !important; color: var(--veyr-text) !important; }
-.rp-skill-chip.is-active, .rp-tool-item.is-active { background: #3f3951 !important; border-color: #686183 !important; }
+.rp-skill-chip.is-active, .rp-tool-item.is-active { background: #3B3658 !important; border-color: #5E5A7A !important; }
 
 /* Memory */
 .memory-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
@@ -152,7 +152,7 @@ body > .injection-menu .injection-menu__item {
 /* Image library / drawing */
 .image-library-page, .drawing-studio-page { background: var(--page-bg) !important; color: var(--veyr-text) !important; }
 .image-library-toolbar button { background: var(--veyr-surface-2) !important; border: 1px solid var(--veyr-border) !important; color: var(--veyr-text) !important; }
-.image-library-toolbar button.active { background: #3f3951 !important; border-color: #686183 !important; box-shadow: none !important; }
+.image-library-toolbar button.active { background: #3B3658 !important; border-color: #5E5A7A !important; box-shadow: none !important; }
 .image-library-page .chat-image-frame { background: var(--veyr-surface) !important; }
 
 /* Stash / Library entry */
@@ -275,13 +275,13 @@ body.settings-page-active .settings-page .section-title p {
   box-shadow: none !important;
 }
 .wiki-page .pill.active {
-  background: #3f3951 !important;
-  border-color: #686183 !important;
+  background: #3B3658 !important;
+  border-color: #5E5A7A !important;
   color: var(--veyr-text) !important;
 }
 .wiki-relationship-buttons .relation-红.active { border-color: #8f6268 !important; }
 .wiki-relationship-buttons .relation-绿.active { border-color: #647d6c !important; }
-.wiki-relationship-buttons .relation-蓝.active { border-color: #686183 !important; }
+.wiki-relationship-buttons .relation-蓝.active { border-color: #5E5A7A !important; }
 .wiki-content-body code,
 .wiki-content-body pre,
 .wiki-textarea,
@@ -329,7 +329,7 @@ body.settings-page-active .settings-page .section-title p {
 }
 .rp-rooms-page .rp-tabs button.active,
 .rp-dashboard-page button.primary {
-  background: #3f3951 !important;
+  background: #3B3658 !important;
   color: var(--veyr-text) !important;
 }
 .rp-room-dashboard-page::before,
@@ -339,4 +339,18 @@ body.settings-page-active .settings-page .section-title p {
   background: none !important;
   background-image: none !important;
   opacity: 0 !important;
+}
+
+
+/* Native dropdown palette guard: Android/WebView may paint option popups outside normal page CSS. */
+#root select,
+#root select option,
+#root select optgroup {
+  color-scheme: dark;
+  background-color: var(--veyr-input) !important;
+  color: var(--veyr-text) !important;
+}
+#root select option:checked {
+  background-color: var(--veyr-surface-2) !important;
+  color: var(--veyr-text) !important;
 }
