@@ -650,7 +650,7 @@ Implementation note:
 - **Visual regression sweep: ACTIVE ON REPAIR BRANCH.** The approved Veyr “夜岚紫” palette is the source of truth: `#0F0E1A #1A1830 #2A2642 #3B3658 #5E5A7A #C7C4D6`. Current repair branch `fix/veyr-nightmist-palette-sweep-20261130` removes recovered white/cherry-pink surfaces from Memory, RP Rooms/RP dashboard and Stash/Machine Library, and adds a dark native select/option guard for Android/WebView. Typography ownership remains page-local; the sweep changes palette/surface/border/shadow colors rather than font families, weights, sizes or line heights.
 - **Improvement Room carry-over: RESOLVED ON CURRENT MAIN.** `ImprovementRoomPage` now contains a real read-only module inbox aggregating model/Provider, MCP, chat tool-chain, memory, timeline and fuse diagnostics instead of acting as a thin redirect.
 - **Search/tools separation carry-over: RESOLVED ON CURRENT MAIN.** Search has its own `/search` page and router; runtime diagnostics expose Daily / Archive / Search as distinct groups and no longer collapse them into a single generic tools toggle. Console/diagnostics remains a separate maintenance surface.
-- **Nonstandard image/provider compatibility: ACTIVE ELSEWHERE.** Work is already isolated on `veyr/image-provider-compat-20261130`; do not duplicate or rewrite that adapter work from the visual repair branch.
+- **Nonstandard image/provider compatibility: CONSOLIDATED INTO FINAL CLEANUP.** The completed `veyr/image-provider-compat-20261130` work was merged into `fix/veyr-nightmist-palette-sweep-20261130` through PR #34 after confirming zero changed-file overlap. Treat the combined cleanup branch as the single final integration line.
 - **R2 secret blocker is stale.** `VEYR_LIBRARY_BRIDGE_SECRET` was added by the user after the first failed deployment attempt. The historical run `46143986394` therefore only proves the pre-secret failure. Current status is **deployment / Supabase wiring verification pending**, not “secret missing”. Do not ask the user to recreate the secret merely because the old failed run remains visible.
 
 
@@ -1082,7 +1082,7 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 ## Carry-over items that require current-main verification before marking open/closed
 - Improvement Room routing/behavior versus intended cross-module optimization inbox — **RESOLVED on current main**; module inbox and runtime diagnostic aggregation are present.
 - Search/tools separation and current Web Search behavior — **RESOLVED on current main**; Daily / Archive / Search are distinct runtime groups and Search/Console are separate surfaces.
-- Any remaining provider compatibility gaps across nonstandard multi-vendor gateways — **ACTIVE on `veyr/image-provider-compat-20261130`**; avoid duplicate edits until that branch lands.
+- Nonstandard multi-vendor image/provider compatibility — **CONSOLIDATED into the final cleanup branch through PR #34**; do not reopen the retired standalone branch unless a reproducible regression appears.
 
 ## NEXT THREAD ENTRY POINT
 - Orders 1 and 3–10 are implemented; Order 2 first-pass runtime retirement is complete.
