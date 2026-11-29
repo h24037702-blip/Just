@@ -7,9 +7,11 @@ const page = readFileSync(new URL('../src/pages/ExportPage.tsx', import.meta.url
 test('data migration page scans before importing and never uploads raw ChatGPT export files to library storage', () => {
   assert.match(page, /scanVeyrChatGptArchive/)
   assert.match(page, /importSelectedVeyrConversations/)
-  assert.match(page, /扫描可导入会话/)\n  assert.match(page, /text\\/markdown,.md/)\n  assert.match(page, /单线程 Markdown/)
+  assert.match(page, /扫描可导入会话/)
+  assert.equal(page.includes('text/markdown,.md'), true)
+  assert.match(page, /单线程 Markdown/)
   assert.match(page, /导入选中的/)
-  assert.doesNotMatch(page, /veyr-library-files|storage\.from\(['\"]veyr-library/)
+  assert.doesNotMatch(page, /veyr-library-files|storage\.from\(['"]veyr-library/)
 })
 
 test('high-confidence candidates are preselected but user keeps final control', () => {
@@ -17,7 +19,6 @@ test('high-confidence candidates are preselected but user keeps final control', 
   assert.match(page, /toggleChatImportCandidate/)
   assert.match(page, /checked=\{selectedChatImports\.has/)
 })
-
 
 test('Markdown Export parser uses the observed user-table wrapper and keeps missing metadata null', () => {
   const parser = readFileSync(new URL('../src/lib/chatgptArchiveParser.ts', import.meta.url), 'utf8')
