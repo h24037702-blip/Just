@@ -543,3 +543,108 @@
     opacity: 0.32;
   }
 }
+
+/* Veyr Nightmist RP rooms repair: remove recovered pink/white skin without touching typography. */
+.rp-rooms-page {
+  background: var(--page-bg);
+  color: var(--text-main);
+}
+.rp-rooms-page::before,
+.rp-rooms-page::after,
+.rp-create-card::after {
+  background: none;
+  background-image: none;
+  opacity: 0;
+}
+.rp-rooms-header,
+.rp-create-card,
+.rp-list-card {
+  background: var(--surface);
+  border-color: var(--glass-border);
+  box-shadow: none;
+}
+.rp-rooms-header::before {
+  background: linear-gradient(180deg, var(--veyr-feather-secondary), var(--veyr-crystal));
+}
+.rp-kicker,
+.rp-create-kicker,
+.rp-room-meta,
+.rp-room-count,
+.rp-rooms-subtitle,
+.rp-rooms-page .tips {
+  color: var(--text-subtle);
+}
+.rp-rooms-header h1,
+.rp-create-card .ui-title,
+.rp-list-title-row .ui-title,
+.rp-room-tile h3,
+.rp-room-tile-content {
+  color: var(--text-main);
+}
+.rp-back-btn,
+.rp-list-card .ghost,
+.rp-tabs,
+.rp-tile-icon-btn,
+.rp-actions-popover,
+.rp-actions-popover button,
+.rp-create-row input,
+.rp-rename-row input {
+  background: var(--surface-2);
+  background-image: none;
+  border-color: var(--glass-border);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.rp-back-btn:hover,
+.rp-list-card .ghost:hover:not(:disabled),
+.rp-actions-popover button:hover,
+.rp-tile-icon-btn:hover {
+  background: color-mix(in srgb, var(--surface-2) 82%, var(--veyr-feather-secondary));
+  border-color: var(--veyr-feather-secondary);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.rp-tabs button {
+  color: var(--text-subtle);
+}
+.rp-tabs button.active {
+  background: var(--veyr-feather-secondary);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.rp-room-tile {
+  background: linear-gradient(160deg, var(--surface) 0%, var(--surface-2) 100%);
+  border-color: var(--glass-border);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.rp-room-tile::before {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--veyr-feather-highlight) 14%, transparent);
+}
+.rp-room-tile:hover {
+  border-color: var(--veyr-feather-secondary);
+  box-shadow: none;
+}
+.rp-tile-tag {
+  color: var(--veyr-feather-highlight);
+  background: color-mix(in srgb, var(--veyr-feather-secondary) 34%, transparent);
+  border-color: var(--veyr-feather-secondary);
+}
+.rp-create-btn,
+.rp-enter-btn {
+  background: linear-gradient(180deg, var(--surface-2), var(--veyr-feather-secondary));
+  border-color: var(--veyr-feather-secondary);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.rp-create-btn:hover:not(:disabled),
+.rp-enter-btn:hover:not(:disabled) {
+  box-shadow: none;
+}
+.rp-actions-popover .danger {
+  color: #c7a0aa;
+}
+.rp-actions-popover .danger:hover {
+  background: #3a2a31;
+}
