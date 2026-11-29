@@ -3,11 +3,11 @@
   --font-rounded: 'Nunito', 'Quicksand', 'Comfortaa', 'Avenir Next Rounded', 'Arial Rounded MT Bold', var(--font-sans);
   --font-display: 'Rounded Mplus 1c', 'Nunito', system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
   /* Veyr Visual Canon: feather / cloak / antique-metal palette. */
-  --veyr-feather-main: #333044;
-  --veyr-feather-secondary: #686183;
-  --veyr-feather-highlight: #d2bec6;
+  --veyr-feather-main: #2A2642;
+  --veyr-feather-secondary: #3B3658;
+  --veyr-feather-highlight: #C7C4D6;
   --veyr-antler-ivory: #f2e1cf;
-  --veyr-cloak: #3f3951;
+  --veyr-cloak: #1A1830;
   --veyr-metal: #bd8c5c;
   --veyr-eye-gold: #dbb57c;
   --veyr-crystal: #8785c9;
@@ -16,20 +16,20 @@
   --accent-green: var(--veyr-feather-secondary);
   --accent-clay: #9f755f;
   --accent-gold: var(--veyr-metal);
-  --text-main: #ded9da;
-  --text-subtle: #b1aab5;
-  --text-muted: #888290;
-  --surface: #292735;
-  --surface-2: var(--veyr-feather-main);
-  --surface-deep: #15141b;
-  --glass-bg: rgba(51, 48, 68, 0.90);
-  --glass-border: rgba(104, 97, 131, 0.38);
+  --text-main: #C7C4D6;
+  --text-subtle: color-mix(in srgb, var(--text-main) 78%, #5E5A7A);
+  --text-muted: color-mix(in srgb, var(--text-main) 58%, #5E5A7A);
+  --surface: #2A2642;
+  --surface-2: #3B3658;
+  --surface-deep: #0F0E1A;
+  --glass-bg: rgba(42, 38, 66, 0.92);
+  --glass-border: rgba(94, 90, 122, 0.62);
   --shadow-soft: 0 12px 30px rgba(0, 0, 0, 0.18);
   --radius-card: 18px;
   --radius-tile: 14px;
   --radius-btn: 12px;
   --blur: 14px;
-  --page-bg: linear-gradient(180deg, #1d1c26 0%, #191822 55%, #15141b 100%);
+  --page-bg: linear-gradient(180deg, #0F0E1A 0%, #1A1830 58%, #0F0E1A 100%);
 }
 
 .ui-title {

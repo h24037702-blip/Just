@@ -296,3 +296,71 @@
     flex-direction: column;
   }
 }
+
+/* Veyr Nightmist memory repair: palette only; typography stays page-owned. */
+.memory-page {
+  background: transparent;
+  color: var(--text-main);
+}
+.memory-section,
+.memory-card,
+.memory-card--archive,
+.memory-card--pending,
+.memory-memo-pad,
+.memory-control-bar {
+  background: var(--surface);
+  border-color: var(--glass-border);
+  box-shadow: none;
+  color: var(--text-main);
+}
+.memory-memo-pad {
+  background-image: repeating-linear-gradient(
+    180deg,
+    rgba(94, 90, 122, 0.18) 0,
+    rgba(94, 90, 122, 0.18) 1px,
+    transparent 1px,
+    transparent 30px
+  );
+}
+.memory-section h2,
+.memory-card p,
+.memory-memo-pad textarea {
+  color: var(--text-main);
+}
+.memory-page .tips,
+.memory-page .ios-toggle,
+.memory-page .ios-toggle-label,
+.memory-memo-pad textarea::placeholder {
+  color: var(--text-subtle);
+}
+.memory-washi {
+  background: color-mix(in srgb, var(--veyr-feather-secondary) 74%, transparent);
+}
+.memory-divider-line {
+  border-color: var(--glass-border);
+}
+.ios-toggle-track {
+  background: var(--surface-2);
+}
+.ios-toggle.is-on .ios-toggle-track {
+  background: var(--veyr-feather-secondary);
+}
+.ios-toggle-thumb {
+  background: var(--veyr-antler-ivory);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
+}
+.extract-button,
+.memory-save-sticker {
+  background: linear-gradient(135deg, var(--surface-2), var(--veyr-feather-secondary));
+  color: var(--text-main);
+  box-shadow: none;
+}
+.stamp-button--approve {
+  border-color: var(--veyr-feather-secondary);
+  color: var(--text-main);
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+}
+.stamp-button--reject {
+  border-color: var(--glass-border);
+  color: var(--text-subtle);
+}

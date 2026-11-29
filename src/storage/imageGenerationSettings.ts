@@ -12,12 +12,15 @@ export type ImageProtocolOptions = {
   createPath?: string
   editPath?: string
   pollPathTemplate?: string
+  resultPathTemplate?: string
   authMode?: ImageProtocolAuthMode
   authHeaderName?: string
+  authPrefix?: string
   promptField?: string
   modelField?: string
   aspectRatioField?: string
   referenceField?: string
+  referenceFieldTemplate?: string
   referenceShape?: ImageProtocolReferenceShape
   requestMode?: ImageProtocolRequestMode
   responseMode?: ImageProtocolResponseMode
@@ -27,9 +30,15 @@ export type ImageProtocolOptions = {
   heightField?: string
   pollMethod?: ImageProtocolPollMethod
   pollTaskIdField?: string
+  resultMethod?: ImageProtocolPollMethod
   taskIdPaths?: string[]
   statusPaths?: string[]
+  pollUrlPaths?: string[]
+  resultUrlPaths?: string[]
   resultPaths?: string[]
+  successStates?: string[]
+  failureStates?: string[]
+  requestTemplate?: Record<string, unknown>
   staticBody?: Record<string, unknown>
   staticHeaders?: Record<string, string>
 }
@@ -145,17 +154,26 @@ export const normalizeImageProtocolOptions = (value: unknown): ImageProtocolOpti
     row.pollMethod === 'GET' || row.pollMethod === 'POST'
       ? row.pollMethod
       : undefined
+  const resultMethod: ImageProtocolPollMethod | undefined =
+    row.resultMethod === 'GET' || row.resultMethod === 'POST'
+      ? row.resultMethod
+      : undefined
+  const authPrefixRaw = cleanString(row.authPrefix, 40)
+  const authPrefix = authPrefixRaw && !/[\r\n]/u.test(authPrefixRaw) ? authPrefixRaw : undefined
 
   return Object.fromEntries(Object.entries({
     createPath: cleanString(row.createPath, 500),
     editPath: cleanString(row.editPath, 500),
     pollPathTemplate: cleanString(row.pollPathTemplate, 500),
+    resultPathTemplate: cleanString(row.resultPathTemplate, 500),
     authMode,
     authHeaderName: cleanString(row.authHeaderName, 120),
+    authPrefix,
     promptField: cleanString(row.promptField, 160),
     modelField: cleanString(row.modelField, 160),
     aspectRatioField: cleanString(row.aspectRatioField, 160),
     referenceField: cleanString(row.referenceField, 160),
+    referenceFieldTemplate: cleanString(row.referenceFieldTemplate, 160),
     referenceShape,
     requestMode,
     responseMode,
@@ -165,9 +183,15 @@ export const normalizeImageProtocolOptions = (value: unknown): ImageProtocolOpti
     heightField: cleanString(row.heightField, 160),
     pollMethod,
     pollTaskIdField: cleanString(row.pollTaskIdField, 160),
+    resultMethod,
     taskIdPaths: cleanStringArray(row.taskIdPaths),
     statusPaths: cleanStringArray(row.statusPaths),
+    pollUrlPaths: cleanStringArray(row.pollUrlPaths),
+    resultUrlPaths: cleanStringArray(row.resultUrlPaths),
     resultPaths: cleanStringArray(row.resultPaths),
+    successStates: cleanStringArray(row.successStates),
+    failureStates: cleanStringArray(row.failureStates),
+    requestTemplate: cleanStaticBody(row.requestTemplate),
     staticBody: cleanStaticBody(row.staticBody),
     staticHeaders: cleanStaticHeaders(row.staticHeaders),
   }).filter(([, item]) => item !== undefined)) as ImageProtocolOptions

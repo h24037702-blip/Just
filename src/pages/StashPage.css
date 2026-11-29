@@ -985,3 +985,150 @@ a.stash-item__title:hover {
   border-color: color-mix(in srgb, #b42318 38%, var(--border-subtle));
   color: #b42318;
 }
+
+/* Veyr Nightmist Stash and Library repair: preserve typography, replace legacy paper/pink surfaces. */
+.stash-page {
+  background: var(--page-bg);
+  color: var(--text-main);
+}
+.stash-page::before,
+.stash-intro-dot {
+  background: none;
+  background-image: none;
+}
+.stash-header,
+.stash-intro-card,
+.stash-folders,
+.stash-items,
+.stash-folder-card,
+.stash-item,
+.stash-comment,
+.stash-editor,
+.stash-empty,
+.stash-library,
+.stash-library-file {
+  background: var(--surface);
+  background-image: none;
+  border-color: var(--glass-border);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.stash-header .ui-title,
+.stash-title,
+.stash-intro-top strong,
+.stash-section__top strong,
+.stash-folder-card__name,
+.stash-item__title,
+.stash-editor h2,
+.stash-library-file__main strong {
+  color: var(--text-main);
+}
+.stash-kicker,
+.stash-count,
+.stash-intro-hint,
+.stash-section__hint,
+.stash-folder-card__count,
+.stash-item__clock,
+.stash-comment__head,
+.stash-library__summary,
+.stash-library__hint,
+.stash-library-file__main span {
+  color: var(--text-subtle);
+}
+.stash-breadcrumb,
+.stash-folder-desc,
+.stash-move,
+.stash-item__content,
+.stash-comment__content,
+.stash-editor label {
+  color: var(--text-subtle);
+}
+.stash-header-btn,
+.stash-create-btn,
+.stash-inline-btn,
+.stash-folder-card__edit,
+.stash-filter-chip,
+.stash-move select,
+.stash-editor__actions .secondary {
+  background: var(--surface-2);
+  background-image: none;
+  border-color: var(--glass-border);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.stash-create-btn,
+.stash-inline-btn--accent,
+.stash-filter-chip.selected,
+.stash-editor__actions .primary {
+  background: var(--veyr-feather-secondary);
+  background-image: none;
+  border-color: var(--veyr-feather-secondary);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.stash-toolbar input[type='search'],
+.stash-comment-form textarea,
+.stash-editor input,
+.stash-editor textarea,
+.stash-editor select {
+  background: var(--surface-deep);
+  border-color: var(--glass-border);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.stash-toolbar input[type='search']:focus,
+.stash-comment-form textarea:focus,
+.stash-editor input:focus,
+.stash-editor textarea:focus,
+.stash-editor select:focus,
+.stash-move select:focus {
+  border-color: var(--veyr-feather-secondary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--veyr-feather-secondary) 36%, transparent);
+}
+.stash-section__empty,
+.stash-item--eaten,
+.stash-item__content blockquote,
+.stash-item__content code,
+.stash-item__content pre,
+.stash-chip,
+.stash-comment {
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  border-color: var(--glass-border);
+}
+.stash-chip--author,
+.stash-chip--host,
+.stash-chip--path,
+.stash-chip--library {
+  color: var(--text-subtle);
+  background: var(--surface-2);
+  border-color: var(--glass-border);
+}
+.stash-chip--library-ready {
+  color: #a9c7bd;
+  background: #263b36;
+  border-color: #49685f;
+}
+.stash-chip--library-failed {
+  color: #c7a0aa;
+  background: #3a2a31;
+  border-color: #674a55;
+}
+.stash-notice {
+  color: #a9c7bd;
+  background: var(--surface);
+  border-color: #49685f;
+}
+.stash-error {
+  color: #c7a0aa;
+  background: var(--surface);
+  border-color: #674a55;
+}
+.stash-library {
+  border-color: var(--veyr-feather-secondary);
+}
+.stash-library-file {
+  border-color: var(--glass-border);
+}
+.stash-library-file__error {
+  color: #c7a0aa;
+}

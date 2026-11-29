@@ -643,10 +643,21 @@ Implementation note:
 | 11 | ◐ BLOCKED ON ONE SECRET | **R2 deployment/integration** | Worker, owner isolation, range read, parser/provider bridge, Supabase fallback and deployment smoke path are implemented. First production deploy stopped before any infrastructure mutation because the GitHub Actions secret `VEYR_LIBRARY_BRIDGE_SECRET` is absent. |
 | 12 | ⬜ OPTIONAL | **Remaining cleanup**: Travel/Forum/Snacks/Feed decisions, advanced regex, per-session effort override, possible Search Auto mode | Non-blocking. Do not let legacy cleanup delay the branch-safe RP runtime. |
 
-**Current next package:** Order 11, R2 deployment/integration. Order 10 is released and must not be reopened unless a regression is reproduced. R2 currently requires one repository-level Actions secret before the isolated deployment workflow can test bucket permissions, create/verify the private bucket, smoke the Worker and wire Supabase. Orders 1 and 3–10 otherwise remain closed; Order 2's remaining route/data cleanup is optional and evidence-driven.
+**Current next package:** Order 11, R2 deployment/integration verification. Order 10 is released and must not be reopened unless a regression is reproduced. The repository secret `VEYR_LIBRARY_BRIDGE_SECRET` has already been added after the first failed attempt; the remaining task is to verify a post-secret isolated workflow run and the resulting Worker/Supabase wiring. Orders 1 and 3–10 otherwise remain closed; Order 2's remaining route/data cleanup is optional and evidence-driven.
+
+## 2026-11-30 CURRENT-MAIN RECONCILIATION
+
+- **Visual regression sweep: ACTIVE ON REPAIR BRANCH.** The approved Veyr “夜岚紫” palette is the source of truth: `#0F0E1A #1A1830 #2A2642 #3B3658 #5E5A7A #C7C4D6`. Current repair branch `fix/veyr-nightmist-palette-sweep-20261130` removes recovered white/cherry-pink surfaces from Memory, RP Rooms/RP dashboard and Stash/Machine Library, and adds a dark native select/option guard for Android/WebView. Typography ownership remains page-local; the sweep changes palette/surface/border/shadow colors rather than font families, weights, sizes or line heights.
+- **Improvement Room carry-over: RESOLVED ON CURRENT MAIN.** `ImprovementRoomPage` now contains a real read-only module inbox aggregating model/Provider, MCP, chat tool-chain, memory, timeline and fuse diagnostics instead of acting as a thin redirect.
+- **Search/tools separation carry-over: RESOLVED ON CURRENT MAIN.** Search has its own `/search` page and router; runtime diagnostics expose Daily / Archive / Search as distinct groups and no longer collapse them into a single generic tools toggle. Console/diagnostics remains a separate maintenance surface.
+- **Nonstandard image/provider compatibility: CONSOLIDATED INTO FINAL CLEANUP.** The completed `veyr/image-provider-compat-20261130` work was merged into `fix/veyr-nightmist-palette-sweep-20261130` through PR #34 after confirming zero changed-file overlap. Treat the combined cleanup branch as the single final integration line.
+- **R2 secret blocker is stale.** `VEYR_LIBRARY_BRIDGE_SECRET` was added by the user after the first failed deployment attempt. The historical run `46143986394` therefore only proves the pre-secret failure. Current status is **deployment / Supabase wiring verification pending**, not “secret missing”. Do not ask the user to recreate the secret merely because the old failed run remains visible.
+
 
 
 ## P0 — Image generation / attachments
+
+> Historical requirement record. Order 7 is complete on current main; IMG-01 through IMG-06 below describe the defects that drove that completed repair bundle and must not be treated as newly-open work unless a regression is reproduced.
 
 ### IMG-01 Upstream image response can be non-JSON
 - Current non-OpenRouter image adapter always calls `{apiRoot}/images/generations`.
@@ -1040,7 +1051,7 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 
 ## P1 — Library/R2
 
-### LIB-02 Supabase fallback upload fails far below intended size — CONFIRMED TEST TARGET
+### LIB-02 Supabase fallback upload fails far below intended size — RESOLVED BY ORDER 6; HISTORICAL TEST RECORD
 - User observed uploads failing with files only a few hundred KB in size.
 - Current code does not define a few-hundred-KB product limit.
 - Upload path is browser -> `veyr-library-files` Edge Function -> private library storage -> `veyr-library-ingest`.
@@ -1069,13 +1080,13 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 - After that repository Actions secret exists, rerun/trigger the isolated workflow, then verify one large EPUB upload -> range/read -> parser -> Library search before marking Order 11 complete.
 
 ## Carry-over items that require current-main verification before marking open/closed
-- Improvement Room routing/behavior versus intended cross-module optimization inbox.
-- Search/tools separation and current Web Search behavior.
-- Any remaining provider compatibility gaps across nonstandard multi-vendor gateways.
+- Improvement Room routing/behavior versus intended cross-module optimization inbox — **RESOLVED on current main**; module inbox and runtime diagnostic aggregation are present.
+- Search/tools separation and current Web Search behavior — **RESOLVED on current main**; Daily / Archive / Search are distinct runtime groups and Search/Console are separate surfaces.
+- Nonstandard multi-vendor image/provider compatibility — **CONSOLIDATED into the final cleanup branch through PR #34**; do not reopen the retired standalone branch unless a reproducible regression appears.
 
 ## NEXT THREAD ENTRY POINT
 - Orders 1 and 3–10 are implemented; Order 2 first-pass runtime retirement is complete.
-- **Next engineering target: Order 11 R2 deployment/integration.** The source path is already implemented and the first production workflow attempt proved the remaining blocker is the missing repository Actions secret `VEYR_LIBRARY_BRIDGE_SECRET`.
+- **Next engineering target: Order 11 R2 deployment/integration verification.** The source path is already implemented. The first production workflow attempt failed before the secret existed; `VEYR_LIBRARY_BRIDGE_SECRET` was subsequently added. Verify a later isolated deploy/smoke and Supabase wiring instead of treating the secret as still missing.
 - Do not rework the R2 Worker/parser/provider architecture before the deployment retry. Keep Supabase Storage fallback active.
 - Once the secret exists, trigger the isolated R2 workflow and inspect bucket permission/create -> Worker deploy -> temporary-object smoke -> Supabase secret wiring. Only after those pass, run a real large EPUB upload/range-read/parser/Library-search smoke.
 - Relationship observer semantic rewrite is complete and deployed; do not reopen it unless a reproducible regression appears. The live K/core Wiki row still needs stable manual-only tagging verification if that policy is required for that specific person record.
