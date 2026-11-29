@@ -1262,8 +1262,8 @@ const SettingsPage = ({
     setProviderStatus('saving')
     setProviderError(null)
     try {
-      const updated = invalidateProviderModelCatalog(editingProviderId)
-      await updateLlmProvider(user.id, editingProviderId, {
+      invalidateProviderModelCatalog(editingProviderId)
+      const updated = await updateLlmProvider(user.id, editingProviderId, {
         displayName: editProviderDisplayName,
         baseUrl: editProviderBaseUrl,
         apiKey: editProviderApiKey,
