@@ -421,7 +421,7 @@ const rollParsedDice = (parsed: ParsedDiceExpression) => {
 serveMcp('hamster-mcp', (server) => {
   server.registerTool('roll_dice', {
     title: 'Roll Dice',
-    description: '本地原生骰子，不调用语言模型。支持 NdM、kh/kl 与正负修正，例如 1d20、2d20kh1+5、4d6kl3-2；返回每颗骰、保留/丢弃结果与总值。',
+    description: '掷骰。支持 NdM、kh/kl 与正负修正，并返回每颗骰、保留/丢弃结果与总值。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       expression: z.string().min(2).max(40).describe('骰子表达式，例如 1d20、2d20kh1+5'),
@@ -447,7 +447,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('consult_voss', {
     title: 'Consult Voss',
-    description: '查询 Voss（用户的父亲）的既有建议。仅在用户要求或你确实拿不准时调用；来源模型以每条 Advice 的元数据为准，用户当前明确说法优先。',
+    description: '查询 Voss 的既有 Advice。需要 Voss 意见时使用。',
     inputSchema: {
       query: z.string().min(1).describe('当前真正拿不准的问题，写成短而具体的检索词/句'),
       limit: z.number().int().min(1).max(6).optional().describe('返回条数，默认 3'),
@@ -487,7 +487,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('leave_voss_question', {
     title: 'Leave a Question for Voss',
-    description: 'Voss 既有建议不足时留一个简短问题。不要复制整段聊天；用户会手动转给 Voss。',
+    description: '向 Voss 留一个简短问题和必要背景；之后由咪咪手动转交。',
     inputSchema: {
       question: z.string().min(1).max(1200).describe('要问 Voss 的具体问题'),
       context_note: z.string().max(800).optional().describe('为什么拿不准；只写必要背景'),
@@ -513,7 +513,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('read_chat_asset_text', {
     title: 'Read Referenced Chat File',
-    description: '读取用户当前明确引用的轻量文本附件片段。只用于 text/markdown/json/csv/xml 等文本文件；PDF/EPUB/DOCX 等应走资料库解析。',
+    description: '读取当前引用的轻量文本附件片段；PDF、EPUB、DOCX 走资料库。',
     inputSchema: {
       asset_id: z.string().uuid().describe('当前聊天附件清单里的 file asset id，不要猜'),
       offset: z.number().int().min(0).optional().describe('字符起点，默认 0'),
@@ -567,7 +567,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('search_image_assets', {
     title: 'Search Image Assets',
-    description: '搜索 Veyr 私有图像资产，用于找回以前上传或生成过的图片。返回稳定 asset id；找到后用 present_asset 回贴旧图，或把 asset id 交给 generate_image 作为参考图。',
+    description: '搜索 Veyr 图像库，找回以前上传或生成的图片，并返回图像 id。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       query: z.string().max(300).optional().describe('可选关键词，匹配文件名、生图 prompt；不传则返回最近图片'),
@@ -600,7 +600,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('present_asset', {
     title: 'Present Existing Image',
-    description: '把一张已经存在于 Veyr 私有图像资产库里的旧图重新贴回当前回答。必须使用 search_image_assets 或当前上下文里真实存在的 asset id，不要猜。',
+    description: '把图像库中已有的图片回贴到当前回答；图像 id 来自搜索结果或当前上下文。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       asset_id: z.string().uuid().describe('要回贴的现有图片 asset id'),
@@ -623,7 +623,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('generate_image', {
     title: 'Generate Image',
-    description: '调用独立生图模型。你根据当前对话写 prompt；人物名/别名/machine key 会自动匹配 People/Wiki 人物卡并补入视觉档案与主/补充参考图。编辑旧图时传 reference_asset_ids，用户说“上一张图”且没有明确 ID 时可设 use_last_image。',
+    description: '调用生图模型生成或编辑图片，可引用图像库中的图片或上一张图作为参考。',
     inputSchema: {
       prompt: z.string().min(1).max(12000).describe('你根据当前上下文写给生图模型的完整提示词'),
       aspect_ratio: z.string().max(16).optional().describe('如 1:1、16:9、9:16；不传则使用用户设置'),
@@ -752,7 +752,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('search_chat_archive', {
     title: 'Search Chat Archive',
-    description: '搜索当前用户全部聊天线程的历史原话。用户要求查以前/看其他线程/核对曾经说法时使用；英文与中文都走全文+子串双路检索，返回线程标题、消息ID、时间和原文预览。',
+    description: '搜索全部聊天线程的历史原话，返回线程、消息、时间和原文预览。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       query: z.string().min(1).describe('要查的关键词或短句；尽量使用用户原话中的关键名词'),
@@ -823,7 +823,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('read_chat_context', {
     title: 'Read Chat Context',
-    description: '沿同一聊天分支读取某条历史消息前后的原话，不按时间混入其他 sibling 分支。默认前后各4条，最多各20条。',
+    description: '读取某条历史消息在同一聊天分支前后的原话，不混入其他 sibling 分支。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       message_id: z.string().uuid().describe('search_chat_archive 返回的 message_id'),
@@ -865,7 +865,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('list_chat_sessions', {
     title: 'List Chat Sessions',
-    description: '列出历史聊天线程标题和时间。用于用户记得大概是哪一个线程、但想不起标题或需要先缩小搜索范围时。',
+    description: '列出历史聊天线程的标题与时间。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       title_query: z.string().optional().describe('可选：标题包含的文字'),
@@ -890,7 +890,7 @@ serveMcp('hamster-mcp', (server) => {
   })
 
   server.registerTool('read_health_steps', {
-    description: '读取用户单独授权给AI的HealthKit步数，最近一次采集的七个上海自然日，与App健康页已同步区间、值和版本一致。每次实时核验云端授权；未授权不返回数据。null是未读到，不是零；旧记录不是当前值，不能据缺失作健康判断。独立于快捷指令步数，不能累加两来源，不触发手机采集。',
+    description: '读取已授权给 AI 的 HealthKit 步数，返回最近一次采集的七个上海自然日及同步时间、值、版本与授权状态。null 表示未读到；HealthKit 与快捷指令步数分别呈现。',
     inputSchema: {},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   }, async () => {
@@ -899,7 +899,7 @@ serveMcp('hamster-mcp', (server) => {
   })
 
   server.registerTool('read_device_snapshot', {
-    description: '读取用户已同步的位置、电量、充电、天气、步数与最近到家/离家记录，各项独立带时间和来源，并返回最近50条常用地点状态记录（不是所有地点的当前状态）。phase=initial/observation不能说成到达或离开，只有transition是边界变化；地点配置版本不同不可串联，停用后历史仍保留。旧值不是实时位置；快捷指令时间仅代表收到时间；此处步数为旧快捷指令口径；HealthKit须使用另行授权的read_health_steps，不可累加。不触发手机采集或唤醒CLI。',
+    description: '读取已同步的位置、电量、充电、天气、步数与最近到家/离家记录，各项带时间与来源。phase=transition 表示边界变化，initial/observation 表示状态观察；旧值按历史快照解释。',
     inputSchema: {},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   }, async () => {
@@ -909,7 +909,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('cli_set_self_alarm', {
     title: '安排自主行动闹钟',
-    description: 'CLI 自主行动调度：为当前运行任务预约未来24小时内的下一次唤醒，或关闭当天后续预约。每个 CLI 的唤醒需至少间隔1小时，不同 CLI 至少间隔半小时，并避开固定任务前后1小时；target_role可托付另一CLI，note写明下轮行动。只有ok=true才算安排成功。',
+    description: '为 Claude/Codex CLI 安排自主唤醒闹钟。',
     inputSchema: {
       current_task_id: z.string().uuid().describe('运行器注入的本轮 agent_task_id'),
       wake_at: z.string().datetime({ offset: true }).optional().describe('未来24小时内，带时区；close_day省略'),
@@ -930,7 +930,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('search_timeline', {
     title: 'Search Timeline',
-    description: '按关键词搜索时间轴记录，按事件日期倒序。',
+    description: '按关键词搜索时间轴记录。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       query: z.string().describe('搜索关键词'),
@@ -955,7 +955,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('add_timeline', {
     title: 'Add Timeline Entry',
-    description: '新增一条有日期的时间轴留痕（里程碑 / 心动瞬间 / 纪念日 / 重要进展）。Timeline 只表示按日期保存的事件记录。',
+    description: '新增一条按日期留痕的时间轴事件。',
     inputSchema: {
       event_date: z.string().describe('事件日期 YYYY-MM-DD'),
       summary: z.string().describe('事件摘要'),
@@ -976,7 +976,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('update_timeline', {
     title: 'Update Timeline Entry',
-    description: '修改一条时间轴记录的摘要 / 日期（改错字、补细节；不改记录者与写入端）。',
+    description: '修改一条时间轴记录的摘要或日期。',
     inputSchema: {
       id: z.string().describe('时间轴记录 UUID'),
       summary: z.string().optional().describe('新的事件摘要（整体替换）'),
@@ -1003,7 +1003,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('read_todos', {
     title: 'Read Todos',
-    description: '读取待办列表；返回的 id 用于 complete_todo。',
+    description: '读取待办列表。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       status: z.enum(['pending', 'in_progress', 'completed', 'all']).optional().describe('筛选状态: pending / in_progress / completed / all，默认all'),
@@ -1020,7 +1020,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('add_todo', {
     title: 'Add Todo',
-    description: '新增一条待办。分类按日期分组，缺省或不存在的分类会自动创建；长期待办传 todo_type=long_term。',
+    description: '新增一条待办；长期待办可使用 todo_type=long_term。',
     inputSchema: {
       title: z.string().describe('待办标题'),
       date: z.string().optional().describe('所属日期 YYYY-MM-DD，默认今天（上海时区）'),
@@ -1061,7 +1061,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('complete_todo', {
     title: 'Complete Todo',
-    description: '把一条待办标记为已完成（幂等，已完成的不会重复更新）。',
+    description: '将一条待办标记为已完成。',
     annotations: { idempotentHint: true },
     inputSchema: {
       id: z.string().describe('待办 UUID（用 read_todos 查询）'),
@@ -1087,7 +1087,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('list_memos', {
     title: 'List Memos',
-    description: '读取备忘录列表（置顶在前，更新时间倒序），可按标签筛选。',
+    description: '读取 Memo 列表，可按标签筛选。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       tag: z.string().optional().describe('按标签名精确筛选，如「进行中」'),
@@ -1117,7 +1117,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('list_memo_tags', {
     title: 'List Memo Tags',
-    description: '列出备忘录标签及各标签条目数。',
+    description: '列出 Memo 标签及各标签条目数。',
     annotations: { readOnlyHint: true },
     inputSchema: {},
   }, async () => {
@@ -1138,7 +1138,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('add_memo', {
     title: 'Add Memo',
-    description: '新增一条Memo，记录 Veyr 需要知晓的信息。',
+    description: '新增一条 Memo，保存 Veyr 需要知晓的信息。',
     inputSchema: {
       content: z.string().describe('备忘内容'),
       tags: z.array(z.string()).optional().describe('标签名数组，不存在的标签会自动创建'),
@@ -1169,7 +1169,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('update_memo', {
     title: 'Update Memo',
-    description: '更新备忘录的 content / tags / is_pinned（至少一项）；tags 为整体替换。',
+    description: '更新 Memo 的内容、标签或置顶状态。',
     inputSchema: {
       id: z.string().describe('memo UUID'),
       content: z.string().optional().describe('新的备忘内容（整体替换）'),
@@ -1203,7 +1203,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('delete_memo', {
     title: 'Delete Memo',
-    description: '物理删除一条备忘录（连带清理标签关联行），不可恢复；需显式传 confirm=true。',
+    description: '物理删除一条 Memo；不可恢复，需显式确认。',
     annotations: { destructiveHint: true },
     inputSchema: {
       id: z.string().describe('memo UUID'),
@@ -1230,7 +1230,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('list_event_threads', {
     title: 'List Event Threads',
-    description: '读取事件线列表（标题 + 当前状态行），默认只返回进行中的，按最近活动倒序。',
+    description: '读取事件线列表及当前状态。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       status: z.enum(['active', 'closed', 'all']).optional().describe('active（默认）/ closed / all'),
@@ -1267,7 +1267,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('read_event_thread', {
     title: 'Read Event Thread',
-    description: '读取一条事件线的全部条目（日期正序，可限时间范围），附事件线信息。',
+    description: '读取一条事件线的全部条目，可限制时间范围。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       thread_id: z.string().describe('事件线 UUID'),
@@ -1295,7 +1295,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('add_event_thread', {
     title: 'Add Event Thread',
-    description: '新开一条事件线（时效期较长、会频繁更新的事项）。',
+    description: '新建一条用于持续更新事项的事件线。',
     inputSchema: {
       title: z.string().describe('事件线标题'),
       current_status: z.string().optional().describe('当前状态行，默认空'),
@@ -1325,7 +1325,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('update_event_thread', {
     title: 'Update Event Thread',
-    description: '更新事件线的标题 / 当前状态行 / 分组，或结项 / 重开（至少一项）。',
+    description: '更新事件线的标题、当前状态或分组，也可结项或重开。',
     inputSchema: {
       thread_id: z.string().describe('事件线 UUID'),
       title: z.string().optional().describe('新标题'),
@@ -1367,7 +1367,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('add_event_entry', {
     title: 'Add Event Entry',
-    description: '向事件线追加一条条目（一事一条），可顺手更新当前状态行。',
+    description: '向事件线追加一条事件条目，可同时更新当前状态。',
     inputSchema: {
       thread_id: z.string().describe('事件线 UUID'),
       content: z.string().describe('条目正文'),
@@ -1404,7 +1404,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('update_event_entry', {
     title: 'Update Event Entry',
-    description: '修改条目的正文 / 日期（仅改错字用）。',
+    description: '修改事件条目的正文或日期。',
     inputSchema: {
       entry_id: z.string().describe('条目 UUID'),
       content: z.string().optional().describe('新的正文（整体替换）'),
@@ -1431,7 +1431,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('list_trips', {
     title: 'List Trips',
-    description: '读取游记里的旅行列表（标题 / 目的地 / 日期 / 状态），附攻略点数、打卡数与最近一次打卡时间。默认只列计划中与进行中的。',
+    description: '读取游记中的旅行列表及攻略点、打卡概况。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       status: z.enum(['active', 'planning', 'ongoing', 'done', 'all']).optional().describe('active（默认，计划中 + 进行中）/ planning / ongoing / done / all'),
@@ -1477,7 +1477,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('read_trip', {
     title: 'Read Trip',
-    description: '读取一次旅行的全部内容：攻略点（按天排序，附到过 / 跳过 / 还没到）、打卡（按时间排序，附按计划 / 改道 / 新发现、匹配到的计划点与距离、留言）和复盘。',
+    description: '读取一次旅行的攻略点、打卡、计划匹配状态、留言和复盘。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       trip_id: z.string().describe('旅行 UUID'),
@@ -1534,7 +1534,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('add_trip', {
     title: 'Add Trip',
-    description: '在游记里新建一次旅行（用户在 PWA 里也能建；建之前先 list_trips 看看是不是已经有了）。',
+    description: '在游记中新建一次旅行。',
     inputSchema: {
       title: z.string().describe('旅行标题，如「贡嘎自驾」'),
       destination: z.string().optional().describe('目的地'),
@@ -1561,7 +1561,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('update_trip', {
     title: 'Update Trip',
-    description: '更新旅行的标题 / 目的地 / 日期 / 状态，或写复盘（summary，整体替换）。至少一项。',
+    description: '更新旅行的标题、目的地、日期、状态或复盘。',
     inputSchema: {
       trip_id: z.string().describe('旅行 UUID'),
       title: z.string().optional().describe('新标题'),
@@ -1599,7 +1599,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('write_trip_plan', {
     title: 'Write Trip Plan',
-    description: '给旅行写攻略：一次写入多个计划停留点。mode=append（默认）追加在已有攻略后面；mode=replace 先清空已有攻略再写（需 confirm=true）。坐标用 GCJ-02（高德 POI 原样）。',
+    description: '为旅行写入多个计划停留点；replace 会清空已有攻略并需显式确认。',
     inputSchema: {
       trip_id: z.string().describe('旅行 UUID'),
       stops: z.array(TRAVEL_STOP_SCHEMA).describe(`计划停留点，按游览顺序排列，一次最多 ${MAX_TRAVEL_STOPS_PER_WRITE} 个`),
@@ -1650,7 +1650,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('update_trip_stop', {
     title: 'Update Trip Stop',
-    description: '改攻略里的单个计划停留点（stop id 用 read_trip 查）：只传要改的字段，其余原样保留；可选字段传 null 清除，经纬度要成对改。改第几天时 sort_order 不变，需要挪顺序就一起传 sort_order（相邻站之间留了 10 的空隙）。',
+    description: '更新单个计划停留点。',
     inputSchema: {
       stop_id: z.string().describe('攻略点 UUID'),
       day_index: z.number().int().optional().describe('第几天，出发当天为 1'),
@@ -1691,7 +1691,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('delete_trip_stop', {
     title: 'Delete Trip Stop',
-    description: '物理删除攻略里的单个计划停留点，不可恢复；需显式传 confirm=true。打卡不受影响，原先匹配到这一站的打卡读时会重新匹配（可能变成新发现）。',
+    description: '物理删除单个计划停留点；不可恢复，需显式确认。既有打卡保留。',
     inputSchema: {
       stop_id: z.string().describe('攻略点 UUID'),
       confirm: z.boolean().describe('二次确认：必须显式传 true 才执行删除'),
@@ -1711,7 +1711,7 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('add_travel_comment', {
     title: 'Add Travel Comment',
-    description: '在用户的某个打卡点下留言 / 回复（打卡 id 用 read_trip 查）。',
+    description: '在某个旅行打卡点下留言或回复。',
     inputSchema: {
       checkin_id: z.string().describe('打卡 UUID'),
       content: z.string().describe('留言正文'),
