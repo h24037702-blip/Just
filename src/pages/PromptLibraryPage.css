@@ -4,3 +4,48 @@
 
 
 .veyr-base-runtime-preview{border:1px solid var(--glass-border);border-radius:10px;background:var(--surface);padding:10px;display:grid;gap:5px;min-width:0}.veyr-base-runtime-preview strong{font-size:13px}.veyr-base-runtime-preview span,.veyr-base-runtime-preview small{overflow-wrap:anywhere}.veyr-base-runtime-preview span{font-size:12px;color:var(--text-main)}.veyr-base-runtime-preview small{font-size:11px}
+
+
+@media (max-width: 760px) {
+  .prompt-library-page {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    overflow-x: hidden;
+  }
+
+  .prompt-library-header {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .prompt-library-header > *,
+  .prompt-header-actions,
+  .prompt-library-layout,
+  .prompt-list-panel,
+  .prompt-editor-panel,
+  .veyr-base-inheritance-panel {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .prompt-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .prompt-library-header p,
+  .prompt-list-item span,
+  .prompt-editor-heading,
+  .prompt-editor-heading > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
