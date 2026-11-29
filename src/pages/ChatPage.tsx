@@ -12,7 +12,7 @@ import ReasoningPanel from '../components/ReasoningPanel'
 import FileArtifactDialog from '../components/FileArtifactDialog'
 import { chatTranscriptMarkdown } from '../lib/fileArtifacts'
 import { fetchLettersByConversation, fetchRpSessions, updateRpSessionDashboard } from '../storage/supabaseSync'
-import { estimateTtsCredits, useTtsPlayback } from '../hooks/useTtsPlayback'
+import { useTtsPlayback } from '../hooks/useTtsPlayback'
 import type { ContextInspectorResult } from '../storage/contextInspector'
 import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
 import { readSkillImportFile, readVeyrSkillBundleFile } from '../lib/skillImport'
@@ -317,7 +317,7 @@ const ChatPage = ({
   const headerMenuButtonRef = useRef<HTMLButtonElement | null>(null)
   const injectionMenuRef = useRef<HTMLDivElement | null>(null)
   const injectionButtonRef = useRef<HTMLButtonElement | null>(null)
-  const { handleTtsClick, ttsStates, ttsTextLimit } = useTtsPlayback()
+  const { handleTtsClick, ttsStates, ttsErrors, ttsTextLimit } = useTtsPlayback()
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -1319,6 +1319,21 @@ const ChatPage = ({
             }
 
             const message = item.message
+            const hasPendingVisibleState = Boolean(
+              message.meta?.reasoning_text?.trim()
+              || message.meta?.reasoning?.trim()
+              || message.meta?.toolCalls?.length
+              || message.meta?.attachmentIds?.length
+              || message.meta?.referenceAssetIds?.length,
+            )
+            if (
+              message.role === 'assistant'
+              && message.pending
+              && !message.content.trim()
+              && !hasPendingVisibleState
+            ) {
+              return null
+            }
             return (
               <div
                 key={message.id}
@@ -1346,44 +1361,20 @@ const ChatPage = ({
                       已排除上下文
                     </div>
                   ) : null}
-                  {message.role === 'assistant' ? (() => {
-                    const ttsState = ttsStates[message.id]
-                    const isTooLongForTts = message.content.trim().length > ttsTextLimit
-                    const ttsCharacters = message.content.trim().length
-                    return (
-                      <div className="message-footer">
-                        {message.meta?.model ? (
+                  {message.role === 'assistant' && !message.pending && message.content.trim() ? (
+                    <>
+                      {message.meta?.model ? (
+                        <div className="message-footer">
                           <span className="model-tag">
                             {message.meta.model === 'mock-model' ? '模拟模型' : message.meta.model}
                           </span>
-                        ) : null}
-                        <span className="message-tts-estimate">{ttsCharacters} 字符 · 约 {estimateTtsCredits(message.content)} credits</span>
-                        <button
-                          type="button"
-                          className={`message-tts-button${ttsState ? ` message-tts-button--${ttsState}` : ''}`}
-                          onClick={(event) => {
-                            const selection = window.getSelection()
-                            const bubble = event.currentTarget.closest('.bubble')
-                            const selectedText = selection && bubble && selection.anchorNode && selection.focusNode
-                              && bubble.contains(selection.anchorNode) && bubble.contains(selection.focusNode)
-                              ? selection.toString().trim()
-                              : ''
-                            void handleTtsClick(message.id, selectedText || message.content)
-                          }}
-                          disabled={ttsState === 'loading'}
-                          aria-label={ttsState === 'playing' ? '暂停语音' : '播放语音'}
-                          aria-pressed={ttsState === 'playing'}
-                          title={isTooLongForTts ? '整条文本超过 2000 字符；可先选中较短文字再朗读' : '播放 Veyr 回复；先选中文字可只朗读选区'}
-                        >
-                          {ttsState === 'loading' ? (
-                            <span className="message-tts-spinner" aria-hidden="true" />
-                          ) : (
-                            <span aria-hidden="true">{ttsState === 'playing' ? '🔊' : '🔈'}</span>
-                          )}
-                        </button>
-                      </div>
-                    )
-                  })() : null}
+                        </div>
+                      ) : null}
+                      {ttsErrors[message.id] ? (
+                        <div className="message-tts-error">{ttsErrors[message.id]}</div>
+                      ) : null}
+                    </>
+                  ) : null}
                 </div>
                 <div className="bubble-meta">
                   <span className="timestamp">{formatTime(message.createdAt)}</span>
@@ -1430,6 +1421,29 @@ const ChatPage = ({
               >
                 复制
               </button>
+              {(() => {
+                const targetMessage = messages.find((message) => message.id === openActionsId)
+                if (!targetMessage || targetMessage.role !== 'assistant' || targetMessage.pending || !targetMessage.content.trim()) {
+                  return null
+                }
+                const ttsState = ttsStates[targetMessage.id]
+                const tooLong = targetMessage.content.trim().length > ttsTextLimit
+                return (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={ttsState === 'loading' || tooLong}
+                    title={tooLong ? '整条文本超过 2000 字符' : undefined}
+                    onClick={() => {
+                      setOpenActionsId(null)
+                      setActionsMenuPosition(null)
+                      void handleTtsClick(targetMessage.id, targetMessage.content)
+                    }}
+                  >
+                    {ttsState === 'loading' ? '语音生成中…' : ttsState === 'playing' ? '暂停朗读' : '朗读本条'}
+                  </button>
+                )
+              })()}
               <button
                 type="button"
                 role="menuitem"
