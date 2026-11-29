@@ -52,6 +52,37 @@ export const detectAutomaticSearchIntent = (text: string): AutomaticSearchIntent
   }
 }
 
+const inferSearchSource = (text: string): SearchSource => {
+  if (/(?:Wiki|wiki|维基|人物卡|关系卡)/u.test(text)) return 'wiki'
+  if (/(?:资料库|文档|小说|档案|原文|文件)/u.test(text)) return 'library'
+  if (/(?:以前|之前|旧聊天|旧线程|聊天记录|对话原话)/u.test(text)) return 'chat_archive'
+  return 'web'
+}
+
+const UNRESOLVED_ASSISTANT_RE = /(?:无法(?:确认|确定|核实|找到)|没(?:有)?找到|找不到|信息不足|资料不足|需要(?:联网|搜索|检索|核实)|目前无法判断|我不确定)/u
+
+export const detectRepeatedUnresolvedSearchIntent = ({
+  text,
+  previousUserText,
+  previousAssistantText,
+}: {
+  text: string
+  previousUserText?: string | null
+  previousAssistantText?: string | null
+}): AutomaticSearchIntent | null => {
+  if (!previousUserText || !previousAssistantText || !UNRESOLVED_ASSISTANT_RE.test(previousAssistantText)) return null
+  const current = compactFingerprint(text)
+  const previous = compactFingerprint(previousUserText)
+  if (current.length < 8 || previous.length < 8) return null
+  const repeated = current === previous || current.includes(previous) || previous.includes(current)
+  if (!repeated) return null
+  return {
+    reason: '上一轮明确未能确认同一问题，本轮自动开启检索继续解决。',
+    suggestedSource: inferSearchSource(text),
+    fingerprint: `retry:${current}`,
+  }
+}
+
 export const createSearchRouterTool = (): McpToolDefinition => ({
   type: 'function',
   function: {
