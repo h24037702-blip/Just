@@ -443,7 +443,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
         setChatImportProgress({ done, total, title })
       })
       const messages = results.reduce((sum, result) => sum + result.messageCount, 0)
-      setChatImportNotice(`已导入 ${results.length} 个会话、${messages} 条消息。原始 JSON 没有保存到资料库。`)
+      setChatImportNotice(`已导入 ${results.length} 个会话、${messages} 条消息。原始导出文件没有保存到资料库。`)
     } catch (importError) {
       console.warn('导入 ChatGPT 会话失败', importError)
       setChatImportNotice(importError instanceof Error ? importError.message : '导入失败')
@@ -632,13 +632,13 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
 
       <section className="export-card export-package-card chatgpt-import-card">
         <h2 className="ui-title">迁移 ChatGPT 旧线程</h2>
-        <p className="export-note">选择 ChatGPT 官方导出的 conversations.json。扫描会流式进行，不会一次把整份巨大 JSON 塞进手机内存，也不会把原文件存进资料库。</p>
+        <p className="export-note">可选择 ChatGPT 官方 conversations.json，或 Firefox ChatGPT Markdown Export 导出的单线程 .md。JSON 会流式扫描；Markdown 按单线程结构解析。原文件都不会写进资料库。</p>
 
         <label className="chatgpt-import-file">
-          <span>ChatGPT conversations.json</span>
+          <span>ChatGPT conversations.json / 单线程 Markdown</span>
           <input
             type="file"
-            accept="application/json,.json"
+            accept="application/json,.json,text/markdown,.md"
             disabled={chatImportScanning || chatImporting}
             onChange={(event) => {
               const file = event.target.files?.[0] ?? null
