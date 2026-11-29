@@ -742,7 +742,7 @@ const SettingsPage = ({
     }
     void loadRoleModels()
     return () => { active = false }
-  }, [memorySectionExpanded, modelSectionExpanded, providers, user])
+  }, [memorySectionExpanded, modelSectionExpanded, user])
 
   useEffect(() => {
     if (!modelSectionExpanded || !user) {
