@@ -28,7 +28,7 @@ const stripWikiRelationshipTags = (tags: string[]) =>
 
 // 服务器级使用说明：跨工具的共性约定统一放这里，工具描述只写"做什么"。
 const KNOWLEDGE_MCP_INSTRUCTIONS = [
-  '知识域三块：Wiki（用户或与 Veyr 共同形成的原创判断与资料，status 分 draft / published）、记忆档案 archives（十年后仍会被原样引用的既定事实与约定，scope 分 chuanchuan / syzygy）、囤粮处 stash（格子树 + 粮食 + 留言）。学习库图谱已退休，工具已下线。',
+  '知识域三块：Wiki（用户或与 Veyr 共同形成的原创判断与资料，status 分 draft / published）、记忆档案 archives（十年后仍会被原样引用的既定事实与约定；scope 是数据库兼容分区，读取通常用 all，写入沿用已有分类）、囤粮处 stash（格子树 + 粮食 + 留言）。学习库图谱已退休，工具已下线。',
   '写入习惯：add 前先用对应的 search_* / stash_read 查重，已有条目优先 update_* 维护；update 传入的 content / tags / metadata 均为整体替换，改前先读原值。',
   'Wiki 标签家规：写入前先 list_wiki_tags 看现有分类与标签，能复用不新造；每条 3-5 个，只选会被多条目复用的检索词（人名 / 概念 / 主题域），不造一次性描述短语，日期不进标签。人物卡使用 entry_type=person，可维护 aliases、隐藏 machine_keys、visual_profile、image_prompt_notes，并且只指定 1 张主视觉 + 最多 1 张补充/三视图；其余图片继续留在私有图像资产库。关系:红 / 关系:绿 / 关系:蓝属于专用关系复评状态，普通 add_wiki / update_wiki 不直接创建、覆盖或删除这些标签；模型需要通过关系复评入口记录当前证据的红 / 绿 / 蓝类别。',
   '囤粮处 stash_*（2026-09-18 起）：平时看到想留的东西一律进囤粮处。囤粮处是颊囊不是胃：格子（stash_folders，自引用树，一次只看一层）+ 粮食（stash_items：title + url / content 至少一样，不分类型，类型语义由格子承担）+ 留言。folder_id 为空即「待归仓」，拿不准放哪就不传 folder_id；用户已授权 Veyr根据自己的判断随时使用相关MCP。链接按归一化 url_key 去重，重复囤会原样返回已有那条而不报错，要补话用 stash_comment。吃掉（读过 / 看过 / 用过）用 stash_update 把 status 改成 eaten。',
@@ -283,7 +283,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
     title: 'List Archive Categories',
     description: '列出记忆档案分类树，可按 scope 筛选。',
     annotations: { readOnlyHint: true },
-    inputSchema: { scope: z.enum(['chuanchuan', 'syzygy', 'all']).optional().describe('筛选 scope，默认 all') },
+    inputSchema: { scope: z.enum(['chuanchuan', 'syzygy', 'all']).optional().describe('兼容数据分区筛选；读取时通常省略以使用 all') },
   }, async ({ scope }) => {
     try {
       let query = supabase.from('archive_categories').select('id, scope, name, parent_id, sort_order, created_at, updated_at').eq('user_id', USER_ID).order('scope', { ascending: true }).order('sort_order', { ascending: true })
@@ -321,7 +321,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
     annotations: { readOnlyHint: true },
     inputSchema: {
       query: z.string().describe('搜索关键词'),
-      scope: z.enum(['chuanchuan', 'syzygy', 'all']).optional().describe('限定 scope，默认 all'),
+      scope: z.enum(['chuanchuan', 'syzygy', 'all']).optional().describe('兼容数据分区筛选；读取时通常省略以使用 all'),
       limit: z.number().optional().describe('返回数量上限，默认10，最大50'),
     },
   }, async ({ query, scope, limit }) => {
@@ -341,7 +341,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
     title: 'Add Archive Category',
     description: '新建记忆档案分类。',
     inputSchema: {
-      scope: z.enum(['chuanchuan', 'syzygy']).describe('分类所属 scope'),
+      scope: z.enum(['chuanchuan', 'syzygy']).describe('兼容数据分区；写入时沿用目标分类已有分区'),
       name: z.string().describe('分类名称'),
       parent_id: z.string().optional().describe('父分类 UUID，顶层分类不传'),
       sort_order: z.number().optional().describe('排序序号，默认0'),
@@ -528,7 +528,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
       content: z.string().optional().describe('正文（Markdown），可空；没链接时必填'),
       tags: z.array(z.string()).optional().describe('标签数组，可空'),
       folder_id: z.string().optional().describe('格子 UUID（用 stash_list_folders 查询），不传即待归仓'),
-      added_by: STASH_ADDER_SCHEMA.optional().describe('谁囤的，默认 chuanchuan；端口自己囤请写自己的名字'),
+      added_by: STASH_ADDER_SCHEMA.optional().describe('兼容署名字段；通常省略使用默认记录者，端口自行保存时写自己的名字'),
       metadata: STASH_METADATA_SCHEMA.optional().describe('结构化元数据（如 stars / author / cover），可空'),
     },
   }, async (input) => {
@@ -599,7 +599,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('stash_comment', {
     title: 'Comment Stash Item',
-    description: '在某条粮食下留言或回复（用户（兼容 sender=chuanchuan），端口用自己的名字）。',
+    description: '在某条粮食下留言或回复；author 是兼容署名字段，端口留言时使用自己的名字。',
     inputSchema: {
       item_id: z.string().describe('粮食 UUID（用 stash_read 查询）'),
       author: STASH_ADDER_SCHEMA.describe('留言者'),
