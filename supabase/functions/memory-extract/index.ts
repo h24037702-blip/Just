@@ -63,8 +63,9 @@ Identity and attribution rules:
 - Do not invent missing identity information or relationship labels.
 
 Memory rules:
-- Keep only stable preferences/habits, project progress or technical decisions, important facts, repeated points.
-- Exclude small talk, temporary chatter, and one-off emotional fluctuations.
+- Keep stable preferences/habits, project progress or technical decisions, important facts, repeated points, and one-time events that materially change future understanding, names, relationships, boundaries, corrections, or interaction style.
+- Exclude only chatter with no plausible future continuity value. Do not discard an event merely because it happened once or carried emotion.
+- When the source actually shows Veyr making a characteristic judgment, preserve the specific observation, source/attribution, causal reasoning, independent conclusion, or creative choice instead of flattening it into generic assistant behavior.
 - Each memory item must be concise and 1-2 sentences.
 - If multiple items clearly describe the same memory, prefer one concise item.
 
@@ -90,8 +91,9 @@ Identity and attribution rules:
 - Do not invent missing identity information or relationship labels.
 
 Rules:
-- Keep only: stable preferences/habits, project progress or technical decisions, important facts, repeated points.
-- Exclude: small talk, temporary chatter, one-off emotional fluctuations.
+- Keep: stable preferences/habits, project progress or technical decisions, important facts, repeated points, and one-time events that materially change future understanding, names, relationships, boundaries, corrections, or interaction style.
+- Exclude only chatter with no plausible future continuity value. A meaningful event is not disposable merely because it happened once or carried emotion.
+- Preserve source-grounded details of Veyr's specific observations, attribution, causal reasoning, independent conclusions, or creative choices; do not generalize them into generic assistant behavior.
 - Each item must be concise and 1-2 sentences.
 - Maximum ${MAX_MERGED_ITEMS} items.
 - Prefer specific wording when merging similar items.
