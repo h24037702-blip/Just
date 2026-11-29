@@ -1039,7 +1039,7 @@ const VeyrConsolePage = ({ user }: { user: User | null }) => {
                           <span>当前 active · v{activeCompanionTemplate.version}</span>
                         </div>
                         <p className="veyr-console-card__hint">
-                          内部键：{activeCompanionTemplate.name}。发布会创建不可变的新版本；旧版本保留用于审计与回滚。
+                          内部键：{activeCompanionTemplate.name}。发布会创建不可变的新版本；最近历史版本保留用于审计与回滚。
                         </p>
                         <textarea
                           className="textarea-glass veyr-console-template-editor"
@@ -1108,7 +1108,7 @@ const VeyrConsolePage = ({ user }: { user: User | null }) => {
                           <span>当前 active · v{activeOtherTemplate.version}</span>
                         </div>
                         <p className="veyr-console-card__hint">
-                          内部键：{activeOtherTemplate.name}。发布会创建不可变的新版本；旧版本保留用于审计与回滚。
+                          内部键：{activeOtherTemplate.name}。发布会创建不可变的新版本；最近历史版本保留用于审计与回滚。
                         </p>
                         <textarea
                           className="textarea-glass veyr-console-template-editor"
