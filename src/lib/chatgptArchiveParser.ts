@@ -289,41 +289,33 @@ export const scanVeyrChatGptArchive = async (
 ): Promise<ChatGptImportCandidate[]> => {
   const candidates: ChatGptImportCandidate[] = []
   let scanned = 0
-  let validConversationCount = 0
-  let singleConversationFallback: ChatGptImportCandidate | null = null
   for await (const conversation of streamChatGptConversations(file)) {
     scanned += 1
     const conversationId = conversationIdOf(conversation)
     if (!conversationId) continue
-    validConversationCount += 1
+
     const { score, reasons } = scoreVeyrConversation(conversation)
     const normalized = normalizeChatGptConversation(conversation)
-    const candidate: ChatGptImportCandidate = {
+    candidates.push({
       conversationId,
       title: normalized.title,
       createdAt: normalized.createdAt,
       updatedAt: normalized.updatedAt,
       messageCount: normalized.messages.length,
       score,
-      reasons,
+      reasons: reasons.length > 0 ? reasons : ['普通 ChatGPT 会话（手动选择导入）'],
       currentExternalMessageId: normalized.currentExternalMessageId,
-    }
-    if (validConversationCount === 1) singleConversationFallback = candidate
-    else singleConversationFallback = null
-    if (score >= 70) candidates.push(candidate)
+    })
+
     if (scanned % 25 === 0) onProgress?.(scanned, candidates.length)
   }
-  if (candidates.length === 0 && validConversationCount === 1 && singleConversationFallback) {
-    candidates.push({
-      ...singleConversationFallback,
-      reasons: ['单线程手动导入（未命中维尔 / Veyr / 5.6 筛选）'],
-    })
-  }
+
   onProgress?.(scanned, candidates.length)
   return candidates.sort((a, b) => {
+    if (a.score !== b.score) return b.score - a.score
     const ta = a.updatedAt ? new Date(a.updatedAt).getTime() : 0
     const tb = b.updatedAt ? new Date(b.updatedAt).getTime() : 0
-    return tb - ta || b.score - a.score
+    return tb - ta
   })
 }
 
