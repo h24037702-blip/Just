@@ -161,7 +161,17 @@ const migrateLegacyPageOrders = (
 
 let schemaUpgradeLogged = false
 let activeImageDbVersion = IMAGE_DB_VERSION
+const IMAGE_CACHE_LIMIT = 32
 const imageCache = new Map<string, string>()
+const cacheImageDataUrl = (key: string, dataUrl: string) => {
+  imageCache.delete(key)
+  cacheImageDataUrl(key, dataUrl)
+  while (imageCache.size > IMAGE_CACHE_LIMIT) {
+    const oldestKey = imageCache.keys().next().value
+    if (typeof oldestKey !== 'string') break
+    imageCache.delete(oldestKey)
+  }
+}
 
 const getFallbackAssetMap = (): Record<string, string> => {
   try {
@@ -503,7 +513,7 @@ export const saveImageBlob = async (blob: Blob, key = createImageKey()): Promise
     console.warn('IndexedDB 保存图片失败，已回退到 localStorage', error)
     const dataUrl = await blobToDataUrl(blob)
     saveImageDataUrlFallback(dataUrl, key)
-    imageCache.set(key, dataUrl)
+    cacheImageDataUrl(key, dataUrl)
   }
   return key
 }
@@ -514,7 +524,7 @@ export const saveImageDataUrl = async (dataUrl: string, key: string = createImag
   }
   const blob = await dataUrlToBlob(dataUrl)
   await saveImageBlob(blob, key)
-  imageCache.set(key, dataUrl)
+  cacheImageDataUrl(key, dataUrl)
   return key
 }
 
@@ -541,13 +551,13 @@ export const loadImageDataUrl = async (key: string): Promise<string | null> => {
     if (isImageDataUrl(result)) {
       const migratedBlob = await dataUrlToBlob(result)
       await withImageStore('readwrite', (store) => store.put(migratedBlob, key))
-      imageCache.set(key, result)
+      cacheImageDataUrl(key, result)
       return result
     }
 
     if (result instanceof Blob) {
       const dataUrl = await blobToDataUrl(result)
-      imageCache.set(key, dataUrl)
+      cacheImageDataUrl(key, dataUrl)
       return dataUrl
     }
 
@@ -556,7 +566,7 @@ export const loadImageDataUrl = async (key: string): Promise<string | null> => {
     console.warn('IndexedDB 读取图片失败，尝试 localStorage 回退缓存', error)
     const fallback = loadImageDataUrlFallback(key)
     if (fallback) {
-      imageCache.set(key, fallback)
+      cacheImageDataUrl(key, fallback)
       return fallback
     }
     return null
