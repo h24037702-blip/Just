@@ -105,3 +105,6 @@ verify_jwt = false
 verify_jwt = false
 [functions.veyr-web-search-mcp]
 verify_jwt = false
+
+[functions.veyr-external-mcp-proxy]
+verify_jwt = false
