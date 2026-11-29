@@ -1093,3 +1093,38 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 - Relationship observer semantic rewrite is complete and deployed; do not reopen it unless a reproducible regression appears. The live K/core Wiki row still needs stable manual-only tagging verification if that policy is required for that specific person record.
 - Prompt personality/content tuning remains needed after core functions are stable; the current functional Prompt stack should not be reopened as a bug.
 - Cross-thread retrieval is confirmed working; do not re-debug it unless it regresses.
+
+
+## SCRAPLING PRE-FILTER / COST ROUTING — 2026-11-30
+
+### SCRAPLING-FILTER-01 Optional pre-filter must never become a hard dependency
+- Pipeline target: Scrapling fetch/clean -> optional cheap/free model pre-filter -> main Veyr model.
+- If no pre-filter model is configured, bypass the layer and send the cleaned Scrapling content directly to Veyr.
+- If every configured pre-filter model fails, allow a user-selectable final behavior: default **bypass to Veyr**, optional **stop and report error**.
+- The pre-filter should select relevant source chunks/IDs and preserve original text for the main model rather than freely rewriting source facts.
+- Short cleaned pages should skip model filtering entirely; filtering is intended for token reduction on larger pages.
+
+### SCRAPLING-FILTER-02 Model pool, failover and round-robin
+- Reuse the canonical Provider + enabled_models registry; do not create a second API-key/provider system.
+- Allow multiple pre-filter models to be selected.
+- Strategy choices:
+  - **Failover**: try models in configured priority order, moving on when an upstream is temporarily unavailable.
+  - **Round robin**: rotate across selected models; unavailable/cooling models are skipped.
+- Temporary failures such as 429, 502, 503, 504, connection errors and timeouts should move to the next candidate.
+- Authentication/permission failures such as 401/403 should mark that candidate unhealthy/configuration-error instead of repeatedly retrying it.
+- Do not retry indefinitely. At most try each eligible candidate once per filtering task.
+- Track lightweight health state such as last success/error, cooldown-until, recent 429 count and latency without creating excessive telemetry.
+- Free/flash-model congestion is expected runtime behavior, not a failure of Scrapling or the main chat pipeline.
+
+### SCRAPLING-FILTER-03 Capability floor
+- Pre-filter candidates need reliable text instruction following and structured/chunk-ID output; vision, tool use and reasoning are not required.
+- Prefer >=32K context; >=64K is more comfortable for large cleaned pages.
+- Strong 7B/8B instruct-class models are a minimum practical tier; ~14B or modern Flash/Mini-class models are preferred when free/cheap.
+- Reasoning should remain off/low for this role.
+
+### SCRAPLING-VPS-01 Current deployment checkpoint
+- New RackNerd worker: Debian 13, ~2.4 GiB RAM, ~29 GiB root disk, existing ~1.3 GiB swap partition; swappiness adjusted toward 20.
+- Scrapling 0.5.2 and Patchright/browser dependencies were installed successfully.
+- The attempted tmux finish step did not create a session because the mobile paste concatenated commands; current observed state is **no tmux session**.
+- Scrapling MCP systemd service / HTTPS Caddy endpoint / final bearer-token handoff have **not yet been verified as created and active**.
+- Resume from service + HTTPS setup; do not reinstall the already-completed Python/browser stack unless a reproduced error requires it.
