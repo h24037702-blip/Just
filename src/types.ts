@@ -14,6 +14,7 @@ export type ChatSession = {
   currentMessageId?: string | null
   rootMessageId?: string | null
   skillPromptNames?: string[]
+  optionalSkillPromptNames?: string[]
 }
 
 export type ChatToolCallStatus = {
@@ -41,6 +42,17 @@ export type ChatMessage = {
     attachmentIds?: string[]
     referenceAssetIds?: string[]
     contextExcluded?: boolean
+    skillPolicy?: {
+      required: string[]
+      optional: string[]
+    }
+    generationConfig?: {
+      memoEnabled: boolean
+      timelineEnabled: boolean
+      searchEnabled: boolean
+      dailyToolsEnabled: boolean
+      archiveToolsEnabled: boolean
+    }
     params?: {
       temperature?: number
       top_p?: number
