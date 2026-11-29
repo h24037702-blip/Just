@@ -144,12 +144,12 @@ const initializeRemoteMcp = async (
   })
   if (!response.ok) {
     const body = await response.text().catch(() => '')
-    throw new Error(\`远程 MCP initialize HTTP \${response.status}: \${body.slice(0, 240)}\`)
+    throw new Error(`远程 MCP initialize HTTP ${response.status}: ${body.slice(0, 240)}`)
   }
   const sessionId = response.headers.get('mcp-session-id')
   const envelope = await parseJsonRpcResponse(response, requestId)
   if (envelope.error) {
-    throw new Error(\`远程 MCP initialize 错误 \${String(envelope.error.code ?? '')}: \${String(envelope.error.message ?? '未知错误')}\`)
+    throw new Error(`远程 MCP initialize 错误 ${String(envelope.error.code ?? '')}: ${String(envelope.error.message ?? '未知错误')}`)
   }
   const negotiated = typeof envelope.result?.protocolVersion === 'string'
     ? envelope.result.protocolVersion
@@ -164,7 +164,7 @@ const initializeRemoteMcp = async (
   })
   if (!initialized.ok) {
     const body = await initialized.text().catch(() => '')
-    throw new Error(\`远程 MCP initialized HTTP \${initialized.status}: \${body.slice(0, 240)}\`)
+    throw new Error(`远程 MCP initialized HTTP ${initialized.status}: ${body.slice(0, 240)}`)
   }
 
   return { protocolVersion: negotiated, sessionId }
@@ -218,11 +218,11 @@ const sendRemoteRequest = async ({
     })
     if (!response.ok) {
       const body = await response.text().catch(() => '')
-      throw new Error(\`远程 MCP HTTP \${response.status}: \${body.slice(0, 240)}\`)
+      throw new Error(`远程 MCP HTTP ${response.status}: ${body.slice(0, 240)}`)
     }
     const envelope = await parseJsonRpcResponse(response, requestId)
     if (envelope.error) {
-      throw new Error(\`远程 MCP JSON-RPC 错误 \${String(envelope.error.code ?? '')}: \${String(envelope.error.message ?? '未知错误')}\`)
+      throw new Error(`远程 MCP JSON-RPC 错误 ${String(envelope.error.code ?? '')}: ${String(envelope.error.message ?? '未知错误')}`)
     }
     return envelope.result ?? {}
   } finally {
