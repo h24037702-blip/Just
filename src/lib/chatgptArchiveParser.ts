@@ -290,9 +290,9 @@ export const isChatGptMarkdownExport = (file: Blob) => {
 }
 
 const decodeHtmlText = (value: string) => value
-  .replace(/<br\\s*\\/?\\s*>/giu, '\\n')
+  .replace(/<br\s*\/?\s*>/giu, '\n')
   .replace(/<[^>]+>/gu, '')
-  .replace(/&#(x[0-9a-f]+|\\d+);/giu, (_match, code: string) => {
+  .replace(/&#(x[0-9a-f]+|\d+);/giu, (_match, code: string) => {
     const numeric = code.toLowerCase().startsWith('x')
       ? Number.parseInt(code.slice(1), 16)
       : Number.parseInt(code, 10)
@@ -315,7 +315,7 @@ const markdownStableHash = (value: string) => {
   return (hash >>> 0).toString(36)
 }
 
-const MARKDOWN_USER_WRAPPER_RE = /<table\\b[^>]*>\\s*<tbody>\\s*<tr>\\s*<td\\b[^>]*>\\s*<p\\b[^>]*>\\s*<strong>([\\s\\S]*?)<\\/strong>\\s*<\\/p>\\s*<\\/td>\\s*<\\/tr>\\s*<\\/tbody>\\s*<\\/table>/giu
+const MARKDOWN_USER_WRAPPER_RE = /<table\b[^>]*>\s*<tbody>\s*<tr>\s*<td\b[^>]*>\s*<p\b[^>]*>\s*<strong>([\s\S]*?)<\/strong>\s*<\/p>\s*<\/td>\s*<\/tr>\s*<\/tbody>\s*<\/table>/giu
 
 export const parseChatGptMarkdownExport = async (file: Blob) => {
   const text = await file.text()
@@ -325,9 +325,9 @@ export const parseChatGptMarkdownExport = async (file: Blob) => {
   }
 
   const prefix = text.slice(0, matches[0].index ?? 0)
-  const heading = prefix.match(/^#\\s+(.+?)\\s*$/mu)?.[1]?.trim()
+  const heading = prefix.match(/^#\s+(.+?)\s*$/mu)?.[1]?.trim()
   const fileName = 'name' in file && typeof (file as File).name === 'string' ? (file as File).name : ''
-  const fallbackTitle = fileName.replace(/\\.md$/iu, '').replace(/^\\d{4}-\\d{2}-\\d{2}_/u, '').replaceAll('-', ' ').trim()
+  const fallbackTitle = fileName.replace(/\.md$/iu, '').replace(/^\d{4}-\d{2}-\d{2}_/u, '').replaceAll('-', ' ').trim()
   const title = heading || fallbackTitle || '导入的 ChatGPT Markdown 会话'
   const conversationId = `markdown-export:${markdownStableHash(text)}`
   const messages: NormalizedChatGptMessage[] = []
