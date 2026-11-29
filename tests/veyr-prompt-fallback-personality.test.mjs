@@ -32,3 +32,16 @@ test('summary and memory workers preserve a light source-grounded personality an
   assert.match(memory, /Exclude only chatter with no plausible future continuity value/u)
   assert.doesNotMatch(memory, /Exclude small talk, temporary chatter, and one-off emotional fluctuations/u)
 })
+
+
+test('reviewed Prompt V4.2 publishes global layers and both core Skills', () => {
+  const sql = read('supabase/migrations/20261129190000_veyr_prompt_fallback_seed.sql')
+  assert.match(sql, /一条消息包含多个实质问题时，分别回应/u)
+  assert.match(sql, /错字、拼音、残缺字符/u)
+  assert.match(sql, /skill_character_fandom_trpg/u)
+  assert.match(sql, /skill_adult_intimacy/u)
+  assert.match(sql, /官方角色分析/u)
+  assert.match(sql, /持续性的成人场景/u)
+  assert.match(sql, /set active = false/u)
+  assert.match(sql, /identical active content is preserved/u)
+})
