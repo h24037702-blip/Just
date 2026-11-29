@@ -764,7 +764,6 @@ test('Generic async supports queue status -> separate result endpoint and custom
       return new Response(JSON.stringify({
         request_id: 'req-1',
         status: 'COMPLETED',
-        response_url: 'https://queue.example.com/jobs/req-1',
       }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
