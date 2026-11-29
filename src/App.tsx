@@ -1536,10 +1536,12 @@ const App = () => {
             return
           }
           let skillCatalog: SkillRuntimeCatalogItem[] = []
+          let requiredSkillsEmbedded = false
           try {
             const runtimePrompt = await resolveConversationRuntimePrompt(sessionId, turnSkillPolicy)
             systemPrompt = runtimePrompt.systemPrompt
             skillCatalog = runtimePrompt.skillCatalog
+            requiredSkillsEmbedded = true
           } catch (error) {
             console.warn('版本化 Prompt 管线暂时不可用，回退 user_settings.system_prompt', error)
             try {
@@ -1547,21 +1549,30 @@ const App = () => {
               const fallbackSkills = await Promise.all(
                 [...turnSkillPolicy.required, ...turnSkillPolicy.optional].map((name) => readSkillTemplate(name)),
               )
-              skillCatalog = fallbackSkills
+              const resolvedFallbackSkills = fallbackSkills
                 .filter((skill): skill is NonNullable<typeof skill> => Boolean(skill))
-                .map((skill) => ({
-                  name: skill.name,
-                  description: skill.description,
-                  version: skill.version,
-                  required: requiredSet.has(skill.name),
-                }))
+              skillCatalog = resolvedFallbackSkills.map((skill) => ({
+                name: skill.name,
+                description: skill.description,
+                version: skill.version,
+                required: requiredSet.has(skill.name),
+              }))
+              const requiredFallbackBodies = resolvedFallbackSkills
+                .filter((skill) => requiredSet.has(skill.name))
               if (skillCatalog.length > 0) {
                 systemPrompt = [
                   systemPrompt,
+                  ...(requiredFallbackBodies.length > 0
+                    ? [
+                        '[REQUIRED SKILLS]',
+                        ...requiredFallbackBodies.map((skill) => `[${skill.name} v${skill.version}]\n${skill.content}`),
+                      ]
+                    : []),
                   '[SKILL CATALOG]',
-                  'Full Skill bodies are available only through read_skill for this user turn.',
-                  ...skillCatalog.map((skill) => `- ${skill.required ? 'REQUIRED' : 'OPTIONAL'} ${skill.name} (v${skill.version}): ${skill.description}`),
-                ].join('\n')
+                  'REQUIRED Skill bodies are already loaded above. OPTIONAL Skill bodies are available only through read_skill for this user turn.',
+                  ...skillCatalog.map((skill) => `- ${skill.required ? 'REQUIRED (LOADED)' : 'OPTIONAL'} ${skill.name} (v${skill.version}): ${skill.description}`),
+                ].join('\n\n')
+                requiredSkillsEmbedded = requiredFallbackBodies.length === turnSkillPolicy.required.length
               }
             } catch (skillError) {
               console.warn('Skill 目录回退读取失败，本轮不暴露 read_skill', skillError)
@@ -1915,7 +1926,9 @@ const App = () => {
             }
           } else {
             mcpTools = null
-            const requiredSkillFallbackMessage = await buildRequiredSkillFallbackMessage()
+            const requiredSkillFallbackMessage = requiredSkillsEmbedded
+              ? null
+              : await buildRequiredSkillFallbackMessage()
             if (requiredSkillFallbackMessage) messagesPayload.unshift(requiredSkillFallbackMessage)
             recordChatToolSelection({
               model: effectiveModel,
