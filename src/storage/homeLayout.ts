@@ -415,39 +415,65 @@ export const loadHomeSettings = (): HomeSettingsState | null => {
   return null
 }
 
+const stripImageDataUrlFromIconConfigs = (
+  configs: Record<string, AppIconConfig> | undefined,
+): Record<string, AppIconConfig> | undefined => {
+  if (!configs) return configs
+  return Object.fromEntries(Object.entries(configs).map(([id, config]) => [
+    id,
+    config.type === 'image' && config.imageKey
+      ? { type: 'image' as const, imageKey: config.imageKey }
+      : config,
+  ]))
+}
+
+const stripImageDataUrlFromWidgets = (widgets: DecorativeWidget[]) =>
+  widgets.map((widget) =>
+    widget.type === 'image' && widget.imageKey
+      ? { ...widget, imageDataUrl: undefined }
+      : widget,
+  )
+
 export const saveHomeSettings = (state: HomeSettingsState) => {
   const pageLayouts = state.pageLayouts ?? DEFAULT_PAGE_LAYOUTS
   const nextState: HomeSettingsState = {
     ...state,
     layoutVersion: VEYR_HOME_LAYOUT_VERSION,
-    widgets: state.widgets.map((widget) => ({
+    widgets: stripImageDataUrlFromWidgets(state.widgets).map((widget) => ({
       ...widget,
       size: widget.size ?? '1x1',
     })),
     checkinSize: state.checkinSize ?? '1x1',
+    homeBackgroundImageDataUrl: state.homeBackgroundImageKey
+      ? undefined
+      : state.homeBackgroundImageDataUrl,
+    appIconConfigs: stripImageDataUrlFromIconConfigs(state.appIconConfigs),
     pageLayouts: {
       page1: {
         ...pageLayouts.page1,
-        widgets: pageLayouts.page1.widgets.map((widget) => ({
+        widgets: stripImageDataUrlFromWidgets(pageLayouts.page1.widgets).map((widget) => ({
           ...widget,
           size: widget.size ?? '1x1',
         })),
+        appIconConfigs: stripImageDataUrlFromIconConfigs(pageLayouts.page1.appIconConfigs),
         checkinSize: pageLayouts.page1.checkinSize ?? '1x1',
       },
       page2: {
         ...pageLayouts.page2,
-        widgets: pageLayouts.page2.widgets.map((widget) => ({
+        widgets: stripImageDataUrlFromWidgets(pageLayouts.page2.widgets).map((widget) => ({
           ...widget,
           size: widget.size ?? '1x1',
         })),
+        appIconConfigs: stripImageDataUrlFromIconConfigs(pageLayouts.page2.appIconConfigs),
         checkinSize: pageLayouts.page2.checkinSize ?? '1x1',
       },
       page3: {
         ...pageLayouts.page3,
-        widgets: pageLayouts.page3.widgets.map((widget) => ({
+        widgets: stripImageDataUrlFromWidgets(pageLayouts.page3.widgets).map((widget) => ({
           ...widget,
           size: widget.size ?? '1x1',
         })),
+        appIconConfigs: stripImageDataUrlFromIconConfigs(pageLayouts.page3.appIconConfigs),
         checkinSize: pageLayouts.page3.checkinSize ?? '1x1',
       },
     },
@@ -470,19 +496,24 @@ export const createImageKey = () =>
   globalThis.crypto?.randomUUID?.() ?? `image-${Date.now()}-${Math.random().toString(16).slice(2)}`
 
 export const saveImageBlob = async (blob: Blob, key = createImageKey()): Promise<string> => {
-  return saveImageDataUrl(await blobToDataUrl(blob), key)
+  try {
+    await withImageStore('readwrite', (store) => store.put(blob, key))
+    removeImageBlobFallback(key)
+  } catch (error) {
+    console.warn('IndexedDB 保存图片失败，已回退到 localStorage', error)
+    const dataUrl = await blobToDataUrl(blob)
+    saveImageDataUrlFallback(dataUrl, key)
+    imageCache.set(key, dataUrl)
+  }
+  return key
 }
 
 export const saveImageDataUrl = async (dataUrl: string, key: string = createImageKey()): Promise<string> => {
   if (!isImageDataUrl(dataUrl)) {
     throw new Error('仅支持 data:image/ 开头的 DataURL')
   }
-  try {
-    await withImageStore('readwrite', (store) => store.put(dataUrl, key))
-  } catch (error) {
-    console.warn('IndexedDB 保存图片失败，已回退到 localStorage', error)
-    saveImageDataUrlFallback(dataUrl, key)
-  }
+  const blob = await dataUrlToBlob(dataUrl)
+  await saveImageBlob(blob, key)
   imageCache.set(key, dataUrl)
   return key
 }
@@ -508,14 +539,16 @@ export const loadImageDataUrl = async (key: string): Promise<string | null> => {
     }
 
     if (isImageDataUrl(result)) {
+      const migratedBlob = await dataUrlToBlob(result)
+      await withImageStore('readwrite', (store) => store.put(migratedBlob, key))
       imageCache.set(key, result)
       return result
     }
 
     if (result instanceof Blob) {
-      const migratedDataUrl = await blobToDataUrl(result)
-      await saveImageDataUrl(migratedDataUrl, key)
-      return migratedDataUrl
+      const dataUrl = await blobToDataUrl(result)
+      imageCache.set(key, dataUrl)
+      return dataUrl
     }
 
     return null
