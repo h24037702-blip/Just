@@ -645,8 +645,19 @@ Implementation note:
 
 **Current next package:** Order 11, R2 deployment/integration. Order 10 is released and must not be reopened unless a regression is reproduced. R2 currently requires one repository-level Actions secret before the isolated deployment workflow can test bucket permissions, create/verify the private bucket, smoke the Worker and wire Supabase. Orders 1 and 3–10 otherwise remain closed; Order 2's remaining route/data cleanup is optional and evidence-driven.
 
+## 2026-11-30 CURRENT-MAIN RECONCILIATION
+
+- **Visual regression sweep: ACTIVE ON REPAIR BRANCH.** The approved Veyr “夜岚紫” palette is the source of truth: `#0F0E1A #1A1830 #2A2642 #3B3658 #5E5A7A #C7C4D6`. Current repair branch `fix/veyr-nightmist-palette-sweep-20261130` removes recovered white/cherry-pink surfaces from Memory, RP Rooms/RP dashboard and Stash/Machine Library, and adds a dark native select/option guard for Android/WebView. Typography ownership remains page-local; the sweep changes palette/surface/border/shadow colors rather than font families, weights, sizes or line heights.
+- **Improvement Room carry-over: RESOLVED ON CURRENT MAIN.** `ImprovementRoomPage` now contains a real read-only module inbox aggregating model/Provider, MCP, chat tool-chain, memory, timeline and fuse diagnostics instead of acting as a thin redirect.
+- **Search/tools separation carry-over: RESOLVED ON CURRENT MAIN.** Search has its own `/search` page and router; runtime diagnostics expose Daily / Archive / Search as distinct groups and no longer collapse them into a single generic tools toggle. Console/diagnostics remains a separate maintenance surface.
+- **Nonstandard image/provider compatibility: ACTIVE ELSEWHERE.** Work is already isolated on `veyr/image-provider-compat-20261130`; do not duplicate or rewrite that adapter work from the visual repair branch.
+- **R2 remains BLOCKED ON EXTERNAL CONFIGURATION.** Source architecture is ready; production integration still depends on repository secret `VEYR_LIBRARY_BRIDGE_SECRET`. This is not a code defect to “repair around”.
+
+
 
 ## P0 — Image generation / attachments
+
+> Historical requirement record. Order 7 is complete on current main; IMG-01 through IMG-06 below describe the defects that drove that completed repair bundle and must not be treated as newly-open work unless a regression is reproduced.
 
 ### IMG-01 Upstream image response can be non-JSON
 - Current non-OpenRouter image adapter always calls `{apiRoot}/images/generations`.
@@ -1040,7 +1051,7 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 
 ## P1 — Library/R2
 
-### LIB-02 Supabase fallback upload fails far below intended size — CONFIRMED TEST TARGET
+### LIB-02 Supabase fallback upload fails far below intended size — RESOLVED BY ORDER 6; HISTORICAL TEST RECORD
 - User observed uploads failing with files only a few hundred KB in size.
 - Current code does not define a few-hundred-KB product limit.
 - Upload path is browser -> `veyr-library-files` Edge Function -> private library storage -> `veyr-library-ingest`.
@@ -1069,9 +1080,9 @@ The audit uses Supabase Management API database query with `read_only: true`, re
 - After that repository Actions secret exists, rerun/trigger the isolated workflow, then verify one large EPUB upload -> range/read -> parser -> Library search before marking Order 11 complete.
 
 ## Carry-over items that require current-main verification before marking open/closed
-- Improvement Room routing/behavior versus intended cross-module optimization inbox.
-- Search/tools separation and current Web Search behavior.
-- Any remaining provider compatibility gaps across nonstandard multi-vendor gateways.
+- Improvement Room routing/behavior versus intended cross-module optimization inbox — **RESOLVED on current main**; module inbox and runtime diagnostic aggregation are present.
+- Search/tools separation and current Web Search behavior — **RESOLVED on current main**; Daily / Archive / Search are distinct runtime groups and Search/Console are separate surfaces.
+- Any remaining provider compatibility gaps across nonstandard multi-vendor gateways — **ACTIVE on `veyr/image-provider-compat-20261130`**; avoid duplicate edits until that branch lands.
 
 ## NEXT THREAD ENTRY POINT
 - Orders 1 and 3–10 are implemented; Order 2 first-pass runtime retirement is complete.
