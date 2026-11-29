@@ -90,6 +90,13 @@ type RuntimeSkillCatalogItem = {
   required: boolean
 }
 
+type SkillCatalogRow = {
+  name: string
+  description?: string
+  content?: string
+  version: number
+}
+
 // This Edge bundle intentionally stays decoupled from the 100 KB generated
 // browser type file; request/row contracts above provide the narrow boundary.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -105,7 +112,7 @@ const normalizeSkillNames = (names: string[]) => [...new Set(
     .filter((name) => /^skill_[a-z0-9_]+$/.test(name)),
 )]
 
-const deriveSkillDescription = (name: string, description: string | undefined, content: string) => {
+const deriveSkillDescription = (name: string, description: string | undefined, content = '') => {
   const explicit = description?.trim()
   if (explicit) return explicit.slice(0, 500)
   const firstLine = content
@@ -118,7 +125,7 @@ const deriveSkillDescription = (name: string, description: string | undefined, c
 const composeSkillCatalog = (
   requiredNames: string[],
   optionalNames: string[],
-  rows: ConversationPromptRow[],
+  rows: SkillCatalogRow[],
 ) => {
   const rowByName = new Map(rows.map((row) => [row.name, row]))
   const required = normalizeSkillNames(requiredNames)
@@ -127,12 +134,14 @@ const composeSkillCatalog = (
   const catalog: RuntimeSkillCatalogItem[] = [...required, ...optional]
     .map((name) => {
       const row = rowByName.get(name)
-      if (!row?.content?.trim()) return null
+      if (!row) return null
+      const required = requiredSet.has(row.name)
+      if (required && !row.content?.trim()) return null
       return {
         name: row.name,
         description: deriveSkillDescription(row.name, row.description, row.content),
         version: row.version,
-        required: requiredSet.has(row.name),
+        required,
       }
     })
     .filter((item): item is RuntimeSkillCatalogItem => Boolean(item))
@@ -144,7 +153,7 @@ const composeSkillCatalog = (
         'These Skill bodies were explicitly required by the user for this turn and are already loaded. Apply them directly; do not call read_skill for them.',
         ...requiredResolved.map((name) => {
           const row = rowByName.get(name)!
-          return `[${row.name} v${row.version}]\n${row.content.trim()}`
+          return `[${row.name} v${row.version}]\n${row.content!.trim()}`
         }),
       ].join('\n\n')
     : ''
@@ -232,20 +241,35 @@ const loadActiveConversationGeneration = async (
     if (profileKey === 'app_companion') {
       throw new Error('active app companion generation port was not found')
     }
-    const fallbackSkillResult = requestedSkillNames.length > 0
-      ? await client
-        .from('prompt_templates')
-        .select('name,description,content,version')
-        .eq('user_id', userId)
-        .eq('category', 'scenario')
-        .eq('active', true)
-        .in('name', requestedSkillNames)
-        .returns<ConversationPromptRow[]>()
-      : { data: [] as ConversationPromptRow[], error: null }
+    const [fallbackRequiredSkillResult, fallbackOptionalSkillResult] = await Promise.all([
+      normalizedRequiredSkillNames.length > 0
+        ? client
+          .from('prompt_templates')
+          .select('name,description,content,version')
+          .eq('user_id', userId)
+          .eq('category', 'scenario')
+          .eq('active', true)
+          .in('name', normalizedRequiredSkillNames)
+          .returns<ConversationPromptRow[]>()
+        : Promise.resolve({ data: [] as ConversationPromptRow[], error: null }),
+      normalizedOptionalSkillNames.length > 0
+        ? client
+          .from('prompt_templates')
+          .select('name,description,version')
+          .eq('user_id', userId)
+          .eq('category', 'scenario')
+          .eq('active', true)
+          .in('name', normalizedOptionalSkillNames)
+          .returns<SkillCatalogRow[]>()
+        : Promise.resolve({ data: [] as SkillCatalogRow[], error: null }),
+    ])
     const fallbackSkills = composeSkillCatalog(
       normalizedRequiredSkillNames,
       normalizedOptionalSkillNames,
-      fallbackSkillResult.data ?? [],
+      [
+        ...(fallbackRequiredSkillResult.data ?? []),
+        ...(fallbackOptionalSkillResult.data ?? []),
+      ],
     )
     return {
       systemPrompt: [legacySystemPrompt.trim(), fallbackSkills.requiredPrompt, fallbackSkills.catalogPrompt].filter(Boolean).join('\n\n'),
@@ -277,9 +301,9 @@ const loadActiveConversationGeneration = async (
     promptNames.rulesPromptName,
     promptNames.stylePromptName,
     USER_BACKGROUND_PROMPT_NAME,
-    ...requestedSkillNames,
+    ...normalizedRequiredSkillNames,
   ].filter((name): name is string => Boolean(name))
-  const [promptsResult, channelResult] = await Promise.all([
+  const [promptsResult, optionalSkillResult, channelResult] = await Promise.all([
     client
       .from('prompt_templates')
       .select('name,description,content,version')
@@ -287,6 +311,16 @@ const loadActiveConversationGeneration = async (
       .eq('active', true)
       .in('name', requiredPromptNames)
       .returns<ConversationPromptRow[]>(),
+    normalizedOptionalSkillNames.length > 0
+      ? client
+        .from('prompt_templates')
+        .select('name,description,version')
+        .eq('user_id', userId)
+        .eq('category', 'scenario')
+        .eq('active', true)
+        .in('name', normalizedOptionalSkillNames)
+        .returns<SkillCatalogRow[]>()
+      : Promise.resolve({ data: [] as SkillCatalogRow[], error: null }),
     portResult.data.model_channel_name
       ? client
         .from('channel_config')
@@ -313,7 +347,7 @@ const loadActiveConversationGeneration = async (
   const skills = composeSkillCatalog(
     normalizedRequiredSkillNames,
     normalizedOptionalSkillNames,
-    activePrompts,
+    [...activePrompts, ...(optionalSkillResult.data ?? [])],
   )
 
   const promptByName = new Map(activePrompts.map((prompt) => [prompt.name, prompt]))
