@@ -765,7 +765,10 @@ const NovelPage = ({ user }: { user: User | null }) => {
     try {
       const model = activeBookConfig.writing_model || defaultModelId || 'openrouter/auto'
       const decoderPrompt = user
-        ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), question)
+        ? buildInputDecoderPrompt(
+            await loadInputDecoderConfig(user.id),
+            [selectedText, question].filter(Boolean).join('\n'),
+          )
         : ''
       const lockedTerms = writingAssistMemory.lockedTerms.length > 0
         ? writingAssistMemory.lockedTerms.map((term) => `- ${term}`).join('\n')
