@@ -17,6 +17,20 @@ import './PromptLibraryPage.css'
 
 type PromptCategory = 'base' | 'style' | 'scenario'
 type PromptRow = { id:string; name:string; category:PromptCategory; content:string; version:number }
+type PromptSuiteRow = {
+  profileKey: string
+  conversationKind: string
+  handler: string
+  sessionPolicy: string
+  singletonSessionKey: string | null
+  participantPortKeys: string[]
+  defaultResponderPortKey: string
+  rulesPromptName: string | null
+  contextRecipe: Record<string, unknown>
+  version: number
+  identityPromptName: string
+  stylePromptName: string | null
+}
 type BaseRuntimePreview = {
   status: 'idle' | 'loading' | 'ready' | 'error'
   result: ContextInspectorResult | null
@@ -29,7 +43,7 @@ const labelFor = (category: PromptCategory) =>
 
 const roleForPrompt = (row: PromptRow) => {
   if (row.name === 'user_background') return 'USER BACKGROUND · 用户长期背景'
-  if (row.name === 'syzygy_base' || row.name.includes('identity')) return 'CORE · 核心人格'
+  if (row.name === 'syzygy_base' || row.name.includes('identity') || row.name.endsWith('_core')) return 'CORE · 核心人格'
   if (row.name.includes('rules')) return 'BEHAVIOR · 行为原则'
   if (row.name.includes('reply_style') || row.category === 'style') return 'CONSTRAINTS · 稳定约束'
   return labelFor(row.category)
@@ -50,6 +64,10 @@ const PromptLibraryPage = () => {
   const [status,setStatus]=useState<'loading'|'idle'|'saving'|'error'>('loading')
   const [message,setMessage]=useState<string|null>(null)
   const [scopeByPrompt,setScopeByPrompt]=useState<Record<string,string[]>>({})
+  const [promptSuites,setPromptSuites]=useState<PromptSuiteRow[]>([])
+  const [suiteHistoryDrafts,setSuiteHistoryDrafts]=useState<Record<string,string>>({})
+  const [suiteSavingKey,setSuiteSavingKey]=useState<string|null>(null)
+  const [suiteMessage,setSuiteMessage]=useState<string|null>(null)
   const [baseInheritance,setBaseInheritance]=useState<VeyrBaseInheritanceConfig>(DEFAULT_VEYR_BASE_INHERITANCE)
   const [baseInheritanceStatus,setBaseInheritanceStatus]=useState<'idle'|'saving'|'saved'|'error'>('idle')
   const [baseInheritanceMessage,setBaseInheritanceMessage]=useState<string|null>(null)
@@ -69,9 +87,15 @@ const PromptLibraryPage = () => {
     const [promptResult, portResult, profileResult] = await Promise.all([
       supabase.from('prompt_templates').select('id,name,category,content,version').eq('active',true).order('name'),
       supabase.from('generation_ports').select('port_key,identity_prompt_name,style_prompt_name').eq('active',true),
-      supabase.from('conversation_profiles').select('profile_key,rules_prompt_name').eq('active',true),
+      supabase.from('conversation_profiles')
+        .select('profile_key,conversation_kind,handler,session_policy,singleton_session_key,participant_port_keys,default_responder_port_key,rules_prompt_name,context_recipe,version')
+        .eq('active',true),
     ])
-    if(promptResult.error){setStatus('error');setMessage(promptResult.error.message);return}
+    if(promptResult.error||portResult.error||profileResult.error){
+      setStatus('error')
+      setMessage(promptResult.error?.message ?? portResult.error?.message ?? profileResult.error?.message ?? '读取 Prompt 套装失败')
+      return
+    }
     const next=(promptResult.data??[])
       .filter((row)=>['base','style','scenario'].includes(row.category) && !String(row.name).startsWith('machine_') && !String(row.name).startsWith('skill_'))
       .map((row)=>({id:row.id,name:row.name,category:row.category as PromptCategory,content:row.content,version:row.version}))
@@ -87,6 +111,46 @@ const PromptLibraryPage = () => {
       if (rules) (scopes[rules] ??= []).push(`BEHAVIOR · ${profile.profile_key}`)
     }
     setScopeByPrompt(scopes)
+    const portByKey = new Map(
+      (portResult.data ?? []).map((port)=>[
+        String(port.port_key ?? ''),
+        {
+          identityPromptName: String(port.identity_prompt_name ?? ''),
+          stylePromptName: typeof port.style_prompt_name === 'string' ? port.style_prompt_name : null,
+        },
+      ]),
+    )
+    const suites: PromptSuiteRow[] = (profileResult.data ?? [])
+      .filter((profile)=>profile.profile_key === 'app_chat' || profile.profile_key === 'app_chat_minimal')
+      .map((profile)=>{
+        const portKey = String(profile.default_responder_port_key ?? '')
+        const port = portByKey.get(portKey)
+        const recipe = profile.context_recipe && typeof profile.context_recipe === 'object' && !Array.isArray(profile.context_recipe)
+          ? profile.context_recipe as Record<string, unknown>
+          : {}
+        return {
+          profileKey: String(profile.profile_key),
+          conversationKind: String(profile.conversation_kind ?? 'direct'),
+          handler: String(profile.handler ?? 'api'),
+          sessionPolicy: String(profile.session_policy ?? 'multi'),
+          singletonSessionKey: typeof profile.singleton_session_key === 'string' ? profile.singleton_session_key : null,
+          participantPortKeys: Array.isArray(profile.participant_port_keys)
+            ? profile.participant_port_keys.filter((value): value is string => typeof value === 'string')
+            : [portKey].filter(Boolean),
+          defaultResponderPortKey: portKey,
+          rulesPromptName: typeof profile.rules_prompt_name === 'string' ? profile.rules_prompt_name : null,
+          contextRecipe: recipe,
+          version: Number(profile.version ?? 1),
+          identityPromptName: port?.identityPromptName ?? '',
+          stylePromptName: port?.stylePromptName ?? null,
+        }
+      })
+      .sort((a,b)=>a.profileKey === 'app_chat' ? -1 : b.profileKey === 'app_chat' ? 1 : a.profileKey.localeCompare(b.profileKey))
+    setPromptSuites(suites)
+    setSuiteHistoryDrafts(Object.fromEntries(suites.map((suite)=>{
+      const cap = suite.contextRecipe.max_history_tokens
+      return [suite.profileKey, typeof cap === 'number' && Number.isFinite(cap) ? String(cap) : '']
+    })))
     setRows(next);setStatus('idle')
     try {
       const { data: authData } = await supabase.auth.getUser()
@@ -142,6 +206,41 @@ const PromptLibraryPage = () => {
     }catch(error){setStatus('error');setMessage(error instanceof Error?error.message:'保存失败')}
     finally{setStatus((current)=>current==='error'?'error':'idle')}
   }
+  const saveSuiteHistoryCap=async(suite:PromptSuiteRow)=>{
+    if(!supabase||suiteSavingKey)return
+    const raw=(suiteHistoryDrafts[suite.profileKey]??'').trim()
+    const parsed=raw===''?null:Number.parseInt(raw,10)
+    if(parsed!==null&&(!Number.isFinite(parsed)||parsed<512||parsed>128000)){
+      setSuiteMessage('历史上限需留空，或填写 512–128000 tokens。')
+      return
+    }
+    setSuiteSavingKey(suite.profileKey);setSuiteMessage(null)
+    try{
+      const nextRecipe={...suite.contextRecipe}
+      if(parsed===null)delete nextRecipe.max_history_tokens
+      else nextRecipe.max_history_tokens=parsed
+      const {data,error}=await supabase.rpc('conversation_profile_publish',{
+        p_profile_key:suite.profileKey,
+        p_conversation_kind:suite.conversationKind,
+        p_handler:suite.handler,
+        p_session_policy:suite.sessionPolicy,
+        p_singleton_session_key:suite.singletonSessionKey,
+        p_participant_port_keys:suite.participantPortKeys,
+        p_default_responder_port_key:suite.defaultResponderPortKey,
+        p_rules_prompt_name:suite.rulesPromptName,
+        p_context_recipe:nextRecipe,
+        p_expected_active_version:suite.version,
+      })
+      if(error||!data)throw error??new Error('保存 Prompt 套装失败')
+      await load()
+      setSuiteMessage(`${suite.profileKey==='app_chat_minimal'?'极简 Veyr':'完整 Veyr'}历史上限已发布为新版本。`)
+    }catch(error){
+      setSuiteMessage(error instanceof Error?error.message:'保存 Prompt 套装失败')
+    }finally{
+      setSuiteSavingKey(null)
+    }
+  }
+
   const importFile=async(file:File|null)=>{
     if(!file)return
     try{const draft=await readSkillImportFile(file);setSelected(null);setName(draft.suggestedName);setCategory('style');setContent(draft.content);setMessage(`已读取 ${draft.sourceLabel}，确认后保存到提示词库。`)}catch(error){setMessage(error instanceof Error?error.message:'读取失败')}
@@ -229,6 +328,52 @@ const PromptLibraryPage = () => {
 
   return <main className="prompt-library-page">
     <header className="prompt-library-header"><button className="ghost" onClick={()=>navigate('/')}>← 首页</button><div><p className="prompt-kicker">PROMPT LIBRARY</p><h1>提示词库</h1><p>CORE、行为原则、稳定约束与用户背景分层版本化；会话 Skills 在聊天里单独启用。</p></div><div className="prompt-header-actions"><button className="ghost" onClick={()=>navigate('/chat')}>会话 Skills</button><button className="ghost" onClick={editUserBackground}>用户背景</button><button className="primary" onClick={reset}>新建</button></div></header>
+    <section className="prompt-suite-panel">
+      <div className="prompt-suite-heading">
+        <div>
+          <h2>Prompt 套装</h2>
+          <p>普通 Chat 的整套生成配置。完整与极简共享 USER BACKGROUND、模型选择、Memory、手动 Search / Library 入口；极简使用更短的 CORE / BEHAVIOR / CONSTRAINTS 和独立历史预算。</p>
+        </div>
+      </div>
+      <div className="prompt-suite-grid">
+        {promptSuites.map((suite)=>{
+          const isMinimal=suite.profileKey==='app_chat_minimal'
+          return <article className="prompt-suite-card" key={suite.profileKey}>
+            <div className="prompt-suite-card__title">
+              <strong>{isMinimal?'极简 Veyr':'完整 Veyr'}</strong>
+              <span>{suite.profileKey}</span>
+            </div>
+            <dl>
+              <div><dt>CORE</dt><dd>{suite.identityPromptName||'—'}</dd></div>
+              <div><dt>BEHAVIOR</dt><dd>{suite.rulesPromptName||'—'}</dd></div>
+              <div><dt>CONSTRAINTS</dt><dd>{suite.stylePromptName||'—'}</dd></div>
+              <div><dt>USER BACKGROUND</dt><dd>user_background（共享）</dd></div>
+            </dl>
+            <label className="prompt-suite-budget">
+              <span>历史 token 上限</span>
+              <input
+                type="number"
+                min={512}
+                max={128000}
+                step={256}
+                value={suiteHistoryDrafts[suite.profileKey]??''}
+                placeholder="留空 = 跟随模型上下文"
+                onChange={(event)=>setSuiteHistoryDrafts((current)=>({...current,[suite.profileKey]:event.target.value}))}
+              />
+            </label>
+            <small>{isMinimal?'默认 6000，可按使用成本与连续性调整。':'留空时沿用现有模型上下文与压缩预算。'}</small>
+            <button
+              className="ghost"
+              disabled={suiteSavingKey!==null}
+              onClick={()=>void saveSuiteHistoryCap(suite)}
+            >
+              {suiteSavingKey===suite.profileKey?'保存中…':'保存历史预算'}
+            </button>
+          </article>
+        })}
+      </div>
+      {suiteMessage?<p className="prompt-suite-message">{suiteMessage}</p>:null}
+    </section>
     <section className="veyr-base-inheritance-panel">
       <div className="veyr-base-inheritance-heading">
         <div>
