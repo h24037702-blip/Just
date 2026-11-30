@@ -641,7 +641,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
         ) : (
           <span className="snacks-header-spacer" aria-hidden="true" />
         )}
-        <h1 className="ui-title">{showTrash ? '留言回收站' : '留言板'}</h1>
+        <h1 className="ui-title">{showTrash ? '练习回收站' : '语言练习'}</h1>
         <button
           type="button"
           className="ghost compact-action"
@@ -727,23 +727,67 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
                 <span className="profile-avatar-accent">🐾</span>
               </div>
               <div className="profile-meta">
-                <h2 className="profile-title">你的留言板</h2>
-                <p className="profile-bio">短句、想法与往来回复</p>
+                <h2 className="profile-title">语言练习</h2>
+                <p className="profile-bio">找词、句式、语感、意象，或照常自由写。</p>
               </div>
             </section>
           ) : (
-            <section className="profile-header-card" aria-label="留言板功能说明">
+            <section className="profile-header-card" aria-label="语言练习功能说明">
               <div className="profile-meta">
-                <h2 className="profile-title">留言板</h2>
-                <p className="profile-bio">在这里随手留话、回复互动，需要时可以去回收站找回内容。</p>
+                <h2 className="profile-title">语言练习</h2>
+                <p className="profile-bio">保留原句，Veyr 从表达本身往外搭语言，不把这里变成考试。</p>
               </div>
             </section>
           )}
 
-          <section className="snacks-composer">
+          <section className="snacks-composer language-practice-composer">
+            <div className="language-practice-controls">
+              <label>
+                <span>练习</span>
+                <select
+                  value={exerciseMode}
+                  onChange={(event) => setExerciseMode(event.target.value as LanguageExerciseMode)}
+                >
+                  {LANGUAGE_EXERCISE_MODES.map((item) => (
+                    <option key={item.value} value={item.value}>{item.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>辅助</span>
+                <select
+                  value={assistType ?? ''}
+                  onChange={(event) => setAssistType(
+                    event.target.value ? event.target.value as LanguageAssistType : null,
+                  )}
+                >
+                  {LANGUAGE_ASSIST_TYPES.map((item) => (
+                    <option key={item.value || 'general'} value={item.value}>{item.label}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={reasoningEnabled}
+                className={`ghost language-reasoning-toggle ${reasoningEnabled ? 'is-on' : ''}`}
+                onClick={() => setReasoningEnabled((current) => !current)}
+              >
+                思考 {reasoningEnabled ? '开' : '关'}
+              </button>
+            </div>
+            <p className="tips language-practice-mode-hint">{activeModeHint}</p>
             <textarea
-              rows={2}
-              placeholder="写下一句想留下的话…"
+              rows={3}
+              placeholder={
+                exerciseMode === 'random_word'
+                  ? '可以留空直接建立练习；也可以写一个限制，比如“不要抽象词”。'
+                  : exerciseMode === 'themed_word'
+                    ? '写下主题，例如：雨、骑士、材料、羞耻、港口……'
+                    : exerciseMode === 'word_finding'
+                      ? '写下那个说不出来的意思、感觉、半句话或近似词……'
+                      : '写一句、一个段落、碎片或想到哪写到哪……'
+              }
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               maxLength={maxLength + 10}
@@ -752,8 +796,12 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
               <span className={draftTooLong ? 'danger' : ''}>{draftHint}</span>
               <div className="post-actions">
                 <button
-                  type="button" className="primary" onClick={handlePublish} disabled={publishDisabled}>
-                  {publishing ? '发布中…' : '发布'}
+                  type="button"
+                  className="primary"
+                  onClick={handlePublish}
+                  disabled={publishDisabled}
+                >
+                  {publishing ? '保存中…' : '建立练习'}
                 </button>
               </div>
             </div>
@@ -762,7 +810,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
 
           <main className="snacks-feed">
             {loading ? <p className="tips">加载中…</p> : null}
-            {!loading && posts.length === 0 ? <p className="tips">还没有记录，来发布第一条吧。</p> : null}
+            {!loading && posts.length === 0 ? <p className="tips">还没有练习，先建立第一条吧。</p> : null}
             {posts.map((post) => {
               const replies = repliesByPost[post.id] ?? []
               const isExpanded = expandedPostIds[post.id] ?? false
@@ -772,7 +820,10 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
               return (
                 <article key={post.id} className="post-card">
                   <div className="post-header">
-                    <span className="feed-badge">你的动态</span>
+                    <span className="feed-badge">
+                      {MODE_LABELS[post.exerciseMode]}
+                      {post.assistType ? ` · ${ASSIST_LABELS[post.assistType]}` : ''}
+                    </span>
                   </div>
                   <p className="post-content">{post.content}</p>
                   <div className="post-footer">
@@ -791,7 +842,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
                       onClick={() => toggleExpanded(post.id)}
                       aria-expanded={isExpanded}
                     >
-                      <span className="reply-toggle-main">回复（{replies.length}）</span>
+                      <span className="reply-toggle-main">往来（{replies.length}）</span>
                       <span className="reply-preview">{getReplyPreview(latestReply)}</span>
                       <span className="reply-chevron">{isExpanded ? '▾' : '▸'}</span>
                     </button>
@@ -800,12 +851,12 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
                       className="ghost"
                       onClick={() => void handleGenerateReply(post)}
                       disabled={generatingPostId !== null}
-                      title="生成 AI 回复"
+                      title="让 Veyr 回应这条练习"
                     >
-                      🐹
+                      Veyr 回应
                     </button>
                     <button type="button" className="ghost" onClick={() => expandAndFocusReply(post.id)}>
-                      回复
+                      补一句
                     </button>
                   </div>
 
@@ -846,7 +897,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
                             replyInputRefs.current[post.id] = node
                           }}
                           rows={2}
-                          placeholder="写下你的回复…"
+                          placeholder="继续补一句、纠正、选词或说明意思…"
                           value={replyDraft}
                           onChange={(event) => handleReplyDraftChange(post.id, event.target.value)}
                         />
@@ -856,7 +907,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
                           onClick={() => void handleSubmitReply(post.id)}
                           disabled={submittingReplyPostId === post.id || replyDraft.trim().length === 0}
                         >
-                          {submittingReplyPostId === post.id ? '发送中…' : '发送'}
+                          {submittingReplyPostId === post.id ? '保存中…' : '加入'}
                         </button>
                       </div>
                     </div>
