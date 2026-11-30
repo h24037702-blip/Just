@@ -27,6 +27,7 @@ const ensureSessionFields = (session: ChatSession): ChatSession => ({
   ...session,
   isArchived: session.isArchived ?? false,
   archivedAt: session.archivedAt ?? null,
+  conversationProfileKey: session.conversationProfileKey ?? null,
 })
 
 const readSnapshot = (): StorageSnapshot => {
@@ -108,6 +109,7 @@ export const createSession = (title?: string): ChatSession => {
     archivedAt: null,
     overrideModel: null,
     overrideReasoning: null,
+    conversationProfileKey: null,
   }
   snapshot.sessions = sortSessions([...snapshot.sessions, session])
   scheduleWrite()
@@ -221,6 +223,21 @@ export const updateSessionOverride = (
   if (!updatedSession) {
     return null
   }
+  scheduleWrite()
+  return updatedSession
+}
+
+export const updateSessionConversationProfile = (
+  sessionId: string,
+  conversationProfileKey: string | null,
+): ChatSession | null => {
+  let updatedSession: ChatSession | null = null
+  snapshot.sessions = snapshot.sessions.map((session) => {
+    if (session.id !== sessionId) return session
+    updatedSession = { ...session, conversationProfileKey }
+    return updatedSession
+  })
+  if (!updatedSession) return null
   scheduleWrite()
   return updatedSession
 }
