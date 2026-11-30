@@ -2842,11 +2842,21 @@ const App = () => {
       }
 
       const session = sessionsRef.current.find((item) => item.id === sessionId)
+      const minimalConversationProfile =
+        runtimePrompt?.profileKey === 'app_chat_minimal'
+        || session?.conversationProfileKey === 'app_chat_minimal'
+      const previewDraftText = inspectionOptions?.draftText ?? ''
+      const inputDecoderPrompt = user
+        ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), previewDraftText)
+        : ''
+      const inspectorSystemPrompt = [systemPrompt, inputDecoderPrompt]
+        .filter((item): item is string => Boolean(item?.trim()))
+        .join('\n\n')
       const selectedBranchMessages = selectCurrentBranchMessages(session, messagesRef.current)
       const messagesPayload = buildOpenAiMessages(
         sessionId,
         selectedBranchMessages,
-        systemPrompt,
+        inspectorSystemPrompt,
         'daily-chat/context-inspector',
       )
       const persistedMessages = messagesRef.current
@@ -2886,9 +2896,9 @@ const App = () => {
         previousUserText: previewPreviousUser?.content,
         previousAssistantText: previewPreviousAssistant?.content,
       })
-      const previewAutomaticSearchIntent = previewArchiveRecall
+      const previewAutomaticSearchIntent = previewArchiveRecall || minimalConversationProfile
         ? null
-        : detectAutomaticSearchIntent(inspectionOptions?.draftText ?? '') ?? previewRepeatedUnresolvedSearchIntent
+        : detectAutomaticSearchIntent(previewDraftText) ?? previewRepeatedUnresolvedSearchIntent
       const previewSearchMode: SearchActivationMode = inspectionOptions?.searchEnabled
         ? 'manual'
         : previewAutomaticSearchIntent
@@ -2931,28 +2941,70 @@ const App = () => {
           if (!accessToken || !anonKey) {
             toolsNote = '登录状态或 Supabase 环境变量不完整，无法读取工具目录。'
           } else {
-            const listedTools = await listMcpTools({ accessToken, anonKey })
             const explicitAssetIds = [...new Set([
               ...(inspectionOptions?.attachmentIds ?? []),
               ...(inspectionOptions?.referenceAssetIds ?? []),
             ])]
+            const previewImageToolRequested = requestsImageTool(previewDraftText)
+            const previewVossToolRequested = requestsVossTool(previewDraftText)
+            const previewExternalMcpRequested = requestsExternalMcpTool(previewDraftText)
+            const shouldDiscoverPreviewTools = !minimalConversationProfile
+              || previewSearchMode !== 'off'
+              || Boolean(inspectionOptions?.dailyToolsEnabled)
+              || Boolean(inspectionOptions?.archiveToolsEnabled)
+              || previewIntentToolNames.size > 0
+              || previewArchiveRecall
+              || explicitAssetIds.length > 0
+              || previewImageToolRequested
+              || previewVossToolRequested
+              || previewExternalMcpRequested
+            if (!shouldDiscoverPreviewTools) {
+              toolsNote = '极简 Veyr：本轮没有显式工具需求，跳过 MCP 工具目录发现。'
+              toolSelection.finalToolNames = toolNames
+              return {
+                ...inspection,
+                runtime: {
+                  surface: 'chat',
+                  profileKey: runtimePrompt?.profileKey ?? session?.conversationProfileKey ?? 'legacy',
+                  promptLayers: runtimePrompt?.promptLayers ?? [{ slot: 'legacy', name: 'user_settings.system_prompt', version: null }],
+                  skillNames: runtimePrompt?.skillNames ?? [],
+                  skillPolicy: runtimePrompt?.skillPolicy ?? null,
+                  contextRecipe: runtimePrompt?.contextRecipe ?? null,
+                  toolSelection,
+                },
+                tools: {
+                  names: toolNames,
+                  note: toolsNote,
+                },
+              }
+            }
+            const listedTools = await listMcpTools({ accessToken, anonKey })
             let currentTurnHasTextFileAsset = false
             if (explicitAssetIds.length > 0) {
               const rows = await fetchChatAssets(explicitAssetIds)
               currentTurnHasTextFileAsset = rows.some((asset) => asset.kind === 'file')
             }
 
-            const alwaysOnNames = new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
-            alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
-            alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
+            const alwaysOnNames = minimalConversationProfile
+              ? new Set<string>()
+              : new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
+            if (!minimalConversationProfile || previewImageToolRequested) {
+              alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
+              alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
+            }
+            if (minimalConversationProfile && previewVossToolRequested) {
+              for (const name of ALWAYS_ON_VOSS_TOOL_NAMES) alwaysOnNames.add(name)
+            }
             if (currentTurnHasTextFileAsset) alwaysOnNames.add(CHAT_ASSET_TEXT_TOOL_NAME)
-            try {
-              const imageSettings = await fetchImageGenerationSettings(user.id)
-              if (imageSettings.enabled && imageSettings.allowAutoTool && imageSettings.modelId.trim()) {
-                alwaysOnNames.add(IMAGE_GENERATION_TOOL_NAME)
+            if (!minimalConversationProfile || previewImageToolRequested) {
+              try {
+                const imageSettings = await fetchImageGenerationSettings(user.id)
+                if (imageSettings.enabled && imageSettings.allowAutoTool && imageSettings.modelId.trim()) {
+                  alwaysOnNames.add(IMAGE_GENERATION_TOOL_NAME)
+                }
+              } catch (error) {
+                console.warn('Inspector 读取生图设置失败，本次预览不显示 generate_image', error)
               }
-            } catch (error) {
-              console.warn('Inspector 读取生图设置失败，本次预览不显示 generate_image', error)
             }
 
             const imageToolEnabled = alwaysOnNames.has(IMAGE_GENERATION_TOOL_NAME)
@@ -2967,7 +3019,9 @@ const App = () => {
               selectedTools.set(SEARCH_ROUTER_TOOL_NAME, previewSearchRouterTool)
             }
             const previewExternalTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
-            const previewExternalRouter = createExternalMcpRouterTool(previewExternalTools)
+            const previewExternalRouter = (!minimalConversationProfile || previewExternalMcpRequested)
+              ? createExternalMcpRouterTool(previewExternalTools)
+              : null
             if (previewExternalRouter) {
               selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, previewExternalRouter)
             }
