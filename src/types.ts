@@ -41,7 +41,6 @@ export type ChatMessage = {
     reasoning?: string
     reasoning_text?: string
     reasoning_type?: 'reasoning' | 'thinking'
-    companion?: string
     toolCalls?: ChatToolCallStatus[]
     attachmentIds?: string[]
     referenceAssetIds?: string[]
@@ -150,6 +149,7 @@ export type SnackReply = {
     protocol?: string
     model?: string
     reasoning_text?: string
+    companion?: string
   }
 }
 
