@@ -89,6 +89,16 @@ test('context recipe is explicit and fails closed when its boundary is malformed
   })
   assert.equal(recipe.epoch, 'asia_shanghai_day')
   assert.deepEqual(recipe.external_sources, [])
+  assert.equal(recipe.max_history_tokens, null)
+  const cappedRecipe = parseConversationContextRecipe({
+    ...recipe,
+    max_history_tokens: 6000,
+  })
+  assert.equal(cappedRecipe.max_history_tokens, 6000)
+  assert.throws(
+    () => parseConversationContextRecipe({ ...recipe, max_history_tokens: 128 }),
+    /invalid context recipe/u,
+  )
   assert.throws(
     () =>
       parseConversationContextRecipe({
@@ -167,8 +177,15 @@ test('history budget reserves system, completion, and safety capacity', () => {
     maxOutputTokens: 1_000,
     triggerRatio: 0.65,
   })
+  const profileCapped = resolveHistoryTokenBudget({
+    systemPrompt: '',
+    maxOutputTokens: 1_000,
+    triggerRatio: 0.65,
+    maxHistoryTokens: 6_000,
+  })
   assert.ok(withoutPrompt > 0)
   assert.ok(withPrompt < withoutPrompt)
+  assert.ok(profileCapped <= 6_000)
 })
 
 test('managed canonical context prevents a second history read and honors external sources', () => {
@@ -215,5 +232,6 @@ test('dispatch applies profile boundary before keyset token selection', async ()
   assert.match(source, /selectNewestContextWindow/iu)
   assert.match(source, /managed_by: 'conversation-dispatch'/iu)
   assert.match(source, /external_sources: contextRecipe\.external_sources/iu)
+  assert.match(source, /max_history_tokens: contextRecipe\.max_history_tokens/iu)
   assert.doesNotMatch(source, /HISTORY_LIMIT/iu)
 })
