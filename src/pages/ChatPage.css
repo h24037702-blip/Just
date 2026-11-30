@@ -562,6 +562,44 @@
   display: none;
 }
 
+.prompt-suite-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  min-height: 30px;
+  border-radius: 999px;
+  padding: 2px 3px 2px 9px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-main);
+}
+
+.prompt-suite-switch .chip-label {
+  margin-right: 2px;
+}
+
+.prompt-suite-switch button {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-subtle);
+  font: inherit;
+  cursor: pointer;
+}
+
+.prompt-suite-switch button.is-active {
+  background: color-mix(in srgb, var(--surface-2) 72%, var(--accent) 28%);
+  color: var(--text-main);
+}
+
+.prompt-suite-switch button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
 .model-selector,
 .composer-toggle {
   display: inline-flex;
