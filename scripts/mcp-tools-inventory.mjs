@@ -46,6 +46,13 @@ const staticScan = async (server) => {
     .join('\n')
 
   const staticNames = scanToolNames(source, server)
+  // A few lightweight MCP bridges implement JSON-RPC directly rather than through
+  // @modelcontextprotocol/sdk. When they expose a literal const TOOLS = [...] as const
+  // table, include those names in the same reviewed static inventory.
+  const literalToolTable = source.match(/const\s+TOOLS\s*=\s*\[([\s\S]*?)\]\s*as\s+const/u)?.[1] ?? ''
+  const literalToolNames = [...literalToolTable.matchAll(/\bname:\s*['"`]([^'"`]+)['"`]/gu)]
+    .map((match) => match[1])
+  const staticToolNames = [...new Set([...staticNames, ...literalToolNames])].sort()
   const dynamicTemplates = []
 
   const textBytes = (regex) =>
@@ -53,14 +60,14 @@ const staticScan = async (server) => {
   const descriptionBytes = textBytes(/description:\s*'((?:[^'\\]|\\.)*)'/g) + textBytes(/description:\s*`((?:[^`\\]|\\.)*)`/g)
   const paramDescriptionBytes = textBytes(/\.describe\(\s*'((?:[^'\\]|\\.)*)'\s*\)/g) + textBytes(/\.describe\(\s*`((?:[^`\\]|\\.)*)`\s*\)/g)
   const paramCount = (source.match(/\.describe\(/g) ?? []).length
-  const registrationCount = staticNames.length + dynamicTemplates.length
+  const registrationCount = staticToolNames.length + dynamicTemplates.length
   // JSON Schema 结构骨架估算：每工具约 120 字节（name/title/type/properties 包装）+ 每参数约 80 字节。
   const structureBytes = registrationCount * 120 + paramCount * 80
   const totalBytes = descriptionBytes + paramDescriptionBytes + structureBytes
 
   return {
     server,
-    tools: staticNames,
+    tools: staticToolNames,
     dynamicTemplates,
     schemaBytes: totalBytes,
     estTokens: estimateTokens(totalBytes),

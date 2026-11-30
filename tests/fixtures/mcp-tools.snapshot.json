@@ -132,5 +132,13 @@
   ],
   "veyr-web-search-mcp": [
     "web_search"
+  ],
+  "veyr-weread-mcp": [
+    "weread_book_notes",
+    "weread_book_progress",
+    "weread_notebooks",
+    "weread_reading_stats",
+    "weread_search",
+    "weread_shelf"
   ]
 }

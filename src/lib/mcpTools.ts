@@ -24,7 +24,7 @@ type JsonRpcResponse = {
   error?: { code: number; message: string }
 }
 
-type McpServerKey = 'main' | 'library' | 'knowledge' | 'web'
+type McpServerKey = 'main' | 'library' | 'knowledge' | 'web' | 'weread'
 
 type McpToolRoute =
   | { kind: 'internal'; serverKey: McpServerKey }
@@ -40,6 +40,7 @@ const MCP_SERVERS: readonly McpServerDefinition[] = [
   { key: 'library', functionName: 'veyr-library-mcp' },
   { key: 'knowledge', functionName: 'hamster-knowledge-mcp' },
   { key: 'web', functionName: 'veyr-web-search-mcp' },
+  { key: 'weread', functionName: 'veyr-weread-mcp' },
 ] as const
 
 const TOOLS_CACHE_TTL_MS = 5 * 60 * 1000

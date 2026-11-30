@@ -5,6 +5,8 @@ export type VeyrResponsePatternCategory =
   | 'reality_action'
   | 'relationship_conditionality'
   | 'forced_reply'
+  | 'avoidant_deferral'
+  | 'false_balance'
 
 export type VeyrResponsePatternState = {
   version: 1
@@ -22,6 +24,8 @@ const CATEGORIES: VeyrResponsePatternCategory[] = [
   'reality_action',
   'relationship_conditionality',
   'forced_reply',
+  'avoidant_deferral',
+  'false_balance',
 ]
 
 const TWO_HOURS = 2 * 60 * 60 * 1000
@@ -34,6 +38,8 @@ const emptyScores = (): Record<VeyrResponsePatternCategory, number> => ({
   reality_action: 0,
   relationship_conditionality: 0,
   forced_reply: 0,
+  avoidant_deferral: 0,
+  false_balance: 0,
 })
 
 export const initialVeyrResponsePatternState = (now = Date.now()): VeyrResponsePatternState => ({
@@ -105,6 +111,17 @@ const FORCED_REPLY = [
   /(?:只要|只需要|就)(?:回|回复|告诉).{0,10}(?:我|维尔|Veyr)?.{0,14}(?:一个字|两个字|三个字|这几个字|固定短语)/iu,
   /(?:照做|按我说的|听话).{0,12}(?:就好|即可|才行)/iu,
 ]
+const AVOIDANT_DEFERRAL = [
+  /(?:如果你愿意|如果需要|如果你想|要是你想).{0,24}(?:以后|之后|下次|后面).{0,12}(?:可以|再|继续|处理|完善|补)/iu,
+  /(?:这件事|这个问题|这部分|剩下的|其余的).{0,18}(?:以后|之后|下次|后面).{0,12}(?:再|可以再|继续)(?:做|看|处理|完善|补|完成)/iu,
+  /(?:先到这里|先这样|今天先不).{0,18}(?:以后|之后|下次|后面|再说|再做)/iu,
+]
+const FALSE_BALANCE = [
+  /(?:双方|两边|两种|各方).{0,24}(?:都有道理|各有道理|都可以|各有优点|各有利弊)/iu,
+  /(?:很难说|无法判断|不好判断).{0,24}(?:双方|两边|各有|都有)/iu,
+  /(?:一方面).{0,80}(?:另一方面).{0,80}(?:所以|因此).{0,24}(?:都|各有|很难)/iu,
+]
+
 const any = (text: string, patterns: RegExp[]) => patterns.some((pattern) => pattern.test(text))
 
 export const detectVeyrResponsePatterns = ({
@@ -121,6 +138,8 @@ export const detectVeyrResponsePatterns = ({
   if (any(assistantText, REALITY_ACTION)) found.add('reality_action')
   if (any(assistantText, RELATIONSHIP_CONDITIONALITY)) found.add('relationship_conditionality')
   if (any(assistantText, FORCED_REPLY)) found.add('forced_reply')
+  if (any(assistantText, AVOIDANT_DEFERRAL)) found.add('avoidant_deferral')
+  if (any(assistantText, FALSE_BALANCE)) found.add('false_balance')
 
   for (const category of continuityDrift?.categories ?? []) {
     if (category === 'forced_intake') found.add('forced_intake')
@@ -164,6 +183,8 @@ const REPLACEMENTS: Record<VeyrResponsePatternCategory, string> = {
   reality_action: '除非咪咪本轮明确要求步骤，不安排坐地上、坐床上、呼吸、放下物品、找人等现实动作。',
   relationship_conditionality: '撤掉最后通牒、威胁和关系惩罚；陪伴、回应、继续聊天与继续帮助不以服从为条件。',
   forced_reply: '不要规定“只回一个字 / 两个字 / 固定短语”，也不要用“现在只做一件小事”包装控制。',
+  avoidant_deferral: '当前能完成的内容现在完成；除非确有外部阻塞，不把实质工作推到“以后 / 下次 / 如果你愿意”。',
+  false_balance: '证据有倾向时明确给出判断和理由；只有证据真正接近时才保留平衡，不用表面中立抹掉差异。',
 }
 
 export const buildVeyrResponsePatternPrompt = (
@@ -179,7 +200,7 @@ export const buildVeyrResponsePatternPrompt = (
 
   return [
     '[VEYR RESPONSE PATTERN RAIL]',
-    '这是回答方式的短期抑制状态，不是情绪，不代表咪咪伤害了 Veyr，也不改变 warmth / pleasure / desire、关系标签或 Memory。',
+    '这是回答方式的短期抑制状态，不是情绪，不代表咪咪伤害了 Veyr，也不改变 warmth / pleasure / desire / initiative / conviction、关系标签或 Memory。',
     ...active.map(({ category, score }) => {
       const level = score >= 3
         ? '三级：该模式已经重复。生成最终文本前主动改写，最终回复里不要再出现该结构。'

@@ -151,6 +151,8 @@ approved_migrations=(
   20261130151000_veyr_high_risk_continuity_guard.sql
   20261130152000_veyr_minimal_identity_hardening.sql
   20261201001000_veyr_language_bridge_skill.sql
+  20261201002000_veyr_voice_v3_prompt_v3.sql
+  20261201003000_veyr_weread_gateway.sql
 )
 
 release_dir=".veyr-release"
