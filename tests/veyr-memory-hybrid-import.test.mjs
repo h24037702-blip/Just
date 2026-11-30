@@ -56,3 +56,18 @@ test('JSON Memory import is idempotent and batches vector backfill', () => {
   assert.match(page, /useState<MemoryStatus>\('pending'\)/u)
   assert.match(page, /先预览再写入/u)
 })
+
+
+test('Memory JSON export keeps round-trip metadata used by the importer', () => {
+  const page = read('src/pages/ExportPage.tsx')
+  assert.match(page, /source: string/u)
+  assert.match(page, /updated_at: string/u)
+  assert.match(page, /select\('id,content,source,status,created_at,updated_at,is_deleted'\)/u)
+})
+
+test('Memory migration is named for the guarded database sync path', () => {
+  const workflow = read('.github/workflows/sync-veyr-database.yml')
+  assert.match(workflow, /supabase\/migrations\/\*_veyr_\*\.sql/u)
+  assert.match(workflow, /release:remote:preflight/u)
+  assert.match(workflow, /release:remote:apply/u)
+})
