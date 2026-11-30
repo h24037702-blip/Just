@@ -100,6 +100,7 @@ type SessionRow = {
   root_message_id: string | null
   skill_prompt_names: string[] | null
   optional_skill_prompt_names: string[] | null
+  conversation_profile_key: string | null
 }
 
 type MessageRow = {
@@ -944,6 +945,7 @@ const mapSessionRow = (row: SessionRow): ChatSession => ({
   rootMessageId: row.root_message_id ?? null,
   skillPromptNames: row.skill_prompt_names ?? [],
   optionalSkillPromptNames: row.optional_skill_prompt_names ?? [],
+  conversationProfileKey: row.conversation_profile_key ?? null,
 })
 
 const mapLetterRow = (row: LetterRow): LetterEntry => ({
@@ -1162,7 +1164,7 @@ export const fetchRemoteSessions = async (userId: string): Promise<ChatSession[]
   }
   const { data, error } = await supabase
     .from('sessions')
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
     .eq('user_id', userId)
     .order('created_at', { ascending: true })
   if (error) {
@@ -1293,7 +1295,7 @@ export const createRemoteSession = async (
       user_id: userId,
       title,
     })
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
     .single()
   if (error || !data) {
     throw error ?? new Error('创建会话失败')
@@ -1860,7 +1862,7 @@ export const renameRemoteSession = async (
     .from('sessions')
     .update({ title })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话失败')
@@ -1879,10 +1881,31 @@ export const updateRemoteSessionOverride = async (
     .from('sessions')
     .update({ override_model: overrideModel })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话模型失败')
+  }
+  return mapSessionRow(data as SessionRow)
+}
+
+export const updateRemoteSessionConversationProfile = async (
+  sessionId: string,
+  conversationProfileKey: string | null,
+): Promise<ChatSession> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const userId = await requireAuthenticatedUserId()
+  const { data, error } = await supabase
+    .from('sessions')
+    .update({ conversation_profile_key: conversationProfileKey })
+    .eq('id', sessionId)
+    .eq('user_id', userId)
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
+    .single()
+  if (error || !data) {
+    throw error ?? new Error('更新会话 Prompt 套装失败')
   }
   return mapSessionRow(data as SessionRow)
 }
@@ -1898,7 +1921,7 @@ export const updateRemoteSessionReasoningOverride = async (
     .from('sessions')
     .update({ override_reasoning: overrideReasoning })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话思考链失败')
@@ -1923,7 +1946,7 @@ export const updateRemoteSessionArchiveState = async (
     .update(updates)
     .eq('id', sessionId)
     .eq('user_id', userId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话抽屉状态失败')
