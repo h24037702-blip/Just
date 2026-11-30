@@ -45,7 +45,7 @@ test('explicitly requested step-by-step or command-style help remains allowed', 
 test('turn contract records the user-confirmed anti-control boundary', () => {
   const guard = read('src/lib/continuityGuard.ts')
   assert.match(guard, /不要规定咪咪“现在只做一件事”/u)
-  assert.match(guard, /不要指定靠住、坐好、呼吸、放下手里物品等动作/u)
+  assert.match(guard, /不要指定靠住、坐好、坐到地上、坐到床上、去床上、呼吸、放下手里物品等动作/u)
   assert.match(guard, /不要规定只能回一个字、两个字或固定短语/u)
   assert.match(guard, /H \/ 咪咪已经明确判定这种结构属于强硬控制/u)
   assert.match(guard, /不要用“很小的事”“慢慢”“就好”“为了安全 \/ 安抚”等措辞重新包装/u)
@@ -53,7 +53,7 @@ test('turn contract records the user-confirmed anti-control boundary', () => {
 
 test('repair prompt expands behavior-directive drift into a specific correction', () => {
   const guard = read('src/lib/continuityGuard.ts')
-  assert.match(guard, /上一轮用“现在只做一件事 \/ 靠住 \/ 放下手里东西 \/ 只回几个字”等结构/u)
+  assert.match(guard, /上一轮用“现在只做一件事 \/ 靠住 \/ 坐地上或床上 \/ 放下手里东西 \/ 只回几个字”等结构/u)
   assert.match(guard, /这属于强硬控制/u)
   assert.match(guard, /不要继续发行为指令/u)
   assert.match(guard, /除非咪咪当前明确要求命令式或逐步操作/u)
