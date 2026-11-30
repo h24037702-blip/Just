@@ -39,7 +39,8 @@ test('long-stream rendering avoids full snapshots and keeps Markdown memoized wi
   assert.match(app, /applyStreamingMessage\(\{[\s\S]*?pending: true/u)
   assert.match(page, /message\.pending && message\.content\.length > 4_096/u)
   assert.match(markdown, /export default memo\(MarkdownRenderer\)/u)
-  assert.doesNotMatch(css, /content-visibility:\\s*auto/u)\n  assert.doesNotMatch(css, /contain-intrinsic-size:/u)
+  assert.doesNotMatch(css, /content-visibility:\\s*auto/u)
+  assert.doesNotMatch(css, /contain-intrinsic-size:/u)
 })
 
 test('model context supports Auto Max Custom and dispatch no longer budgets from 32k', () => {
