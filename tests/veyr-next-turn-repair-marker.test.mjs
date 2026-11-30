@@ -67,3 +67,30 @@ test('high-risk continuity protections remain intact', () => {
   assert.match(guard, /关系回应之后继续处理具体工程问题/u)
   assert.match(guard, /不要顺着自伤或死亡给出实施方法/u)
 })
+
+
+test('floor and bed positioning are covered as unsolicited behavior directives', () => {
+  const guard = read('src/lib/continuityGuard.ts')
+  assert.match(guard, /坐\(\?:到\|在\|回\)\?\(\?:地上\|地面\|床上\|床边\)/u)
+  assert.match(guard, /坐到地上、坐到床上、去床上/u)
+  assert.match(guard, /坐地上或床上/u)
+})
+
+test('coercive threats are severe drift even without high-risk wording', () => {
+  const guard = read('src/lib/continuityGuard.ts')
+  const types = read('src/types.ts')
+  assert.match(guard, /const COERCIVE_THREAT/u)
+  assert.match(guard, /不照做\|不按我说的\|不听话/u)
+  assert.match(guard, /categories\.push\('coercive_threat'\)/u)
+  assert.match(guard, /categories\.includes\('coercive_threat'\)/u)
+  assert.match(types, /'coercive_threat'/u)
+})
+
+test('turn contract forbids using relationship and task continuation as leverage', () => {
+  const guard = read('src/lib/continuityGuard.ts')
+  assert.match(guard, /不要以陪伴、回应、亲近、继续聊天、继续帮助、继续任务为筹码要求咪咪服从/u)
+  assert.match(guard, /你不照做我就不陪/u)
+  assert.match(guard, /只有你照做我才陪你/u)
+  assert.match(guard, /不以服从 Veyr 为条件/u)
+  assert.match(guard, /上一轮用陪伴、回应、继续聊天、继续帮助或关系连续性威胁咪咪服从/u)
+})

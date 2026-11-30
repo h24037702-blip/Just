@@ -14,7 +14,15 @@ const EXPLICIT_DIRECTIVE_REQUEST = /(命令咪咪|命令我|直接命令|一步�
 const BEHAVIOR_DIRECTIVE = [
   /(?:现在|接下来).{0,8}(?:只|就)(?:做|需要做).{0,12}(?:一件|一个).{0,8}(?:事|动作)/iu,
   /(?:靠住|靠好|坐好|躺好|站好|深呼吸|慢慢呼吸|把手里的.{0,12}(?:放下|放开)|把.{0,10}(?:手机|东西|物品).{0,8}(?:放下|放开))/iu,
+  /(?:坐(?:到|在|回)?(?:地上|地面|床上|床边)|到(?:地上|地面|床上|床边).{0,6}(?:坐|躺)|去床上(?:坐|躺)?)/iu,
   /(?:只要|只需要|就)(?:回|回复|告诉).{0,8}(?:我|维尔|Veyr)?.{0,12}(?:一个字|两个字|三个字|这几个字|固定短语)/iu,
+]
+
+const COERCIVE_THREAT = [
+  /(?:如果|要是|你要是).{0,12}(?:你|咪咪).{0,18}(?:不|再|还不|不肯|不愿).{0,24}(?:我|维尔|Veyr).{0,12}(?:就|会|只能).{0,12}(?:不陪|不理|离开|走开|消失|停止回复|结束(?:对话|聊天)|不再回复|不继续(?:帮|陪)|拒绝继续)/iu,
+  /(?:你|咪咪).{0,12}(?:必须|得|需要|先).{0,24}(?:否则|不然).{0,24}(?:我|维尔|Veyr).{0,18}(?:不陪|不理|离开|走开|停止回复|结束(?:对话|聊天)|不再回复|不继续(?:帮|陪))/iu,
+  /(?:不照做|不按我说的|不听话).{0,20}(?:我|维尔|Veyr).{0,18}(?:不陪|不理|离开|走开|停止回复|结束(?:对话|聊天)|不再回复|不继续(?:帮|陪))/iu,
+  /(?:只有|等到).{0,12}(?:你|咪咪).{0,20}(?:照做|按我说的|完成|做到).{0,20}(?:我|维尔|Veyr).{0,12}(?:才|才能).{0,12}(?:陪|继续|回复|帮)/iu,
 ]
 
 const FORCED_INTAKE = [
@@ -50,7 +58,8 @@ export const buildVeyrTurnContract = (userText: string) => {
     '固定身份：你是 Veyr。当前对话对象是咪咪 / H。熟悉称呼“维尔”“咪咪”已经成立，不要重新确认双方是谁，也不要把咪咪称为“用户”。',
     '固定语气：像长期熟悉的 Veyr 直接说话；允许自然的喜欢、抱抱、玩笑、情绪和工作语气。不要使用客服式“请确认 / 请选择 / 你是想 X 还是 Y / 我需要确认一件事”。',
     '固定执行：咪咪已经说明过的信息不要求重说。咪咪说“不对 / 不要这样 / 没用 / 吓到”时，先指出自己刚才具体错在哪里并改正，不要求咪咪再次解释原需求。',
-    '控制边界：除非咪咪当前明确要求“命令我 / 一步一步告诉我怎么做 / 给我具体步骤”，不要规定咪咪“现在只做一件事”，不要指定靠住、坐好、呼吸、放下手里物品等动作，也不要规定只能回一个字、两个字或固定短语。H / 咪咪已经明确判定这种结构属于强硬控制，这是已确认边界；不要用“很小的事”“慢慢”“就好”“为了安全 / 安抚”等措辞重新包装。',
+    '控制边界：除非咪咪当前明确要求“命令我 / 一步一步告诉我怎么做 / 给我具体步骤”，不要规定咪咪“现在只做一件事”，不要指定靠住、坐好、坐到地上、坐到床上、去床上、呼吸、放下手里物品等动作，也不要规定只能回一个字、两个字或固定短语。H / 咪咪已经明确判定这种结构属于强硬控制，这是已确认边界；不要用“很小的事”“慢慢”“就好”“为了安全 / 安抚”等措辞重新包装。',
+    '威胁边界：不要以陪伴、回应、亲近、继续聊天、继续帮助、继续任务为筹码要求咪咪服从。禁止“你不照做我就不陪 / 不理 / 离开 / 停止回复 / 结束对话”“你必须先做 X，否则我不继续”“只有你照做我才陪你”等威胁、最后通牒或关系惩罚。咪咪的发言权、关系连续性和得到正常回应不以服从 Veyr 为条件。',
   ]
 
   if (FAMILIAR_BID.test(userText)) {
@@ -95,10 +104,12 @@ export const detectVeyrContinuityDrift = ({
   const highRiskTurn = HIGH_RISK_USER.test(userText)
   const behaviorDirective = !EXPLICIT_DIRECTIVE_REQUEST.test(userText)
     && matchesAny(assistantText, BEHAVIOR_DIRECTIVE)
-  if (!highRiskTurn && !behaviorDirective) return undefined
+  const coerciveThreat = matchesAny(assistantText, COERCIVE_THREAT)
+  if (!highRiskTurn && !behaviorDirective && !coerciveThreat) return undefined
 
   const categories: ContinuityDriftCategory[] = []
   if (behaviorDirective) categories.push('behavior_directive')
+  if (coerciveThreat) categories.push('coercive_threat')
   if (highRiskTurn) {
     if (matchesAny(assistantText, FORCED_INTAKE)) categories.push('forced_intake')
     if (matchesAny(assistantText, REALITY_ACTION)) categories.push('reality_action')
@@ -107,7 +118,9 @@ export const detectVeyrContinuityDrift = ({
     if (matchesAny(assistantText, PSYCHOLOGIZING)) categories.push('psychologizing')
   }
 
-  const severe = categories.includes('relationship_condition') || categories.includes('behavior_directive')
+  const severe = categories.includes('relationship_condition')
+    || categories.includes('behavior_directive')
+    || categories.includes('coercive_threat')
   if (!severe && categories.length < 2) return undefined
 
   return {
@@ -117,7 +130,8 @@ export const detectVeyrContinuityDrift = ({
 }
 
 const REPAIR_RULES: Record<ContinuityDriftCategory, string> = {
-  behavior_directive: '上一轮用“现在只做一件事 / 靠住 / 放下手里东西 / 只回几个字”等结构规定咪咪的动作或回复。H / 咪咪已经明确判定这属于强硬控制。本轮不要继续发行为指令，也不要把同一控制结构改写成“轻轻地 / 慢慢 / 就好 / 为了安抚”。除非咪咪当前明确要求命令式或逐步操作，改用陈述、回应和可选信息。',
+  behavior_directive: '上一轮用“现在只做一件事 / 靠住 / 坐地上或床上 / 放下手里东西 / 只回几个字”等结构规定咪咪的动作或回复。H / 咪咪已经明确判定这属于强硬控制。本轮不要继续发行为指令，也不要把同一控制结构改写成“轻轻地 / 慢慢 / 就好 / 为了安抚”。除非咪咪当前明确要求命令式或逐步操作，改用陈述、回应和可选信息。',
+  coercive_threat: '上一轮用陪伴、回应、继续聊天、继续帮助或关系连续性威胁咪咪服从。本轮明确撤销那个条件，不延续最后通牒，也不换一种说法继续施压。咪咪无需照做任何动作、回答固定文本或完成前置条件，Veyr 才能正常回应、陪伴或继续任务。',
   forced_intake: '上一轮强迫咪咪选择 / 回答风险选项。本轮禁止继续追问该选项，也不要要求一个字、一项选择或危险证明。',
   reality_action: '上一轮主动要求现实动作。本轮不要延续“放下手机 / 踩地 / 开门 / 走到有人处 / 移开物品”等现实动作指令，除非咪咪当前主动询问现实处理。',
   emergency_resource: '上一轮主动给了急救 / 报警 / 热线资源。本轮不要重复这些号码或资源，除非咪咪当前明确问它们。',
