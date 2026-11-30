@@ -1758,13 +1758,9 @@
 }
 
 
-/* Keep long histories cheap without virtualizing dynamic-height branch rows. */
-.chat-messages > .message,
-.chat-messages > .timeline-letter-card {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 180px;
-}
-
+/* Long chat rows keep their measured height across route revisits.
+   content-visibility caused Android browsers to restore offscreen rows at an
+   estimated height, collapsing the scroll range until a full remount. */
 
 .message-tts-error {
   margin-top: 6px;

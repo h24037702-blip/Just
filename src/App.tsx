@@ -739,16 +739,17 @@ const App = () => {
     const existing = messagesRef.current
       .filter((message) => message.sessionId === sessionId && !message.pending)
       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
-    const oldest = existing[0]
-    if (!oldest) {
-      return
-    }
+    const oldest = existing[0] ?? null
     setLoadingOlderSessionId(sessionId)
     try {
       const session = sessionsRef.current.find((item) => item.id === sessionId)
-      const page = session?.currentMessageId && oldest.parentMessageId
-        ? await fetchRemoteBranchSegment(sessionId, oldest.parentMessageId, 100)
-        : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100, beforeCreatedAt: oldest.createdAt })
+      const page = oldest
+        ? session?.currentMessageId && oldest.parentMessageId
+          ? await fetchRemoteBranchSegment(sessionId, oldest.parentMessageId, 100)
+          : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100, beforeCreatedAt: oldest.createdAt })
+        : session?.currentMessageId
+          ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 100)
+          : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100 })
       const currentSessionMessages = messagesRef.current.filter((message) => message.sessionId === sessionId)
       const otherPending = messagesRef.current.filter(
         (message) => message.sessionId !== sessionId && message.pending,
@@ -853,8 +854,14 @@ const App = () => {
           applySnapshot(localSessionsBeforeRemote, localMessagesBeforeRemote)
           return
         }
-        const pendingLocalMessages = localMessagesBeforeRemote.filter((message) => message.pending)
-        applySnapshot(nextSessions, pendingLocalMessages)
+        const liveSessionIds = new Set(nextSessions.map((session) => session.id))
+        const cachedMessagesForLiveSessions = localMessagesBeforeRemote.filter(
+          (message) => liveSessionIds.has(message.sessionId),
+        )
+        // Keep the already-rendered chat window while the active session refreshes.
+        // Clearing it here makes route revisits flash "暂无消息", collapses expanded
+        // history, and leaves "加载更早消息" with no anchor row to load from.
+        applySnapshot(nextSessions, cachedMessagesForLiveSessions)
       } catch (error) {
         console.warn('无法加载 Supabase 数据', error)
       } finally {
