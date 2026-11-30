@@ -69,6 +69,7 @@ test('Chat keeps external schemas deferred and proxy routes real calls', () => {
 test('Settings UI manages registry without reading stored credential values', () => {
   const panel = read('src/components/ExternalMcpSettingsPanel.tsx')
   const storage = read('src/storage/externalMcpServers.ts')
+  const client = read('src/lib/mcpTools.ts')
   assert.match(panel, /测试连接/u)
   assert.match(panel, /GitHub MCP/u)
   assert.match(panel, /Scrapling MCP/u)
