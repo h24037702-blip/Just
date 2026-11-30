@@ -826,7 +826,7 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
         ) : (
           <span className="snacks-header-spacer" aria-hidden="true" />
         )}
-        <h1 className="ui-title">{showTrash ? '留言回收站' : '留言板'}</h1>
+        <h1 className="ui-title">{showTrash ? '练习回收站' : '语言练习'}</h1>
         <button
           type="button"
           className="ghost compact-action"
@@ -875,7 +875,7 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
           {trashReplies.map((reply) => (
             <article key={reply.id} className="post-card">
               <div className="post-header">
-                <span className="feed-badge">已删除回复</span>
+                <span className="feed-badge">已删除练习回复</span>
               </div>
               <p className="post-content">{reply.content}</p>
               <div className="post-footer">
@@ -904,31 +904,166 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
         </main>
       ) : (
         <>
-          {entryMode === 'phone' ? (
-            <section className="profile-header-card" aria-label="用户主页头部">
-              <div className="profile-cover-banner" />
-              <div className="profile-avatar-surrogate" aria-hidden="true">
-                <span className="profile-avatar-letter">C</span>
-                <span className="profile-avatar-accent">🐾</span>
+          <section className="profile-header-card" aria-label="语言练习说明">
+            {entryMode === 'phone' ? (
+              <>
+                <div className="profile-cover-banner" />
+                <div className="profile-avatar-surrogate" aria-hidden="true">
+                  <span className="profile-avatar-letter">词</span>
+                  <span className="profile-avatar-accent">✎</span>
+                </div>
+              </>
+            ) : null}
+            <div className="profile-meta">
+              <h2 className="profile-title">语言练习</h2>
+              <p className="profile-bio">碎句、找词、语感和自由写都可以直接放进来；Veyr 先理解你想说什么，再一起把表达补全。</p>
+            </div>
+          </section>
+
+          <section className="language-practice-controls">
+            <div className="practice-control-group">
+              <span className="practice-control-label">练习模式</span>
+              <div className="practice-chip-row">
+                {LANGUAGE_PRACTICE_MODES.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={exerciseMode === item.value ? 'practice-chip selected' : 'practice-chip'}
+                    aria-pressed={exerciseMode === item.value}
+                    onClick={() => setExerciseMode(item.value)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
               </div>
-              <div className="profile-meta">
-                <h2 className="profile-title">你的留言板</h2>
-                <p className="profile-bio">短句、想法与往来回复</p>
+              <p className="tips">
+                {LANGUAGE_PRACTICE_MODES.find((item) => item.value === exerciseMode)?.hint}
+              </p>
+            </div>
+
+            <div className="practice-control-group">
+              <span className="practice-control-label">辅助重点</span>
+              <div className="practice-chip-row">
+                {LANGUAGE_PRACTICE_ASSISTS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={assistType === item.value ? 'practice-chip selected' : 'practice-chip'}
+                    aria-pressed={assistType === item.value}
+                    onClick={() => setAssistType(item.value)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
               </div>
-            </section>
-          ) : (
-            <section className="profile-header-card" aria-label="留言板功能说明">
-              <div className="profile-meta">
-                <h2 className="profile-title">留言板</h2>
-                <p className="profile-bio">在这里随手留话、回复互动，需要时可以去回收站找回内容。</p>
+            </div>
+
+            <div className="practice-switch-row">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={searchEnabled}
+                className={searchEnabled ? 'practice-switch enabled' : 'practice-switch'}
+                onClick={() => setSearchEnabled((current) => !current)}
+              >
+                搜索 {searchEnabled ? '开' : '关'}
+              </button>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={practiceReasoning}
+                className={practiceReasoning ? 'practice-switch enabled' : 'practice-switch'}
+                onClick={() => setPracticeReasoning((current) => !current)}
+              >
+                思考 {practiceReasoning ? '开' : '关'}
+              </button>
+              <button
+                type="button"
+                className="practice-switch"
+                aria-expanded={showDecoderLearning}
+                onClick={() => setShowDecoderLearning((current) => !current)}
+              >
+                Decoder {showDecoderLearning ? '收起' : '学习'}
+              </button>
+            </div>
+            <p className="tips">搜索只在这里手动打开时才会调用；思考开关属于语言练习自己，不继承任何 Chat 线程。</p>
+
+            {showDecoderLearning ? (
+              <div className="decoder-learning">
+                <div className="decoder-learning-grid">
+                  <label>
+                    <span>原始输入</span>
+                    <input
+                      value={decoderRaw}
+                      onChange={(event) => setDecoderRaw(event.target.value)}
+                      placeholder="例如：wo si sh"
+                    />
+                  </label>
+                  <label>
+                    <span>你确认的意思</span>
+                    <input
+                      value={decoderMeaning}
+                      onChange={(event) => setDecoderMeaning(event.target.value)}
+                      placeholder="例如：我是谁"
+                    />
+                  </label>
+                  <label>
+                    <span>原因（可选）</span>
+                    <input
+                      value={decoderCause}
+                      onChange={(event) => setDecoderCause(event.target.value)}
+                      placeholder="例如：拼音未上屏 + 尾音残缺"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => void handleAddDecoderCandidate()}
+                  disabled={!decoderRaw.trim() || !decoderMeaning.trim()}
+                >
+                  加入候选
+                </button>
+                <p className="tips">一次解释只进入候选；Keep 后才进入 confirmed。当前 confirmed {decoderConfig.confirmed_patterns.length} 条。</p>
+                {decoderConfig.candidate_patterns.length > 0 ? (
+                  <div className="decoder-candidate-list">
+                    {decoderConfig.candidate_patterns.slice(0, 8).map((item) => (
+                      <div key={`${item.raw}::${item.meaning}`} className="decoder-candidate-row">
+                        <span>“{item.raw}” → “{item.meaning}”{item.cause ? ` · ${item.cause}` : ''}</span>
+                        <div className="post-actions">
+                          <button
+                            type="button"
+                            className="ghost"
+                            onClick={() => void handleKeepDecoderCandidate(item.raw, item.meaning)}
+                          >
+                            Keep
+                          </button>
+                          <button
+                            type="button"
+                            className="ghost danger"
+                            onClick={() => void handleRejectDecoderPattern(item.raw)}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
-            </section>
-          )}
+            ) : null}
+          </section>
 
           <section className="snacks-composer">
             <textarea
-              rows={2}
-              placeholder="写下一句想留下的话…"
+              rows={3}
+              placeholder={
+                exerciseMode === 'random_word'
+                  ? '可以留空，让 Veyr 给一个随机词；也可以先写你想从哪里开始。'
+                  : exerciseMode === 'word_finding'
+                    ? '描述你想找的那个词：意思、语感、节奏、场景，都可以碎碎地写。'
+                    : '把想说的句子、词、片段或想法放这里。'
+              }
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               maxLength={maxLength + 10}
@@ -937,27 +1072,34 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
               <span className={draftTooLong ? 'danger' : ''}>{draftHint}</span>
               <div className="post-actions">
                 <button
-                  type="button" className="primary" onClick={handlePublish} disabled={publishDisabled}>
-                  {publishing ? '发布中…' : '发布'}
+                  type="button"
+                  className="primary"
+                  onClick={handlePublish}
+                  disabled={publishDisabled}
+                >
+                  {publishing ? '保存中…' : '保存练习'}
                 </button>
               </div>
             </div>
+            {exerciseMode === 'random_word' && !trimmed ? <p className="tips">随机词模式可以直接保存，不需要先输入。</p> : null}
             {draftTooLong ? <p className="error">内容不能超过 1000 字。</p> : null}
           </section>
 
           <main className="snacks-feed">
             {loading ? <p className="tips">加载中…</p> : null}
-            {!loading && posts.length === 0 ? <p className="tips">还没有记录，来发布第一条吧。</p> : null}
+            {!loading && posts.length === 0 ? <p className="tips">还没有练习。可以从自由写开始，也可以让 Veyr 给一个随机词。</p> : null}
             {posts.map((post) => {
               const replies = repliesByPost[post.id] ?? []
               const isExpanded = expandedPostIds[post.id] ?? false
               const isGenerating = generatingPostId === post.id
               const latestReply = replies.at(-1)
               const replyDraft = replyDrafts[post.id] ?? ''
+              const modeLabel = LANGUAGE_PRACTICE_MODES.find((item) => item.value === post.exerciseMode)?.label ?? '自由写'
+              const assistLabel = LANGUAGE_PRACTICE_ASSISTS.find((item) => item.value === post.assistType)?.label ?? '🧩句式'
               return (
                 <article key={post.id} className="post-card">
                   <div className="post-header">
-                    <span className="feed-badge">你的动态</span>
+                    <span className="feed-badge">{modeLabel} · {assistLabel}</span>
                   </div>
                   <p className="post-content">{post.content}</p>
                   <div className="post-footer">
@@ -985,9 +1127,9 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
                       className="ghost"
                       onClick={() => void handleGenerateReply(post)}
                       disabled={generatingPostId !== null}
-                      title="生成 AI 回复"
+                      title="让 Veyr 回应这条练习"
                     >
-                      🐹
+                      Veyr 回应
                     </button>
                     <button type="button" className="ghost" onClick={() => expandAndFocusReply(post.id)}>
                       回复
@@ -1031,7 +1173,7 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
                             replyInputRefs.current[post.id] = node
                           }}
                           rows={2}
-                          placeholder="写下你的回复…"
+                          placeholder="继续写、补充、纠正，或者直接说哪里不对…"
                           value={replyDraft}
                           onChange={(event) => handleReplyDraftChange(post.id, event.target.value)}
                         />
@@ -1053,7 +1195,7 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
 
           <ConfirmDialog
             open={pendingDelete !== null}
-            title="确定删除这条记录吗？"
+            title="确定删除这条练习吗？"
             confirmLabel="删除"
             cancelLabel="取消"
             onCancel={() => setPendingDelete(null)}
