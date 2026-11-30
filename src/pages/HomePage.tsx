@@ -78,6 +78,26 @@ const createDefaultPageLayouts = () => createDefaultHomePageLayouts();
 
 const imageCache = new Map<string, string>();
 
+const ROUTE_PREFETCHERS: Record<string, () => Promise<unknown>> = {
+  "/wiki": () => import("./WikiPage"),
+  "/search": () => import("./SearchPage"),
+  "/images": () => import("./ImageLibraryPage"),
+  "/draw": () => import("./DrawingStudioPage"),
+  "/improve": () => import("./ImprovementRoomPage"),
+  "/prompts": () => import("./PromptLibraryPage"),
+  "/novels": () => import("./NovelPage"),
+};
+const prefetchedRoutes = new Set<string>();
+const prefetchAppRoute = (route?: string) => {
+  if (!route || prefetchedRoutes.has(route)) return;
+  const loader = ROUTE_PREFETCHERS[route];
+  if (!loader) return;
+  prefetchedRoutes.add(route);
+  void loader().catch(() => {
+    prefetchedRoutes.delete(route);
+  });
+};
+
 const hexToRgb = (hex: string) => {
   const sanitized = hex.replace("#", "").trim();
   const fullHex =
@@ -1723,6 +1743,8 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
                           onDragStart={(event) =>
                             event.dataTransfer.setData("text/icon-id", icon.id)
                           }
+                          onPointerEnter={() => prefetchAppRoute(icon.route)}
+                          onFocus={() => prefetchAppRoute(icon.route)}
                           onPointerDown={triggerEditModeByHold}
                           onPointerUp={cancelHold}
                           onPointerLeave={cancelHold}

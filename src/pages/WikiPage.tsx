@@ -31,6 +31,20 @@ type EditorState = {
 }
 
 const COLLAPSED_TAG_COUNT = 12
+const WIKI_PAGE_CACHE_TTL_MS = 45_000
+
+type WikiPageCache = {
+  entries: WikiEntry[]
+  nameCandidates: WikiNameCandidate[]
+  cachedAt: number
+}
+
+let wikiPageCache: WikiPageCache | null = null
+
+const readWikiPageCache = () =>
+  wikiPageCache && Date.now() - wikiPageCache.cachedAt < WIKI_PAGE_CACHE_TTL_MS
+    ? wikiPageCache
+    : null
 
 const emptyEditor = (): EditorState => ({
   title: '', content: '', category: '', tags: '', status: 'draft', entryType: 'note', aliases: '', machineKeys: '',
@@ -61,7 +75,8 @@ const toEditorState = (entry: WikiEntry): EditorState => ({
 
 const WikiPage = () => {
   const navigate = useNavigate()
-  const [entries, setEntries] = useState<WikiEntry[]>([])
+  const initialCache = useRef(readWikiPageCache()).current
+  const [entries, setEntries] = useState<WikiEntry[]>(() => initialCache?.entries ?? [])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [reading, setReading] = useState(false)
   const [search, setSearch] = useState('')
@@ -69,7 +84,7 @@ const WikiPage = () => {
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [tagsExpanded, setTagsExpanded] = useState(false)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => initialCache === null)
   const [editing, setEditing] = useState(false)
   const [editor, setEditor] = useState<EditorState>(emptyEditor())
   const [imageAssets, setImageAssets] = useState<ChatAsset[]>([])
@@ -77,7 +92,7 @@ const WikiPage = () => {
   const [visualUploading, setVisualUploading] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<WikiEntry | null>(null)
   const [deleting, setDeleting] = useState(false)
-  const [nameCandidates, setNameCandidates] = useState<WikiNameCandidate[]>([])
+  const [nameCandidates, setNameCandidates] = useState<WikiNameCandidate[]>(() => initialCache?.nameCandidates ?? [])
   const [candidateLinks, setCandidateLinks] = useState<Record<string, string>>({})
   const [candidateError, setCandidateError] = useState<string | null>(null)
   const [creatingFromCandidateId, setCreatingFromCandidateId] = useState<string | null>(null)
@@ -85,26 +100,31 @@ const WikiPage = () => {
   const visualUploadInputRef = useRef<HTMLInputElement | null>(null)
   const visualUploadTargetRef = useRef<'primary' | 'secondary' | null>(null)
 
-  const refresh = useCallback(async () => {
-    setLoading(true)
+  const refresh = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true)
     try {
       const data = await listWikiEntries()
       setEntries(data)
+      let nextCandidates = wikiPageCache?.nameCandidates ?? []
       try {
-        setNameCandidates(await listWikiNameCandidates())
+        nextCandidates = await listWikiNameCandidates()
+        setNameCandidates(nextCandidates)
         setCandidateError(null)
       } catch (error) {
         console.warn('读取待认领 Wiki 名字失败', error)
         setCandidateError('待认领名字暂时无法读取。')
       }
+      wikiPageCache = { entries: data, nameCandidates: nextCandidates, cachedAt: Date.now() }
+    } catch (error) {
+      console.warn('读取 Wiki 条目失败', error)
     } finally {
-      setLoading(false)
+      if (showLoading) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    void refresh(initialCache === null)
+  }, [initialCache, refresh])
 
   useEffect(() => {
     if (!editing || editor.entryType !== 'person') return

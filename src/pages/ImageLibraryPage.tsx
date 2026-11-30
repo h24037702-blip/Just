@@ -6,11 +6,23 @@ import './ImageLibraryPage.css'
 
 type SourceFilter = 'all' | 'upload' | 'generated'
 
+const IMAGE_LIBRARY_CACHE_TTL_MS = 45_000
+const imageLibraryCache = new Map<SourceFilter, { assets: ChatAsset[]; cachedAt: number }>()
+
+const readImageLibraryCache = (source: SourceFilter) => {
+  const cached = imageLibraryCache.get(source)
+  if (!cached || Date.now() - cached.cachedAt >= IMAGE_LIBRARY_CACHE_TTL_MS) return null
+  return cached
+}
+
+const clearImageLibraryCache = () => imageLibraryCache.clear()
+
 const ImageLibraryPage = () => {
   const navigate = useNavigate()
+  const initialCache = useRef(readImageLibraryCache('all')).current
   const [source, setSource] = useState<SourceFilter>('all')
-  const [assets, setAssets] = useState<ChatAsset[]>([])
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [assets, setAssets] = useState<ChatAsset[]>(() => initialCache?.assets ?? [])
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => initialCache ? 'ready' : 'loading')
   const [errorDetail, setErrorDetail] = useState<string | null>(null)
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null)
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null)
@@ -19,7 +31,13 @@ const ImageLibraryPage = () => {
 
   useEffect(() => {
     let active = true
-    const loadingTimer = window.setTimeout(() => {
+    const cached = readImageLibraryCache(source)
+    if (cached) {
+      setAssets(cached.assets)
+      setStatus('ready')
+      setErrorDetail(null)
+    }
+    const loadingTimer = cached ? null : window.setTimeout(() => {
       if (!active) return
       setStatus('loading')
       setErrorDetail(null)
@@ -27,6 +45,7 @@ const ImageLibraryPage = () => {
     void listChatImageAssets({ source, limit: 180 })
       .then((rows) => {
         if (!active) return
+        imageLibraryCache.set(source, { assets: rows, cachedAt: Date.now() })
         setAssets(rows)
         setStatus('ready')
       })
@@ -40,7 +59,7 @@ const ImageLibraryPage = () => {
       })
     return () => {
       active = false
-      window.clearTimeout(loadingTimer)
+      if (loadingTimer !== null) window.clearTimeout(loadingTimer)
     }
   }, [source])
 
@@ -53,6 +72,7 @@ const ImageLibraryPage = () => {
     setDeleteNotice(null)
     try {
       const asset = await uploadImageLibraryAsset(file)
+      clearImageLibraryCache()
       if (source === 'generated') {
         setSource('upload')
       } else {
@@ -91,6 +111,7 @@ const ImageLibraryPage = () => {
       ].join('\n'))
       if (!confirmed) return
       const result = await deleteChatAsset(asset)
+      clearImageLibraryCache()
       setAssets((current) => current.filter((item) => item.id !== asset.id))
       setDeleteNotice(result.storageCleanupWarning
         ? `资产记录已删除；Storage 清理提示：${result.storageCleanupWarning}`
