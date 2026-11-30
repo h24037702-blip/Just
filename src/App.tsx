@@ -420,14 +420,24 @@ const loadInitialDisplayMode = (): AppDisplayMode => {
   return storedMode === 'game' ? 'game' : 'phone'
 }
 
+const estimateChatHistoryTokens = (content: string) => {
+  const trimmed = content.trim()
+  if (!trimmed) return 8
+  const chineseChars = (trimmed.match(/[\u4e00-\u9fff]/g) ?? []).length
+  const englishWords = (trimmed.match(/[A-Za-z0-9_]+/g) ?? []).length
+  const otherChars = Math.max(trimmed.length - chineseChars, 0)
+  return Math.ceil(chineseChars * 1.7 + englishWords * 1.1 + otherChars * 0.3 + 8)
+}
+
 const buildOpenAiMessages = (
   sessionId: string,
   messages: ChatMessage[],
   systemPrompt?: string,
   sendSurface: string = 'unknown',
+  maxHistoryTokens?: number | null,
 ) => {
   const trimmedPrompt = systemPrompt?.trim()
-  const history = messages
+  const allHistory = messages
     .filter(
       (message) =>
         message.sessionId === sessionId &&
@@ -435,6 +445,19 @@ const buildOpenAiMessages = (
         !message.meta?.streaming,
     )
     .map((message) => ({ role: message.role, content: message.content }))
+  let history = allHistory
+  if (typeof maxHistoryTokens === 'number' && Number.isFinite(maxHistoryTokens) && maxHistoryTokens > 0) {
+    const selected: typeof allHistory = []
+    let usedTokens = 0
+    for (let index = allHistory.length - 1; index >= 0; index -= 1) {
+      const message = allHistory[index]
+      const messageTokens = estimateChatHistoryTokens(message.content)
+      if (selected.length > 0 && usedTokens + messageTokens > maxHistoryTokens) break
+      selected.unshift(message)
+      usedTokens += messageTokens
+    }
+    history = selected
+  }
   const systemLayers: Array<{ role: 'system'; content: string }> = []
   if (trimmedPrompt) {
     systemLayers.push({ role: 'system', content: trimmedPrompt })
@@ -1559,10 +1582,12 @@ const App = () => {
           }
           let skillCatalog: SkillRuntimeCatalogItem[] = []
           let requiredSkillsEmbedded = false
+          let historyTokenLimit: number | null = null
           try {
             const runtimePrompt = await resolveConversationRuntimePrompt(sessionId, turnSkillPolicy)
             systemPrompt = runtimePrompt.systemPrompt
             skillCatalog = runtimePrompt.skillCatalog
+            historyTokenLimit = runtimePrompt.contextRecipe.maxHistoryTokens
             requiredSkillsEmbedded = true
           } catch (error) {
             console.warn('版本化 Prompt 管线暂时不可用，回退 user_settings.system_prompt', error)
@@ -1695,6 +1720,7 @@ const App = () => {
             requestBranchMessages,
             requestSystemPromptWithTimeline,
             'daily-chat/openrouter-chat',
+            historyTokenLimit,
           )
           if (searchMode !== 'off') {
             messagesPayload.unshift({
@@ -2774,6 +2800,7 @@ const App = () => {
         selectedBranchMessages,
         systemPrompt,
         'daily-chat/context-inspector',
+        runtimePrompt?.contextRecipe.maxHistoryTokens ?? null,
       )
       const persistedMessages = messagesRef.current
         .filter((message) => message.sessionId === sessionId && !message.pending)
