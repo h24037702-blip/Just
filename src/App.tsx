@@ -244,6 +244,27 @@ const collectLoadedSubtreeIds = (messages: ChatMessage[], rootMessageId: string)
   return ids
 }
 
+const sameMessageMeta = (left: ChatMessage['meta'], right: ChatMessage['meta']) =>
+  left === right || JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
+
+const sameMessageSnapshot = (left: ChatMessage, right: ChatMessage) =>
+  left.id === right.id
+  && left.sessionId === right.sessionId
+  && left.role === right.role
+  && left.content === right.content
+  && left.createdAt === right.createdAt
+  && left.clientId === right.clientId
+  && left.clientCreatedAt === right.clientCreatedAt
+  && (left.parentMessageId ?? null) === (right.parentMessageId ?? null)
+  && (left.branchPosition ?? null) === (right.branchPosition ?? null)
+  && (left.importSource ?? null) === (right.importSource ?? null)
+  && (left.externalMessageId ?? null) === (right.externalMessageId ?? null)
+  && Boolean(left.pending) === Boolean(right.pending)
+  && sameMessageMeta(left.meta, right.meta)
+
+const sameReferenceSequence = <T,>(left: T[], right: T[]) =>
+  left.length === right.length && left.every((item, index) => item === right[index])
+
 const mergeMessages = (localMessages: ChatMessage[], remoteMessages: ChatMessage[]) => {
   const merged = [...localMessages]
   remoteMessages.forEach((message) => {
@@ -255,13 +276,14 @@ const mergeMessages = (localMessages: ChatMessage[], remoteMessages: ChatMessage
       return
     }
     const existing = merged[index]
-    merged[index] = {
+    const candidate: ChatMessage = {
       ...existing,
       ...message,
       clientId: message.clientId ?? existing.clientId,
       clientCreatedAt: message.clientCreatedAt ?? existing.clientCreatedAt,
       pending: message.pending ?? false,
     }
+    merged[index] = sameMessageSnapshot(existing, candidate) ? existing : candidate
   })
   return sortMessages(merged)
 }
@@ -648,11 +670,19 @@ const App = () => {
   const applySnapshot = useCallback((nextSessions: ChatSession[], nextMessages: ChatMessage[]) => {
     const orderedSessions = sortSessions(nextSessions)
     const orderedMessages = sortMessages(nextMessages)
+    const stableMessages = sameReferenceSequence(messagesRef.current, orderedMessages)
+      ? messagesRef.current
+      : orderedMessages
+
     sessionsRef.current = orderedSessions
-    messagesRef.current = orderedMessages
     setSessions(orderedSessions)
-    setMessages(orderedMessages)
-    setSnapshot({ sessions: orderedSessions, messages: orderedMessages })
+
+    if (stableMessages !== messagesRef.current) {
+      messagesRef.current = stableMessages
+      setMessages(stableMessages)
+    }
+
+    setSnapshot({ sessions: orderedSessions, messages: stableMessages })
   }, [])
 
 

@@ -30,7 +30,7 @@ test('memory extraction carries session checkpoints and only model-merges comple
   assert.match(migration, /create table if not exists public\.veyr_session_checkpoints/u)
 })
 
-test('long-stream rendering avoids full snapshots and switches to light rendering around 4k', () => {
+test('long-stream rendering avoids full snapshots and keeps Markdown memoized without estimated row heights', () => {
   const app = read('src/App.tsx')
   const page = read('src/pages/ChatPage.tsx')
   const markdown = read('src/components/MarkdownRenderer.tsx')
@@ -39,7 +39,7 @@ test('long-stream rendering avoids full snapshots and switches to light renderin
   assert.match(app, /applyStreamingMessage\(\{[\s\S]*?pending: true/u)
   assert.match(page, /message\.pending && message\.content\.length > 4_096/u)
   assert.match(markdown, /export default memo\(MarkdownRenderer\)/u)
-  assert.match(css, /content-visibility: auto/u)
+  assert.doesNotMatch(css, /content-visibility:\\s*auto/u)\n  assert.doesNotMatch(css, /contain-intrinsic-size:/u)
 })
 
 test('model context supports Auto Max Custom and dispatch no longer budgets from 32k', () => {
