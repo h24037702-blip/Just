@@ -4095,10 +4095,10 @@ const ChatRoute = ({
   const activeSession = sessions.find((session) => session.id === sessionId)
 
   useEffect(() => {
-    if (activeSession) {
+    if (activeSession?.id) {
       onActiveSessionChange(activeSession.id)
     }
-  }, [activeSession, onActiveSessionChange])
+  }, [activeSession?.id, onActiveSessionChange])
   const activeMessages = useMemo(
     () => selectCurrentBranchMessages(activeSession, messages),
     [activeSession, messages],
