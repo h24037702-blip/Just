@@ -121,6 +121,19 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
   const [deletingPermanentReplyId, setDeletingPermanentReplyId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [generatingPostId, setGeneratingPostId] = useState<string | null>(null)
+  const [exerciseMode, setExerciseMode] = useState<LanguagePracticeMode>('free_write')
+  const [assistType, setAssistType] = useState<LanguagePracticeAssistType>('sentence')
+  const [searchEnabled, setSearchEnabled] = useState(false)
+  const [practiceReasoning, setPracticeReasoning] = useState(false)
+  const [decoderConfig, setDecoderConfig] = useState<InputDecoderConfig>({
+    confirmed_patterns: [],
+    candidate_patterns: [],
+    disabled_patterns: [],
+  })
+  const [showDecoderLearning, setShowDecoderLearning] = useState(false)
+  const [decoderRaw, setDecoderRaw] = useState('')
+  const [decoderMeaning, setDecoderMeaning] = useState('')
+  const [decoderCause, setDecoderCause] = useState('')
   const replyInputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({})
 
   const refreshPosts = useCallback(async () => {
@@ -167,6 +180,30 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
   }, [refreshPosts])
 
   useEffect(() => {
+    if (!user) return
+    try {
+      setPracticeReasoning(window.localStorage.getItem(`veyr-language-practice-reasoning:${user.id}`) === '1')
+    } catch {
+      setPracticeReasoning(false)
+    }
+    void loadInputDecoderConfig(user.id)
+      .then(setDecoderConfig)
+      .catch((loadError) => console.warn('读取 Input Decoder 配置失败', loadError))
+  }, [user])
+
+  useEffect(() => {
+    if (!user) return
+    try {
+      window.localStorage.setItem(
+        `veyr-language-practice-reasoning:${user.id}`,
+        practiceReasoning ? '1' : '0',
+      )
+    } catch {
+      // Local preference persistence is best-effort.
+    }
+  }, [practiceReasoning, user])
+
+  useEffect(() => {
     if (showTrash) {
       void refreshTrashPosts()
     }
@@ -211,7 +248,10 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
     setError(null)
     setNotice(null)
     try {
-      const created = await createSnackPost(trimmed)
+      const created = await createSnackPost(trimmed, {
+        exerciseMode,
+        assistType,
+      })
       setPosts((current) => [created, ...current])
       setDraft('')
     } catch (publishError) {
@@ -219,6 +259,49 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
       setError('发布失败，请稍后重试。')
     } finally {
       setPublishing(false)
+    }
+  }
+
+  const handleAddDecoderCandidate = async () => {
+    if (!user || !decoderRaw.trim() || !decoderMeaning.trim()) return
+    try {
+      const next = await rememberInputDecoderCandidate(user.id, {
+        raw: decoderRaw,
+        meaning: decoderMeaning,
+        cause: decoderCause,
+      })
+      setDecoderConfig(next)
+      setDecoderRaw('')
+      setDecoderMeaning('')
+      setDecoderCause('')
+      setNotice('已加入 Decoder 候选；尚未永久确认。')
+    } catch (saveError) {
+      console.warn('保存 Decoder 候选失败', saveError)
+      setError('保存 Decoder 候选失败，请稍后重试。')
+    }
+  }
+
+  const handleKeepDecoderCandidate = async (raw: string, meaning: string) => {
+    if (!user) return
+    try {
+      const next = await keepInputDecoderCandidate(user.id, raw, meaning)
+      setDecoderConfig(next)
+      setNotice('这条解释已确认。')
+    } catch (saveError) {
+      console.warn('确认 Decoder 候选失败', saveError)
+      setError('确认 Decoder 候选失败，请稍后重试。')
+    }
+  }
+
+  const handleRejectDecoderPattern = async (raw: string) => {
+    if (!user) return
+    try {
+      const next = await rejectInputDecoderPattern(user.id, raw)
+      setDecoderConfig(next)
+      setNotice('这条原始模式已停用。')
+    } catch (saveError) {
+      console.warn('停用 Decoder 模式失败', saveError)
+      setError('停用 Decoder 模式失败，请稍后重试。')
     }
   }
 
