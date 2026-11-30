@@ -3503,9 +3503,6 @@ const maybeInjectMemory = async (
   payload: OpenRouterPayload,
   messages: OpenAiMessage[],
   userId: string,
-  reqUrl: string,
-  authHeader: string,
-  apiKeyHeader: string,
 ): Promise<OpenAiMessage[]> => {
   if (
     !shouldInjectSnackFeedMemory(payload)
@@ -3881,7 +3878,7 @@ serve(async (req) => {
   }
 
   if (userId && !internalLounge) {
-    messages = await maybeInjectMemory(resolvedPayload, messages, userId, req.url, authHeader, apiKeyHeader)
+    messages = await maybeInjectMemory(resolvedPayload, messages, userId)
     const compressionResult = await maybeCompressRuntimeContext(
       resolvedPayload,
       messages,
