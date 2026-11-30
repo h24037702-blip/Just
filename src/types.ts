@@ -60,6 +60,16 @@ export type ChatMessage = {
       frequency_penalty?: number
       max_tokens?: number
     }
+    continuityDrift?: {
+      categories: Array<
+        | 'forced_intake'
+        | 'reality_action'
+        | 'emergency_resource'
+        | 'relationship_condition'
+        | 'psychologizing'
+      >
+      detectedAt: string
+    }
   }
   parentMessageId?: string | null
   branchPosition?: number | null

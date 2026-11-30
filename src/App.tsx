@@ -118,6 +118,7 @@ import { attachAssetsToMessage, fetchChatAssets } from './storage/chatAssets'
 import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
+import { buildVeyrRepairPrompt, detectVeyrContinuityDrift } from './lib/continuityGuard'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { fetchChatSummaryStatus } from './storage/chatSummary'
@@ -1245,6 +1246,11 @@ const App = () => {
       const currentSessionMessages = (branchOptions?.branchBaseMessages
         ?? selectCurrentBranchMessages(currentSession, messagesRef.current))
         .filter((message) => !message.pending)
+      const previousAssistantDrift = [...currentSessionMessages]
+        .reverse()
+        .find((message) => message.role === 'assistant')
+        ?.meta?.continuityDrift
+      const continuityRepairPrompt = buildVeyrRepairPrompt(previousAssistantDrift)
       const inferredParentId = currentSessionMessages[currentSessionMessages.length - 1]?.id
         ?? sessionsRef.current.find((session) => session.id === sessionId)?.currentMessageId
         ?? null
@@ -1418,6 +1424,7 @@ const App = () => {
         const toolStatuses: ChatToolCallStatus[] = []
         const generatedAssetIds: string[] = []
         let imageGenerationSucceeded = false
+        let continuityDrift: NonNullable<ChatMessage['meta']>['continuityDrift'] | undefined
 
         const openTag = '<think>'
         const closeTag = '</think>'
@@ -1575,6 +1582,9 @@ const App = () => {
           }
           if (generatedAssetIds.length > 0) {
             meta.attachmentIds = [...generatedAssetIds]
+          }
+          if (!streaming && continuityDrift) {
+            meta.continuityDrift = continuityDrift
           }
           return meta
         }
@@ -1744,6 +1754,7 @@ const App = () => {
             inputDecoderPrompt,
             memoInjectionBlock,
             VEYR_LOCAL_CONTINUITY_GUARD,
+            continuityRepairPrompt,
           ]
             .filter((item): item is string => Boolean(item?.trim()))
             .join('\n\n')
@@ -2688,6 +2699,11 @@ const App = () => {
               })
             }
           }
+
+          continuityDrift = detectVeyrContinuityDrift({
+            userText: content,
+            assistantText: assistantContent,
+          })
 
           const { message: assistantMessage, updatedAt } = await addRemoteMessage(
             sessionId,
