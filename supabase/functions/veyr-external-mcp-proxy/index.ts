@@ -255,14 +255,38 @@ Deno.serve(async (request) => {
   }
   if (!userId) return jsonResponse({ error: '身份令牌无效' }, 401, corsHeaders)
 
+  let admin
+  try {
+    admin = createClient(supabaseUrl, getSupabaseAdminKey(), {
+      auth: { autoRefreshToken: false, persistSession: false },
+    })
+  } catch (error) {
+    console.error('[external-mcp] admin client unavailable', error)
+    return jsonResponse({ error: '服务凭据不可用' }, 500, corsHeaders)
+  }
+
   let ownerId = ''
   try {
     ownerId = getOwnerUserId()
-  } catch (error) {
-    console.error('[external-mcp] owner configuration invalid', error)
-    return jsonResponse({
-      error: `External MCP 服务配置异常：${error instanceof Error ? error.message : String(error)}`,
-    }, 500, corsHeaders)
+  } catch (ownerError) {
+    const ownerMessage = ownerError instanceof Error ? ownerError.message : String(ownerError)
+    try {
+      const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 2 })
+      if (error) throw error
+      const users = data?.users ?? []
+      if (users.length === 1 && users[0]?.id) {
+        ownerId = users[0].id
+        console.warn('[external-mcp] owner UUID secret invalid; recovered the unique Auth user')
+      } else {
+        return jsonResponse({
+          error: `External MCP 服务配置异常：${ownerMessage}; 自动恢复要求恰好一个 Auth 用户（当前 ${users.length} 个）`,
+        }, 500, corsHeaders)
+      }
+    } catch (fallbackError) {
+      return jsonResponse({
+        error: `External MCP 服务配置异常：${ownerMessage}; 自动恢复失败：${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`,
+      }, 500, corsHeaders)
+    }
   }
   if (userId !== ownerId) return jsonResponse({ error: '无权访问' }, 403, corsHeaders)
 
@@ -275,16 +299,6 @@ Deno.serve(async (request) => {
   const action = body?.action
   if (action !== 'list' && action !== 'probe' && action !== 'call') {
     return jsonResponse({ error: '未知 action' }, 400, corsHeaders)
-  }
-
-  let admin
-  try {
-    admin = createClient(supabaseUrl, getSupabaseAdminKey(), {
-      auth: { autoRefreshToken: false, persistSession: false },
-    })
-  } catch (error) {
-    console.error('[external-mcp] admin client unavailable', error)
-    return jsonResponse({ error: '服务凭据不可用' }, 500, corsHeaders)
   }
 
   let serverQuery = admin
