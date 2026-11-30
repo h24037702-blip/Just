@@ -15,8 +15,6 @@ test('retired and low-frequency legacy pages stay out of the main app eager bund
     'ForumThreadPage',
     'ForumSettingsPage',
     'LettersPage',
-    'TravelPage',
-    'TravelTripPage',
     'LoungePage',
     'LoungeRoomPage',
   ]) {
@@ -28,11 +26,12 @@ test('retired and low-frequency legacy pages stay out of the main app eager bund
 test('legacy routes remain readable without restoring them to the default home', () => {
   const app = read('src/App.tsx')
   const home = read('src/storage/homeLayout.ts')
-  for (const route of ['/forum', '/letters', '/snacks', '/syzygy', '/travel']) {
+  for (const route of ['/forum', '/letters', '/snacks', '/syzygy']) {
     assert.match(app, new RegExp(`path=["']${route.replace('/', '\\/')}`, 'u'))
   }
   const defaults = home.slice(home.indexOf('export const createDefaultHomePageLayouts'), home.indexOf('const DEFAULT_PAGE_LAYOUTS'))
-  for (const retired of ['forum', 'letters', 'lounge', 'hamster-wallet', 'syzygy-feed', 'snacks']) {
+  assert.doesNotMatch(app, /path=["']\/travel(?:\/|["'])/u)
+  for (const retired of ['forum', 'letters', 'lounge', 'hamster-wallet', 'syzygy-feed', 'snacks', 'travel']) {
     assert.doesNotMatch(defaults, new RegExp(`['"]${retired}['"]`, 'u'))
   }
 })
