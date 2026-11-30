@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EmbeddingSettingsPanel from '../components/EmbeddingSettingsPanel'
 import WebSearchSettingsPanel from '../components/WebSearchSettingsPanel'
-import ExternalMcpSettingsPanel from '../components/ExternalMcpSettingsPanel'
+import WeReadSettingsPanel from '../components/WeReadSettingsPanel'\nimport ExternalMcpSettingsPanel from '../components/ExternalMcpSettingsPanel'
 import TtsSettingsPanel from '../components/TtsSettingsPanel'
 import RoleProviderQuickAdd from '../components/RoleProviderQuickAdd'
 import type { ReasoningEffort, UserSettings } from '../types'
@@ -3252,7 +3252,7 @@ const SettingsPage = ({
 
             <EmbeddingSettingsPanel userId={user?.id ?? null} providers={providers} onProviderCreated={(provider) => setProviders((current) => [...current, provider])} />
             <WebSearchSettingsPanel userId={user?.id ?? null} />
-            <ExternalMcpSettingsPanel userId={user?.id ?? null} />
+            <WeReadSettingsPanel userId={user?.id ?? null} />\n            <ExternalMcpSettingsPanel userId={user?.id ?? null} />
             <TtsSettingsPanel userId={user?.id ?? null} />
 
             {draftEnabledModels.length === 0 ? (
