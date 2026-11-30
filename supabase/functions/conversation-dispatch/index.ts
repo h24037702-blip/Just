@@ -309,6 +309,7 @@ const loadActiveConversationGeneration = async (
         names: promptNames,
         activePrompts,
         legacySystemPrompt,
+        profileKey,
       })
   const skills = composeSkillCatalog(
     normalizedRequiredSkillNames,
