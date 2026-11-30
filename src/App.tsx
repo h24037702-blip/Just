@@ -373,8 +373,6 @@ const ForumNewThreadPage = lazy(() => import('./pages/ForumNewThreadPage'))
 const ForumThreadPage = lazy(() => import('./pages/ForumThreadPage'))
 const ForumSettingsPage = lazy(() => import('./pages/ForumSettingsPage'))
 const LettersPage = lazy(() => import('./pages/LettersPage'))
-const TravelPage = lazy(() => import('./pages/TravelPage'))
-const TravelTripPage = lazy(() => import('./pages/TravelTripPage'))
 const LoungePage = lazy(() => import('./pages/LoungePage'))
 const LoungeRoomPage = lazy(() => import('./pages/LoungeRoomPage'))
 const AgentCouncilPage = lazy(() => import('./pages/AgentCouncilPage'))
@@ -685,15 +683,15 @@ const App = () => {
       const page = session?.currentMessageId
         ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 100)
         : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100 })
-      const pendingForSession = messagesRef.current.filter(
-        (message) => message.sessionId === sessionId && message.pending,
+      const existingSessionMessages = messagesRef.current.filter(
+        (message) => message.sessionId === sessionId,
       )
-      const otherPending = messagesRef.current.filter(
-        (message) => message.sessionId !== sessionId && message.pending,
+      const otherMessages = messagesRef.current.filter(
+        (message) => message.sessionId !== sessionId,
       )
-      const nextSessionMessages = mergeMessages(pendingForSession, page.messages)
+      const nextSessionMessages = mergeMessages(existingSessionMessages, page.messages)
       setHasOlderMessagesBySession((current) => ({ ...current, [sessionId]: page.hasMore }))
-      applySnapshot(sessionsRef.current, [...otherPending, ...nextSessionMessages])
+      applySnapshot(sessionsRef.current, [...otherMessages, ...nextSessionMessages])
     } catch (error) {
       console.warn('无法加载 Supabase 会话消息数据', error)
     } finally {
@@ -3884,22 +3882,7 @@ const App = () => {
             </RequireAuth>
           }
         />
-        <Route
-          path="/travel"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <TravelPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/travel/:tripId"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <TravelTripPage />
-            </RequireAuth>
-          }
-        />
+        <Route path="/travel/*" element={<Navigate to="/" replace />} />
         <Route
           path="/todo"
           element={

@@ -26,9 +26,11 @@ test('daily and archive tool allowlists match the approved static groups', () =>
     'read_todos', 'add_todo', 'complete_todo', 'list_memos', 'list_memo_tags',
     'add_memo', 'update_memo', 'delete_memo', 'list_event_threads', 'read_event_thread',
     'add_event_thread', 'update_event_thread', 'add_event_entry', 'update_event_entry',
+  ]) assert.match(daily, new RegExp(`'${name}'`))
+  for (const retired of [
     'list_trips', 'read_trip', 'add_trip', 'update_trip', 'write_trip_plan',
     'update_trip_stop', 'delete_trip_stop', 'add_travel_comment',
-  ]) assert.match(daily, new RegExp(`'${name}'`))
+  ]) assert.doesNotMatch(daily, new RegExp(`'${retired}'`))
   for (const name of [
     'list_wiki_tags', 'add_wiki', 'update_wiki', 'list_archive_categories',
     'read_archives', 'search_archives', 'add_archive_category', 'add_archive',
@@ -86,4 +88,5 @@ test('Timeline model-facing text describes dated traces rather than a second lon
   assert.match(mainMcp, /Timeline 只表示按日期保存的事件记录/u)
   assert.doesNotMatch(mainMcp, /全端共享的长期记忆/u)
   assert.doesNotMatch(mainMcp, /默认 claude/u)
+  assert.doesNotMatch(mainMcp, /游记 travel_\*/u)
 })

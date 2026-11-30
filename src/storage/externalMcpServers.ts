@@ -90,7 +90,7 @@ export const probeExternalMcpServer = async (id: string) => {
       Accept: 'application/json',
     },
     body: JSON.stringify({ action: 'probe', server_id: id }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(95_000),
   })
   const data = await response.json().catch(() => null) as {
     servers?: Array<{ status: 'ok' | 'error'; tools: Array<{ name?: string }>; error: string | null }>

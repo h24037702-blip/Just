@@ -45,7 +45,20 @@ const MCP_SERVERS: readonly McpServerDefinition[] = [
 const TOOLS_CACHE_TTL_MS = 5 * 60 * 1000
 const PARTIAL_TOOLS_CACHE_TTL_MS = 30 * 1000
 const REQUEST_TIMEOUT_MS = 30 * 1000
+const EXTERNAL_MCP_LIST_TIMEOUT_MS = 35 * 1000
+const EXTERNAL_MCP_CALL_TIMEOUT_MS = 95 * 1000
 const IMAGE_GENERATION_TIMEOUT_MS = 120 * 1000
+
+const RETIRED_TOOL_NAMES = new Set([
+  'list_trips',
+  'read_trip',
+  'add_trip',
+  'update_trip',
+  'write_trip_plan',
+  'update_trip_stop',
+  'delete_trip_stop',
+  'add_travel_comment',
+])
 
 let cachedTools: McpToolDefinition[] | null = null
 let cachedToolsExpiresAt = 0
@@ -191,7 +204,7 @@ const listServerTools = async (
   const rawTools = Array.isArray(result.tools) ? (result.tools as Array<Record<string, unknown>>) : []
   return rawTools
     .map(toOpenAiTool)
-    .filter((tool): tool is McpToolDefinition => tool !== null)
+    .filter((tool): tool is McpToolDefinition => tool !== null && !RETIRED_TOOL_NAMES.has(tool.function.name))
 }
 
 type ExternalMcpServerResult = {
@@ -220,8 +233,9 @@ const requestExternalMcp = async (
   auth: McpAuth,
   body: Record<string, unknown>,
   signal?: AbortSignal,
+  timeoutMs = EXTERNAL_MCP_LIST_TIMEOUT_MS,
 ) => {
-  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  const timeoutSignal = AbortSignal.timeout(timeoutMs)
   const response = await fetch(externalMcpEndpoint(), {
     method: 'POST',
     headers: {
@@ -443,6 +457,9 @@ export const callMcpTool = async (
       }
     }
   }
+  if (RETIRED_TOOL_NAMES.has(name)) {
+    return { ok: false, text: '这个工具已经从 Veyr 运行时退休。' }
+  }
   try {
     const timeoutMs = name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS : REQUEST_TIMEOUT_MS
     const route = toolRouteByName.get(name)
@@ -452,7 +469,7 @@ export const callMcpTool = async (
           server_id: route.serverId,
           tool_name: route.originalName,
           arguments: parsedArguments,
-        }, signal)).result as Record<string, unknown> ?? {})
+        }, signal, EXTERNAL_MCP_CALL_TIMEOUT_MS)).result as Record<string, unknown> ?? {})
       : await sendJsonRpc(
           auth,
           route?.kind === 'internal' ? route.serverKey : fallbackServerForTool(name),
@@ -474,7 +491,12 @@ export const callMcpTool = async (
       throw error
     }
     if (error instanceof DOMException && error.name === 'TimeoutError') {
-      return { ok: false, text: `工具调用超时（${name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS / 1000 : REQUEST_TIMEOUT_MS / 1000} 秒无响应）` }
+      const timeoutSeconds = name === 'generate_image'
+        ? IMAGE_GENERATION_TIMEOUT_MS / 1000
+        : name.startsWith('ext_')
+          ? EXTERNAL_MCP_CALL_TIMEOUT_MS / 1000
+          : REQUEST_TIMEOUT_MS / 1000
+      return { ok: false, text: `工具调用超时（${timeoutSeconds} 秒无响应）` }
     }
     return {
       ok: false,

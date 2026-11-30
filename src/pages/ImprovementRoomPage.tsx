@@ -44,7 +44,7 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
   const [fileStatus, setFileStatus] = useState<string | null>(null)
   const [fileSaving, setFileSaving] = useState(false)
 
-  const refreshTools = async () => {
+  const refreshTools = async (force = false) => {
     if (!supabase) return
     setToolStatus('loading')
     try {
@@ -52,7 +52,7 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
       const accessToken = data.session?.access_token
       const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
       if (!accessToken || !anonKey) throw new Error('auth')
-      invalidateMcpToolsCache()
+      if (force) invalidateMcpToolsCache()
       setTools(await listMcpTools({ accessToken, anonKey }))
       setToolStatus('ready')
     } catch {
@@ -297,7 +297,7 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
           <pre>{diagnosticsSummary}</pre>
           <div className="improvement-file-actions">
             <button type="button" className="ghost" onClick={refreshDiagnostics}>刷新探针</button>
-            <button type="button" className="ghost" onClick={() => void refreshTools()}>{toolStatus === 'loading' ? '探测中…' : '重新探测 MCP'}</button>
+            <button type="button" className="ghost" onClick={() => void refreshTools(true)}>{toolStatus === 'loading' ? '探测中…' : '重新探测 MCP'}</button>
             <button type="button" className="ghost" disabled={diagnostics.toolFuses.length === 0} onClick={clearToolFuseDiagnostics}>清除工具熔断</button>
           </div>
         </article>

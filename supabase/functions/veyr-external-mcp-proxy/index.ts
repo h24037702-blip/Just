@@ -27,7 +27,8 @@ type JsonRpcEnvelope = {
   error?: { code?: unknown; message?: unknown }
 }
 
-const REQUEST_TIMEOUT_MS = 20_000
+const REMOTE_LIST_TIMEOUT_MS = 30_000
+const REMOTE_CALL_TIMEOUT_MS = 90_000
 const MAX_ENABLED_SERVERS = 20
 const MAX_TOOLS_PER_SERVER = 100
 const ALLOWED_CREDENTIAL_HEADERS = new Set(['Authorization', 'X-API-Key', 'X-Auth-Token'])
@@ -107,25 +108,28 @@ const postRemoteJsonRpc = async ({
   envelope,
   protocolVersion,
   sessionId,
+  timeoutMs = REMOTE_LIST_TIMEOUT_MS,
 }: {
   endpoint: URL
   credential: CredentialRow | null
   envelope: Record<string, unknown>
   protocolVersion?: string
   sessionId?: string | null
+  timeoutMs?: number
 }) => {
   return await fetch(endpoint, {
     method: 'POST',
     headers: buildRemoteHeaders(credential, protocolVersion, sessionId),
     body: JSON.stringify(envelope),
     redirect: 'error',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   })
 }
 
 const initializeRemoteMcp = async (
   endpoint: URL,
   credential: CredentialRow | null,
+  timeoutMs: number,
 ): Promise<{ protocolVersion: string; sessionId: string | null }> => {
   const requestId = crypto.randomUUID()
   const response = await postRemoteJsonRpc({
@@ -141,6 +145,7 @@ const initializeRemoteMcp = async (
         clientInfo: MCP_CLIENT_INFO,
       },
     },
+    timeoutMs,
   })
   if (!response.ok) {
     const body = await response.text().catch(() => '')
@@ -161,6 +166,7 @@ const initializeRemoteMcp = async (
     protocolVersion: negotiated,
     sessionId,
     envelope: { jsonrpc: '2.0', method: 'notifications/initialized' },
+    timeoutMs,
   })
   if (!initialized.ok) {
     const body = await initialized.text().catch(() => '')
@@ -206,7 +212,8 @@ const sendRemoteRequest = async ({
   const endpoint = parseSafeProviderBaseUrl(server.endpoint_url)
   if (!endpoint) throw new Error('远程 MCP endpoint 不是安全的公开 HTTPS 地址')
 
-  const { protocolVersion, sessionId } = await initializeRemoteMcp(endpoint, credential)
+  const timeoutMs = method === 'tools/call' ? REMOTE_CALL_TIMEOUT_MS : REMOTE_LIST_TIMEOUT_MS
+  const { protocolVersion, sessionId } = await initializeRemoteMcp(endpoint, credential, timeoutMs)
   try {
     const requestId = crypto.randomUUID()
     const response = await postRemoteJsonRpc({
@@ -215,6 +222,7 @@ const sendRemoteRequest = async ({
       protocolVersion,
       sessionId,
       envelope: { jsonrpc: '2.0', id: requestId, method, ...(params ? { params } : {}) },
+      timeoutMs,
     })
     if (!response.ok) {
       const body = await response.text().catch(() => '')

@@ -72,7 +72,7 @@ const IMAGE_FALLBACK_STORAGE_KEY = 'veyr.home.assets.fallback.v1'
 const LEGACY_IMAGE_FALLBACK_STORAGE_KEY = 'hamster_home_assets_fallback_v1'
 const DATA_URL_PREFIX = 'data:image/'
 
-export const VEYR_HOME_LAYOUT_VERSION = 4
+export const VEYR_HOME_LAYOUT_VERSION = 5
 
 const LEGACY_PAGE1_ORDERS = [
   ['chat', 'checkin', 'memory', 'snacks', 'syzygy', 'rp', 'settings', 'export'],
@@ -85,6 +85,7 @@ const LEGACY_PAGE2_ORDERS = [
 ]
 const LEGACY_PAGE3_ORDERS = [
   ['syzygy-feed', 'archive', 'events', 'diary', 'stash', 'travel', 'voss-advice'],
+  ['archive', 'events', 'diary', 'travel', 'voss-advice'],
 ]
 
 export const createDefaultHomePageLayouts = (): Record<HomeLayoutPageId, HomePageLayoutState> => ({
@@ -105,7 +106,7 @@ export const createDefaultHomePageLayouts = (): Record<HomeLayoutPageId, HomePag
     appIconConfigs: {},
   },
   page3: {
-    iconOrder: ['archive', 'events', 'diary', 'travel', 'voss-advice'],
+    iconOrder: ['archive', 'events', 'diary', 'voss-advice'],
     widgetOrder: [],
     widgets: [],
     checkinSize: '1x1',
@@ -127,16 +128,18 @@ const normalizeLegacyIconIds = (page: HomePageLayoutState): HomePageLayoutState 
     'hamster-console': 'console',
     'hamster-wallet': 'wallet',
   }
-  if (!page.iconOrder.some((iconId) => iconId in replacements)) return page
   const appIconConfigs = { ...(page.appIconConfigs ?? {}) }
   for (const [legacyId, nextId] of Object.entries(replacements)) {
     if (!appIconConfigs[nextId] && appIconConfigs[legacyId]) {
       appIconConfigs[nextId] = appIconConfigs[legacyId]
     }
   }
+  delete appIconConfigs.travel
   return {
     ...page,
-    iconOrder: page.iconOrder.map((iconId) => replacements[iconId] ?? iconId),
+    iconOrder: page.iconOrder
+      .map((iconId) => replacements[iconId] ?? iconId)
+      .filter((iconId) => iconId !== 'travel'),
     appIconConfigs,
   }
 }
