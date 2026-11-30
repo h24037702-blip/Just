@@ -224,10 +224,10 @@ const PromptLibraryPage = () => {
         p_conversation_kind:suite.conversationKind,
         p_handler:suite.handler,
         p_session_policy:suite.sessionPolicy,
-        p_singleton_session_key:suite.singletonSessionKey,
+        p_singleton_session_key:suite.singletonSessionKey??'',
         p_participant_port_keys:suite.participantPortKeys,
         p_default_responder_port_key:suite.defaultResponderPortKey,
-        p_rules_prompt_name:suite.rulesPromptName,
+        p_rules_prompt_name:suite.rulesPromptName??'',
         p_context_recipe:nextRecipe,
         p_expected_active_version:suite.version,
       })
