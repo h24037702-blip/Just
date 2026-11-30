@@ -60,3 +60,13 @@ test('grouped Memory JSON keeps the bucket status when a nested status is invali
   assert.match(page, /: status/u)
   assert.doesNotMatch(page, /status: \(item as JsonRecord\)\.status \?\? status/u)
 })
+
+test('Memory import upgrades an existing pending row only when the incoming status resolves to confirmed', () => {
+  const storage = read('src/storage/supabaseSync.ts')
+  const page = read('src/pages/MemoryVaultPage.tsx')
+  assert.match(storage, /existingEntry\.status === 'pending' && status === 'confirmed'/u)
+  assert.match(storage, /\.eq\('status', 'pending'\)/u)
+  assert.match(storage, /confirmedInserted \+ confirmedUpdated > 0/u)
+  assert.match(page, /升级已有 pending/u)
+  assert.doesNotMatch(storage, /existingEntry\.status === 'confirmed' && status === 'pending'[\s\S]*?update/u)
+})
