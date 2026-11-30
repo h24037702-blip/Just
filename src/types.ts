@@ -109,10 +109,26 @@ export type ExtractMessageInput = {
   content: string
 }
 
+export type LanguageExerciseMode =
+  | 'random_word'
+  | 'themed_word'
+  | 'word_finding'
+  | 'free_write'
+
+export type LanguageAssistType =
+  | 'sentence'
+  | 'word'
+  | 'knowledge'
+  | 'register'
+  | 'imagery'
+  | 'usage'
+
 export type SnackPost = {
   id: string
   userId: string
   content: string
+  exerciseMode: LanguageExerciseMode
+  assistType: LanguageAssistType | null
   createdAt: string
   updatedAt: string
   isDeleted: boolean
