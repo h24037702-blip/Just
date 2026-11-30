@@ -80,11 +80,6 @@ import type {
 } from '../types'
 import { supabase } from '../supabase/client'
 import type { Json } from '../supabase/database.types'
-import {
-  scheduleMemoryEmbeddingIfActive,
-  scheduleMissingMemoryEmbeddingsIfActive,
-} from './embeddingIndex'
-
 const FORUM_USER_AUTHOR_NAME = '你'
 
 type SessionRow = {
@@ -3021,6 +3016,7 @@ export const fetchPendingMemoryCount = async (userId: string): Promise<number> =
 const scheduleConfirmedMemoryEmbeddingBestEffort = async (entry: MemoryEntry) => {
   if (entry.status !== 'confirmed') return
   try {
+    const { scheduleMemoryEmbeddingIfActive } = await import('./embeddingIndex')
     await scheduleMemoryEmbeddingIfActive(entry.id)
   } catch (error) {
     console.warn('[memory] failed to queue automatic embedding; text retrieval remains available', {
@@ -3283,6 +3279,7 @@ export const importMemories = async (
 
   if (confirmedChanged > 0) {
     try {
+      const { scheduleMissingMemoryEmbeddingsIfActive } = await import('./embeddingIndex')
       await scheduleMissingMemoryEmbeddingsIfActive()
     } catch (error) {
       console.warn('[memory] failed to queue import embedding backfill; text retrieval remains available', {
