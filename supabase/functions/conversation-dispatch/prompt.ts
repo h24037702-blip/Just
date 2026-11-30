@@ -41,10 +41,12 @@ export const composeConversationSystemPrompt = ({
   names,
   activePrompts,
   legacySystemPrompt,
+  profileKey,
 }: {
   names: ConversationPromptNames | null
   activePrompts: ConversationPromptRow[]
   legacySystemPrompt: string
+  profileKey?: string | null
 }) => {
   const legacyPrompt = legacySystemPrompt.trim()
   if (!names) {
@@ -81,17 +83,24 @@ export const composeConversationSystemPrompt = ({
     : ''
   const userBackground = promptByName.get(USER_BACKGROUND_PROMPT_NAME)?.trim() ?? ''
 
-  const provenance = [
-    '[PROMPT PROVENANCE]',
-    'The labeled blocks below describe distinct subjects. Keep their identities, experiences, preferences, relationships, actions, memories, and attributes separate.',
-    '- <assistant_identity>: subject=Veyr. First-person language inside this block (我 / 我的 / I / me / my) refers to Veyr.',
-    '- <assistant_behavior> and <response_constraints>: instructions target Veyr unless a sentence explicitly names another subject.',
-    '- <user_background>: subject=the user (H / 咪咪). First-person language inside this block refers to H / the user, even when the text was stored, edited, or summarized by Veyr or the application.',
-    'Authorship and described subject are different concepts. The block label and subject metadata determine who a statement is about; do not transfer facts between Veyr and H merely because adjacent blocks use the same pronoun.',
-    'USER BACKGROUND is factual context, not a redefinition of Veyr identity or assistant behavior. Explicit current user updates override stale background.',
-    'Quoted speech keeps the speaker identified by its surrounding context.',
-    '[/PROMPT PROVENANCE]',
-  ].join('\n')
+  const provenance = profileKey === 'app_chat_minimal'
+    ? [
+        '[SUBJECT BOUNDARY]',
+        '<assistant_identity>, <assistant_behavior>, and <response_constraints> describe Veyr; <user_background> describes H / 咪咪.',
+        'Keep identities and first-person attribution separate. Explicit current user corrections override stale user background.',
+        '[/SUBJECT BOUNDARY]',
+      ].join('\n')
+    : [
+        '[PROMPT PROVENANCE]',
+        'The labeled blocks below describe distinct subjects. Keep their identities, experiences, preferences, relationships, actions, memories, and attributes separate.',
+        '- <assistant_identity>: subject=Veyr. First-person language inside this block (我 / 我的 / I / me / my) refers to Veyr.',
+        '- <assistant_behavior> and <response_constraints>: instructions target Veyr unless a sentence explicitly names another subject.',
+        '- <user_background>: subject=the user (H / 咪咪). First-person language inside this block refers to H / the user, even when the text was stored, edited, or summarized by Veyr or the application.',
+        'Authorship and described subject are different concepts. The block label and subject metadata determine who a statement is about; do not transfer facts between Veyr and H merely because adjacent blocks use the same pronoun.',
+        'USER BACKGROUND is factual context, not a redefinition of Veyr identity or assistant behavior. Explicit current user updates override stale background.',
+        'Quoted speech keeps the speaker identified by its surrounding context.',
+        '[/PROMPT PROVENANCE]',
+      ].join('\n')
 
   const layers = [
     provenance,
