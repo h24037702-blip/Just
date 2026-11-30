@@ -1213,7 +1213,7 @@ const ChatPage = ({
                       navigate('/snacks')
                     }}
                   >
-                    留言板
+                    语言练习
                   </button>
 
                   <button
