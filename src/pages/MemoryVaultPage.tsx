@@ -27,8 +27,17 @@ const memoryArrayFromJson = (value: unknown): unknown[] => {
     const bucket = record[key]
     if (!Array.isArray(bucket)) continue
     for (const item of bucket) {
-      if (typeof item === 'string') statusBuckets.push({ content: item, status })
-      else if (item && typeof item === 'object') statusBuckets.push({ ...(item as JsonRecord), status: (item as JsonRecord).status ?? status })
+      if (typeof item === 'string') {
+        statusBuckets.push({ content: item, status })
+        continue
+      }
+      if (item && typeof item === 'object') {
+        const recordItem = item as JsonRecord
+        const itemStatus = recordItem.status === 'confirmed' || recordItem.status === 'pending'
+          ? recordItem.status
+          : status
+        statusBuckets.push({ ...recordItem, status: itemStatus })
+      }
     }
   }
   if (statusBuckets.length > 0) return statusBuckets
