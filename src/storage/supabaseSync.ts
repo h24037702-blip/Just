@@ -124,6 +124,8 @@ type SnackPostRow = {
   id: string
   user_id: string
   content: string
+  exercise_mode: SnackPost['exerciseMode']
+  assist_type: SnackPost['assistType']
   created_at: string
   updated_at: string
   is_deleted: boolean
@@ -468,6 +470,8 @@ const mapSnackPostRow = (row: SnackPostRow): SnackPost => ({
   id: row.id,
   userId: row.user_id,
   content: row.content,
+  exerciseMode: row.exercise_mode ?? 'free_write',
+  assistType: row.assist_type ?? 'sentence',
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   isDeleted: row.is_deleted,
@@ -2228,15 +2232,18 @@ export const fetchSnackPosts = async (): Promise<SnackPost[]> => {
   if (!supabase) {
     return []
   }
-  const { data, error } = await supabase
+  // exercise_mode / assist_type are additive fields; keep one compatibility boundary
+  // until production migration is applied and database.types.ts is regenerated.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any)
     .from('snack_posts')
-    .select('id,user_id,content,created_at,updated_at,is_deleted')
+    .select('id,user_id,content,exercise_mode,assist_type,created_at,updated_at,is_deleted')
     .eq('is_deleted', false)
     .order('created_at', { ascending: false })
   if (error) {
     throw error
   }
-  return (data ?? []).map((row) => mapSnackPostRow(row as SnackPostRow))
+  return (data ?? []).map((row: SnackPostRow) => mapSnackPostRow(row))
 }
 
 
@@ -2244,33 +2251,44 @@ export const fetchDeletedSnackPosts = async (): Promise<SnackPost[]> => {
   if (!supabase) {
     return []
   }
-  const { data, error } = await supabase
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any)
     .from('snack_posts')
-    .select('id,user_id,content,created_at,updated_at,is_deleted')
+    .select('id,user_id,content,exercise_mode,assist_type,created_at,updated_at,is_deleted')
     .eq('is_deleted', true)
     .order('updated_at', { ascending: false })
 
   if (error) {
     throw error
   }
-  return (data ?? []).map((row) => mapSnackPostRow(row as SnackPostRow))
+  return (data ?? []).map((row: SnackPostRow) => mapSnackPostRow(row))
 }
 
-export const createSnackPost = async (content: string): Promise<SnackPost> => {
+export const createSnackPost = async (
+  content: string,
+  options?: {
+    exerciseMode?: SnackPost['exerciseMode']
+    assistType?: SnackPost['assistType']
+  },
+): Promise<SnackPost> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
   }
-  const { data, error } = await supabase
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any)
     .from('snack_posts')
-    .insert({ content })
-    .select('id,user_id,content,created_at,updated_at,is_deleted')
+    .insert({
+      content,
+      exercise_mode: options?.exerciseMode ?? 'free_write',
+      assist_type: options?.assistType ?? 'sentence',
+    })
+    .select('id,user_id,content,exercise_mode,assist_type,created_at,updated_at,is_deleted')
     .single()
 
   if (error || !data) {
-    throw error ?? new Error('发布零食记录失败')
+    throw error ?? new Error('保存语言练习失败')
   }
-  const post = mapSnackPostRow(data as SnackPostRow)
-  return post
+  return mapSnackPostRow(data as SnackPostRow)
 }
 
 
