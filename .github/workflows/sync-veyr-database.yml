@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sync-veyr-database-production
+  group: sync-veyr-database-production-v2
   cancel-in-progress: false
 
 jobs:
