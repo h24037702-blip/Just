@@ -400,7 +400,6 @@
 .memory-import-preview p {
   margin: 0;
   color: var(--text-subtle);
-  line-height: 1.55;
 }
 
 .memory-import-default {
