@@ -185,24 +185,28 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
   }, [refreshPosts, refreshTrashPosts, showTrash])
 
   const trimmed = draft.trim()
+  const effectiveDraftContent = trimmed || (exerciseMode === 'random_word' ? '随机词练习' : '')
   const draftTooLong = trimmed.length > maxLength
-  const publishDisabled = !user || publishing || trimmed.length === 0 || draftTooLong
+  const publishDisabled = !user || publishing || effectiveDraftContent.length === 0 || draftTooLong
   const draftHint = useMemo(() => `${trimmed.length}/${maxLength}`, [trimmed.length])
+  const activeModeHint = LANGUAGE_EXERCISE_MODES.find((item) => item.value === exerciseMode)?.hint ?? ''
 
   const handlePublish = async () => {
-    if (!user || publishDisabled) {
-      return
-    }
+    if (!user || publishDisabled) return
     setPublishing(true)
     setError(null)
     setNotice(null)
     try {
-      const created = await createSnackPost(trimmed)
+      const created = await createSnackPost(effectiveDraftContent, {
+        exerciseMode,
+        assistType,
+      })
       setPosts((current) => [created, ...current])
       setDraft('')
+      setExpandedPostIds((current) => ({ ...current, [created.id]: true }))
     } catch (publishError) {
-      console.warn('发布零食记录失败', publishError)
-      setError('发布失败，请稍后重试。')
+      console.warn('创建语言练习失败', publishError)
+      setError('创建练习失败，请稍后重试。')
     } finally {
       setPublishing(false)
     }
@@ -427,19 +431,21 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     const requestBody: Record<string, unknown> = {
       model: snackAiConfig.model,
       modelId: snackAiConfig.model,
-      module: 'snack-feed',
+      module: 'language-practice',
       messages: messagesPayload,
       temperature: snackAiConfig.temperature,
       top_p: snackAiConfig.topP,
       max_tokens: snackAiConfig.maxTokens,
-      reasoning: snackAiConfig.reasoning,
       stream: false,
     }
 
-    if (snackAiConfig.reasoning && /claude|anthropic/i.test(snackAiConfig.model)) {
-      requestBody.thinking = {
-        type: 'enabled',
-        budget_tokens: Math.max(256, Math.min(1024, snackAiConfig.maxTokens)),
+    if (reasoningEnabled) {
+      requestBody.reasoning = { effort: 'auto' }
+      if (/claude|anthropic/i.test(snackAiConfig.model)) {
+        requestBody.thinking = {
+          type: 'enabled',
+          budget_tokens: Math.max(256, Math.min(1024, snackAiConfig.maxTokens)),
+        }
       }
     }
 
@@ -447,7 +453,6 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
   }
 
   const requestOpenRouter = async (messagesPayload: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>) => {
-    const injectedMessages = await maybeInjectTimelineContext(messagesPayload, 'snack')
     if (!supabase) {
       throw new Error('Supabase 客户端未配置')
     }
@@ -465,7 +470,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
         apikey: anonKey,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(buildRequestBody(injectedMessages)),
+      body: JSON.stringify(buildRequestBody(messagesPayload)),
     })
 
     if (!response.ok) {
@@ -489,7 +494,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     const payload = (await response.json()) as Record<string, unknown>
     logLlmUsage(
       {
-        module: 'snack-feed',
+        module: 'language-practice',
         conversationId: null,
         model: headerModel ?? (typeof payload.model === 'string' ? payload.model : snackAiConfig.model),
       },
@@ -530,9 +535,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
   }
 
   const handleGenerateReply = async (post: SnackPost) => {
-    if (!user || !supabase || generatingPostId) {
-      return
-    }
+    if (!user || !supabase || generatingPostId) return
     setExpandedPostIds((current) => ({ ...current, [post.id]: true }))
     setGeneratingPostId(post.id)
     setError(null)
@@ -545,9 +548,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       createdAt: new Date().toISOString(),
       userId: user.id,
       isDeleted: false,
-      meta: {
-        model: snackAiConfig.model,
-      },
+      meta: { model: snackAiConfig.model },
     }
     setRepliesByPost((current) => ({
       ...current,
@@ -555,34 +556,44 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     }))
 
     try {
-      const messagesPayload = [] as Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
-      const basePrompt = snackAiConfig.systemPrompt.trim()
-      if (basePrompt) {
-        messagesPayload.push({ role: 'system', content: basePrompt })
-      }
-      const syzygyReplyPrompt = resolveSyzygyReplyPrompt(snackAiConfig.syzygyReplySystemPrompt)
-      messagesPayload.push({ role: 'system', content: syzygyReplyPrompt || DEFAULT_SYZYGY_REPLY_PROMPT })
-      messagesPayload.push({
-        role: 'user',
-        content: `原帖：${withTimePrefix(post.content, post.createdAt)}`,
-      })
-
       const existingReplies = (repliesByPost[post.id] ?? []).filter(
         (reply) => reply.content && reply.content !== '生成中…',
       )
-      const lastReplies = existingReplies.slice(-6)
-      if (lastReplies.length > 0) {
-        messagesPayload.push({
-          role: 'user',
-          content: `最近回复：\n${lastReplies
-            .map((reply) => `${reply.role === 'assistant' ? 'Veyr' : '你'}：${reply.content}`)
-            .join('\n')}`,
-        })
-      }
-      const latestUserComment = [...existingReplies].reverse().find((reply) => reply.role === 'user')
-      if (latestUserComment) {
-        messagesPayload.push({ role: 'user', content: `用户最新留言：${latestUserComment.content}` })
-      }
+      const recentReplies = existingReplies.slice(-4)
+      const latestUserInput = [...existingReplies].reverse().find((reply) => reply.role === 'user')?.content
+        ?? post.content
+      const systemPrompt = await loadLanguagePracticeSystemPrompt()
+      const decoderPrompt = buildHInputDecoderPrompt(latestUserInput)
+      const modeLabel = MODE_LABELS[post.exerciseMode] ?? '自由写'
+      const assistLabel = post.assistType ? ASSIST_LABELS[post.assistType] : '综合'
+      const modeInstruction = post.exerciseMode === 'random_word'
+        ? 'For a fresh random-word exercise, provide one concrete usable word first, briefly show its feel or use, then give one tiny invitation to use it.'
+        : post.exerciseMode === 'themed_word'
+          ? 'Treat the exercise text as the theme or the user’s attempt around that theme; offer vocabulary or expansion that stays inside that theme.'
+          : post.exerciseMode === 'word_finding'
+            ? 'The user is trying to find wording. Give at least three genuinely different candidate words or phrasings when a choice is useful.'
+            : 'Treat this as free writing. Preserve the user’s voice and chosen wording while helping it become fuller or clearer.'
+
+      const messagesPayload: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+        { role: 'system', content: systemPrompt },
+        ...(decoderPrompt ? [{ role: 'system' as const, content: decoderPrompt }] : []),
+        {
+          role: 'system',
+          content: [
+            '[CURRENT EXERCISE]',
+            `mode=${post.exerciseMode} (${modeLabel})`,
+            `assist=${post.assistType ?? 'general'} (${assistLabel})`,
+            modeInstruction,
+            'Do not automatically browse or claim external verification on this surface.',
+            '[/CURRENT EXERCISE]',
+          ].join('\n'),
+        },
+        { role: 'user', content: post.content },
+        ...recentReplies.map((reply) => ({
+          role: reply.role,
+          content: reply.content,
+        })),
+      ]
 
       const result = await requestOpenRouter(messagesPayload)
 
@@ -605,7 +616,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
         [post.id]: latestReplies,
       }))
     } catch (generateError) {
-      console.warn('生成零食回复失败', generateError)
+      console.warn('生成语言练习回复失败', generateError)
       setRepliesByPost((current) => ({
         ...current,
         [post.id]: (current[post.id] ?? []).filter((item) => item.id !== pendingAssistantId),
