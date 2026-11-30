@@ -63,6 +63,7 @@ export type ChatPageProps = {
   enabledModels: string[]
   defaultModel: string
   onSelectModel: (model: string | null) => void
+  onSelectConversationProfile: (profileKey: string) => void
   defaultReasoning: boolean
   onSelectReasoning: (reasoning: boolean | null) => void
   user: User | null
@@ -218,6 +219,7 @@ const ChatPage = ({
   enabledModels,
   defaultModel,
   onSelectModel,
+  onSelectConversationProfile,
   defaultReasoning,
   onSelectReasoning,
   user,
@@ -574,6 +576,7 @@ const ChatPage = ({
     setOpenInjectionMenu(false)
   }
 
+  const selectedConversationProfile = session.conversationProfileKey?.trim() || 'app_chat'
   const sessionOverride = session.overrideModel?.trim() || null
   const selectedModel = sessionOverride ?? defaultModel
   const hasOverride = Boolean(sessionOverride && sessionOverride !== defaultModel)
@@ -1641,6 +1644,31 @@ const ChatPage = ({
           </div>
         ) : null}
         <div className="composer-toolbar">
+          <div className="prompt-suite-switch" role="group" aria-label="Prompt 套装">
+            <span className="chip-label">套装</span>
+            <button
+              type="button"
+              className={selectedConversationProfile === 'app_chat' ? 'is-active' : ''}
+              aria-pressed={selectedConversationProfile === 'app_chat'}
+              disabled={isStreaming}
+              onClick={() => {
+                if (selectedConversationProfile !== 'app_chat') onSelectConversationProfile('app_chat')
+              }}
+            >
+              完整
+            </button>
+            <button
+              type="button"
+              className={selectedConversationProfile === 'app_chat_minimal' ? 'is-active' : ''}
+              aria-pressed={selectedConversationProfile === 'app_chat_minimal'}
+              disabled={isStreaming}
+              onClick={() => {
+                if (selectedConversationProfile !== 'app_chat_minimal') onSelectConversationProfile('app_chat_minimal')
+              }}
+            >
+              极简
+            </button>
+          </div>
           <label className="model-selector">
             <span className="chip-label">模型</span>
             <span className="chip-value" title={selectedModel}>
@@ -1678,7 +1706,7 @@ const ChatPage = ({
           </label>
         </div>
         <span className="model-hint">
-          当前模型：{selectedModel}
+          当前套装：{selectedConversationProfile === 'app_chat_minimal' ? '极简 Veyr' : '完整 Veyr'} · 当前模型：{selectedModel}
           {hasOverride ? '（会话覆盖）' : '（默认）'}
         </span>
         {(pendingAssets.length > 0 || referenceAssets.length > 0) ? (
