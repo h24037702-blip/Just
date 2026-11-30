@@ -21,7 +21,19 @@ const memoryArrayFromJson = (value: unknown): unknown[] => {
   if (Array.isArray(value)) return value
   if (!value || typeof value !== 'object') return []
   const record = value as JsonRecord
-  for (const key of ['memories', 'memory_entries', 'entries', 'items', 'data']) {
+
+  const statusBuckets: unknown[] = []
+  for (const [status, key] of [['confirmed', 'confirmed'], ['pending', 'pending']] as const) {
+    const bucket = record[key]
+    if (!Array.isArray(bucket)) continue
+    for (const item of bucket) {
+      if (typeof item === 'string') statusBuckets.push({ content: item, status })
+      else if (item && typeof item === 'object') statusBuckets.push({ ...(item as JsonRecord), status: (item as JsonRecord).status ?? status })
+    }
+  }
+  if (statusBuckets.length > 0) return statusBuckets
+
+  for (const key of ['memories', 'memory_entries', 'memoryEntries', 'saved_memories', 'savedMemories', 'entries', 'items', 'data']) {
     const nested = record[key]
     if (Array.isArray(nested)) return nested
     if (nested && typeof nested === 'object') {
@@ -29,6 +41,8 @@ const memoryArrayFromJson = (value: unknown): unknown[] => {
       if (deeper.length > 0) return deeper
     }
   }
+
+  if (['content', 'memory', 'text'].some((key) => typeof record[key] === 'string')) return [record]
   return []
 }
 
@@ -409,7 +423,7 @@ const MemoryVaultPage = ({
         {importFileName ? <p className="tips">文件：{importFileName}</p> : null}
         {importMessage ? <p className="tips">{importMessage}</p> : null}
         <p className="tips">
-          支持数组，或 memories / memory_entries / entries / items / data 包装；保留有效 status、source 与时间戳。重复 content 会跳过。
+          支持数组、单条对象、confirmed/pending 分组，以及 memories / memory_entries / saved_memories / entries / items / data 包装；保留有效 status、source 与时间戳。重复 content 会跳过。
         </p>
       </section>
 
