@@ -78,6 +78,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261130115000_veyr_language_practice_fields.sql',
   '20261130130000_veyr_scene_spark_skill.sql',
   '20261130150000_veyr_input_decoder_reasoning_restore.sql',
+  '20261130151000_veyr_high_risk_continuity_guard.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
