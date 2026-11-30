@@ -520,54 +520,43 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
   }
 
 
-  const buildRequestBody = (messagesPayload: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>) => {
+  const buildRequestBody = (
+    messagesPayload: PracticeMessage[],
+    tools?: McpToolDefinition[],
+  ) => {
     const requestBody: Record<string, unknown> = {
-      model: snackAiConfig.model,
-      modelId: snackAiConfig.model,
-      module: 'snack-feed',
+      model: practiceAiConfig.model,
+      modelId: practiceAiConfig.model,
+      module: 'language-practice',
       messages: messagesPayload,
-      temperature: snackAiConfig.temperature,
-      top_p: snackAiConfig.topP,
-      max_tokens: snackAiConfig.maxTokens,
-      reasoning: snackAiConfig.reasoning,
+      temperature: practiceAiConfig.temperature,
+      top_p: practiceAiConfig.topP,
+      max_tokens: practiceAiConfig.maxTokens,
+      reasoning: practiceReasoning,
       stream: false,
     }
-
-    if (snackAiConfig.reasoning && /claude|anthropic/i.test(snackAiConfig.model)) {
-      requestBody.thinking = {
-        type: 'enabled',
-        budget_tokens: Math.max(256, Math.min(1024, snackAiConfig.maxTokens)),
-      }
+    if (tools?.length) {
+      requestBody.tools = tools
+      requestBody.tool_choice = 'auto'
     }
-
     return requestBody
   }
 
-  const requestOpenRouter = async (messagesPayload: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>) => {
-    const injectedMessages = await maybeInjectTimelineContext(messagesPayload, 'snack')
-    if (!supabase) {
-      throw new Error('Supabase 客户端未配置')
-    }
-    const { data } = await supabase.auth.getSession()
-    const accessToken = data.session?.access_token
-    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
-    if (!accessToken || !anonKey) {
-      throw new Error('登录状态异常或环境变量未配置')
-    }
-
+  const requestPracticeModel = async (
+    messagesPayload: PracticeMessage[],
+    auth: McpAuth,
+    tools?: McpToolDefinition[],
+  ): Promise<PracticeModelResult> => {
     const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/openrouter-chat`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${accessToken}`,
-        apikey: anonKey,
+        Authorization: `Bearer ${auth.accessToken}`,
+        apikey: auth.anonKey,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(buildRequestBody(injectedMessages)),
+      body: JSON.stringify(buildRequestBody(messagesPayload, tools)),
     })
-
-    if (!response.ok) {
-      throw new Error(await response.text())
-    }
+    if (!response.ok) throw new Error(await response.text())
 
     const providerHeader = response.headers.get('x-veyr-provider')
     const protocolHeader = response.headers.get('x-veyr-provider-protocol')
@@ -586,22 +575,37 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
     const payload = (await response.json()) as Record<string, unknown>
     logLlmUsage(
       {
-        module: 'snack-feed',
+        module: 'language-practice',
         conversationId: null,
-        model: headerModel ?? (typeof payload.model === 'string' ? payload.model : snackAiConfig.model),
+        model: headerModel ?? (typeof payload.model === 'string' ? payload.model : practiceAiConfig.model),
       },
       extractLlmUsage(payload),
     )
-    const choice = (payload?.choices as unknown[] | undefined)?.[0] as
-      | Record<string, unknown>
-      | undefined
+    const choice = (payload.choices as unknown[] | undefined)?.[0] as Record<string, unknown> | undefined
     const message = ((choice?.message as Record<string, unknown>) ?? choice ?? {}) as Record<string, unknown>
-    const content =
-      typeof message.content === 'string'
-        ? message.content
-        : typeof choice?.text === 'string'
-          ? choice.text
-          : ''
+    const content = typeof message.content === 'string'
+      ? message.content
+      : typeof choice?.text === 'string' ? choice.text : ''
+
+    const rawToolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+    const toolCalls = rawToolCalls.flatMap((value, index) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return []
+      const row = value as Record<string, unknown>
+      const fn = row.function && typeof row.function === 'object' && !Array.isArray(row.function)
+        ? row.function as Record<string, unknown>
+        : null
+      const name = typeof fn?.name === 'string' ? fn.name : ''
+      if (!name) return []
+      const rawArguments = fn?.arguments
+      const argumentsText = typeof rawArguments === 'string'
+        ? rawArguments
+        : JSON.stringify(rawArguments ?? {})
+      return [{
+        id: typeof row.id === 'string' && row.id ? row.id : `practice-tool-${index}`,
+        type: 'function' as const,
+        function: { name, arguments: argumentsText },
+      }]
+    })
 
     const reasoningCandidates = [
       message.reasoning,
@@ -618,12 +622,101 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
       .join('')
 
     return {
-      content: content || '（空回复）',
+      content,
       reasoningText: reasoningText || undefined,
-      model: headerModel ?? (typeof payload.model === 'string' ? payload.model : snackAiConfig.model),
+      model: headerModel ?? (typeof payload.model === 'string' ? payload.model : practiceAiConfig.model),
       provider: actualProvider,
       protocol: actualProtocol,
+      toolCalls,
     }
+  }
+
+  const requestOpenRouter = async (messagesPayload: PracticeMessage[]): Promise<PracticeModelResult> => {
+    if (!supabase) throw new Error('Supabase 客户端未配置')
+    const { data } = await supabase.auth.getSession()
+    const accessToken = data.session?.access_token
+    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+    if (!accessToken || !anonKey) throw new Error('登录状态异常或环境变量未配置')
+    const auth: McpAuth = { accessToken, anonKey }
+
+    if (!searchEnabled) {
+      const result = await requestPracticeModel(messagesPayload, auth)
+      return { ...result, content: result.content || '（空回复）' }
+    }
+
+    // Round 1: local search router. It selects one evidence source but does not call it yet.
+    const routed = await requestPracticeModel(messagesPayload, auth, [createSearchRouterTool()])
+    const routerCall = routed.toolCalls.find((call) => call.function.name === SEARCH_ROUTER_TOOL_NAME)
+    if (!routerCall) return { ...routed, content: routed.content || '（空回复）' }
+
+    const route = parseSearchRouterArguments(routerCall.function.arguments)
+    const routedMessages: PracticeMessage[] = [
+      ...messagesPayload,
+      {
+        role: 'assistant',
+        content: routed.content,
+        tool_calls: [routerCall],
+      },
+      {
+        role: 'tool',
+        tool_call_id: routerCall.id,
+        content: route.source
+          ? `已选择检索来源：${route.source}${route.reason ? `；${route.reason}` : ''}`
+          : '没有选择到有效检索来源，请直接根据已有信息回答，并说明未查证。',
+      },
+    ]
+    if (!route.source) {
+      const finalResult = await requestPracticeModel(routedMessages, auth)
+      return { ...finalResult, content: finalResult.content || '（空回复）' }
+    }
+
+    const allTools = await listMcpTools(auth)
+    const sourceTools = selectSearchSourceTools(allTools, route.source)
+    if (sourceTools.length === 0) {
+      routedMessages.push({
+        role: 'system',
+        content: `当前 ${route.source} 检索工具不可用。继续完成语言练习，不要声称已经查证。`,
+      })
+      const finalResult = await requestPracticeModel(routedMessages, auth)
+      return { ...finalResult, content: finalResult.content || '（空回复）' }
+    }
+
+    // Round 2: expose only the selected source. Execute at most four calls, then force a final prose answer.
+    const searched = await requestPracticeModel(routedMessages, auth, sourceTools)
+    const allowedNames = new Set(sourceTools.map((tool) => tool.function.name))
+    const actualCalls = searched.toolCalls
+      .filter((call) => allowedNames.has(call.function.name))
+      .slice(0, 4)
+    if (actualCalls.length === 0) {
+      return { ...searched, content: searched.content || '（空回复）' }
+    }
+
+    const searchedMessages: PracticeMessage[] = [
+      ...routedMessages,
+      {
+        role: 'assistant',
+        content: searched.content,
+        tool_calls: actualCalls,
+      },
+    ]
+    const results = await Promise.all(actualCalls.map(async (call) => ({
+      call,
+      result: await callMcpTool(auth, call.function.name, call.function.arguments),
+    })))
+    for (const { call, result } of results) {
+      searchedMessages.push({
+        role: 'tool',
+        tool_call_id: call.id,
+        content: result.text,
+      })
+    }
+    searchedMessages.push({
+      role: 'system',
+      content: '检索阶段结束。现在根据工具结果完成语言练习回应；不要继续调用工具。',
+    })
+
+    const finalResult = await requestPracticeModel(searchedMessages, auth)
+    return { ...finalResult, content: finalResult.content || '（空回复）' }
   }
 
   const handleGenerateReply = async (post: SnackPost) => {
