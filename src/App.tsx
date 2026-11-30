@@ -117,6 +117,7 @@ import {
 import { attachAssetsToMessage, fetchChatAssets } from './storage/chatAssets'
 import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
+import { buildHInputDecoderPrompt } from './lib/hInputDecoder'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { readSkillTemplate, setSessionSkillPolicy } from './storage/skills'
 import {
@@ -1636,9 +1637,10 @@ const App = () => {
               ? `${manualTimelineResult.parsedRange.startDate} -> ${manualTimelineResult.parsedRange.endDate}; entries=${manualTimelineResult.entries.length}`
               : '没有解析出日期范围',
           })
-          const requestSystemPrompt = memoInjectionBlock
-            ? [systemPrompt, memoInjectionBlock].filter((item): item is string => Boolean(item?.trim())).join('\n\n')
-            : systemPrompt
+          const inputDecoderPrompt = buildHInputDecoderPrompt(content)
+          const requestSystemPrompt = [systemPrompt, inputDecoderPrompt, memoInjectionBlock]
+            .filter((item): item is string => Boolean(item?.trim()))
+            .join('\n\n')
           const requestSystemPromptWithTimeline = hasManualTimelineBlock
             && !requestSystemPrompt.includes(manualTimelineBlock)
             ? [requestSystemPrompt, manualTimelineBlock]
