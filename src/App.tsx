@@ -1841,7 +1841,23 @@ const App = () => {
             }
           }
           const modelToolFused = isModelToolFused(effectiveModel)
-          if (!modelToolFused) {
+          const vossToolRequested = requestsVossTool(content)
+          const imageToolRequested = requestsImageTool(content)
+            || (currentTurnImageAssetIds.length > 0
+              && /(?:改|编辑|重画|生成|继续|变成|换成|做成|修)/u.test(content))
+          const externalMcpRequested = requestsExternalMcpTool(content)
+          const shouldDiscoverMcpTools = !minimalConversationProfile
+            || searchMode !== 'off'
+            || Boolean(turnInjectionOptions.dailyToolsEnabled)
+            || Boolean(turnInjectionOptions.archiveToolsEnabled)
+            || intentGatedToolNames.size > 0
+            || archiveRecallRequested
+            || currentTurnHasTextFileAsset
+            || imageToolRequested
+            || vossToolRequested
+            || externalMcpRequested
+
+          if (!modelToolFused && shouldDiscoverMcpTools) {
             try {
               const listedTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
               const wikiRelationshipReviewTool = listedTools.find(
@@ -1850,17 +1866,26 @@ const App = () => {
               wikiRelationshipVoteTool = listedTools.find(
                 (tool) => tool.function.name === WIKI_RELATIONSHIP_VOTE_TOOL_NAME,
               ) ?? null
-              const alwaysOnNames = new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
-              alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
-              alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
+              const alwaysOnNames = minimalConversationProfile
+                ? new Set<string>()
+                : new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
+              if (!minimalConversationProfile || imageToolRequested) {
+                alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
+                alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
+              }
+              if (minimalConversationProfile && vossToolRequested) {
+                for (const name of ALWAYS_ON_VOSS_TOOL_NAMES) alwaysOnNames.add(name)
+              }
               if (currentTurnHasTextFileAsset) alwaysOnNames.add(CHAT_ASSET_TEXT_TOOL_NAME)
-              try {
-                const imageSettings = await fetchImageGenerationSettings(user.id)
-                if (imageSettings.enabled && imageSettings.allowAutoTool && imageSettings.modelId.trim()) {
-                  alwaysOnNames.add(IMAGE_GENERATION_TOOL_NAME)
+              if (!minimalConversationProfile || imageToolRequested) {
+                try {
+                  const imageSettings = await fetchImageGenerationSettings(user.id)
+                  if (imageSettings.enabled && imageSettings.allowAutoTool && imageSettings.modelId.trim()) {
+                    alwaysOnNames.add(IMAGE_GENERATION_TOOL_NAME)
+                  }
+                } catch (error) {
+                  console.warn('读取生图设置失败，本轮不暴露 generate_image', error)
                 }
-              } catch (error) {
-                console.warn('读取生图设置失败，本轮不暴露 generate_image', error)
               }
               const imageToolEnabled = alwaysOnNames.has(IMAGE_GENERATION_TOOL_NAME)
               const eligibleTools = listedTools.filter((tool) =>
@@ -1870,7 +1895,9 @@ const App = () => {
               )
               availableSearchTools = selectToolsByNames(eligibleTools, SEARCH_TOOL_NAMES)
               availableExternalMcpTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
-              const externalMcpRouterTool = createExternalMcpRouterTool(availableExternalMcpTools)
+              const externalMcpRouterTool = (!minimalConversationProfile || externalMcpRequested)
+                ? createExternalMcpRouterTool(availableExternalMcpTools)
+                : null
 
               const selectedTools = new Map<string, McpToolDefinition>()
               if (readSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, readSkillTool)
@@ -1960,6 +1987,27 @@ const App = () => {
               })
               console.warn('获取 MCP 工具列表失败，本轮仅保留可本地执行的工具', error)
             }
+          } else if (!modelToolFused) {
+            recordChatToolSelection({
+              model: effectiveModel,
+              dailyToggle: false,
+              archiveToggle: false,
+              searchToggle: false,
+              searchMode: 'off',
+              searchReason: null,
+              searchRouterSources: [],
+              archiveRecallRequested: false,
+              dailyToolNames: [],
+              archiveToolNames: [],
+              searchToolNames: [],
+              intentGatedToolNames: [],
+              automaticToolNames: readSkillTool ? [READ_SKILL_TOOL_NAME] : [],
+              fused: false,
+              discoveryError: null,
+              discoveredToolNames: [],
+              eligibleToolNames: [],
+              selectedToolNames: (mcpTools ?? []).map((tool) => tool.function.name),
+            })
           } else {
             mcpTools = null
             const requiredSkillFallbackMessage = requiredSkillsEmbedded
