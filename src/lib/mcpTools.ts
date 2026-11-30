@@ -203,8 +203,12 @@ type ExternalMcpServerResult = {
   error: string | null
 }
 
-const externalMcpEndpoint = () =>
-  `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/veyr-external-mcp-proxy`
+export const externalMcpEndpoint = () => {
+  if (typeof window !== 'undefined' && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+    return `${window.location.origin}/api/external-mcp-proxy`
+  }
+  return `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/veyr-external-mcp-proxy`
+}
 
 const externalToolName = (slug: string, originalName: string) => {
   const safeSlug = slug.toLowerCase().replace(/[^a-z0-9_]/gu, '_').slice(0, 24)
