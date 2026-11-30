@@ -80,6 +80,10 @@ import type {
 } from '../types'
 import { supabase } from '../supabase/client'
 import type { Json } from '../supabase/database.types'
+import {
+  scheduleMemoryEmbeddingIfActive,
+  scheduleMissingMemoryEmbeddingsIfActive,
+} from './embeddingIndex'
 
 const FORUM_USER_AUTHOR_NAME = '你'
 
@@ -3014,6 +3018,18 @@ export const fetchPendingMemoryCount = async (userId: string): Promise<number> =
   return count ?? 0
 }
 
+const scheduleConfirmedMemoryEmbeddingBestEffort = async (entry: MemoryEntry) => {
+  if (entry.status !== 'confirmed') return
+  try {
+    await scheduleMemoryEmbeddingIfActive(entry.id)
+  } catch (error) {
+    console.warn('[memory] failed to queue automatic embedding; text retrieval remains available', {
+      memoryId: entry.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
 export const createMemory = async (content: string, status: 'confirmed' | 'pending' = 'confirmed'): Promise<MemoryEntry> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
@@ -3036,7 +3052,9 @@ export const createMemory = async (content: string, status: 'confirmed' | 'pendi
   if (error || !data) {
     throw error ?? new Error('创建记忆失败')
   }
-  return mapMemoryEntryRow(data as MemoryEntryRow)
+  const entry = mapMemoryEntryRow(data as MemoryEntryRow)
+  await scheduleConfirmedMemoryEmbeddingBestEffort(entry)
+  return entry
 }
 
 export const updateMemory = async (id: string, content: string): Promise<MemoryEntry> => {
@@ -3054,7 +3072,9 @@ export const updateMemory = async (id: string, content: string): Promise<MemoryE
   if (error || !data) {
     throw error ?? new Error('更新记忆失败')
   }
-  return mapMemoryEntryRow(data as MemoryEntryRow)
+  const entry = mapMemoryEntryRow(data as MemoryEntryRow)
+  await scheduleConfirmedMemoryEmbeddingBestEffort(entry)
+  return entry
 }
 
 export const confirmMemory = async (id: string, content?: string): Promise<MemoryEntry> => {
@@ -3080,7 +3100,9 @@ export const confirmMemory = async (id: string, content?: string): Promise<Memor
   if (error || !data) {
     throw error ?? new Error('确认记忆失败')
   }
-  return mapMemoryEntryRow(data as MemoryEntryRow)
+  const entry = mapMemoryEntryRow(data as MemoryEntryRow)
+  await scheduleConfirmedMemoryEmbeddingBestEffort(entry)
+  return entry
 }
 
 export const discardMemory = async (id: string): Promise<void> => {
