@@ -17,6 +17,7 @@ import {
   setSnapshot,
   updateSessionOverride,
   updateSessionReasoningOverride,
+  updateSessionConversationProfile,
 } from './storage/chatStorage'
 import {
   createDefaultSettings,
@@ -53,6 +54,7 @@ import {
   updateRemoteSessionArchiveState,
   updateRemoteSessionOverride,
   updateRemoteSessionReasoningOverride,
+  updateRemoteSessionConversationProfile,
 } from './storage/supabaseSync'
 import { supabase } from './supabase/client'
 import './App.css'
@@ -115,6 +117,8 @@ import {
 import { attachAssetsToMessage, fetchChatAssets } from './storage/chatAssets'
 import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
+import { buildInputDecoderPrompt } from './lib/inputDecoder'
+import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { readSkillTemplate, setSessionSkillPolicy } from './storage/skills'
 import {
@@ -418,14 +422,24 @@ const loadInitialDisplayMode = (): AppDisplayMode => {
   return storedMode === 'game' ? 'game' : 'phone'
 }
 
+const estimateChatHistoryTokens = (content: string) => {
+  const trimmed = content.trim()
+  if (!trimmed) return 8
+  const chineseChars = (trimmed.match(/[\u4e00-\u9fff]/g) ?? []).length
+  const englishWords = (trimmed.match(/[A-Za-z0-9_]+/g) ?? []).length
+  const otherChars = Math.max(trimmed.length - chineseChars, 0)
+  return Math.ceil(chineseChars * 1.7 + englishWords * 1.1 + otherChars * 0.3 + 8)
+}
+
 const buildOpenAiMessages = (
   sessionId: string,
   messages: ChatMessage[],
   systemPrompt?: string,
   sendSurface: string = 'unknown',
+  maxHistoryTokens?: number | null,
 ) => {
   const trimmedPrompt = systemPrompt?.trim()
-  const history = messages
+  const allHistory = messages
     .filter(
       (message) =>
         message.sessionId === sessionId &&
@@ -433,6 +447,19 @@ const buildOpenAiMessages = (
         !message.meta?.streaming,
     )
     .map((message) => ({ role: message.role, content: message.content }))
+  let history = allHistory
+  if (typeof maxHistoryTokens === 'number' && Number.isFinite(maxHistoryTokens) && maxHistoryTokens > 0) {
+    const selected: typeof allHistory = []
+    let usedTokens = 0
+    for (let index = allHistory.length - 1; index >= 0; index -= 1) {
+      const message = allHistory[index]
+      const messageTokens = estimateChatHistoryTokens(message.content)
+      if (selected.length > 0 && usedTokens + messageTokens > maxHistoryTokens) break
+      selected.unshift(message)
+      usedTokens += messageTokens
+    }
+    history = selected
+  }
   const systemLayers: Array<{ role: 'system'; content: string }> = []
   if (trimmedPrompt) {
     systemLayers.push({ role: 'system', content: trimmedPrompt })
@@ -1067,6 +1094,30 @@ const App = () => {
     [applySnapshot, user],
   )
 
+  const handleSessionConversationProfileChange = useCallback(
+    async (sessionId: string, profileKey: 'app_chat' | 'app_chat_minimal') => {
+      const normalized = profileKey === 'app_chat_minimal' ? 'app_chat_minimal' : 'app_chat'
+      if (user && supabase) {
+        try {
+          const updated = await updateRemoteSessionConversationProfile(sessionId, normalized)
+          const nextSessions = sessionsRef.current.map((session) =>
+            session.id === sessionId ? updated : session,
+          )
+          applySnapshot(nextSessions, messagesRef.current)
+          return
+        } catch (error) {
+          console.warn('更新云端会话提示词套装失败，已切换本地存储', error)
+        }
+      }
+      const updated = updateSessionConversationProfile(sessionId, normalized)
+      if (!updated) return
+      setSessions((prev) =>
+        prev.map((session) => (session.id === sessionId ? updated : session)),
+      )
+    },
+    [applySnapshot, user],
+  )
+
   const handleSessionArchiveStateChange = useCallback(
     async (sessionId: string, isArchived: boolean) => {
       if (user && supabase) {
@@ -1533,10 +1584,12 @@ const App = () => {
           }
           let skillCatalog: SkillRuntimeCatalogItem[] = []
           let requiredSkillsEmbedded = false
+          let historyTokenLimit: number | null = null
           try {
             const runtimePrompt = await resolveConversationRuntimePrompt(sessionId, turnSkillPolicy)
             systemPrompt = runtimePrompt.systemPrompt
             skillCatalog = runtimePrompt.skillCatalog
+            historyTokenLimit = runtimePrompt.contextRecipe.maxHistoryTokens
             requiredSkillsEmbedded = true
           } catch (error) {
             console.warn('版本化 Prompt 管线暂时不可用，回退 user_settings.system_prompt', error)
@@ -1574,6 +1627,24 @@ const App = () => {
               console.warn('Skill 目录回退读取失败，本轮不暴露 read_skill', skillError)
             }
           }
+          try {
+            const decoderConfig = await loadInputDecoderConfig(user?.id)
+            const decoderPrompt = buildInputDecoderPrompt(decoderConfig)
+            if (decoderPrompt && !systemPrompt.includes('[H INPUT DECODER]')) {
+              systemPrompt = [systemPrompt, decoderPrompt].filter(Boolean).join('\n\n')
+            }
+          } catch (decoderError) {
+            console.warn('Input Decoder 配置读取失败，本轮使用基础 Prompt', decoderError)
+            const decoderPrompt = buildInputDecoderPrompt({
+              confirmed_patterns: [],
+              candidate_patterns: [],
+              disabled_patterns: [],
+            })
+            if (!systemPrompt.includes('[H INPUT DECODER]')) {
+              systemPrompt = [systemPrompt, decoderPrompt].filter(Boolean).join('\n\n')
+            }
+          }
+
           const memoInjectionBlock = turnInjectionOptions.memoEnabled
             ? await buildMemoInjectionFromToggle(content)
             : await buildMemoInjectionBlock(content)
@@ -1669,6 +1740,7 @@ const App = () => {
             requestBranchMessages,
             requestSystemPromptWithTimeline,
             'daily-chat/openrouter-chat',
+            historyTokenLimit,
           )
           if (searchMode !== 'off') {
             messagesPayload.unshift({
@@ -2740,6 +2812,15 @@ const App = () => {
       } catch (error) {
         console.warn('上下文检查无法读取版本化 Prompt，回退 user_settings.system_prompt', error)
       }
+      try {
+        const decoderConfig = await loadInputDecoderConfig(user?.id)
+        const decoderPrompt = buildInputDecoderPrompt(decoderConfig)
+        if (decoderPrompt && !systemPrompt.includes('[H INPUT DECODER]')) {
+          systemPrompt = [systemPrompt, decoderPrompt].filter(Boolean).join('\n\n')
+        }
+      } catch (decoderError) {
+        console.warn('上下文检查无法读取 Input Decoder 配置', decoderError)
+      }
 
       const session = sessionsRef.current.find((item) => item.id === sessionId)
       const selectedBranchMessages = selectCurrentBranchMessages(session, messagesRef.current)
@@ -2748,6 +2829,7 @@ const App = () => {
         selectedBranchMessages,
         systemPrompt,
         'daily-chat/context-inspector',
+        runtimePrompt?.contextRecipe.maxHistoryTokens ?? null,
       )
       const persistedMessages = messagesRef.current
         .filter((message) => message.sessionId === sessionId && !message.pending)
@@ -3618,6 +3700,7 @@ const App = () => {
                 onSelectModel={handleSessionOverrideChange}
                 defaultReasoning={activeSettings.chatReasoningEnabled}
                 onSelectReasoning={handleSessionReasoningOverrideChange}
+                onSelectPromptSuite={handleSessionConversationProfileChange}
                 onArchiveSession={handleSessionArchiveStateChange}
                 onActiveSessionChange={handleActiveSessionChange}
                 user={user}
@@ -4049,6 +4132,7 @@ const ChatRoute = ({
   onSelectModel,
   defaultReasoning,
   onSelectReasoning,
+  onSelectPromptSuite,
   onArchiveSession,
   onActiveSessionChange,
   user,
@@ -4087,6 +4171,7 @@ const ChatRoute = ({
   onSelectModel: (sessionId: string, model: string | null) => Promise<void>
   defaultReasoning: boolean
   onSelectReasoning: (sessionId: string, reasoning: boolean | null) => Promise<void>
+  onSelectPromptSuite: (sessionId: string, profileKey: 'app_chat' | 'app_chat_minimal') => Promise<void>
   onArchiveSession: (sessionId: string, isArchived: boolean) => Promise<void>
   onActiveSessionChange: (sessionId: string) => void
   user: User | null
@@ -4208,6 +4293,9 @@ const ChatRoute = ({
         defaultReasoning={defaultReasoning}
         onSelectReasoning={(reasoning) =>
           onSelectReasoning(activeSession.id, reasoning)
+        }
+        onSelectPromptSuite={(profileKey) =>
+          onSelectPromptSuite(activeSession.id, profileKey)
         }
         user={user}
         onReturnToGame={onReturnToGame}
