@@ -35,7 +35,7 @@ const extractMemoryImportItems = (root: unknown): unknown[] => {
   const object = readObject(root)
   if (!object) return []
 
-  const directKeys = ['memoryEntries', 'memory_entries', 'memories', 'entries']
+  const directKeys = ['memoryEntries', 'memory_entries', 'memories', 'entries', 'saved_memories', 'savedMemories']
   for (const key of directKeys) {
     if (Array.isArray(object[key])) return object[key] as unknown[]
   }
@@ -241,13 +241,22 @@ const MemoryVaultPage = ({
       const vectorNote = result.confirmedChanged > 0
         ? '；' + result.confirmedChanged + ' 条 confirmed 已安排向量补建'
         : ''
-      const issueNote = result.failed > 0 ? '；' + result.failed + ' 条失败' : ''
+      const firstIssue = result.issues[0]?.message?.trim() ?? ''
+      const issueNote = result.failed > 0
+        ? '；' + result.failed + ' 条失败' + (firstIssue ? '（首个错误：' + firstIssue + '）' : '')
+        : ''
       setImportNotice(
         '导入完成：新增 ' + result.imported
         + '，pending→confirmed ' + result.upgraded
         + '，跳过重复 ' + result.skipped
         + issueNote + vectorNote + '。',
       )
+      if (result.failed > 0) {
+        console.warn('[memory] JSON import row issues', result.issues)
+      }
+      if (result.failed > 0 && result.imported === 0 && result.upgraded === 0) {
+        setError(firstIssue ? 'Memory 写入失败：' + firstIssue : 'Memory 写入失败，请查看控制台错误。')
+      }
       await loadMemories()
     } catch (importError) {
       console.warn('导入 Memory JSON 失败', importError)
