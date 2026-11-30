@@ -6,20 +6,23 @@
 
 Veyr 是一个私有、单用户优先的个人 AI 工作台。它把长期聊天、分支会话、记忆、资料库、RAG、RP、时间轴、待办、备忘录、图像资产、MCP 工具与可选的本地 Runtime 放在同一套可自托管架构里。
 
-当前前端部署使用 **Cloudflare Workers + Static Assets**；数据库、Storage 与 Edge Functions 使用 **Supabase**；GitHub 私密仓库负责源码、CI 验证和可选的 Edge 自动部署。
+当前前端部署使用 **Cloudflare Workers + Static Assets**；数据库、Storage 与 Edge Functions 使用 **Supabase**；GitHub 仓库负责源码、CI 验证与可选的自动发布。
 
 ## 当前主干能力
 
 - **Chat**：流式对话、编辑并分支、assistant sibling regenerate、分支切换/安全删除、长线程分页与完整 branch path 重建。
-- **Prompt**：`conversation_profiles → generation_ports → prompt_templates`，支持 identity / style / rules 与会话级 Skills。
+- **Prompt Suite / Minimal Mode**：`conversation_profiles → generation_ports → prompt_templates`，支持 identity / style / rules、会话级 Skills 与按线程一键切换整套 Prompt；Minimal Mode 保留必要连续性和显式 Memory 入口，同时关闭默认自动检索与工具发现以真正降低输入 token。
 - **Provider**：`llm_providers + enabled_models` 为 canonical；capabilities、context length、reasoning 与默认模型统一管理。
-- **Memory / Archive**：长期记忆、ChatGPT `conversations.json` 树形导入、跨线程与中文旧聊天检索。
+- **Memory / Archive**：长期记忆、ChatGPT `conversations.json` 树形导入、跨线程与中文旧聊天检索；confirmed memory 支持全文 / substring / trigram / optional vector Hybrid 检索，并在 embedding 失败时回退文本检索。
 - **Library**：TXT/Markdown/PDF/DOCX/EPUB 可恢复解析、扫描 PDF 视觉 OCR、FTS / substring / trigram / vector Hybrid RAG、chunk neighbors；内置按 chunk 阅读器、本文搜索与搜索命中直达。
 - **Embeddings**：缺失补建、续建、暂停、重建、profile 切换保护与单文件索引。
 - **MCP**：主工具箱、Library MCP 与可选 Web Search MCP；某个 server 失败时其余工具继续工作。
 - **Vision / Image**：私有 chat assets、分支相关引用、模型 capability 校验、临时签名 URL、多协议 vision 与图片 Provider adapter。
 - **Context**：只读 Context Inspector、手动上下文排除，不删除历史消息；Inspector 快照可直接复制或导出 JSON。
 - **Skills**：复用版本化 `prompt_templates`，按 session 选择启用，不另造第四套 Prompt 数据库；支持 `veyr-skills-v1` 整包导入/导出。
+- **H Input Decoder**：在碎句、拼音、键盘错位、漏字、混合中英文等表达受损时按上下文辅助解释；原文始终保留，存在实质歧义时给出少量候选，不静默改写。
+- **Language Practice**：复用旧 Snacks 路由与数据，提供随机词、主题词、找词与自由写作练习；可按句式、找词、知识、语感、意象与用法提供轻量辅助。
+- **Novel Assist**：每本书独立保存锁定术语、偏好与纠错记忆，不读取普通 Chat 的全局 Memory；支持差异明确的 A/B/C 写作候选与显式检索核对。
 - **Web Search**：Brave / Tavily 固定 adapter；密钥只存在 Edge 环境，普通 Chat 在搜索不可用时正常降级；搜索页可分别开关聊天原话 / Library / Web 三路来源。
 
 ## 首页结构
@@ -154,6 +157,6 @@ latest-failures.txt
 current-head-failures.txt
 ```
 
-## License / upstream
+## License
 
-代码继续遵循仓库中的 MIT `LICENSE`。该文件保留上游版权声明，这是许可证要求，也是兼容来源记录；Veyr 的产品名称、界面、当前架构与私有配置不使用上游项目名作为品牌。
+Veyr 使用 MIT License。许可证文件中保留依法需要保留的既有版权与许可文本；当前项目以 **Veyr** 作为产品名称，并独立维护现有界面、架构、数据迁移、工具链与部署流程。
