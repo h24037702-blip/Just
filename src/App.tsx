@@ -120,6 +120,8 @@ import { resolveConversationRuntimePrompt } from './storage/conversationDispatch
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
+import { fetchChatSummaryStatus } from './storage/chatSummary'
+import { fetchSessionCheckpoints } from './storage/sessionCheckpoints'
 import { readSkillTemplate, setSessionSkillPolicy } from './storage/skills'
 import {
   DEFAULT_VEYR_BASE_INHERITANCE,
@@ -133,6 +135,10 @@ import {
   DAILY_TOOL_NAMES,
   resolveIntentGatedToolNames,
 } from './lib/chatToolSelection'
+import {
+  buildVeyrHomeCheckPrompt,
+  detectVeyrHomeCheckReason,
+} from './lib/homeCheck'
 import {
   authorizeSkillRead,
   createReadSkillTool,
@@ -506,6 +512,7 @@ const App = () => {
   const settingsRef = useRef<UserSettings | null>(null)
   const autoExtractStateRef = useRef<Record<string, { lastUserCount: number; lastExtractedAt: number }>>({})
   const automaticSearchStateRef = useRef<Record<string, { fingerprint: string; at: number }>>({})
+  const homeCheckStateRef = useRef<Record<string, { messageCount: number; at: number }>>({})
   const fallbackSettings = useMemo(
     () => createDefaultSettings(user?.id ?? 'local'),
     [user?.id],
@@ -1578,10 +1585,12 @@ const App = () => {
           }
           let skillCatalog: SkillRuntimeCatalogItem[] = []
           let requiredSkillsEmbedded = false
+          let resolvedProfileKey = currentSession?.conversationProfileKey ?? 'app_chat'
           try {
             const runtimePrompt = await resolveConversationRuntimePrompt(sessionId, turnSkillPolicy)
             systemPrompt = runtimePrompt.systemPrompt
             skillCatalog = runtimePrompt.skillCatalog
+            resolvedProfileKey = runtimePrompt.profileKey || resolvedProfileKey
             requiredSkillsEmbedded = true
           } catch (error) {
             console.warn('版本化 Prompt 管线暂时不可用，回退 user_settings.system_prompt', error)
@@ -1619,6 +1628,44 @@ const App = () => {
               console.warn('Skill 目录回退读取失败，本轮不暴露 read_skill', skillError)
             }
           }
+          const homeCheckReason = detectVeyrHomeCheckReason({
+            text: content,
+            messages: currentSessionMessages,
+            lastCheckedMessageCount: homeCheckStateRef.current[sessionId]?.messageCount ?? null,
+          })
+          let homeCheckPrompt = ''
+          if (homeCheckReason) {
+            let checkpoint = null
+            let summary = null
+            if (!minimalConversationProfile && homeCheckReason !== 'new_session') {
+              const [checkpointResult, summaryResult] = await Promise.allSettled([
+                fetchSessionCheckpoints(sessionId),
+                fetchChatSummaryStatus(sessionId, currentSession?.currentMessageId ?? null),
+              ])
+              if (checkpointResult.status === 'fulfilled') {
+                checkpoint = checkpointResult.value[0] ?? null
+              }
+              if (summaryResult.status === 'fulfilled') {
+                summary = summaryResult.value
+              }
+            }
+            homeCheckPrompt = buildVeyrHomeCheckPrompt({
+              reason: homeCheckReason,
+              session: currentSession,
+              messages: currentSessionMessages,
+              profileKey: resolvedProfileKey,
+              modelId: effectiveModel,
+              reasoningEffort,
+              skillPolicy: turnSkillPolicy,
+              checkpoint,
+              summary,
+              minimal: minimalConversationProfile,
+            })
+            homeCheckStateRef.current[sessionId] = {
+              messageCount: currentSessionMessages.length,
+              at: Date.now(),
+            }
+          }
           const memoInjectionBlock = turnInjectionOptions.memoEnabled
             ? await buildMemoInjectionFromToggle(content)
             : minimalConversationProfile
@@ -1648,7 +1695,7 @@ const App = () => {
           const inputDecoderPrompt = user
             ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), content)
             : ''
-          const requestSystemPrompt = [systemPrompt, inputDecoderPrompt, memoInjectionBlock]
+          const requestSystemPrompt = [systemPrompt, homeCheckPrompt, inputDecoderPrompt, memoInjectionBlock]
             .filter((item): item is string => Boolean(item?.trim()))
             .join('\n\n')
           const requestSystemPromptWithTimeline = hasManualTimelineBlock
