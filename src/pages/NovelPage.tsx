@@ -4,11 +4,12 @@ import { useNavigate } from 'react-router-dom'
 import { useEnabledModels } from '../hooks/useEnabledModels'
 import { supabase } from '../supabase/client'
 import MarkdownRenderer from '../components/MarkdownRenderer'
-import type { NovelBook, NovelChapter, NovelCharacterCard, NovelModelConfig } from '../types'
-import { createNovelBook, createNovelChapter, listNovelBooks, listNovelChaptersByBookId, updateNovelBookMeta, updateNovelBookModelConfig, updateNovelChapter } from '../storage/supabaseSync'
+import type { NovelBook, NovelChapter, NovelCharacterCard, NovelModelConfig, RpNpcCard } from '../types'
+import { createNovelBook, createNovelChapter, fetchRpNpcCards, fetchRpSessions, listNovelBooks, listNovelChaptersByBookId, updateNovelBookMeta, updateNovelBookModelConfig, updateNovelChapter } from '../storage/supabaseSync'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 import { buildInputDecoderPrompt } from '../lib/inputDecoder'
 import { loadInputDecoderConfig } from '../storage/inputDecoder'
+import { loadMiniVeyrContinuity } from '../storage/runtimePrompts'
 import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
 import {
   createSearchRouterTool,
@@ -42,16 +43,31 @@ type NovelWritingCorrection = {
   createdAt: string
 }
 
+type NovelAssistMarker = {
+  emoji: string
+  label: string
+  instruction: string
+  enabled: boolean
+}
+
 type NovelWritingAssistMemory = {
   lockedTerms: string[]
   preferences: NovelWritingPreference[]
   corrections: NovelWritingCorrection[]
+  markers: NovelAssistMarker[]
 }
 
 type NovelAssistOption = {
   label: 'A' | 'B' | 'C'
   text: string
   note: string
+}
+
+type NovelAssistItem = {
+  index: number
+  marker: string
+  source: string
+  options: NovelAssistOption[]
 }
 
 type NovelAssistToolCall = {
@@ -70,10 +86,23 @@ type NovelAssistMessage = {
   tool_call_id?: string
 }
 
+const DEFAULT_WRITING_ASSIST_MARKERS: NovelAssistMarker[] = [
+  { emoji: '🧩', label: '句式', instruction: '处理句式结构、衔接、停顿与节奏。', enabled: true },
+  { emoji: '🔎', label: '找词', instruction: '寻找真正不同的词语方向，比较力度、语域和细微含义。', enabled: true },
+  { emoji: '📚', label: '知识', instruction: '补足表达需要的背景知识；需要真实事实时再查证。', enabled: true },
+  { emoji: '🎚️', label: '语感', instruction: '比较语气、语域、力度、节奏和隐含态度。', enabled: true },
+  { emoji: '🪶', label: '意象', instruction: '提供意象、感官细节或观察角度，避免装饰性堆砌。', enabled: true },
+  { emoji: '📖', label: '用法/典故', instruction: '判断用法、搭配、固定译名或典故；不确定时可查证。', enabled: true },
+]
+
+const cloneDefaultWritingAssistMarkers = () =>
+  DEFAULT_WRITING_ASSIST_MARKERS.map((marker) => ({ ...marker }))
+
 const EMPTY_WRITING_ASSIST_MEMORY: NovelWritingAssistMemory = {
   lockedTerms: [],
   preferences: [],
   corrections: [],
+  markers: cloneDefaultWritingAssistMarkers(),
 }
 
 const normalizeWritingAssistMemory = (value: unknown): NovelWritingAssistMemory => {
@@ -104,10 +133,22 @@ const normalizeWritingAssistMemory = (value: unknown): NovelWritingAssistMemory 
       }]
     })
   }
+  const markers = Array.isArray(row.markers)
+    ? row.markers.flatMap((item): NovelAssistMarker[] => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return []
+        const marker = item as Record<string, unknown>
+        const emoji = typeof marker.emoji === 'string' ? marker.emoji.trim() : ''
+        const label = typeof marker.label === 'string' ? marker.label.trim() : ''
+        const instruction = typeof marker.instruction === 'string' ? marker.instruction.trim() : ''
+        if (!emoji || !label || !instruction) return []
+        return [{ emoji, label, instruction, enabled: marker.enabled !== false }]
+      })
+    : []
   return {
     lockedTerms: Array.from(new Set(lockedTerms)),
     preferences: normalizeNotes(row.preferences),
     corrections: normalizeNotes(row.corrections),
+    markers: markers.length > 0 ? markers : cloneDefaultWritingAssistMarkers(),
   }
 }
 
@@ -168,7 +209,14 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const [assistQuestion, setAssistQuestion] = useState('')
   const [assistGenerating, setAssistGenerating] = useState(false)
   const [assistVerificationEnabled, setAssistVerificationEnabled] = useState(false)
-  const [assistOptions, setAssistOptions] = useState<NovelAssistOption[]>([])
+  const [assistItems, setAssistItems] = useState<NovelAssistItem[]>([])
+  const [assistCompanionId, setAssistCompanionId] = useState('none')
+  const [assistCompanionNote, setAssistCompanionNote] = useState('')
+  const [assistNpcCards, setAssistNpcCards] = useState<RpNpcCard[]>([])
+  const [assistMarkerDrafts, setAssistMarkerDrafts] = useState<NovelAssistMarker[]>(cloneDefaultWritingAssistMarkers())
+  const [newMarkerEmoji, setNewMarkerEmoji] = useState('')
+  const [newMarkerLabel, setNewMarkerLabel] = useState('')
+  const [newMarkerInstruction, setNewMarkerInstruction] = useState('')
   const [assistError, setAssistError] = useState<string | null>(null)
   const [assistMemoryInput, setAssistMemoryInput] = useState('')
   const [assistMemoryReason, setAssistMemoryReason] = useState('')
@@ -225,6 +273,37 @@ const NovelPage = ({ user }: { user: User | null }) => {
     [book?.modelConfig],
   )
 
+  useEffect(() => {
+    setAssistMarkerDrafts(writingAssistMemory.markers.map((marker) => ({ ...marker })))
+  }, [book?.id, writingAssistMemory])
+
+  useEffect(() => {
+    if (!user) {
+      setAssistNpcCards([])
+      return
+    }
+    let cancelled = false
+    void Promise.all([
+      fetchRpSessions(user.id, false),
+      fetchRpSessions(user.id, true),
+    ])
+      .then(([activeRooms, archivedRooms]) =>
+        Promise.all(
+          [...activeRooms, ...archivedRooms].map((room) => fetchRpNpcCards(room.id, user.id)),
+        ),
+      )
+      .then((groups) => {
+        if (cancelled) return
+        const byId = new Map<string, RpNpcCard>()
+        groups.flat().forEach((card) => byId.set(card.id, card))
+        setAssistNpcCards([...byId.values()])
+      })
+      .catch((error) => console.warn('读取 Writing Assist 陪写角色失败', error))
+    return () => {
+      cancelled = true
+    }
+  }, [user])
+
   const modelOptions = enabledModelIds.length > 0 ? enabledModelIds : [globalConfig.writing_model]
 
   useEffect(() => {
@@ -241,7 +320,8 @@ const NovelPage = ({ user }: { user: User | null }) => {
     setSummaryDraft(chapter?.summary ?? '')
     setAssistText('')
     setAssistQuestion('')
-    setAssistOptions([])
+    setAssistItems([])
+    setAssistCompanionNote('')
     setAssistError(null)
     setAssistNotice(null)
   // Only a chapter identity change should reset editor drafts.
@@ -735,6 +815,54 @@ const NovelPage = ({ user }: { user: User | null }) => {
     )
   }
 
+  const saveAssistMarkerDefinitions = async () => {
+    const cleaned = assistMarkerDrafts
+      .map((marker) => ({
+        emoji: marker.emoji.trim(),
+        label: marker.label.trim(),
+        instruction: marker.instruction.trim(),
+        enabled: marker.enabled,
+      }))
+      .filter((marker) => marker.emoji && marker.label && marker.instruction)
+    if (cleaned.length === 0) {
+      setAssistError('至少保留一个完整的标记定义。')
+      return
+    }
+    await persistWritingAssistMemory(
+      { ...writingAssistMemory, markers: cleaned },
+      '已保存这本书的 Writing Assist 标记定义。',
+    )
+  }
+
+  const addAssistMarker = () => {
+    const emoji = newMarkerEmoji.trim()
+    const label = newMarkerLabel.trim()
+    const instruction = newMarkerInstruction.trim()
+    if (!emoji || !label || !instruction) {
+      setAssistError('新标记需要 emoji、名称和含义。')
+      return
+    }
+    setAssistMarkerDrafts((current) => [
+      ...current,
+      { emoji, label, instruction, enabled: true },
+    ])
+    setNewMarkerEmoji('')
+    setNewMarkerLabel('')
+    setNewMarkerInstruction('')
+    setAssistError(null)
+  }
+
+  const moveAssistMarker = (index: number, direction: -1 | 1) => {
+    setAssistMarkerDrafts((current) => {
+      const target = index + direction
+      if (target < 0 || target >= current.length) return current
+      const next = [...current]
+      const [item] = next.splice(index, 1)
+      next.splice(target, 0, item)
+      return next
+    })
+  }
+
   const useSelectedNovelText = () => {
     const selected = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() ?? '' : ''
     if (!selected) {
@@ -748,20 +876,17 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const onGenerateWritingAssist = async () => {
     if (!book) return
     const selectedText = assistText.trim()
-    const question = assistQuestion.trim()
+    const question = assistQuestion.trim() || '按文本中的标记逐处处理；如果没有标记，就处理整段文字。'
     if (!selectedText) {
       setAssistError('请先选取或粘贴一段要处理的文字。')
-      return
-    }
-    if (!question) {
-      setAssistError('请写一句这次想解决的问题，例如“找一个更有重量感的动词”。')
       return
     }
 
     setAssistGenerating(true)
     setAssistError(null)
     setAssistNotice(null)
-    setAssistOptions([])
+    setAssistItems([])
+    setAssistCompanionNote('')
     try {
       const model = activeBookConfig.writing_model || defaultModelId || 'openrouter/auto'
       const decoderPrompt = user
@@ -786,17 +911,29 @@ const NovelPage = ({ user }: { user: User | null }) => {
       const characters = (book.characters ?? [])
         .map((character) => `- ${character.name || '未命名'}：${character.description || ''} ${character.personality || ''}`)
         .join('\n')
+      const enabledMarkers = assistMarkerDrafts.filter(
+        (marker) => marker.enabled && marker.emoji.trim() && marker.label.trim() && marker.instruction.trim(),
+      )
+      const markerDefinitions = enabledMarkers.length > 0
+        ? enabledMarkers
+            .map((marker) => `- ${marker.emoji} ${marker.label}：${marker.instruction}`)
+            .join('\n')
+        : '（无启用标记；把整段文字视作一个处理位置）'
 
       const prompt = [
         '你是小说 Writing Assist。只处理用户明确给出的文本与问题，不续写整章，不替用户决定最终版本。',
-        '必须给出 A/B/C 三个真正不同的方向。三个方案要在词汇、句式、节奏或意象选择上形成可辨别的差异，不能只做同义词微调。',
+        '如果待处理文本出现【标记定义】中的 emoji，按出现顺序逐处处理；同一个 emoji 多次出现也算多个不同位置。必须原样回显该位置的 marker，方便用户定位。',
+        '只按用户当前提供的标记定义理解 marker。文本里的其他 emoji 是普通原文，不得自行发明分类或含义。',
+        '每一个处理位置都必须给出 A/B/C 三个真正不同的方向。三个方案要在词汇、句式、节奏、意象或论证选择上形成可辨别差异，不能只做同义词微调。',
+        '如果文本中没有任何启用标记，把整段文字作为一个位置，marker 返回空字符串，source 写“全文”。',
         '任何【锁定词】必须逐字保留，不能改字、换词、拆开或删除。',
         '返回严格 JSON，不要 markdown 代码块：',
-        '{"options":[{"label":"A","text":"","note":""},{"label":"B","text":"","note":""},{"label":"C","text":"","note":""}]}',
+        '{"items":[{"index":1,"marker":"🧩","source":"原文短定位","options":[{"label":"A","text":"","note":""},{"label":"B","text":"","note":""},{"label":"C","text":"","note":""}]}]}',
         decoderPrompt,
         `【书名】\n${book.title}`,
         `【世界设定】\n${book.worldSetting || '（无）'}`,
-        `【角色卡】\n${characters || '（无）'}`,
+        `【小说角色卡，仅作为正文背景】\n${characters || '（无）'}`,
+        `【标记定义】\n${markerDefinitions}`,
         `【锁定词】\n${lockedTerms}`,
         `【本书偏好】\n${preferences}`,
         `【已纠正问题】\n${corrections}`,
@@ -809,23 +946,68 @@ const NovelPage = ({ user }: { user: User | null }) => {
         : await invokeModel(model, prompt, 'novel-assist')
       const { objectText } = extractJson(raw)
       const parsed = parseJsonSafely<Record<string, unknown>>(objectText, {}, 'Writing Assist', raw)
-      const rawOptions = Array.isArray(parsed.options) ? parsed.options : []
+      const rawItems = Array.isArray(parsed.items) ? parsed.items : []
       const labels: Array<'A' | 'B' | 'C'> = ['A', 'B', 'C']
-      const options = rawOptions.slice(0, 3).flatMap((item, index): NovelAssistOption[] => {
-        if (!item || typeof item !== 'object' || index >= 3) return []
+      const items = rawItems.flatMap((item, itemIndex): NovelAssistItem[] => {
+        if (!item || typeof item !== 'object') return []
         const row = item as Record<string, unknown>
-        const text = typeof row.text === 'string' ? row.text.trim() : ''
-        if (!text) return []
+        const rawOptions = Array.isArray(row.options) ? row.options : []
+        const options = rawOptions.slice(0, 3).flatMap((option, optionIndex): NovelAssistOption[] => {
+          if (!option || typeof option !== 'object' || optionIndex >= 3) return []
+          const optionRow = option as Record<string, unknown>
+          const text = typeof optionRow.text === 'string' ? optionRow.text.trim() : ''
+          if (!text) return []
+          return [{
+            label: labels[optionIndex],
+            text,
+            note: typeof optionRow.note === 'string' ? optionRow.note.trim() : '',
+          }]
+        })
+        if (options.length !== 3) return []
         return [{
-          label: labels[index],
-          text,
-          note: typeof row.note === 'string' ? row.note.trim() : '',
+          index: typeof row.index === 'number' ? row.index : itemIndex + 1,
+          marker: typeof row.marker === 'string' ? row.marker : '',
+          source: typeof row.source === 'string' ? row.source.trim() : '',
+          options,
         }]
       })
-      if (options.length !== 3) {
-        throw new Error('Writing Assist 没有返回完整的 A/B/C 三个方案，请重新生成。')
+      if (items.length === 0) {
+        throw new Error('Writing Assist 没有返回完整的逐位置 A/B/C，请重新生成。')
       }
-      setAssistOptions(options)
+      setAssistItems(items)
+
+      if (assistCompanionId !== 'none' && user) {
+        let companionName = 'Veyr'
+        let companionPrompt = ''
+        if (assistCompanionId === 'veyr') {
+          const continuity = await loadMiniVeyrContinuity(user.id)
+          companionPrompt = continuity.identity
+        } else if (assistCompanionId.startsWith('rp:')) {
+          const card = assistNpcCards.find((item) => item.id === assistCompanionId.slice(3))
+          if (card) {
+            companionName = card.displayName
+            companionPrompt = card.systemPrompt
+          }
+        }
+        const optionSummary = items.map((item) =>
+          [
+            `位置 ${item.index}${item.marker ? ` ${item.marker}` : ''} ${item.source}`,
+            ...item.options.map((option) => `${option.label}. ${option.text}`),
+          ].join('\n'),
+        ).join('\n\n')
+        const reactionPrompt = [
+          '[WRITING COMPANION]',
+          `你现在是独立的陪写角色：${companionName}。`,
+          companionPrompt,
+          'Writing Assist 已经完成候选。你只给一段简短、具体、有个人判断的陪写感想：可以偏好某个方向、指出哪里最顺或最别扭。不要重写整段，不接管正文，不要求用户进入角色扮演。',
+          `【用户原文】\n${selectedText}`,
+          `【用户问题】\n${question}`,
+          `【候选】\n${optionSummary}`,
+          '[/WRITING COMPANION]',
+        ].filter(Boolean).join('\n\n')
+        const reaction = (await invokeModel(model, reactionPrompt, 'novel-assist')).trim()
+        setAssistCompanionNote(reaction)
+      }
     } catch (error) {
       setAssistError(error instanceof Error ? error.message : 'Writing Assist 生成失败')
     } finally {
@@ -1255,7 +1437,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
       )}
     </section>
 
-    <details className='novel-writing-assist'>
+    <details className='novel-writing-assist' open>
       <summary>
         <span>Writing Assist</span>
         <span className='novel-writing-assist__summary-meta'>
@@ -1264,7 +1446,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
       </summary>
       <div className='novel-writing-assist__body'>
         <div className='novel-writing-assist__head'>
-          <p>选一段正文或直接粘贴。这里给 A/B/C 三个方向，不自动改正文。</p>
+          <p>选一段正文或直接粘贴。可以直接在原文里放 🧩、🔎 等自定义标记；每个标记位置分别给 A/B/C，不自动改正文。</p>
           <button className='novel-pill-btn' type='button' onClick={useSelectedNovelText}>读取当前选中</button>
         </div>
         <textarea
@@ -1279,8 +1461,69 @@ const NovelPage = ({ user }: { user: User | null }) => {
           rows={3}
           value={assistQuestion}
           onChange={(e) => setAssistQuestion(e.target.value)}
-          placeholder='这次想解决什么？例如：找一个更有重量感的动词；保留“潮湿”，但把句子变得更冷。'
+          placeholder='可选：补一句整体要求。若原文已经放了标记，可以留空。'
         />
+
+        <section className='novel-writing-markers'>
+          <div className='novel-writing-memory__head'>
+            <h4>标记定义</h4>
+            <span>emoji 的含义由你定义；未定义的 emoji 保持原文含义</span>
+          </div>
+          <div className='novel-writing-markers__list'>
+            {assistMarkerDrafts.map((marker, index) => (
+              <div key={`${marker.emoji}-${index}`} className='novel-writing-marker-row'>
+                <input
+                  value={marker.emoji}
+                  aria-label={`标记 ${index + 1} emoji`}
+                  onChange={(event) => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, emoji: event.target.value } : item))}
+                />
+                <input
+                  value={marker.label}
+                  aria-label={`标记 ${index + 1} 名称`}
+                  onChange={(event) => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item))}
+                />
+                <input
+                  className='novel-writing-marker-row__meaning'
+                  value={marker.instruction}
+                  aria-label={`标记 ${index + 1} 含义`}
+                  onChange={(event) => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, instruction: event.target.value } : item))}
+                />
+                <div className='novel-writing-marker-row__actions'>
+                  <button className='novel-pill-btn' type='button' onClick={() => moveAssistMarker(index, -1)} disabled={index === 0}>↑</button>
+                  <button className='novel-pill-btn' type='button' onClick={() => moveAssistMarker(index, 1)} disabled={index === assistMarkerDrafts.length - 1}>↓</button>
+                  <button
+                    className='novel-pill-btn'
+                    type='button'
+                    onClick={() => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, enabled: !item.enabled } : item))}
+                  >
+                    {marker.enabled ? '开' : '关'}
+                  </button>
+                  <button className='novel-pill-btn' type='button' onClick={() => setAssistMarkerDrafts((current) => current.filter((_, itemIndex) => itemIndex !== index))}>删</button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className='novel-writing-marker-new'>
+            <input value={newMarkerEmoji} onChange={(event) => setNewMarkerEmoji(event.target.value)} placeholder='emoji' />
+            <input value={newMarkerLabel} onChange={(event) => setNewMarkerLabel(event.target.value)} placeholder='名称' />
+            <input value={newMarkerInstruction} onChange={(event) => setNewMarkerInstruction(event.target.value)} placeholder='这个标记要模型做什么' />
+            <button className='novel-pill-btn' type='button' onClick={addAssistMarker}>添加</button>
+            <button className='novel-pill-btn novel-pill-btn--primary' type='button' onClick={() => void saveAssistMarkerDefinitions()} disabled={assistMemorySaving}>保存标记</button>
+          </div>
+        </section>
+
+        <label className='novel-writing-companion'>
+          <span>陪写角色</span>
+          <select value={assistCompanionId} onChange={(event) => setAssistCompanionId(event.target.value)}>
+            <option value='none'>无 · 只看 Writing Assist 结果</option>
+            <option value='veyr'>Veyr</option>
+            {assistNpcCards.map((card) => (
+              <option key={card.id} value={`rp:${card.id}`}>RP · {card.displayName}</option>
+            ))}
+          </select>
+          <small>陪写角色只看原文和候选后给短感想；小说人物卡不会出现在这里。</small>
+        </label>
+
         <div className='novel-writing-assist__actions'>
           <button
             className={`novel-pill-btn ${assistVerificationEnabled ? 'novel-pill-btn--primary' : ''}`}
@@ -1296,32 +1539,49 @@ const NovelPage = ({ user }: { user: User | null }) => {
             className='novel-pill-btn novel-pill-btn--primary'
             type='button'
             onClick={() => void onGenerateWritingAssist()}
-            disabled={assistGenerating || !assistText.trim() || !assistQuestion.trim()}
+            disabled={assistGenerating || !assistText.trim()}
           >
-            {assistGenerating ? '生成 A/B/C 中…' : '生成 A/B/C'}
+            {assistGenerating ? '逐处生成中…' : '逐处生成 A/B/C'}
           </button>
         </div>
         {assistError ? <p className='novel-settings-error'>{assistError}</p> : null}
         {assistNotice ? <p className='novel-writing-assist__notice'>{assistNotice}</p> : null}
 
-        {assistOptions.length === 3 ? (
-          <div className='novel-writing-assist__options'>
-            {assistOptions.map((option) => (
-              <article key={option.label} className='novel-writing-assist__option'>
-                <div className='novel-writing-assist__option-head'>
-                  <strong>{option.label}</strong>
-                  <button
-                    className='novel-pill-btn'
-                    type='button'
-                    onClick={() => setAssistText(option.text)}
-                  >
-                    用这个继续改
-                  </button>
+        {assistItems.length > 0 ? (
+          <div className='novel-writing-assist__items'>
+            {assistItems.map((item) => (
+              <section key={`${item.index}-${item.marker}-${item.source}`} className='novel-writing-assist__item'>
+                <div className='novel-writing-assist__item-head'>
+                  <strong>{item.index}. {item.marker || '全文'}</strong>
+                  <span>{item.source}</span>
                 </div>
-                <p>{option.text}</p>
-                {option.note ? <small>{option.note}</small> : null}
-              </article>
+                <div className='novel-writing-assist__options'>
+                  {item.options.map((option) => (
+                    <article key={option.label} className='novel-writing-assist__option'>
+                      <div className='novel-writing-assist__option-head'>
+                        <strong>{option.label}</strong>
+                        <button
+                          className='novel-pill-btn'
+                          type='button'
+                          onClick={() => setAssistText(option.text)}
+                        >
+                          放入辅助框继续改
+                        </button>
+                      </div>
+                      <p>{option.text}</p>
+                      {option.note ? <small>{option.note}</small> : null}
+                    </article>
+                  ))}
+                </div>
+              </section>
             ))}
+          </div>
+        ) : null}
+
+        {assistCompanionNote ? (
+          <div className='novel-writing-companion-note'>
+            <strong>陪写感想</strong>
+            <MarkdownRenderer content={assistCompanionNote} />
           </div>
         ) : null}
 

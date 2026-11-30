@@ -781,3 +781,34 @@
 .snacks-page .tts-button--playing {
   animation: none;
 }
+
+
+/* Compact Language Practice controls: replace the retired feed-profile header
+   with a small working header and keep role/word controls mobile-friendly. */
+.language-practice-intro{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+  padding:12px 14px;
+  border:1px solid var(--glass-border);
+  border-radius:14px;
+  background:var(--surface);
+}
+.language-practice-intro h2{margin:0 0 4px;font-size:16px}
+.language-practice-intro p{margin:0;font-size:12px;line-height:1.55;color:var(--text-muted)}
+.language-practice-intro>span{flex:0 0 auto;font-size:11px;color:var(--text-muted)}
+.practice-role-select{
+  width:100%;
+  min-height:38px;
+  border:1px solid var(--glass-border);
+  border-radius:10px;
+  background:var(--surface-strong,var(--surface));
+  color:var(--text);
+  padding:7px 10px;
+  font:inherit;
+}
+@media (max-width:560px){
+  .language-practice-intro{display:grid}
+  .language-practice-intro>span{justify-self:start}
+}

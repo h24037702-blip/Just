@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+test('Veyr affect is short-lived message metadata and keeps guilt event-specific', () => {
+  const affect = read('src/lib/affectEngine.ts')
+  const app = read('src/App.tsx')
+  const types = read('src/types.ts')
+
+  assert.match(affect, /type VeyrAffectMood = 'calm' \| 'guilty'/u)
+  assert.match(affect, /guilty 只用于我判断自己的言语、判断或行为确实做错/u)
+  assert.match(affect, /咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty/u)
+  assert.match(affect, /不改变我对咪咪的亲近/u)
+  assert.match(affect, /parseVeyrAffectReply/u)
+  assert.match(app, /previousAssistantAffect/u)
+  assert.match(app, /buildVeyrAffectPrompt/u)
+  assert.match(app, /finalizeAffect\(\)/u)
+  assert.match(types, /affectState\?: VeyrAffectSnapshot/u)
+})
+
+test('Chat does not flash a false empty state while initial sync is running', () => {
+  const page = read('src/pages/ChatPage.tsx')
+  const app = read('src/App.tsx')
+  assert.match(page, /initializing\?: boolean/u)
+  assert.match(page, /initializing \? '正在加载对话…' : '暂无消息，开始聊点什么吧。'/u)
+  assert.match(app, /initializing=\{syncing \|\| !sessionsReady\}/u)
+})
+
+test('existing next-turn continuity repair remains in the request path', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /previousAssistantDrift/u)
+  assert.match(app, /buildVeyrRepairPrompt\(previousAssistantDrift\)/u)
+  assert.match(app, /continuityRepairPrompt/u)
+  assert.match(app, /detectVeyrContinuityDrift/u)
+})

@@ -9,6 +9,7 @@ import type {
   LanguagePracticeMode,
   SnackPost,
   SnackReply,
+  RpNpcCard,
 } from '../types'
 import {
   createSnackPost,
@@ -18,6 +19,8 @@ import {
   fetchSnackPosts,
   fetchSnackReplies,
   fetchSnackRepliesByPost,
+  fetchRpNpcCards,
+  fetchRpSessions,
   restoreSnackReply,
   restoreSnackPost,
   softDeleteSnackPost,
@@ -79,6 +82,11 @@ type PracticeModelResult = {
 }
 
 const maxLength = 1000
+type PracticeCompanion = 'none' | 'veyr' | `rp:${string}`
+
+const PRACTICE_WORD_COUNTS: Array<3 | 4 | 5> = [3, 4, 5]
+const practicePreferenceKey = (userId: string) => `veyr-language-practice-options:${userId}`
+
 const createPendingReplyId = (postId: string) =>
   `pending-${postId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -123,6 +131,9 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
   const [generatingPostId, setGeneratingPostId] = useState<string | null>(null)
   const [exerciseMode, setExerciseMode] = useState<LanguagePracticeMode>('free_write')
   const [assistType, setAssistType] = useState<LanguagePracticeAssistType>('sentence')
+  const [wordCount, setWordCount] = useState<3 | 4 | 5>(3)
+  const [practiceCompanion, setPracticeCompanion] = useState<PracticeCompanion>('none')
+  const [practiceNpcCards, setPracticeNpcCards] = useState<RpNpcCard[]>([])
   const [searchEnabled, setSearchEnabled] = useState(false)
   const [practiceReasoning, setPracticeReasoning] = useState(false)
   const [decoderConfig, setDecoderConfig] = useState<InputDecoderConfig>({
@@ -192,6 +203,60 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
   }, [user])
 
   useEffect(() => {
+    if (!user) {
+      setPracticeNpcCards([])
+      return
+    }
+    try {
+      const stored = window.localStorage.getItem(practicePreferenceKey(user.id))
+      if (stored) {
+        const parsed = JSON.parse(stored) as { wordCount?: unknown; companion?: unknown }
+        if (parsed.wordCount === 3 || parsed.wordCount === 4 || parsed.wordCount === 5) {
+          setWordCount(parsed.wordCount)
+        }
+        if (typeof parsed.companion === 'string') {
+          setPracticeCompanion(parsed.companion as PracticeCompanion)
+        }
+      }
+    } catch {
+      // Current practice options are allowed to fall back to defaults.
+    }
+
+    let cancelled = false
+    void Promise.all([
+      fetchRpSessions(user.id, false),
+      fetchRpSessions(user.id, true),
+    ])
+      .then(([activeRooms, archivedRooms]) =>
+        Promise.all(
+          [...activeRooms, ...archivedRooms].map((room) => fetchRpNpcCards(room.id, user.id)),
+        ),
+      )
+      .then((groups) => {
+        if (cancelled) return
+        const byId = new Map<string, RpNpcCard>()
+        groups.flat().forEach((card) => byId.set(card.id, card))
+        setPracticeNpcCards([...byId.values()])
+      })
+      .catch((loadError) => console.warn('读取语言陪练角色失败', loadError))
+    return () => {
+      cancelled = true
+    }
+  }, [user])
+
+  useEffect(() => {
+    if (!user) return
+    try {
+      window.localStorage.setItem(
+        practicePreferenceKey(user.id),
+        JSON.stringify({ wordCount, companion: practiceCompanion }),
+      )
+    } catch {
+      // Local preference persistence is best-effort.
+    }
+  }, [practiceCompanion, user, wordCount])
+
+  useEffect(() => {
     if (!user) return
     try {
       window.localStorage.setItem(
@@ -238,7 +303,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
   const trimmed = draft.trim()
   const publishContent = trimmed || (
     exerciseMode === 'random_word'
-      ? '请给我一个随机词作为这次练习的起点。'
+      ? `请给我${wordCount}个随机词作为这次词→句练习的起点；词性可以混合，我不需要全部使用。`
       : ''
   )
   const draftTooLong = trimmed.length > maxLength
@@ -724,7 +789,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     return { ...finalResult, content: finalResult.content || '（空回复）' }
   }
 
-  const handleGenerateReply = async (post: SnackPost) => {
+  const handleGenerateReply = async (post: SnackPost, finalReflection = false) => {
     if (!user || !supabase || generatingPostId) return
 
     setExpandedPostIds((current) => ({ ...current, [post.id]: true }))
@@ -751,12 +816,25 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     try {
       const continuity = await loadMiniVeyrContinuity(user.id)
       const decoderPrompt = buildInputDecoderPrompt(decoderConfig)
+      const selectedNpc = practiceCompanion.startsWith('rp:')
+        ? practiceNpcCards.find((card) => card.id === practiceCompanion.slice(3))
+        : undefined
+      const companionLabel = practiceCompanion === 'veyr'
+        ? 'Veyr'
+        : selectedNpc?.displayName ?? '无'
+      const companionPrompt = practiceCompanion === 'veyr'
+        ? continuity.identity
+        : selectedNpc?.systemPrompt ?? ''
       const practicePrompt = buildLanguagePracticePrompt({
         mode: post.exerciseMode,
         assistType: post.assistType,
         miniVeyrIdentity: continuity.identity,
         userBackground: continuity.userBackground,
         decoderPrompt,
+        wordCount,
+        companionLabel,
+        companionPrompt,
+        finalReflection,
       })
       const messagesPayload: PracticeMessage[] = [
         { role: 'system', content: practicePrompt },
@@ -765,6 +843,9 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
           content: [
             `练习模式：${LANGUAGE_PRACTICE_MODES.find((item) => item.value === post.exerciseMode)?.label ?? post.exerciseMode}`,
             `辅助重点：${LANGUAGE_PRACTICE_ASSISTS.find((item) => item.value === post.assistType)?.label ?? post.assistType}`,
+            `本轮词数：${wordCount}`,
+            `陪练角色：${companionLabel}`,
+            finalReflection ? '本轮动作：最后感想' : '本轮动作：继续练习',
             `练习内容：${post.content}`,
           ].join('\n'),
         },
@@ -794,6 +875,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
         protocol: result.protocol,
         model: result.model,
         reasoning_text: result.reasoningText,
+        companion: companionLabel === '无' ? 'Veyr' : companionLabel,
       })
       const latestReplies = await fetchSnackRepliesByPost(post.id)
       setRepliesByPost((current) => ({
@@ -904,20 +986,12 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
         </main>
       ) : (
         <>
-          <section className="profile-header-card" aria-label="语言练习说明">
-            {entryMode === 'phone' ? (
-              <>
-                <div className="profile-cover-banner" />
-                <div className="profile-avatar-surrogate" aria-hidden="true">
-                  <span className="profile-avatar-letter">词</span>
-                  <span className="profile-avatar-accent">✎</span>
-                </div>
-              </>
-            ) : null}
-            <div className="profile-meta">
-              <h2 className="profile-title">语言练习</h2>
-              <p className="profile-bio">碎句、找词、语感和自由写都可以直接放进来；Veyr 先理解你想说什么，再一起把表达补全。</p>
+          <section className="language-practice-intro" aria-label="语言练习说明">
+            <div>
+              <h2>语言练习</h2>
+              <p>碎句、找词、词→句和自由写都可以直接放进来。先回应你真正写了什么，再一起把表达长出来。</p>
             </div>
+            <span>3–5 词 · 可换陪练</span>
           </section>
 
           <section className="language-practice-controls">
@@ -939,6 +1013,43 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
               <p className="tips">
                 {LANGUAGE_PRACTICE_MODES.find((item) => item.value === exerciseMode)?.hint}
               </p>
+            </div>
+
+            {(exerciseMode === 'random_word' || exerciseMode === 'theme_word') ? (
+              <div className="practice-control-group">
+                <span className="practice-control-label">每轮词数</span>
+                <div className="practice-chip-row">
+                  {PRACTICE_WORD_COUNTS.map((count) => (
+                    <button
+                      key={count}
+                      type="button"
+                      className={wordCount === count ? 'practice-chip selected' : 'practice-chip'}
+                      aria-pressed={wordCount === count}
+                      onClick={() => setWordCount(count)}
+                    >
+                      {count} 个
+                    </button>
+                  ))}
+                </div>
+                <p className="tips">词性可以混合，任选其中一部分写即可，不要求全部用上。</p>
+              </div>
+            ) : null}
+
+            <div className="practice-control-group">
+              <label className="practice-control-label" htmlFor="practice-companion">陪练角色</label>
+              <select
+                id="practice-companion"
+                className="practice-role-select"
+                value={practiceCompanion}
+                onChange={(event) => setPracticeCompanion(event.target.value as PracticeCompanion)}
+              >
+                <option value="none">无 · 纯语言辅助</option>
+                <option value="veyr">Veyr</option>
+                {practiceNpcCards.map((card) => (
+                  <option key={card.id} value={`rp:${card.id}`}>RP · {card.displayName}</option>
+                ))}
+              </select>
+              <p className="tips">陪练只负责回应、给一点角色化感想，不会把练习强行变成 RP。</p>
             </div>
 
             <div className="practice-control-group">
@@ -1127,9 +1238,18 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
                       className="ghost"
                       onClick={() => void handleGenerateReply(post)}
                       disabled={generatingPostId !== null}
-                      title="让 Veyr 回应这条练习"
+                      title="按当前陪练设置回应这条练习"
                     >
-                      Veyr 回应
+                      继续练习
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost"
+                      onClick={() => void handleGenerateReply(post, true)}
+                      disabled={generatingPostId !== null}
+                      title="让当前陪练只给这一轮的最后感想"
+                    >
+                      最后感想
                     </button>
                     <button type="button" className="ghost" onClick={() => expandAndFocusReply(post.id)}>
                       回复
@@ -1144,7 +1264,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
                             <div className="reply-role">
                               {reply.role === 'assistant' ? (
                                 <>
-                                  <span>Veyr</span>
+                                  <span>{reply.meta?.companion || 'Veyr'}</span>
                                   <span className="reply-model-badge">{reply.meta?.model || '未知模型'}</span>
                                 </>
                               ) : (

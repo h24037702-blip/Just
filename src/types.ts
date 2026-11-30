@@ -1,3 +1,5 @@
+import type { VeyrAffectSnapshot } from './lib/affectEngine'
+
 export type ReasoningEffort = 'auto' | 'low' | 'medium' | 'high' | 'xhigh'
 
 export type ChatSession = {
@@ -39,6 +41,7 @@ export type ChatMessage = {
     reasoning?: string
     reasoning_text?: string
     reasoning_type?: 'reasoning' | 'thinking'
+    companion?: string
     toolCalls?: ChatToolCallStatus[]
     attachmentIds?: string[]
     referenceAssetIds?: string[]
@@ -70,6 +73,7 @@ export type ChatMessage = {
       >
       detectedAt: string
     }
+    affectState?: VeyrAffectSnapshot
   }
   parentMessageId?: string | null
   branchPosition?: number | null

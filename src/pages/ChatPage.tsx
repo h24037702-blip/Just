@@ -44,6 +44,7 @@ export type ChatPageProps = {
   messages: ChatMessage[]
   hasOlderMessages?: boolean
   loadingOlderMessages?: boolean
+  initializing?: boolean
   onLoadOlderMessages?: () => Promise<void>
   theme?: 'ios' | 'pixel'
   onOpenDrawer: () => void
@@ -200,6 +201,7 @@ const ChatPage = ({
   messages,
   hasOlderMessages = false,
   loadingOlderMessages = false,
+  initializing = false,
   onLoadOlderMessages,
   theme = 'ios',
   onOpenDrawer,
@@ -1334,7 +1336,7 @@ const ChatPage = ({
         ) : null}
         {timelineItems.length === 0 ? (
           <div className="empty-state">
-            <p>暂无消息，开始聊点什么吧。</p>
+            <p>{initializing ? '正在加载对话…' : '暂无消息，开始聊点什么吧。'}</p>
           </div>
         ) : (
           timelineItems.map((item) => {

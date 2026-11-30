@@ -90,6 +90,11 @@ test('Language Practice reuses Snacks, keeps search explicit, caps evidence call
   assert.match(page, /Decoder \{showDecoderLearning \? '收起' : '学习'\}/u)
   assert.match(lib, /至少给三个有区别的可用方向/u)
   assert.match(lib, /只给一个很小的下一步/u)
+  assert.match(lib, /3–5 个随机词/u)
+  assert.match(lib, /不要求全部用上/u)
+  assert.match(page, />最后感想</u)
+  assert.match(page, /陪练角色/u)
+  assert.match(page, /fetchRpNpcCards/u)
 
   assert.match(edge, /LANGUAGE_PRACTICE_MEMORY_CONFIRMED_LIMIT = 4/u)
   assert.match(edge, /LANGUAGE_PRACTICE_MEMORY_PENDING_LIMIT = 2/u)
@@ -110,6 +115,11 @@ test('Novel Writing Assist keeps correction memory inside the current book and l
   assert.match(page, /\[selectedText, question\]\.filter\(Boolean\)\.join\('\\n'\)/u)
   assert.match(page, /assistVerificationEnabled[\s\S]*?useState\(false\)|useState\(false\)[\s\S]*?assistVerificationEnabled/u)
   assert.match(page, /sourceResult\.toolCalls[\s\S]*?\.slice\(0, 2\)/u)
+  assert.match(page, /标记定义/u)
+  assert.match(page, /同一个 emoji 多次出现也算多个不同位置/u)
+  assert.match(page, /只按用户当前提供的标记定义理解 marker/u)
+  assert.match(page, /assistCompanionId/u)
+  assert.match(page, /小说人物卡不会出现在这里/u)
 
   assert.match(page, /module: 'novel' \| 'novel-assist' = 'novel'/u)
   assert.match(contract, /return !payload\.module \|\| payload\.module === 'chitchat'/u)

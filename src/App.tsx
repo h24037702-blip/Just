@@ -119,6 +119,7 @@ import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
+import { buildVeyrAffectPrompt, parseVeyrAffectReply } from './lib/affectEngine'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { fetchChatSummaryStatus } from './storage/chatSummary'
@@ -1240,12 +1241,14 @@ const App = () => {
       const currentSessionMessages = (branchOptions?.branchBaseMessages
         ?? selectCurrentBranchMessages(currentSession, messagesRef.current))
         .filter((message) => !message.pending)
-      const previousAssistantDrift = [...currentSessionMessages]
+      const previousAssistantMessageForState = [...currentSessionMessages]
         .reverse()
         .find((message) => message.role === 'assistant')
-        ?.meta?.continuityDrift
+      const previousAssistantDrift = previousAssistantMessageForState?.meta?.continuityDrift
+      const previousAssistantAffect = previousAssistantMessageForState?.meta?.affectState
       const continuityRepairPrompt = buildVeyrRepairPrompt(previousAssistantDrift)
       const continuityTurnContract = buildVeyrTurnContract(content)
+      const affectPrompt = buildVeyrAffectPrompt(previousAssistantAffect)
       const inferredParentId = currentSessionMessages[currentSessionMessages.length - 1]?.id
         ?? sessionsRef.current.find((session) => session.id === sessionId)?.currentMessageId
         ?? null
@@ -1420,6 +1423,15 @@ const App = () => {
         const generatedAssetIds: string[] = []
         let imageGenerationSucceeded = false
         let continuityDrift: NonNullable<ChatMessage['meta']>['continuityDrift'] | undefined
+        let assistantAffectState = previousAssistantAffect
+        let affectFinalized = false
+        const finalizeAffect = () => {
+          if (affectFinalized) return
+          const parsedAffect = parseVeyrAffectReply(assistantContent, previousAssistantAffect)
+          assistantContent = parsedAffect.visibleText
+          assistantAffectState = parsedAffect.snapshot
+          affectFinalized = true
+        }
 
         const openTag = '<think>'
         const closeTag = '</think>'
@@ -1580,6 +1592,9 @@ const App = () => {
           }
           if (!streaming && continuityDrift) {
             meta.continuityDrift = continuityDrift
+          }
+          if (!streaming && assistantAffectState) {
+            meta.affectState = assistantAffectState
           }
           return meta
         }
@@ -1748,6 +1763,7 @@ const App = () => {
             homeCheckPrompt,
             inputDecoderPrompt,
             memoInjectionBlock,
+            affectPrompt,
             continuityTurnContract,
             continuityRepairPrompt,
           ]
@@ -2695,6 +2711,7 @@ const App = () => {
             }
           }
 
+          finalizeAffect()
           continuityDrift = detectVeyrContinuityDrift({
             userText: content,
             assistantText: assistantContent,
@@ -2732,6 +2749,7 @@ const App = () => {
           }
           flushPending()
           if (error instanceof DOMException && error.name === 'AbortError') {
+            finalizeAffect()
             if (assistantContent.trim().length > 0) {
               const { message: assistantMessage, updatedAt } = await addRemoteMessage(
                 sessionId,
@@ -2767,6 +2785,7 @@ const App = () => {
             }
             return
           }
+          finalizeAffect()
           console.warn('流式回复失败', error)
           const rawReplyError = error instanceof Error ? error.message : String(error)
           let replyErrorDetail = rawReplyError || '未知错误'
@@ -4461,6 +4480,7 @@ const ChatRoute = ({
         messages={activeMessages}
         hasOlderMessages={hasOlderMessagesBySession[activeSession.id] ?? false}
         loadingOlderMessages={loadingOlderSessionId === activeSession.id}
+        initializing={syncing || !sessionsReady}
         onLoadOlderMessages={() => onLoadOlderMessages(activeSession.id)}
         onOpenDrawer={onOpenDrawer}
         onSendMessage={(text, options) => onSendMessage(activeSession.id, text, options)}
