@@ -1,4 +1,5 @@
 name: Audit Veyr Database Space
+# Read-only production size audit.
 
 on:
   workflow_dispatch:
