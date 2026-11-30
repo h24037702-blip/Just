@@ -373,8 +373,6 @@ const ForumNewThreadPage = lazy(() => import('./pages/ForumNewThreadPage'))
 const ForumThreadPage = lazy(() => import('./pages/ForumThreadPage'))
 const ForumSettingsPage = lazy(() => import('./pages/ForumSettingsPage'))
 const LettersPage = lazy(() => import('./pages/LettersPage'))
-const TravelPage = lazy(() => import('./pages/TravelPage'))
-const TravelTripPage = lazy(() => import('./pages/TravelTripPage'))
 const LoungePage = lazy(() => import('./pages/LoungePage'))
 const LoungeRoomPage = lazy(() => import('./pages/LoungeRoomPage'))
 const AgentCouncilPage = lazy(() => import('./pages/AgentCouncilPage'))
@@ -685,14 +683,20 @@ const App = () => {
       const page = session?.currentMessageId
         ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 100)
         : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100 })
-      const pendingForSession = messagesRef.current.filter(
-        (message) => message.sessionId === sessionId && message.pending,
+      // Refreshing metadata or the newest page must not collapse an expanded
+      // conversation back to the newest 100 rows. Preserve the loaded window
+      // for this session and merge the fresh page into it.
+      const loadedForSession = messagesRef.current.filter(
+        (message) => message.sessionId === sessionId,
       )
       const otherPending = messagesRef.current.filter(
         (message) => message.sessionId !== sessionId && message.pending,
       )
-      const nextSessionMessages = mergeMessages(pendingForSession, page.messages)
-      setHasOlderMessagesBySession((current) => ({ ...current, [sessionId]: page.hasMore }))
+      const nextSessionMessages = mergeMessages(loadedForSession, page.messages)
+      setHasOlderMessagesBySession((current) => ({
+        ...current,
+        [sessionId]: page.hasMore || (current[sessionId] ?? false),
+      }))
       applySnapshot(sessionsRef.current, [...otherPending, ...nextSessionMessages])
     } catch (error) {
       console.warn('无法加载 Supabase 会话消息数据', error)
@@ -3885,22 +3889,6 @@ const App = () => {
           }
         />
         <Route
-          path="/travel"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <TravelPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/travel/:tripId"
-          element={
-            <RequireAuth ready={authReady} user={user}>
-              <TravelTripPage />
-            </RequireAuth>
-          }
-        />
-        <Route
           path="/todo"
           element={
             <RequireAuth ready={authReady} user={user}>
@@ -4112,10 +4100,10 @@ const ChatRoute = ({
   const activeSession = sessions.find((session) => session.id === sessionId)
 
   useEffect(() => {
-    if (activeSession) {
+    if (activeSession?.id) {
       onActiveSessionChange(activeSession.id)
     }
-  }, [activeSession, onActiveSessionChange])
+  }, [activeSession?.id, onActiveSessionChange])
   const activeMessages = useMemo(
     () => selectCurrentBranchMessages(activeSession, messages),
     [activeSession, messages],
