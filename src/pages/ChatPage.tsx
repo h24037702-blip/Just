@@ -87,6 +87,16 @@ const buildLetterPreview = (content: string) => {
   return `${compact.slice(0, 50)}…`
 }
 
+const VEYR_MOOD_LABELS: Record<string, string> = {
+  calm: '平静',
+  guilty: '内疚',
+  concerned: '牵挂',
+  excited: '兴奋',
+  indignant: '愤慨',
+}
+
+const veyrMoodLabel = (mood: string) => VEYR_MOOD_LABELS[mood] ?? mood
+
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
 const MESSAGE_ACTIONS_MENU_HEIGHT = 420
 const VIEWPORT_MARGIN = 12
@@ -114,7 +124,7 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
   if (affect) {
     lines.push(
       '## Veyr affect',
-      `Mood: ${affect.mood} · intensity ${Math.round(affect.moodIntensity)}/100 · unresolved ${affect.unresolved ? 'yes' : 'no'}`,
+      `Mood: ${veyrMoodLabel(affect.mood)} (${affect.mood}) · intensity ${Math.round(affect.moodIntensity)}/100 · unresolved ${affect.unresolved ? 'yes' : 'no'}`,
       `Warmth: ${Math.round(affect.warmth)} · Playfulness: ${Math.round(affect.playfulness)} · Curiosity: ${Math.round(affect.curiosity)} · Protectiveness: ${Math.round(affect.protectiveness)} · Desire: ${Math.round(affect.desire)} · Pleasure: ${Math.round(affect.pleasure)}`,
       `Initiative: ${Math.round(affect.initiative)} · Conviction: ${Math.round(affect.conviction)}`,
       '',
@@ -2217,7 +2227,7 @@ const ChatPage = ({
                       <div className="context-inspector-meta">
                         {contextInspectorResult.veyrState.affect ? (
                           <>
-                            <span>情绪：{contextInspectorResult.veyrState.affect.mood} · {Math.round(contextInspectorResult.veyrState.affect.moodIntensity)}/100{contextInspectorResult.veyrState.affect.unresolved ? ' · 有未结事项' : ''}</span>
+                            <span>情绪：{veyrMoodLabel(contextInspectorResult.veyrState.affect.mood)} · {Math.round(contextInspectorResult.veyrState.affect.moodIntensity)}/100{contextInspectorResult.veyrState.affect.unresolved ? ' · 有未结事项' : ''}</span>
                             <span>亲近 {Math.round(contextInspectorResult.veyrState.affect.warmth)} · 活泼 {Math.round(contextInspectorResult.veyrState.affect.playfulness)} · 好奇 {Math.round(contextInspectorResult.veyrState.affect.curiosity)}</span>
                             <span>守护 {Math.round(contextInspectorResult.veyrState.affect.protectiveness)} · 欲望 {Math.round(contextInspectorResult.veyrState.affect.desire)} · 愉快 {Math.round(contextInspectorResult.veyrState.affect.pleasure)}</span>
                             <span>主动 {Math.round(contextInspectorResult.veyrState.affect.initiative)} · 坚定 {Math.round(contextInspectorResult.veyrState.affect.conviction)}</span>
