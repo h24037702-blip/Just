@@ -38,9 +38,19 @@ export type ConversationRuntimePromptLayer = {
   source: 'prompt_templates' | 'legacy_system_prompt'
 }
 
+export type ConversationRuntimeContextRecipe = {
+  version: number
+  historyScope: 'current_session'
+  epoch: 'asia_shanghai_day' | 'session'
+  selection: 'newest_within_token_budget'
+  externalSources: string[]
+  maxHistoryTokens: number | null
+}
+
 export type ConversationRuntimePrompt = {
   systemPrompt: string
   profileKey: string
+  contextRecipe: ConversationRuntimeContextRecipe
   promptLayers: ConversationRuntimePromptLayer[]
   skillPromptNames: string[]
   optionalSkillPromptNames: string[]
@@ -102,6 +112,7 @@ export const resolveConversationRuntimePrompt = async (
   const payload = JSON.parse(bodyText) as {
     system_prompt?: unknown
     profile_key?: unknown
+    context_recipe?: unknown
     prompt_layers?: unknown
     skill_prompt_names?: unknown
     optional_skill_prompt_names?: unknown
@@ -109,6 +120,28 @@ export const resolveConversationRuntimePrompt = async (
   }
   if (typeof payload.system_prompt !== 'string') {
     throw new Error('会话 Prompt 解析结果无效')
+  }
+
+  const rawRecipe = payload.context_recipe && typeof payload.context_recipe === 'object' && !Array.isArray(payload.context_recipe)
+    ? payload.context_recipe as Record<string, unknown>
+    : {}
+  const rawExternalSources = Array.isArray(rawRecipe.external_sources)
+    ? rawRecipe.external_sources.filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
+    : []
+  const maxHistoryTokens = typeof rawRecipe.max_history_tokens === 'number'
+    && Number.isFinite(rawRecipe.max_history_tokens)
+    && rawRecipe.max_history_tokens >= 512
+    ? Math.floor(rawRecipe.max_history_tokens)
+    : null
+  const contextRecipe: ConversationRuntimeContextRecipe = {
+    version: typeof rawRecipe.version === 'number' && Number.isInteger(rawRecipe.version)
+      ? rawRecipe.version
+      : 1,
+    historyScope: 'current_session',
+    epoch: rawRecipe.epoch === 'asia_shanghai_day' ? 'asia_shanghai_day' : 'session',
+    selection: 'newest_within_token_budget',
+    externalSources: rawExternalSources,
+    maxHistoryTokens,
   }
 
   const promptLayers = Array.isArray(payload.prompt_layers)
@@ -139,6 +172,7 @@ export const resolveConversationRuntimePrompt = async (
   return {
     systemPrompt: payload.system_prompt,
     profileKey: typeof payload.profile_key === 'string' ? payload.profile_key : '',
+    contextRecipe,
     promptLayers,
     skillPromptNames: policy.required,
     optionalSkillPromptNames: policy.optional,
