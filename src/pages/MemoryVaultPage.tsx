@@ -332,13 +332,13 @@ const MemoryVaultPage = ({
     setError(null)
     try {
       const result = await importMemoryEntries(importItems, importDefaultStatus)
-      const vectorNote = result.confirmedInserted === 0
+      const vectorNote = result.confirmedInserted + result.confirmedUpdated === 0
         ? ''
         : result.embeddingJobId
           ? '；confirmed 已建立向量任务'
           : '；当前无可用 active embedding profile，文本检索仍可用'
       setImportMessage(
-        `导入完成：新增 ${result.inserted}，重复跳过 ${result.skipped}，失败 ${result.failed}${vectorNote}。`,
+        `导入完成：新增 ${result.inserted}，升级已有 pending ${result.updated}，重复跳过 ${result.skipped}，失败 ${result.failed}${vectorNote}。`,
       )
       if (result.errors.length > 0) {
         setError(`有 ${result.errors.length} 条导入失败；第一条：#${result.errors[0].index + 1} ${result.errors[0].message}`)
