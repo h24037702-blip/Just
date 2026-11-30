@@ -1,5 +1,5 @@
 import { buildEdgeAuthHeaders } from '../lib/edgeAuth'
-import { invalidateMcpToolsCache } from '../lib/mcpTools'
+import { externalMcpEndpoint, invalidateMcpToolsCache } from '../lib/mcpTools'
 import { supabase } from '../supabase/client'
 
 export type ExternalMcpServer = {
@@ -81,7 +81,7 @@ export const deleteExternalMcpServer = async (id: string) => {
 export const probeExternalMcpServer = async (id: string) => {
   const authHeaders = await buildEdgeAuthHeaders()
   if (!authHeaders) throw new Error('External MCP 测试失败：登录状态或 Supabase API Key 不可用')
-  const endpoint = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/veyr-external-mcp-proxy`
+  const endpoint = externalMcpEndpoint()
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
