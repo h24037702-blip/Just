@@ -303,17 +303,24 @@ const NovelPage = ({ user }: { user: User | null }) => {
     }
   }
 
-  const invokeModel = async (
+  const invokeNovelRequest = async (
     model: string,
-    prompt: string,
-    module: 'novel' | 'novel-assist' = 'novel',
+    module: 'novel' | 'novel-assist',
+    messages: NovelAssistMessage[],
+    tools?: McpToolDefinition[],
   ) => {
     if (!supabase) throw new Error('Supabase 未配置')
     const { data: sessionData } = await supabase.auth.getSession()
     const accessToken = sessionData.session?.access_token
     const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
     if (!accessToken || !anonKey) throw new Error('AI 生成失败: 登录状态异常或环境变量未配置')
-    const messages = [{ role: 'user', content: prompt }]
+
+    const body: Record<string, unknown> = { model, module, messages, stream: false }
+    if (tools && tools.length > 0) {
+      body.tools = tools
+      body.tool_choice = 'auto'
+    }
+
     const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/openrouter-chat`, {
       method: 'POST',
       headers: {
@@ -321,24 +328,27 @@ const NovelPage = ({ user }: { user: User | null }) => {
         apikey: anonKey,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ model, module, messages, stream: false }),
+      body: JSON.stringify(body),
     })
     if (!response.ok) {
       const errorText = await response.text().catch(() => '')
       throw new Error(`AI 生成失败: ${response.status} ${errorText}`)
     }
+
     const responseText = await response.text()
-    const parseResponseJson = () => {
-      try {
-        return JSON.parse(responseText) as Record<string, unknown>
-      } catch (error) {
-        console.warn('[novel] openrouter-chat 返回了非 JSON 响应，将按纯文本处理。', error, { responseText })
-        return null
+    let data: Record<string, unknown> | null = null
+    try {
+      data = JSON.parse(responseText) as Record<string, unknown>
+    } catch (error) {
+      console.warn('[novel] openrouter-chat 返回了非 JSON 响应，将按纯文本处理。', error, { responseText })
+    }
+    if (!data) {
+      return {
+        content: responseText.trim(),
+        toolCalls: [] as NovelAssistToolCall[],
+        model,
       }
     }
-
-    const data = parseResponseJson()
-    if (!data) return responseText.trim()
 
     logLlmUsage(
       {
@@ -350,13 +360,54 @@ const NovelPage = ({ user }: { user: User | null }) => {
     )
 
     const choice = Array.isArray(data.choices) ? data.choices[0] : null
-    const message = (choice as Record<string, unknown> | null)?.message ?? choice ?? {}
-    const content = typeof (message as Record<string, unknown>)?.content === 'string'
-      ? String((message as Record<string, unknown>).content)
-      : ''
+    const choiceRow = choice && typeof choice === 'object' ? choice as Record<string, unknown> : null
+    const message = (choiceRow?.message && typeof choiceRow.message === 'object'
+      ? choiceRow.message as Record<string, unknown>
+      : choiceRow ?? {})
+    const content = typeof message.content === 'string'
+      ? message.content
+      : typeof choiceRow?.text === 'string'
+        ? choiceRow.text
+        : String(data.text ?? data.content ?? '')
 
-    return content || String(data.text ?? data.content ?? responseText)
+    const rawToolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+    const toolCalls = rawToolCalls
+      .map((raw, index): NovelAssistToolCall | null => {
+        if (!raw || typeof raw !== 'object') return null
+        const call = raw as Record<string, unknown>
+        const fn = call.function && typeof call.function === 'object'
+          ? call.function as Record<string, unknown>
+          : null
+        const name = typeof fn?.name === 'string' ? fn.name.trim() : ''
+        if (!name) return null
+        const args = fn?.arguments
+        return {
+          id: typeof call.id === 'string' && call.id ? call.id : `novel-assist-tool-${index + 1}`,
+          type: typeof call.type === 'string' ? call.type : 'function',
+          function: {
+            name,
+            arguments: typeof args === 'string' ? args : JSON.stringify(args ?? {}),
+          },
+        }
+      })
+      .filter((call): call is NovelAssistToolCall => call !== null)
+
+    return {
+      content,
+      toolCalls,
+      model: typeof data.model === 'string' ? data.model : model,
+    }
   }
+
+  const invokeModel = async (
+    model: string,
+    prompt: string,
+    module: 'novel' | 'novel-assist' = 'novel',
+  ) => {
+    const result = await invokeNovelRequest(model, module, [{ role: 'user', content: prompt }])
+    return result.content
+  }
+
 
   const onAiGenerate = async () => {
     if (!brief.trim()) return
