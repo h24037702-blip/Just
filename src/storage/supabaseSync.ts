@@ -3174,6 +3174,13 @@ const normalizeMemoryImportTimestamp = (value: string | null | undefined) => {
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
+const MEMORY_IMPORT_SOURCES = new Set(['user_created', 'user_edited', 'ai_suggested'])
+
+const normalizeMemoryImportSource = (value: string | null | undefined) => {
+  const source = value?.trim()
+  return source && MEMORY_IMPORT_SOURCES.has(source) ? source : null
+}
+
 export const importMemories = async (
   inputs: MemoryImportInput[],
   defaultStatus: MemoryStatus = 'pending',
@@ -3207,9 +3214,7 @@ export const importMemories = async (
       index,
       content,
       status,
-      source: typeof input.source === 'string' && input.source.trim()
-        ? input.source.trim().slice(0, 120)
-        : null,
+      source: normalizeMemoryImportSource(input.source),
       createdAt: normalizeMemoryImportTimestamp(input.createdAt),
       updatedAt: normalizeMemoryImportTimestamp(input.updatedAt),
     }
@@ -3293,7 +3298,7 @@ export const importMemories = async (
       row: {
         user_id: userId,
         content: item.content,
-        source: item.source ?? 'json_import',
+        source: item.source ?? 'user_created',
         status: item.status,
         created_at: item.createdAt ?? now,
         updated_at: item.updatedAt ?? item.createdAt ?? now,
