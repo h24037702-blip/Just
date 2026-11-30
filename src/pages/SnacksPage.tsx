@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import type { MouseEvent } from 'react'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
-import type { SnackPost, SnackReply } from '../types'
+import type { LanguageAssistType, LanguageExerciseMode, SnackPost, SnackReply } from '../types'
 import {
   createSnackPost,
   createSnackReply,
@@ -19,13 +19,9 @@ import {
   softDeleteSnackReply,
 } from '../storage/supabaseSync'
 import { supabase } from '../supabase/client'
-import { withTimePrefix } from '../utils/time'
-import {
-  DEFAULT_SYZYGY_REPLY_PROMPT,
-  resolveSyzygyReplyPrompt,
-} from '../constants/aiOverlays'
+import { buildHInputDecoderPrompt } from '../lib/hInputDecoder'
+import { loadLanguagePracticeSystemPrompt } from '../storage/languagePracticePrompt'
 import './SnacksPage.css'
-import { maybeInjectTimelineContext } from '../utils/timelineAutoInject'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 
 type SnacksPageProps = {
@@ -33,18 +29,39 @@ type SnacksPageProps = {
   entryMode?: 'phone' | 'game'
   snackAiConfig: {
     model: string
-    reasoning: boolean
     temperature: number
     topP: number
     maxTokens: number
-    systemPrompt: string
-    snackSystemOverlay: string
-    syzygyPostSystemPrompt: string
-    syzygyReplySystemPrompt: string
   }
 }
 
 const maxLength = 1000
+
+const LANGUAGE_EXERCISE_MODES: Array<{ value: LanguageExerciseMode; label: string; hint: string }> = [
+  { value: 'random_word', label: '随机词', hint: '让 Veyr 给一个随机词，再围绕它说一句、写一句或联想。' },
+  { value: 'themed_word', label: '主题词', hint: '写下主题，围绕这个主题找词、扩句或组织表达。' },
+  { value: 'word_finding', label: '找词', hint: '把想表达却卡住的意思写出来，Veyr 给多个候选。' },
+  { value: 'free_write', label: '自由写', hint: '照常写任何句子、段落或碎片，再一起把语言展开。' },
+]
+
+const LANGUAGE_ASSIST_TYPES: Array<{ value: LanguageAssistType | ''; label: string }> = [
+  { value: '', label: '综合' },
+  { value: 'sentence', label: '🧩 句式' },
+  { value: 'word', label: '🔎 找词' },
+  { value: 'knowledge', label: '📚 知识' },
+  { value: 'register', label: '🎚️ 语感' },
+  { value: 'imagery', label: '🪶 意象' },
+  { value: 'usage', label: '📖 用法' },
+]
+
+const MODE_LABELS = Object.fromEntries(
+  LANGUAGE_EXERCISE_MODES.map((item) => [item.value, item.label]),
+) as Record<LanguageExerciseMode, string>
+
+const ASSIST_LABELS = Object.fromEntries(
+  LANGUAGE_ASSIST_TYPES.filter((item) => item.value).map((item) => [item.value, item.label]),
+) as Record<LanguageAssistType, string>
+
 const createPendingReplyId = (postId: string) =>
   `pending-${postId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -67,6 +84,9 @@ const getReplyPreview = (reply: SnackReply | undefined) => {
 const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProps) => {
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
+  const [exerciseMode, setExerciseMode] = useState<LanguageExerciseMode>('free_write')
+  const [assistType, setAssistType] = useState<LanguageAssistType | null>(null)
+  const [reasoningEnabled, setReasoningEnabled] = useState(false)
   const [posts, setPosts] = useState<SnackPost[]>([])
   const [repliesByPost, setRepliesByPost] = useState<Record<string, SnackReply[]>>({})
   const [expandedPostIds, setExpandedPostIds] = useState<Record<string, boolean>>({})
