@@ -720,9 +720,8 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
   }
 
   const handleGenerateReply = async (post: SnackPost) => {
-    if (!user || !supabase || generatingPostId) {
-      return
-    }
+    if (!user || !supabase || generatingPostId) return
+
     setExpandedPostIds((current) => ({ ...current, [post.id]: true }))
     setGeneratingPostId(post.id)
     setError(null)
@@ -736,7 +735,7 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
       userId: user.id,
       isDeleted: false,
       meta: {
-        model: snackAiConfig.model,
+        model: practiceAiConfig.model,
       },
     }
     setRepliesByPost((current) => ({
@@ -745,33 +744,35 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
     }))
 
     try {
-      const messagesPayload = [] as Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
-      const basePrompt = snackAiConfig.systemPrompt.trim()
-      if (basePrompt) {
-        messagesPayload.push({ role: 'system', content: basePrompt })
-      }
-      const syzygyReplyPrompt = resolveSyzygyReplyPrompt(snackAiConfig.syzygyReplySystemPrompt)
-      messagesPayload.push({ role: 'system', content: syzygyReplyPrompt || DEFAULT_SYZYGY_REPLY_PROMPT })
-      messagesPayload.push({
-        role: 'user',
-        content: `原帖：${withTimePrefix(post.content, post.createdAt)}`,
+      const continuity = await loadMiniVeyrContinuity(user.id)
+      const decoderPrompt = buildInputDecoderPrompt(decoderConfig)
+      const practicePrompt = buildLanguagePracticePrompt({
+        mode: post.exerciseMode,
+        assistType: post.assistType,
+        miniVeyrIdentity: continuity.identity,
+        userBackground: continuity.userBackground,
+        decoderPrompt,
       })
+      const messagesPayload: PracticeMessage[] = [
+        { role: 'system', content: practicePrompt },
+        {
+          role: 'user',
+          content: [
+            `练习模式：${LANGUAGE_PRACTICE_MODES.find((item) => item.value === post.exerciseMode)?.label ?? post.exerciseMode}`,
+            `辅助重点：${LANGUAGE_PRACTICE_ASSISTS.find((item) => item.value === post.assistType)?.label ?? post.assistType}`,
+            `练习内容：${post.content}`,
+          ].join('\n'),
+        },
+      ]
 
       const existingReplies = (repliesByPost[post.id] ?? []).filter(
         (reply) => reply.content && reply.content !== '生成中…',
       )
-      const lastReplies = existingReplies.slice(-6)
-      if (lastReplies.length > 0) {
+      for (const reply of existingReplies.slice(-4)) {
         messagesPayload.push({
-          role: 'user',
-          content: `最近回复：\n${lastReplies
-            .map((reply) => `${reply.role === 'assistant' ? 'Veyr' : '你'}：${reply.content}`)
-            .join('\n')}`,
+          role: reply.role,
+          content: reply.content,
         })
-      }
-      const latestUserComment = [...existingReplies].reverse().find((reply) => reply.role === 'user')
-      if (latestUserComment) {
-        messagesPayload.push({ role: 'user', content: `用户最新留言：${latestUserComment.content}` })
       }
 
       const result = await requestOpenRouter(messagesPayload)
@@ -795,7 +796,7 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
         [post.id]: latestReplies,
       }))
     } catch (generateError) {
-      console.warn('生成零食回复失败', generateError)
+      console.warn('生成语言练习回复失败', generateError)
       setRepliesByPost((current) => ({
         ...current,
         [post.id]: (current[post.id] ?? []).filter((item) => item.id !== pendingAssistantId),
