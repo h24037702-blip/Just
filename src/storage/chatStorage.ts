@@ -244,6 +244,21 @@ export const updateSessionReasoningOverride = (
   return updatedSession
 }
 
+export const updateSessionConversationProfile = (
+  sessionId: string,
+  conversationProfileKey: string | null,
+): ChatSession | null => {
+  let updatedSession: ChatSession | null = null
+  snapshot.sessions = snapshot.sessions.map((session) => {
+    if (session.id !== sessionId) return session
+    updatedSession = { ...session, conversationProfileKey }
+    return updatedSession
+  })
+  if (!updatedSession) return null
+  scheduleWrite()
+  return updatedSession
+}
+
 export const setSessionArchiveState = (
   sessionId: string,
   isArchived: boolean,
