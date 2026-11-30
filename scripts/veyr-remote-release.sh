@@ -147,6 +147,7 @@ approved_migrations=(
   20261130114000_veyr_input_decoder_config.sql
   20261130115000_veyr_language_practice_fields.sql
   20261130130000_veyr_scene_spark_skill.sql
+  20261130150000_veyr_input_decoder_reasoning_restore.sql
 )
 
 release_dir=".veyr-release"
