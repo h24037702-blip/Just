@@ -43,10 +43,10 @@ export const shouldActivateInputDecoder = (
   const text = rawText.trim()
   if (!text) return false
   if (containsLearnedPattern(text, config)) return true
-  if (SHORT_FRAGMENT_PATTERN.test(text)) return true
 
   const asciiRuns = text.match(ASCII_RUN_PATTERN) ?? []
   const signalCount = countPinyinSignals(text)
+  if (SHORT_FRAGMENT_PATTERN.test(text) && signalCount > 0) return true
   const asciiOnly = /^[a-z\s'’-]+$/iu.test(text)
   if (asciiOnly && signalCount > 0) return true
 
