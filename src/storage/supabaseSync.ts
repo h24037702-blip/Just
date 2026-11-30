@@ -3105,6 +3105,202 @@ export const confirmMemory = async (id: string, content?: string): Promise<Memor
   return entry
 }
 
+export type MemoryImportInput = {
+  content: string
+  status?: MemoryStatus | null
+  source?: string | null
+  createdAt?: string | null
+  updatedAt?: string | null
+}
+
+export type MemoryImportIssue = {
+  index: number
+  message: string
+}
+
+export type MemoryImportResult = {
+  imported: number
+  upgraded: number
+  skipped: number
+  failed: number
+  confirmedChanged: number
+  issues: MemoryImportIssue[]
+}
+
+const normalizeMemoryImportKey = (content: string) =>
+  content.trim().replace(/\s+/gu, ' ').toLocaleLowerCase()
+
+const normalizeMemoryImportTimestamp = (value: string | null | undefined) => {
+  if (!value?.trim()) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+export const importMemories = async (
+  inputs: MemoryImportInput[],
+  defaultStatus: MemoryStatus = 'pending',
+): Promise<MemoryImportResult> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const userId = await requireAuthenticatedUserId()
+  const issues: MemoryImportIssue[] = []
+  let skipped = 0
+
+  const incoming = new Map<string, {
+    index: number
+    content: string
+    status: MemoryStatus
+    source: string | null
+    createdAt: string | null
+    updatedAt: string | null
+  }>()
+
+  inputs.forEach((input, index) => {
+    const content = typeof input.content === 'string' ? input.content.trim() : ''
+    if (!content) {
+      issues.push({ index, message: 'content 为空' })
+      return
+    }
+    const status: MemoryStatus =
+      input.status === 'confirmed' || input.status === 'pending'
+        ? input.status
+        : defaultStatus
+    const key = normalizeMemoryImportKey(content)
+    const next = {
+      index,
+      content,
+      status,
+      source: typeof input.source === 'string' && input.source.trim()
+        ? input.source.trim().slice(0, 120)
+        : null,
+      createdAt: normalizeMemoryImportTimestamp(input.createdAt),
+      updatedAt: normalizeMemoryImportTimestamp(input.updatedAt),
+    }
+    const current = incoming.get(key)
+    if (current) {
+      skipped += 1
+      // Explicit confirmed wins over pending for duplicate rows in the same file.
+      if (current.status === 'pending' && next.status === 'confirmed') incoming.set(key, next)
+      return
+    }
+    incoming.set(key, next)
+  })
+
+  if (incoming.size === 0) {
+    return {
+      imported: 0,
+      upgraded: 0,
+      skipped,
+      failed: issues.length,
+      confirmedChanged: 0,
+      issues,
+    }
+  }
+
+  const { data: existingData, error: existingError } = await supabase
+    .from('memory_entries')
+    .select('id,user_id,content,source,status,created_at,updated_at,is_deleted')
+    .eq('user_id', userId)
+    .eq('is_deleted', false)
+  if (existingError) throw existingError
+
+  const existingByKey = new Map<string, MemoryEntryRow>()
+  for (const row of (existingData ?? []) as MemoryEntryRow[]) {
+    existingByKey.set(normalizeMemoryImportKey(row.content), row)
+  }
+
+  const now = new Date().toISOString()
+  const rows: Array<{
+    id: string
+    user_id: string
+    content: string
+    source: string
+    status: MemoryStatus
+    created_at: string
+    updated_at: string
+    is_deleted: boolean
+  }> = []
+  let imported = 0
+  let upgraded = 0
+  let confirmedChanged = 0
+
+  for (const [key, item] of incoming) {
+    const existing = existingByKey.get(key)
+    if (existing) {
+      if (existing.status === 'pending' && item.status === 'confirmed') {
+        rows.push({
+          id: existing.id,
+          user_id: userId,
+          content: item.content,
+          source: item.source ?? existing.source,
+          status: 'confirmed',
+          created_at: item.createdAt ?? existing.created_at,
+          updated_at: item.updatedAt ?? now,
+          is_deleted: false,
+        })
+        upgraded += 1
+        confirmedChanged += 1
+      } else {
+        skipped += 1
+      }
+      continue
+    }
+
+    rows.push({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      content: item.content,
+      source: item.source ?? 'json_import',
+      status: item.status,
+      created_at: item.createdAt ?? now,
+      updated_at: item.updatedAt ?? item.createdAt ?? now,
+      is_deleted: false,
+    })
+    imported += 1
+    if (item.status === 'confirmed') confirmedChanged += 1
+  }
+
+  if (rows.length > 0) {
+    const BATCH_SIZE = 100
+    for (let start = 0; start < rows.length; start += BATCH_SIZE) {
+      const batch = rows.slice(start, start + BATCH_SIZE)
+      const { error } = await supabase
+        .from('memory_entries')
+        .upsert(batch, { onConflict: 'id' })
+      if (error) {
+        batch.forEach((row) => {
+          const sourceIndex = incoming.get(normalizeMemoryImportKey(row.content))?.index ?? start
+          issues.push({ index: sourceIndex, message: error.message })
+        })
+        // The whole batch failed; keep counts honest.
+        const failedNew = batch.filter((row) => !existingByKey.has(normalizeMemoryImportKey(row.content))).length
+        const failedUpgrades = batch.length - failedNew
+        imported -= failedNew
+        upgraded -= failedUpgrades
+        confirmedChanged -= batch.filter((row) => row.status === 'confirmed').length
+      }
+    }
+  }
+
+  if (confirmedChanged > 0) {
+    try {
+      await scheduleMissingMemoryEmbeddingsIfActive()
+    } catch (error) {
+      console.warn('[memory] failed to queue import embedding backfill; text retrieval remains available', {
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  return {
+    imported,
+    upgraded,
+    skipped,
+    failed: issues.length,
+    confirmedChanged: Math.max(0, confirmedChanged),
+    issues,
+  }
+}
+
 export const discardMemory = async (id: string): Promise<void> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
