@@ -4,6 +4,7 @@ export type ConversationContextRecipe = {
   epoch: 'asia_shanghai_day' | 'session'
   selection: 'newest_within_token_budget'
   external_sources: string[]
+  max_history_tokens: number | null
 }
 
 export type ContextMessageRow = {
@@ -32,6 +33,7 @@ export const parseConversationContextRecipe = (
 ): ConversationContextRecipe => {
   const recipe = asRecord(value)
   const externalSources = recipe?.external_sources
+  const maxHistoryTokens = recipe?.max_history_tokens
   if (
     typeof recipe?.version !== 'number' ||
     !Number.isInteger(recipe.version) ||
@@ -42,6 +44,15 @@ export const parseConversationContextRecipe = (
     !Array.isArray(externalSources) ||
     externalSources.some(
       (source) => typeof source !== 'string' || !source.trim(),
+    ) ||
+    (
+      maxHistoryTokens !== undefined &&
+      (
+        typeof maxHistoryTokens !== 'number' ||
+        !Number.isInteger(maxHistoryTokens) ||
+        maxHistoryTokens < 512 ||
+        maxHistoryTokens > 128000
+      )
     )
   ) {
     throw new Error(
@@ -55,6 +66,9 @@ export const parseConversationContextRecipe = (
     epoch: recipe.epoch,
     selection: 'newest_within_token_budget',
     external_sources: externalSources.map((source) => source.trim()),
+    max_history_tokens: typeof maxHistoryTokens === 'number'
+      ? maxHistoryTokens
+      : null,
   }
 }
 
