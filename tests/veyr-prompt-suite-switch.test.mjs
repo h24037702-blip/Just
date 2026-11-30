@@ -54,3 +54,35 @@ test('Full Veyr remains the resolver default when a session has no explicit suit
   assert.match(prompt, /if \(explicitProfile\)[\s\S]*?return explicitProfile/u)
   assert.match(prompt, /return 'app_chat'/u)
 })
+
+test('Minimal Veyr keeps Memory but suppresses automatic Memo and inferred Search', () => {
+  const app = read('src/App.tsx')
+  const chat = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(app, /minimalConversationProfile[\s\S]*?buildMemoInjectionBlock/u)
+  assert.match(app, /archiveRecallRequested \|\| minimalConversationProfile[\s\S]*?\? null/u)
+  assert.match(app, /turnInjectionOptions\.searchEnabled[\s\S]*?'manual'/u)
+  assert.match(chat, /maybeInjectMemory/u)
+  assert.match(chat, /module: 'chitchat'|shouldInjectChitchatMemory/u)
+})
+
+test('Minimal Veyr skips MCP discovery on plain turns and restores it for explicit tool needs', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const shouldDiscoverMcpTools = !minimalConversationProfile/u)
+  assert.match(app, /searchMode !== 'off'/u)
+  assert.match(app, /turnInjectionOptions\.dailyToolsEnabled/u)
+  assert.match(app, /turnInjectionOptions\.archiveToolsEnabled/u)
+  assert.match(app, /archiveRecallRequested/u)
+  assert.match(app, /currentTurnHasTextFileAsset/u)
+  assert.match(app, /imageToolRequested/u)
+  assert.match(app, /vossToolRequested/u)
+  assert.match(app, /externalMcpRequested/u)
+  assert.match(app, /if \(!modelToolFused && shouldDiscoverMcpTools\)[\s\S]*?listMcpTools/u)
+  assert.match(app, /else if \(!modelToolFused\)[\s\S]*?discoveredToolNames: \[\]/u)
+})
+
+test('Full Veyr retains the existing automatic tool surface', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const alwaysOnNames = minimalConversationProfile[\s\S]*?: new Set\(ALWAYS_ON_VOSS_TOOL_NAMES\)/u)
+  assert.match(app, /if \(!minimalConversationProfile \|\| imageToolRequested\)/u)
+  assert.match(app, /!minimalConversationProfile \|\| externalMcpRequested/u)
+})
