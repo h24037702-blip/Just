@@ -8,9 +8,9 @@ test('Veyr home defaults prioritize the current high-frequency workspaces and re
   const storage = read('src/storage/homeLayout.ts')
   assert.match(storage, /iconOrder: \['chat', 'rp', 'draw', 'library', 'memory', 'cottage', 'improve', 'settings'\]/u)
   assert.match(storage, /iconOrder: \['search', 'prompts', 'memo', 'wiki', 'novels', 'council', 'console', 'export'\]/u)
-  assert.match(storage, /iconOrder: \['archive', 'events', 'diary', 'travel', 'voss-advice'\]/u)
+  assert.match(storage, /iconOrder: \['archive', 'events', 'diary', 'voss-advice'\]/u)
   const currentDefaults = storage.slice(storage.indexOf('export const createDefaultHomePageLayouts'), storage.indexOf('const DEFAULT_PAGE_LAYOUTS'))
-  for (const retired of ['forum', 'letters', 'lounge', 'hamster-wallet', 'syzygy-feed', 'snacks', 'knowledge']) {
+  for (const retired of ['forum', 'letters', 'lounge', 'hamster-wallet', 'syzygy-feed', 'snacks', 'knowledge', 'travel']) {
     assert.doesNotMatch(currentDefaults, new RegExp(`['\"]${retired}['\"]`), `${retired} should not be a new default home icon`)
   }
 })
