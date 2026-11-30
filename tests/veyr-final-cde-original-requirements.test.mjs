@@ -118,5 +118,7 @@ test('Nightmist override retires the legacy white/pink Snacks appearance without
   assert.match(css, /Final Nightmist override/u)
   assert.match(css, /background: var\(--surface\)/u)
   assert.match(css, /border-color: var\(--glass-border\)/u)
+  assert.match(css, /\.snacks-page \.snacks-composer textarea,/u)
+  assert.match(css, /\.snacks-page \.tts-button--playing \{[\s\S]*?animation: none;/u)
   assert.match(home, /语言练习/u)
 })
