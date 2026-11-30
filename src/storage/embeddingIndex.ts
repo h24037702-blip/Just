@@ -128,6 +128,17 @@ const mapJob = (row: JobRow): EmbeddingJob => ({
   updatedAt: row.updated_at,
 })
 
+export const getActiveEmbeddingProfile = async (): Promise<EmbeddingProfile | null> => {
+  const { data, error } = await dbClient().from('veyr_embedding_profiles')
+    .select('id,user_id,provider_id,name,model_id,dimensions,active,status,metadata,updated_at')
+    .eq('active', true)
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  return data ? mapProfile(data as ProfileRow) : null
+}
+
 export const listEmbeddingProfiles = async (): Promise<EmbeddingProfile[]> => {
   const { data, error } = await dbClient().from('veyr_embedding_profiles')
     .select('id,user_id,provider_id,name,model_id,dimensions,active,status,metadata,updated_at')
@@ -240,3 +251,27 @@ export const continueEmbeddingJob = async (jobId: string, maxBatches = 8) => {
   }
   return last
 }
+
+export type MemoryEmbeddingSyncResult =
+  | { attempted: false; reason: 'no_active_profile' }
+  | { attempted: true; profileId: string; jobId: string; completed: boolean }
+
+export const syncMemoryEmbeddingIfActive = async (memoryId: string): Promise<MemoryEmbeddingSyncResult> => {
+  const profile = await getActiveEmbeddingProfile()
+  if (!profile) return { attempted: false, reason: 'no_active_profile' }
+
+  const jobId = await enqueueEmbeddingJob({
+    profileId: profile.id,
+    sourceType: 'memory',
+    sourceId: memoryId,
+    mode: 'missing',
+  })
+  const result = await continueEmbeddingJob(jobId, 1)
+  return {
+    attempted: true,
+    profileId: profile.id,
+    jobId,
+    completed: result.completed === true || result.status === 'completed',
+  }
+}
+
