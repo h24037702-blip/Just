@@ -311,6 +311,8 @@ const ChatPage = ({
   const skillBundleInputRef = useRef<HTMLInputElement | null>(null)
   const [letters, setLetters] = useState<LetterEntry[]>([])
   const bottomRef = useRef<HTMLDivElement | null>(null)
+  const chatMessagesRef = useRef<HTMLElement | null>(null)
+  const shouldStickToBottomRef = useRef(true)
   const actionsMenuRef = useRef<HTMLDivElement | null>(null)
   const actionTriggerRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const headerMenuRef = useRef<HTMLDivElement | null>(null)
@@ -358,6 +360,7 @@ const ChatPage = ({
     setSearchToggle(false)
     setDailyToolsToggle(false)
     setArchiveToolsToggle(false)
+    shouldStickToBottomRef.current = true
     await onSendMessage(trimmed || '（附件）', options)
     setDraft('')
     setPendingAssets([])
@@ -660,8 +663,18 @@ const ChatPage = ({
     ? `${timelineItems[timelineItems.length - 1].type}:${timelineItems[timelineItems.length - 1].id}`
     : ''
 
+  const handleMessagesScroll = () => {
+    const container = chatMessagesRef.current
+    if (!container) return
+    const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight
+    shouldStickToBottomRef.current = distanceFromBottom <= 96
+  }
+
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (!shouldStickToBottomRef.current) return
+    const container = chatMessagesRef.current
+    if (!container) return
+    container.scrollTop = container.scrollHeight
   }, [latestTimelineKey])
 
   useEffect(() => {
@@ -1291,7 +1304,11 @@ const ChatPage = ({
           </div>
         </div>
       ) : null}
-      <main className="chat-messages glass-panel">
+      <main
+        ref={chatMessagesRef}
+        className="chat-messages glass-panel"
+        onScroll={handleMessagesScroll}
+      >
         {hasOlderMessages ? (
           <div className="chat-load-older">
             <button

@@ -136,3 +136,24 @@ test('RP and compression reserve Provider context for output and tool schemas', 
   assert.match(proxy, /Math\.floor\(contextLimit\) - outputReserve - estimateToolSchemaTokens\(payload\.tools\) - CONTEXT_SAFETY_TOKENS/u)
   assert.match(proxy, /const triggerLimit = Math\.min\([\s\S]*?compressionTriggerRatio[\s\S]*?hardInputLimit/u)
 })
+
+
+test('chat buffers streamed assistant text and preserves user scroll position', () => {
+  const app = read('src/App.tsx')
+  const page = read('src/pages/ChatPage.tsx')
+
+  const flushStart = app.indexOf('const flushPending = () =>')
+  const flushEnd = app.indexOf('const streamingFlushDelay = () =>', flushStart)
+  const flushBody = app.slice(flushStart, flushEnd)
+  assert.ok(flushStart >= 0 && flushEnd > flushStart)
+  assert.doesNotMatch(flushBody, /applyStreamingMessage/u)
+  assert.match(app, /const forceAssistantUpdate = \(\) => \{[\s\S]*?content: ''/u)
+  assert.match(app, /if \(!streaming && reasoningContent\)/u)
+
+  assert.match(page, /const chatMessagesRef = useRef<HTMLElement \| null>\(null\)/u)
+  assert.match(page, /const shouldStickToBottomRef = useRef\(true\)/u)
+  assert.match(page, /distanceFromBottom <= 96/u)
+  assert.match(page, /if \(!shouldStickToBottomRef\.current\) return/u)
+  assert.match(page, /container\.scrollTop = container\.scrollHeight/u)
+  assert.doesNotMatch(page, /bottomRef\.current\?\.scrollIntoView\(\{ behavior: 'smooth' \}\)/u)
+})
