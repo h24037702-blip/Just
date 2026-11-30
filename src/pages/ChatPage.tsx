@@ -114,8 +114,9 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
   if (affect) {
     lines.push(
       '## Veyr affect',
-      `Mood: ${affect.mood} · intensity ${Math.round(affect.moodIntensity)}/100`,
+      `Mood: ${affect.mood} · intensity ${Math.round(affect.moodIntensity)}/100 · unresolved ${affect.unresolved ? 'yes' : 'no'}`,
       `Warmth: ${Math.round(affect.warmth)} · Playfulness: ${Math.round(affect.playfulness)} · Curiosity: ${Math.round(affect.curiosity)} · Protectiveness: ${Math.round(affect.protectiveness)} · Desire: ${Math.round(affect.desire)} · Pleasure: ${Math.round(affect.pleasure)}`,
+      `Initiative: ${Math.round(affect.initiative)} · Conviction: ${Math.round(affect.conviction)}`,
       '',
     )
   }
@@ -2216,9 +2217,10 @@ const ChatPage = ({
                       <div className="context-inspector-meta">
                         {contextInspectorResult.veyrState.affect ? (
                           <>
-                            <span>情绪：{contextInspectorResult.veyrState.affect.mood} · {Math.round(contextInspectorResult.veyrState.affect.moodIntensity)}/100</span>
+                            <span>情绪：{contextInspectorResult.veyrState.affect.mood} · {Math.round(contextInspectorResult.veyrState.affect.moodIntensity)}/100{contextInspectorResult.veyrState.affect.unresolved ? ' · 有未结事项' : ''}</span>
                             <span>亲近 {Math.round(contextInspectorResult.veyrState.affect.warmth)} · 活泼 {Math.round(contextInspectorResult.veyrState.affect.playfulness)} · 好奇 {Math.round(contextInspectorResult.veyrState.affect.curiosity)}</span>
                             <span>守护 {Math.round(contextInspectorResult.veyrState.affect.protectiveness)} · 欲望 {Math.round(contextInspectorResult.veyrState.affect.desire)} · 愉快 {Math.round(contextInspectorResult.veyrState.affect.pleasure)}</span>
+                            <span>主动 {Math.round(contextInspectorResult.veyrState.affect.initiative)} · 坚定 {Math.round(contextInspectorResult.veyrState.affect.conviction)}</span>
                           </>
                         ) : <span>情绪：尚无已保存状态</span>}
                         <span>回应护轨：{contextInspectorResult.veyrState.responsePattern
