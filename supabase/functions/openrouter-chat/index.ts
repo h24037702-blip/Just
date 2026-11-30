@@ -26,6 +26,8 @@ import {
 } from '../_shared/provider-protocol.ts'
 import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
 import { probeImageProvider } from '../_shared/image-provider.ts'
+import { resolveLlmProviderById } from '../_shared/llm-provider.ts'
+import { callProviderEmbeddings } from '../_shared/embedding-provider.ts'
 
 const DAILY_QUOTA = 1000
 
@@ -3324,12 +3326,25 @@ const inspectRuntimeContext = async (
   })
 }
 
-const fetchMemoriesByStatus = async (
+type MemorySearchRow = {
+  content?: unknown
+}
+
+type ActiveMemoryEmbeddingProfileRow = {
+  id: string
+  provider_id: string | null
+  model_id: string
+  dimensions: number | null
+  metadata: Record<string, unknown> | null
+}
+
+const fetchRecentMemoriesByStatus = async (
   origin: string,
   authHeader: string,
   apikey: string,
   userId: string,
   status: 'confirmed' | 'pending',
+  limit: number,
 ): Promise<string[]> => {
   const query = new URLSearchParams({
     select: 'content',
@@ -3337,7 +3352,7 @@ const fetchMemoriesByStatus = async (
     status: `eq.${status}`,
     is_deleted: 'eq.false',
     order: 'updated_at.desc.nullslast,created_at.desc',
-    limit: '50',
+    limit: String(limit),
   })
   const memoriesUrl = `${origin}/rest/v1/memory_entries?${query.toString()}`
   const response = await fetch(memoriesUrl, {
@@ -3346,10 +3361,8 @@ const fetchMemoriesByStatus = async (
       Authorization: authHeader,
     },
   })
-  if (!response.ok) {
-    return []
-  }
-  const data = (await response.json()) as Array<{ content?: unknown }>
+  if (!response.ok) return []
+  const data = (await response.json()) as MemorySearchRow[]
   return data
     .map((entry) => (typeof entry.content === 'string' ? entry.content.trim() : ''))
     .filter((content) => content.length > 0)
@@ -3360,46 +3373,76 @@ const MEMORY_PENDING_INJECT_LIMIT = 4
 const MEMORY_FALLBACK_CONFIRMED_LIMIT = 4
 const MEMORY_FALLBACK_PENDING_LIMIT = 2
 
-const memoryTerms = (text: string): Set<string> => {
-  const normalized = text.toLowerCase().replace(/\s+/g, ' ').trim()
-  const terms = new Set<string>()
-  for (const token of normalized.match(/[a-z0-9_]{2,}|[\u4e00-\u9fff]{2,}/g) ?? []) {
-    if (/^[\u4e00-\u9fff]+$/u.test(token)) {
-      for (let index = 0; index < token.length - 1; index += 1) {
-        terms.add(token.slice(index, index + 2))
-      }
-    } else {
-      terms.add(token)
-    }
-  }
-  return terms
+const activeMemoryEmbeddingProfile = async (
+  client: ReturnType<typeof createClient>,
+  userId: string,
+): Promise<ActiveMemoryEmbeddingProfileRow | null> => {
+  const { data, error } = await client
+    .from('veyr_embedding_profiles')
+    .select('id,provider_id,model_id,dimensions,metadata')
+    .eq('user_id', userId)
+    .eq('active', true)
+    .limit(1)
+    .maybeSingle()
+  if (error) return null
+  return data as ActiveMemoryEmbeddingProfileRow | null
 }
 
-const selectRelevantMemories = (
-  memories: string[],
+const createMemoryQueryEmbedding = async (
+  client: ReturnType<typeof createClient>,
+  userId: string,
+  queryText: string,
+  profile: ActiveMemoryEmbeddingProfileRow | null,
+): Promise<number[] | null> => {
+  if (!profile?.provider_id) return null
+  try {
+    const provider = await resolveLlmProviderById(client, userId, profile.provider_id)
+    if (!provider) return null
+    const vectors = await callProviderEmbeddings(provider, profile.model_id, [queryText], {
+      dimensions: profile.dimensions,
+      sendDimensions: profile.metadata?.send_dimensions === true,
+    })
+    return vectors[0] ?? null
+  } catch {
+    return null
+  }
+}
+
+const searchMemoriesByStatus = async (
+  origin: string,
+  authHeader: string,
+  apikey: string,
+  userId: string,
+  status: 'confirmed' | 'pending',
   queryText: string,
   limit: number,
-  fallbackLimit: number,
-): string[] => {
-  if (memories.length <= limit) return memories
-  const queryTerms = memoryTerms(queryText)
-  if (queryTerms.size === 0) return memories.slice(0, fallbackLimit)
+): Promise<string[]> => {
+  const cleanQuery = queryText.trim()
+  if (!cleanQuery) return []
 
-  const scored = memories.map((content, index) => {
-    const terms = memoryTerms(content)
-    let overlap = 0
-    for (const term of terms) {
-      if (queryTerms.has(term)) overlap += 1
-    }
-    const exactBonus = content && queryText.includes(content.slice(0, Math.min(12, content.length))) ? 2 : 0
-    return { content, index, score: overlap + exactBonus }
+  const client = createClient(origin, apikey, {
+    global: { headers: { Authorization: authHeader } },
+    auth: { autoRefreshToken: false, persistSession: false },
   })
-  const relevant = scored
-    .filter((item) => item.score > 0)
-    .sort((left, right) => right.score - left.score || left.index - right.index)
-    .slice(0, limit)
-    .map((item) => item.content)
-  return relevant.length > 0 ? relevant : memories.slice(0, fallbackLimit)
+  const profile = status === 'confirmed'
+    ? await activeMemoryEmbeddingProfile(client, userId)
+    : null
+  const queryEmbedding = status === 'confirmed'
+    ? await createMemoryQueryEmbedding(client, userId, cleanQuery, profile)
+    : null
+
+  const { data, error } = await client.rpc('veyr_memory_search_hybrid', {
+    p_query: cleanQuery,
+    p_query_embedding: queryEmbedding,
+    p_profile_id: profile?.id ?? null,
+    p_status: status,
+    p_limit: limit,
+    p_user_id: userId,
+  })
+  if (error) return []
+  return ((data ?? []) as MemorySearchRow[])
+    .map((entry) => (typeof entry.content === 'string' ? entry.content.trim() : ''))
+    .filter(Boolean)
 }
 
 const latestUserText = (messages: OpenAiMessage[]) => {
@@ -3425,29 +3468,70 @@ const maybeInjectMemory = async (
   }
 
   try {
-    const [confirmedMemories, pendingMemories] = await Promise.all([
-      fetchMemoriesByStatus(new URL(reqUrl).origin, authHeader, apiKeyHeader, userId, 'confirmed'),
-      fetchMemoriesByStatus(new URL(reqUrl).origin, authHeader, apiKeyHeader, userId, 'pending'),
-    ])
-    if (confirmedMemories.length === 0 && pendingMemories.length === 0) {
-      return messages
+    const origin = new URL(reqUrl).origin
+    const queryText = latestUserText(messages).trim()
+    let confirmedMemories: string[] = []
+    let pendingMemories: string[] = []
+
+    if (queryText) {
+      ;[confirmedMemories, pendingMemories] = await Promise.all([
+        searchMemoriesByStatus(
+          origin,
+          authHeader,
+          apiKeyHeader,
+          userId,
+          'confirmed',
+          queryText,
+          MEMORY_CONFIRMED_INJECT_LIMIT,
+        ),
+        searchMemoriesByStatus(
+          origin,
+          authHeader,
+          apiKeyHeader,
+          userId,
+          'pending',
+          queryText,
+          MEMORY_PENDING_INJECT_LIMIT,
+        ),
+      ])
     }
-    const queryText = latestUserText(messages)
-    const selectedConfirmed = selectRelevantMemories(
-      confirmedMemories,
-      queryText,
-      MEMORY_CONFIRMED_INJECT_LIMIT,
-      MEMORY_FALLBACK_CONFIRMED_LIMIT,
-    )
-    const selectedPending = selectRelevantMemories(
-      pendingMemories,
-      queryText,
-      MEMORY_PENDING_INJECT_LIMIT,
-      MEMORY_FALLBACK_PENDING_LIMIT,
-    )
-    return injectMemoryBlock(messages, buildMemoryMessage(selectedConfirmed, selectedPending))
+
+    const fallbackRequests: Array<Promise<string[]>> = []
+    const fallbackTargets: Array<'confirmed' | 'pending'> = []
+    if (confirmedMemories.length === 0) {
+      fallbackTargets.push('confirmed')
+      fallbackRequests.push(fetchRecentMemoriesByStatus(
+        origin,
+        authHeader,
+        apiKeyHeader,
+        userId,
+        'confirmed',
+        MEMORY_FALLBACK_CONFIRMED_LIMIT,
+      ))
+    }
+    if (pendingMemories.length === 0) {
+      fallbackTargets.push('pending')
+      fallbackRequests.push(fetchRecentMemoriesByStatus(
+        origin,
+        authHeader,
+        apiKeyHeader,
+        userId,
+        'pending',
+        MEMORY_FALLBACK_PENDING_LIMIT,
+      ))
+    }
+    if (fallbackRequests.length > 0) {
+      const fallbackResults = await Promise.all(fallbackRequests)
+      fallbackTargets.forEach((target, index) => {
+        if (target === 'confirmed') confirmedMemories = fallbackResults[index]
+        else pendingMemories = fallbackResults[index]
+      })
+    }
+
+    if (confirmedMemories.length === 0 && pendingMemories.length === 0) return messages
+    return injectMemoryBlock(messages, buildMemoryMessage(confirmedMemories, pendingMemories))
   } catch {
-    // 如果记忆加载失败，则不注入，避免阻塞主流程。
+    // Memory is an optional continuity layer; retrieval failures never block the model call.
     return messages
   }
 }
