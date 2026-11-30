@@ -153,7 +153,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       })
       setRepliesByPost(nextReplies)
     } catch (loadError) {
-      console.warn('加载零食记录失败', loadError)
+      console.warn('加载语言练习失败', loadError)
       setError('加载失败，请稍后重试。')
     } finally {
       setLoading(false)
@@ -260,7 +260,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       setPosts((current) => [created, ...current])
       setDraft('')
     } catch (publishError) {
-      console.warn('发布零食记录失败', publishError)
+      console.warn('保存语言练习失败', publishError)
       setError('发布失败，请稍后重试。')
     } finally {
       setPublishing(false)
@@ -320,7 +320,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       setNotice('已移入回收站')
       setPendingDelete(null)
     } catch (deleteError) {
-      console.warn('删除零食记录失败', deleteError)
+      console.warn('删除语言练习失败', deleteError)
       setError('删除失败，请重试；若仍失败请稍后再试。')
       setPendingDelete(null)
     }
@@ -356,7 +356,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       setNotice('恢复成功')
       await refreshPosts()
     } catch (restoreError) {
-      console.warn('恢复零食记录失败', restoreError)
+      console.warn('恢复语言练习失败', restoreError)
       setError('恢复失败，请稍后重试。')
     } finally {
       setRestoringPostId(null)
