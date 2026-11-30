@@ -31,6 +31,13 @@ type EditorState = {
 }
 
 const COLLAPSED_TAG_COUNT = 12
+const WIKI_PAGE_CACHE_TTL_MS = 60_000
+
+let wikiPageCache: {
+  entries: WikiEntry[]
+  nameCandidates: WikiNameCandidate[]
+  at: number
+} | null = null
 
 const emptyEditor = (): EditorState => ({
   title: '', content: '', category: '', tags: '', status: 'draft', entryType: 'note', aliases: '', machineKeys: '',
@@ -61,7 +68,7 @@ const toEditorState = (entry: WikiEntry): EditorState => ({
 
 const WikiPage = () => {
   const navigate = useNavigate()
-  const [entries, setEntries] = useState<WikiEntry[]>([])
+  const [entries, setEntries] = useState<WikiEntry[]>(() => wikiPageCache?.entries ?? [])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [reading, setReading] = useState(false)
   const [search, setSearch] = useState('')
@@ -69,7 +76,7 @@ const WikiPage = () => {
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [tagsExpanded, setTagsExpanded] = useState(false)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !wikiPageCache)
   const [editing, setEditing] = useState(false)
   const [editor, setEditor] = useState<EditorState>(emptyEditor())
   const [imageAssets, setImageAssets] = useState<ChatAsset[]>([])
@@ -77,7 +84,7 @@ const WikiPage = () => {
   const [visualUploading, setVisualUploading] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<WikiEntry | null>(null)
   const [deleting, setDeleting] = useState(false)
-  const [nameCandidates, setNameCandidates] = useState<WikiNameCandidate[]>([])
+  const [nameCandidates, setNameCandidates] = useState<WikiNameCandidate[]>(() => wikiPageCache?.nameCandidates ?? [])
   const [candidateLinks, setCandidateLinks] = useState<Record<string, string>>({})
   const [candidateError, setCandidateError] = useState<string | null>(null)
   const [creatingFromCandidateId, setCreatingFromCandidateId] = useState<string | null>(null)
@@ -85,25 +92,39 @@ const WikiPage = () => {
   const visualUploadInputRef = useRef<HTMLInputElement | null>(null)
   const visualUploadTargetRef = useRef<'primary' | 'secondary' | null>(null)
 
-  const refresh = useCallback(async () => {
-    setLoading(true)
+  const refresh = useCallback(async (force = false) => {
+    const cached = wikiPageCache
+    const cacheFresh = Boolean(cached && Date.now() - cached.at < WIKI_PAGE_CACHE_TTL_MS)
+    if (!force && cacheFresh && cached) {
+      setEntries(cached.entries)
+      setNameCandidates(cached.nameCandidates)
+      setLoading(false)
+      return
+    }
+
+    // Stale-while-revalidate: keep a previously rendered Wiki visible while
+    // refreshing it in the background instead of flashing an empty page.
+    if (!cached) setLoading(true)
     try {
       const data = await listWikiEntries()
-      setEntries(data)
+      let candidates = cached?.nameCandidates ?? []
       try {
-        setNameCandidates(await listWikiNameCandidates())
+        candidates = await listWikiNameCandidates()
         setCandidateError(null)
       } catch (error) {
         console.warn('读取待认领 Wiki 名字失败', error)
         setCandidateError('待认领名字暂时无法读取。')
       }
+      wikiPageCache = { entries: data, nameCandidates: candidates, at: Date.now() }
+      setEntries(data)
+      setNameCandidates(candidates)
     } finally {
       setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    void refresh()
+    void refresh(false)
   }, [refresh])
 
   useEffect(() => {
@@ -225,7 +246,7 @@ const WikiPage = () => {
   ) => {
     try {
       await resolveWikiNameCandidate(candidate.id, status)
-      await refresh()
+      await refresh(true)
     } catch (error) {
       console.warn('处理 Wiki 名字候选失败', error)
       setCandidateError('这个名字暂时无法处理，请稍后重试。')
@@ -243,7 +264,7 @@ const WikiPage = () => {
       await updateWikiEntry(entry.id, { ...entry, aliases })
       await resolveWikiNameCandidate(candidate.id, 'linked', entry.id)
       invalidateWikiPeopleCache()
-      await refresh()
+      await refresh(true)
     } catch (error) {
       console.warn('关联 Wiki 名字候选失败', error)
       setCandidateError('名字关联暂时失败，请稍后重试。')
@@ -330,7 +351,7 @@ const WikiPage = () => {
     }
     invalidateWikiPeopleCache()
     setEditing(false)
-    await refresh()
+    await refresh(true)
   }
 
   const confirmDelete = async () => {
@@ -345,7 +366,7 @@ const WikiPage = () => {
         setEditing(false)
       }
       setPendingDelete(null)
-      await refresh()
+      await refresh(true)
     } finally {
       setDeleting(false)
     }
