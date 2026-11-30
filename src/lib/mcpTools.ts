@@ -47,6 +47,19 @@ const PARTIAL_TOOLS_CACHE_TTL_MS = 30 * 1000
 const REQUEST_TIMEOUT_MS = 30 * 1000
 const IMAGE_GENERATION_TIMEOUT_MS = 120 * 1000
 
+// Travel is retired from the Veyr runtime. Keep dormant backend/data for
+// historical compatibility, but never expose these tools to model surfaces.
+const RETIRED_MCP_TOOL_NAMES = new Set([
+  'list_trips',
+  'read_trip',
+  'add_trip',
+  'update_trip',
+  'write_trip_plan',
+  'update_trip_stop',
+  'delete_trip_stop',
+  'add_travel_comment',
+])
+
 let cachedTools: McpToolDefinition[] | null = null
 let cachedToolsExpiresAt = 0
 const toolRouteByName = new Map<string, McpToolRoute>()
@@ -191,7 +204,9 @@ const listServerTools = async (
   const rawTools = Array.isArray(result.tools) ? (result.tools as Array<Record<string, unknown>>) : []
   return rawTools
     .map(toOpenAiTool)
-    .filter((tool): tool is McpToolDefinition => tool !== null)
+    .filter((tool): tool is McpToolDefinition =>
+      tool !== null && !RETIRED_MCP_TOOL_NAMES.has(tool.function.name),
+    )
 }
 
 type ExternalMcpServerResult = {
@@ -432,6 +447,10 @@ export const callMcpTool = async (
   argumentsText: string,
   signal?: AbortSignal,
 ): Promise<McpToolCallResult> => {
+  if (RETIRED_MCP_TOOL_NAMES.has(name)) {
+    return { ok: false, text: '该旧版 Travel 工具已从 Veyr 运行时退休。' }
+  }
+
   let parsedArguments: Record<string, unknown> = {}
   if (argumentsText.trim()) {
     try {
