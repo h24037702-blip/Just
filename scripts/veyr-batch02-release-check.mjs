@@ -7,6 +7,7 @@ const migrations = [
   ['20261126090000_veyr_context_exclusion.sql', ['veyr_set_message_context_excluded']],
   ['20261126091000_veyr_skill_library.sql', ['skill_prompt_names', 'veyr_set_session_skills']],
   ['20261126092000_veyr_web_search.sql', ['veyr_web_search_settings']],
+  ['20261130103000_veyr_memory_hybrid_retrieval.sql', ['veyr_memory_search_hybrid']],
 ]
 
 const edgeFunctions = [
@@ -40,5 +41,5 @@ assert.match(doc, /Apply\/reconcile these in order before deploying Edge code/u)
 console.log('✅ Batch02 static release gate passed')
 console.log('Release order:')
 console.log('1. npm run check && npm test && npm run build -- --base=/')
-console.log('2. Reconcile/apply the five Batch02 migrations in timestamp order')
+console.log('2. Reconcile/apply the approved Veyr migrations in timestamp order')
 console.log('3. Deploy Edge functions / push main so Cloudflare receives the compatible frontend')
