@@ -764,3 +764,20 @@
   box-shadow: none;
   color: var(--text-main);
 }
+
+.snacks-page .snacks-composer textarea,
+.snacks-page .snacks-composer textarea:focus,
+.snacks-page .reply-composer textarea:focus {
+  background: var(--surface-2);
+  background-image: none;
+  border-color: var(--glass-border);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.snacks-page .tts-spinner {
+  border-color: var(--glass-border);
+  border-top-color: var(--text-subtle);
+}
+.snacks-page .tts-button--playing {
+  animation: none;
+}
