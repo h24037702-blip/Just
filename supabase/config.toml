@@ -108,3 +108,6 @@ verify_jwt = false
 
 [functions.veyr-external-mcp-proxy]
 verify_jwt = false
+
+[functions.veyr-weread-mcp]
+verify_jwt = false
