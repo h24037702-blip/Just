@@ -2864,7 +2864,8 @@ const App = () => {
         previousUserText: previewPreviousUser?.content,
         previousAssistantText: previewPreviousAssistant?.content,
       })
-      const previewAutomaticSearchIntent = previewArchiveRecall
+      const previewMinimalProfile = runtimePrompt?.profileKey === 'app_chat_minimal'
+      const previewAutomaticSearchIntent = previewArchiveRecall || previewMinimalProfile
         ? null
         : detectAutomaticSearchIntent(inspectionOptions?.draftText ?? '') ?? previewRepeatedUnresolvedSearchIntent
       const previewSearchMode: SearchActivationMode = inspectionOptions?.searchEnabled
