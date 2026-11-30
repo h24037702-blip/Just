@@ -9,6 +9,7 @@ const migrations = [
   ['20261126092000_veyr_web_search.sql', ['veyr_web_search_settings']],
   ['20261130103000_veyr_memory_hybrid_retrieval.sql', ['veyr_memory_search_hybrid', 'veyr_enqueue_memory_embedding_job']],
   ['20261130110000_veyr_minimal_prompt_suite.sql', ['app_chat_minimal', 'veyr_minimal_core', 'veyr_minimal_behavior', 'veyr_minimal_constraints']],
+  ['20261130111000_veyr_language_practice.sql', ['exercise_mode', 'assist_type', 'snack_posts_exercise_mode_check', 'snack_posts_assist_type_check']],
 ]
 
 const edgeFunctions = [
