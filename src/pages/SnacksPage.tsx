@@ -236,8 +236,13 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
   }, [refreshPosts, refreshTrashPosts, showTrash])
 
   const trimmed = draft.trim()
+  const publishContent = trimmed || (
+    exerciseMode === 'random_word'
+      ? '请给我一个随机词作为这次练习的起点。'
+      : ''
+  )
   const draftTooLong = trimmed.length > maxLength
-  const publishDisabled = !user || publishing || trimmed.length === 0 || draftTooLong
+  const publishDisabled = !user || publishing || publishContent.length === 0 || draftTooLong
   const draftHint = useMemo(() => `${trimmed.length}/${maxLength}`, [trimmed.length])
 
   const handlePublish = async () => {
@@ -248,7 +253,7 @@ const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageP
     setError(null)
     setNotice(null)
     try {
-      const created = await createSnackPost(trimmed, {
+      const created = await createSnackPost(publishContent, {
         exerciseMode,
         assistType,
       })
