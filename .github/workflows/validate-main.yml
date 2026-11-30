@@ -1,6 +1,10 @@
 name: Validate Veyr main
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/validate-main.yml'
   pull_request:
     paths-ignore:
       - 'docs/**'
