@@ -153,6 +153,7 @@ approved_migrations=(
   20261201001000_veyr_language_bridge_skill.sql
   20261201002000_veyr_voice_v3_prompt_v3.sql
   20261201003000_veyr_weread_gateway.sql
+  20261201004000_veyr_lived_continuity.sql
 )
 
 release_dir=".veyr-release"
