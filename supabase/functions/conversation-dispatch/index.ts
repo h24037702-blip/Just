@@ -309,6 +309,7 @@ const loadActiveConversationGeneration = async (
         names: promptNames,
         activePrompts,
         legacySystemPrompt,
+        compactProvenance: profileKey === 'app_chat_minimal',
       })
   const skills = composeSkillCatalog(
     normalizedRequiredSkillNames,
@@ -412,6 +413,7 @@ const loadConversationRuntimePrompt = async (
     skillPolicyOverride?.required ?? sessionResult.data.skill_prompt_names ?? [],
     skillPolicyOverride?.optional ?? sessionResult.data.optional_skill_prompt_names ?? [],
   )
+  const contextRecipe = parseConversationContextRecipe(profile.context_recipe)
 
   return {
     systemPrompt: generation.systemPrompt,
@@ -420,6 +422,7 @@ const loadConversationRuntimePrompt = async (
     skillPromptNames: generation.skillPromptNames,
     optionalSkillPromptNames: generation.optionalSkillPromptNames,
     skillCatalog: generation.skillCatalog,
+    contextRecipe,
   }
 }
 
@@ -899,6 +902,7 @@ Deno.serve(async (request) => {
           skill_prompt_names: runtimePrompt.skillPromptNames,
           optional_skill_prompt_names: runtimePrompt.optionalSkillPromptNames,
           skill_catalog: runtimePrompt.skillCatalog,
+          context_recipe: runtimePrompt.contextRecipe,
         },
         200,
         corsHeaders,
