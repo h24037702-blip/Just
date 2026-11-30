@@ -37,6 +37,8 @@ test('confirmed mutations queue resumable indexing without blocking source write
   const storage = read('src/storage/supabaseSync.ts')
   const embedding = read('src/storage/embeddingIndex.ts')
   assert.match(storage, /scheduleConfirmedMemoryEmbeddingBestEffort/u)
+  assert.match(storage, /await import\('\.\/embeddingIndex'\)/u)
+  assert.doesNotMatch(storage, /from '\.\/embeddingIndex'/u)
   assert.match(storage, /await scheduleMemoryEmbeddingIfActive\(entry\.id\)/u)
   assert.match(embedding, /sourceType: 'memory'/u)
   assert.match(embedding, /void continueEmbeddingJob\(jobId, 1\)\.catch/u)
