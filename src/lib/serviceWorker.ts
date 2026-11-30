@@ -9,7 +9,7 @@ export const registerAppServiceWorker = async (): Promise<AppServiceWorkerRegist
     throw new Error('当前浏览器不支持 Service Worker。')
   }
 
-  serviceWorkerRegistrationPromise ??= navigator.serviceWorker.register(APP_SERVICE_WORKER_URL)
+  serviceWorkerRegistrationPromise ??= navigator.serviceWorker.register(APP_SERVICE_WORKER_URL, { updateViaCache: 'none' })
   return serviceWorkerRegistrationPromise
 }
 

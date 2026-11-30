@@ -1,5 +1,5 @@
-const APP_SHELL_CACHE = 'veyr-app-shell-v7'
-const RUNTIME_CACHE = 'veyr-runtime-v7'
+const APP_SHELL_CACHE = 'veyr-app-shell-v8'
+const RUNTIME_CACHE = 'veyr-runtime-v8'
 const LETTERS_HASH = '#/letters'
 const DEFAULT_NOTIFICATION_TITLE = 'Veyr'
 const DEFAULT_NOTIFICATION_BODY = '你收到了一条新的提醒。'
@@ -103,7 +103,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => {
+      fetch(request, { cache: 'no-store' }).catch(async () => {
         const cache = await caches.open(APP_SHELL_CACHE)
         return cache.match('./')
       }),
@@ -121,9 +121,24 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
+  const prefersFreshAsset = ['style', 'script', 'worker'].includes(request.destination)
+
   event.respondWith(
     caches.open(RUNTIME_CACHE).then(async (cache) => {
       const cached = await cache.match(request)
+
+      if (prefersFreshAsset) {
+        try {
+          const response = await fetch(request, { cache: 'no-cache' })
+          if (response.ok) {
+            await cache.put(request, response.clone())
+          }
+          return response
+        } catch {
+          return cached ?? Response.error()
+        }
+      }
+
       const networkFetch = fetch(request)
         .then((response) => {
           if (response.ok) {

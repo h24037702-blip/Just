@@ -58,3 +58,55 @@ button {
   line-height: 1;
 }
 
+
+.route-loading {
+  width: min(86vw, 340px);
+  margin: auto;
+  padding: 18px 20px;
+  text-align: center;
+  color: var(--text-subtle);
+  background: var(--surface);
+  border-color: var(--glass-border);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.24);
+}
+
+.app-crash-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #0f0e1a;
+  color: var(--text-main, #c7c4d6);
+}
+
+.app-crash-card {
+  width: min(88vw, 420px);
+  padding: 20px;
+  border: 1px solid rgba(94, 90, 122, 0.62);
+  border-radius: 18px;
+  background: #2a2642;
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.28);
+}
+
+.app-crash-card h1 {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.app-crash-card p {
+  margin: 0 0 16px;
+  color: var(--text-subtle, #aaa7bb);
+  line-height: 1.6;
+}
+
+.app-crash-card button {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid rgba(94, 90, 122, 0.72);
+  border-radius: 12px;
+  background: #3b3658;
+  color: var(--text-main, #c7c4d6);
+  font-weight: 600;
+}
