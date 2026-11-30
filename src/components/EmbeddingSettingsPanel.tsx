@@ -11,6 +11,7 @@ import {
   listEmbeddingJobs,
   listEmbeddingProfiles,
   setEmbeddingJobAction,
+  verifyEmbeddingProfile,
   type EmbeddingIndexStatus,
   type EmbeddingJob,
   type EmbeddingProfile,
@@ -168,16 +169,26 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
     setPanelStatus('working')
     setError(null)
     try {
-      await createEmbeddingProfile({
+      const created = await createEmbeddingProfile({
         userId,
         providerId: newProviderId,
         name,
         modelId,
         dimensions: parsedDimensions,
       })
+      let verificationError: string | null = null
+      try {
+        await verifyEmbeddingProfile(created.id)
+      } catch (cause) {
+        verificationError = await describeError(cause, '模型验证失败')
+      }
       setNewModelId('')
       setNewDimensions('')
       await refresh()
+      if (verificationError) {
+        setPanelStatus('error')
+        setError(`Profile 已创建，但验证失败：${verificationError}`)
+      }
     } catch (cause) {
       setPanelStatus('error')
       setError(await describeError(cause, '创建 Embedding Profile 失败'))
@@ -231,6 +242,22 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
       await refresh()
     } catch (cause) {
       setError(await describeError(cause, '更新 Embedding 任务失败'))
+    } finally {
+      setWorkingId(null)
+    }
+  }
+
+  const handleVerify = async (profile: EmbeddingProfile) => {
+    setWorkingId(profile.id)
+    setPanelStatus('working')
+    setError(null)
+    try {
+      await verifyEmbeddingProfile(profile.id)
+      await refresh()
+    } catch (cause) {
+      setPanelStatus('error')
+      setError(await describeError(cause, 'Embedding 模型验证失败'))
+      await refresh().catch(() => undefined)
     } finally {
       setWorkingId(null)
     }
@@ -343,11 +370,14 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
               </div>
 
               <div className="system-prompt-actions embedding-actions">
-                <button type="button" className="ghost" disabled={busy} onClick={() => void runNewJob(profile, 'library_all', 'missing')}>补建资料库</button>
-                <button type="button" className="ghost" disabled={busy} onClick={() => void runNewJob(profile, 'memory_all', 'missing')}>补建记忆</button>
-                <button type="button" className="ghost" disabled={busy} onClick={() => void runNewJob(profile, 'profile_rebuild', 'rebuild')}>完整重建</button>
+                <button type="button" className="ghost" disabled={busy} onClick={() => void handleVerify(profile)}>
+                  {profile.status === 'ready' ? '重新验证' : '验证模型'}
+                </button>
+                <button type="button" className="ghost" disabled={busy || profile.status !== 'ready'} onClick={() => void runNewJob(profile, 'library_all', 'missing')}>补建资料库</button>
+                <button type="button" className="ghost" disabled={busy || profile.status !== 'ready'} onClick={() => void runNewJob(profile, 'memory_all', 'missing')}>补建记忆</button>
+                <button type="button" className="ghost" disabled={busy || profile.status !== 'ready'} onClick={() => void runNewJob(profile, 'profile_rebuild', 'rebuild')}>完整重建</button>
                 {!profile.active ? (
-                  <button type="button" className="primary" disabled={busy || !complete} onClick={() => void handleActivate(profile)}>设为 active</button>
+                  <button type="button" className="primary" disabled={busy || profile.status !== 'ready' || !complete} onClick={() => void handleActivate(profile)}>设为 active</button>
                 ) : <span className="system-prompt-status">当前索引</span>}
                 {!profile.active ? <button type="button" className="ghost danger" disabled={busy} onClick={() => void handleDelete(profile)}>删除</button> : null}
               </div>

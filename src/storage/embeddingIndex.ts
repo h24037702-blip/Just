@@ -230,6 +230,25 @@ export const activateEmbeddingProfile = async (profileId: string) => {
   if (error) throw error
 }
 
+export const verifyEmbeddingProfile = async (profileId: string): Promise<{ dimensions: number; status: 'ready' }> => {
+  if (!supabasePublicConfig) throw new Error('Supabase 尚未配置')
+  const headers = await authHeaders()
+  const response = await fetch(`${supabasePublicConfig.url}/functions/v1/veyr-embedding-worker`, {
+    method: 'POST',
+    headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'verify', profileId }),
+  })
+  const payload = await response.json().catch(() => ({})) as Record<string, unknown>
+  if (!response.ok) {
+    throw new Error(typeof payload.error === 'string' ? payload.error : `Embedding 模型验证失败（${response.status}）`)
+  }
+  const dimensions = Number(payload.dimensions)
+  if (!Number.isInteger(dimensions) || dimensions <= 0) {
+    throw new Error('Embedding 模型验证成功，但没有返回有效向量维度。')
+  }
+  return { dimensions, status: 'ready' }
+}
+
 export const continueEmbeddingJob = async (jobId: string, maxBatches = 8) => {
   if (!supabasePublicConfig) throw new Error('Supabase 尚未配置')
   const headers = await authHeaders()

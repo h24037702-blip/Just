@@ -231,7 +231,64 @@ serve(async (request) => {
   let claimedUpdatedAt = ''
   let currentRetryCount = 0
   try {
-    const body = await request.json().catch(() => ({})) as { jobId?: unknown; batchSize?: unknown }
+    const body = await request.json().catch(() => ({})) as {
+      jobId?: unknown
+      batchSize?: unknown
+      action?: unknown
+      profileId?: unknown
+    }
+    const action = body.action === 'verify' ? 'verify' : 'run'
+    const requestedProfileId = typeof body.profileId === 'string' ? body.profileId.trim() : ''
+
+    if (action === 'verify') {
+      if (!requestedProfileId) return withCors(request, json({ error: 'profileId is required for verification' }, 400))
+
+      const { data: profileData, error: profileError } = await client.from('veyr_embedding_profiles')
+        .select('id,user_id,provider_id,name,model_id,dimensions,status,metadata')
+        .eq('id', requestedProfileId)
+        .eq('user_id', user.id)
+        .maybeSingle()
+      if (profileError || !profileData) return withCors(request, json({ error: 'Embedding Profile 不存在。' }, 404))
+
+      const profile = profileData as EmbeddingProfileRow
+      const provider = await resolveProvider(client, user.id, profile)
+      const vectors = await callProviderEmbeddings(provider, profile.model_id, ['Veyr embedding capability probe.'], {
+        dimensions: profile.dimensions,
+        sendDimensions: profile.metadata?.send_dimensions === true,
+      })
+      const dimensions = vectors[0]?.length ?? 0
+      if (!dimensions) throw new Error('Embedding Provider 验证返回了空向量。')
+      if (profile.dimensions && profile.dimensions !== dimensions) {
+        throw new Error(`Embedding 维度不匹配：Profile=${profile.dimensions}，Provider=${dimensions}。`)
+      }
+
+      const metadata = {
+        ...(profile.metadata ?? {}),
+        last_verified_at: new Date().toISOString(),
+        last_verified_dimensions: dimensions,
+      }
+      const { data: updatedProfile, error: updateError } = await client.from('veyr_embedding_profiles').update({
+        dimensions,
+        status: 'ready',
+        metadata,
+      })
+        .eq('id', profile.id)
+        .eq('user_id', user.id)
+        .select('id,dimensions,status,updated_at')
+        .single()
+      if (updateError || !updatedProfile) throw updateError ?? new Error('Embedding Profile 验证结果保存失败。')
+
+      return withCors(request, json({
+        ok: true,
+        action: 'verify',
+        profileId: profile.id,
+        status: 'ready',
+        dimensions,
+        provider: provider.displayName,
+        model: profile.model_id,
+      }))
+    }
+
     jobId = typeof body.jobId === 'string' ? body.jobId.trim() : ''
     const requestedBatch = typeof body.batchSize === 'number' ? body.batchSize : DEFAULT_BATCH_SIZE
     const batchSize = Math.max(1, Math.min(MAX_BATCH_SIZE, Math.floor(requestedBatch)))

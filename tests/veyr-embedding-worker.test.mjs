@@ -17,7 +17,10 @@ test('embedding worker reuses canonical Provider and shared /embeddings adapter'
   assert.match(source, /resolveLlmProviderById/u)
   assert.match(source, /resolveActiveLlmProvider/u)
   assert.match(source, /callProviderEmbeddings/u)
-  assert.match(provider, /getProviderApiRoot\(provider\.baseUrl\).*\/embeddings/su)
+  assert.match(provider, /getProviderApiRoot\(normalized\)/u)
+  assert.match(provider, /\/v1\/embeddings/u)
+  assert.match(provider, /payload\.result/u)
+  assert.match(provider, /row\.embedding \?\? row\.vector \?\? row\.values/u)
   assert.match(provider, /normalizeModelIdForProvider/u)
   assert.match(provider, /redirect: 'error'/u)
 })
@@ -48,8 +51,27 @@ test('embedding UI exposes profile, rebuild, resume and per-file build controls'
   ])
   assert.match(client, /veyr_enqueue_embedding_job/u)
   assert.match(client, /veyr-embedding-worker/u)
+  assert.match(client, /action: 'verify'/u)
+  assert.match(panel, /验证模型/u)
+  assert.match(panel, /verifyEmbeddingProfile/u)
   assert.match(panel, /补建资料库/u)
   assert.match(panel, /完整重建/u)
   assert.match(panel, /设为 active/u)
   assert.match(shelf, /补建向量/u)
+})
+
+
+test('embedding profile verification probes one short text before any rebuild', async () => {
+  const [worker, client, panel] = await Promise.all([
+    readFile(workerUrl, 'utf8'),
+    readFile(clientUrl, 'utf8'),
+    readFile(panelUrl, 'utf8'),
+  ])
+  assert.match(worker, /body\.action === 'verify'/u)
+  assert.match(worker, /Veyr embedding capability probe\./u)
+  assert.match(worker, /last_verified_dimensions/u)
+  assert.match(worker, /status: 'ready'/u)
+  assert.match(client, /verifyEmbeddingProfile/u)
+  assert.match(panel, /Profile 已创建，但验证失败/u)
+  assert.match(panel, /profile\.status !== 'ready'/u)
 })
