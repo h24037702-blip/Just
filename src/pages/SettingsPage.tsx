@@ -3171,15 +3171,7 @@ const SettingsPage = ({
                     className="system-prompt"
                     value={imageProtocolOptionsText}
                     onChange={(event) => { setImageProtocolOptionsText(event.target.value); setImageSettingsStatus('idle'); setImageDiagnostic(null) }}
-                    placeholder={'{
-  "createPath": "/v1/tasks",
-  "requestTemplate": {
-    "model": "{{model}}",
-    "input": { "prompt": "{{prompt}}", "aspect_ratio": "{{aspect_ratio}}" }
-  },
-  "pollPathTemplate": "/v1/tasks/{task_id}",
-  "resultPaths": ["result.images"]
-}'}
+                    placeholder={'{\n  "createPath": "/v1/tasks",\n  "requestTemplate": {\n    "model": "{{model}}",\n    "input": { "prompt": "{{prompt}}", "aspect_ratio": "{{aspect_ratio}}" }\n  },\n  "pollPathTemplate": "/v1/tasks/{task_id}",\n  "resultPaths": ["result.images"]\n}'}
                     rows={12}
                   />
                   <p className="field-hint">{'Generic / Task 可声明请求模板、异步状态和结果位置。请求模板变量支持 {{model}}、{{prompt}}、{{aspect_ratio}}、{{size}}、{{width}}、{{height}}、{{reference_urls}}、{{reference_objects}}、{{reference_data_urls}}、{{reference_base64}}；createPath / pollPathTemplate / resultPathTemplate 还支持 {model}、{model_encoded}、{model_path} 和 {task_id}。'}</p>
