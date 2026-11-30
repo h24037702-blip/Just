@@ -36,6 +36,8 @@ type MessageRow = {
 type SnackPostRow = {
   id: string
   content: string
+  exercise_mode: string
+  assist_type: string
   created_at: string
   updated_at: string
   is_deleted: boolean
@@ -228,7 +230,7 @@ const renderMarkdown = (
   }
 
   if (modules.snacks) {
-    lines.push('## 留言板')
+    lines.push('## 语言练习')
     const repliesByPost = new Map<string, SnackReplyRow[]>()
     data.snackReplies.forEach((reply) => {
       const list = repliesByPost.get(reply.post_id) ?? []
@@ -236,7 +238,8 @@ const renderMarkdown = (
       repliesByPost.set(reply.post_id, list)
     })
     data.snackPosts.forEach((post) => {
-      lines.push(`### Post ${post.id}  ${post.created_at}  (deleted: ${post.is_deleted ? 'yes' : 'no'})`)
+      lines.push(`### Practice ${post.id}  ${post.created_at}  (deleted: ${post.is_deleted ? 'yes' : 'no'})`)
+      lines.push(`- mode: ${post.exercise_mode || 'free_write'}  assist: ${post.assist_type || 'sentence'}`)
       lines.push(safeMarkdownText(post.content), '#### Replies')
       const replies = (repliesByPost.get(post.id) ?? []).sort((a, b) => a.created_at.localeCompare(b.created_at))
       replies.forEach((reply) => {
@@ -248,7 +251,7 @@ const renderMarkdown = (
       lines.push('')
     })
     if (data.snackPosts.length === 0) {
-      lines.push('暂无留言记录', '')
+      lines.push('暂无语言练习记录', '')
     }
   }
 
@@ -497,9 +500,11 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
 
       if (modules.snacks) {
         const [{ data: snackPosts, error: snackPostError }, { data: snackReplies, error: snackReplyError }] = await Promise.all([
-          supabase
+          // exercise_mode / assist_type land through an additive migration before generated types refresh.
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (supabase as any)
             .from('snack_posts')
-            .select('id,content,created_at,updated_at,is_deleted')
+            .select('id,content,exercise_mode,assist_type,created_at,updated_at,is_deleted')
             .eq('user_id', user.id)
             .order('created_at', { ascending: false }),
           supabase
