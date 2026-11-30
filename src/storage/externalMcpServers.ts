@@ -55,14 +55,16 @@ export const saveExternalMcpServer = async (
   draft: ExternalMcpServerDraft,
 ): Promise<ExternalMcpServer> => {
   if (!supabase) throw new Error('Supabase client unavailable')
+  const nullableId = draft.id ?? null
   const { data, error } = await supabase.rpc('veyr_external_mcp_upsert', {
-    p_id: draft.id ?? null,
+    // Postgres intentionally accepts NULL here to create a new server; generated RPC Args omit that nullability.
+    p_id: nullableId as unknown as string,
     p_name: draft.name.trim(),
     p_slug: draft.slug.trim().toLowerCase(),
     p_endpoint_url: draft.endpointUrl.trim(),
     p_enabled: draft.enabled,
-    p_header_name: draft.credentialHeader ?? null,
-    p_header_value: draft.credentialValue?.trim() || null,
+    p_header_name: draft.credentialHeader,
+    p_header_value: draft.credentialValue?.trim() || undefined,
     p_clear_credential: draft.clearCredential === true,
   })
   if (error) throw error
