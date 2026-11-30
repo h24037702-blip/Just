@@ -18,6 +18,8 @@ test('Memory hybrid retrieval searches the full canonical corpus and degrades to
   assert.match(chat, /resolveLlmProviderById/u)
   assert.match(chat, /callProviderEmbeddings/u)
   assert.match(chat, /memory query embedding failed; using text retrieval/u)
+  assert.match(chat, /shouldCreateMemoryQueryEmbedding/u)
+  assert.match(chat, /informativeCharacters >= 6/u)
   assert.match(chat, /hybrid memory retrieval failed; using recent fallback/u)
   assert.doesNotMatch(chat, /fetchMemoriesByStatus/u)
 })
