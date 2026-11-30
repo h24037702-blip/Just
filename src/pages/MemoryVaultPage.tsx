@@ -245,8 +245,13 @@ const MemoryVaultPage = ({
       const issueNote = result.failed > 0
         ? '；' + result.failed + ' 条失败' + (firstIssue ? '（首个错误：' + firstIssue + '）' : '')
         : ''
+      const importLabel = result.failed > 0 && result.imported === 0 && result.upgraded === 0
+        ? '导入失败'
+        : result.failed > 0
+          ? '部分导入完成'
+          : '导入完成'
       setImportNotice(
-        '导入完成：新增 ' + result.imported
+        importLabel + '：新增 ' + result.imported
         + '，pending→confirmed ' + result.upgraded
         + '，跳过重复 ' + result.skipped
         + issueNote + vectorNote + '。',
