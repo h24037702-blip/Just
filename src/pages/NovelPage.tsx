@@ -214,6 +214,11 @@ const NovelPage = ({ user }: { user: User | null }) => {
     setContentDraft(chapter?.content ?? '')
     setSummaryEditing(false)
     setSummaryDraft(chapter?.summary ?? '')
+    setAssistText('')
+    setAssistQuestion('')
+    setAssistOptions([])
+    setAssistError(null)
+    setAssistNotice(null)
   // Only a chapter identity change should reset editor drafts.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chapter?.id])
@@ -961,7 +966,22 @@ const NovelPage = ({ user }: { user: User | null }) => {
     </section>
     <section className='novel-info-card'>
       <h3>写作模型</h3>
-      <select className='novel-select' value={activeBookConfig.writing_model} onChange={(e) => void updateNovelBookModelConfig(book.id, { ...activeBookConfig, writing_model: e.target.value })}>
+      <select
+        className='novel-select'
+        value={activeBookConfig.writing_model}
+        onChange={(e) => {
+          const nextModelConfig = {
+            ...(book.modelConfig ?? {}),
+            ...activeBookConfig,
+            writing_model: e.target.value,
+          }
+          void updateNovelBookModelConfig(book.id, nextModelConfig).then(() => {
+            const updatedBook = { ...book, modelConfig: nextModelConfig, updatedAt: new Date().toISOString() }
+            setBook(updatedBook)
+            setBooks((prev) => prev.map((item) => item.id === updatedBook.id ? updatedBook : item))
+          })
+        }}
+      >
         {modelOptions.map((m) => <option key={m} value={m}>{m}</option>)}
       </select>
     </section>
