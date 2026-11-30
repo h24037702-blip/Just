@@ -7,6 +7,7 @@ import MarkdownRenderer from '../components/MarkdownRenderer'
 import type { NovelBook, NovelChapter, NovelCharacterCard, NovelModelConfig } from '../types'
 import { createNovelBook, createNovelChapter, listNovelBooks, listNovelChaptersByBookId, updateNovelBookMeta, updateNovelBookModelConfig, updateNovelChapter } from '../storage/supabaseSync'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
+import { buildHInputDecoderPrompt } from '../lib/hInputDecoder'
 import './NovelPage.css'
 
 const GLOBAL_CONFIG_TITLE = '__global_config__'
@@ -20,6 +21,75 @@ type DraftState = {
 }
 
 const emptyDraft: DraftState = { title: '', summary: '', outline: '', worldSetting: '', characters: [] }
+
+type NovelWritingPreference = {
+  text: string
+  reason: string
+  createdAt: string
+}
+
+type NovelWritingCorrection = {
+  text: string
+  reason: string
+  createdAt: string
+}
+
+type NovelWritingAssistMemory = {
+  lockedTerms: string[]
+  preferences: NovelWritingPreference[]
+  corrections: NovelWritingCorrection[]
+}
+
+type NovelAssistOption = {
+  label: 'A' | 'B' | 'C'
+  text: string
+  note: string
+}
+
+const EMPTY_WRITING_ASSIST_MEMORY: NovelWritingAssistMemory = {
+  lockedTerms: [],
+  preferences: [],
+  corrections: [],
+}
+
+const normalizeWritingAssistMemory = (value: unknown): NovelWritingAssistMemory => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return EMPTY_WRITING_ASSIST_MEMORY
+  const row = value as Record<string, unknown>
+  const lockedTerms = Array.isArray(row.lockedTerms)
+    ? row.lockedTerms.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())).map((item) => item.trim())
+    : Array.isArray(row.locked_terms)
+      ? row.locked_terms.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())).map((item) => item.trim())
+      : []
+  const normalizeNotes = <T extends 'preference' | 'correction'>(
+    input: unknown,
+    kind: T,
+  ): T extends 'preference' ? NovelWritingPreference[] : NovelWritingCorrection[] => {
+    if (!Array.isArray(input)) return [] as never
+    return input.flatMap((item) => {
+      if (typeof item === 'string') {
+        const text = item.trim()
+        return text ? [{ text, reason: '', createdAt: '' }] : []
+      }
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return []
+      const note = item as Record<string, unknown>
+      const text = typeof note.text === 'string' ? note.text.trim() : ''
+      if (!text) return []
+      return [{
+        text,
+        reason: typeof note.reason === 'string' ? note.reason.trim() : '',
+        createdAt: typeof note.createdAt === 'string'
+          ? note.createdAt
+          : typeof note.created_at === 'string' ? note.created_at : '',
+      }]
+    }) as never
+  }
+  return {
+    lockedTerms: Array.from(new Set(lockedTerms)),
+    preferences: normalizeNotes(row.preferences, 'preference'),
+    corrections: normalizeNotes(row.corrections, 'correction'),
+  }
+}
+
 
 
 const continuationDividerKey = (novelId: string, chapterId: string) => `novelContinuationDividers:${novelId}:${chapterId}`
@@ -73,6 +143,15 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const [bookTitleSaving, setBookTitleSaving] = useState(false)
   const [summaryEditing, setSummaryEditing] = useState(false)
   const [summaryDraft, setSummaryDraft] = useState('')
+  const [assistText, setAssistText] = useState('')
+  const [assistQuestion, setAssistQuestion] = useState('')
+  const [assistGenerating, setAssistGenerating] = useState(false)
+  const [assistOptions, setAssistOptions] = useState<NovelAssistOption[]>([])
+  const [assistError, setAssistError] = useState<string | null>(null)
+  const [assistMemoryInput, setAssistMemoryInput] = useState('')
+  const [assistMemoryReason, setAssistMemoryReason] = useState('')
+  const [assistMemorySaving, setAssistMemorySaving] = useState(false)
+  const [assistNotice, setAssistNotice] = useState<string | null>(null)
 
   // Book-meta editing state
   type MetaField = 'summary' | 'worldSetting' | 'outline' | 'characters'
@@ -118,6 +197,11 @@ const NovelPage = ({ user }: { user: User | null }) => {
       prompts: { ...globalConfig.prompts, ...(raw.prompts ?? {}) },
     }
   }, [book?.modelConfig, globalConfig])
+
+  const writingAssistMemory = useMemo(
+    () => normalizeWritingAssistMemory((book?.modelConfig as Record<string, unknown> | undefined)?.writing_assist),
+    [book?.modelConfig],
+  )
 
   const modelOptions = enabledModelIds.length > 0 ? enabledModelIds : [globalConfig.writing_model]
 
