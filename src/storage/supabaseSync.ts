@@ -2991,9 +2991,11 @@ export type MemoryImportItem = {
 
 export type MemoryImportResult = {
   inserted: number
+  updated: number
   skipped: number
   failed: number
   confirmedInserted: number
+  confirmedUpdated: number
   errors: Array<{ index: number; message: string }>
   embeddingJobId: string | null
 }
@@ -3130,8 +3132,12 @@ export const importMemoryEntries = async (
   const userId = await requireAuthenticatedUserId()
   const now = new Date().toISOString()
   const existing = await fetchAllMemoryEntries()
-  const seen = new Set(existing.map((entry) => entry.content.trim()).filter(Boolean))
-  const rows: Array<{
+  const existingByContent = new Map(
+    existing
+      .map((entry) => [entry.content.trim(), entry] as const)
+      .filter(([content]) => Boolean(content)),
+  )
+  const rowsByContent = new Map<string, {
     index: number
     row: {
       user_id: string
@@ -3141,6 +3147,16 @@ export const importMemoryEntries = async (
       created_at: string
       updated_at: string
       is_deleted: boolean
+    }
+  }>()
+  const upgrades: Array<{
+    index: number
+    id: string
+    patch: {
+      status: 'confirmed'
+      source?: string
+      created_at?: string
+      updated_at: string
     }
   }> = []
   const errors: Array<{ index: number; message: string }> = []
@@ -3152,29 +3168,90 @@ export const importMemoryEntries = async (
       errors.push({ index, message: 'content 为空' })
       return
     }
-    if (seen.has(content)) {
-      skipped += 1
-      return
-    }
-    seen.add(content)
     const status: MemoryStatus = item.status === 'confirmed' || item.status === 'pending'
       ? item.status
       : defaultStatus
     const createdAt = normalizeMemoryImportTimestamp(item.createdAt, now)
-    rows.push({
+    const updatedAt = normalizeMemoryImportTimestamp(item.updatedAt, createdAt)
+    const source = typeof item.source === 'string' && item.source.trim()
+      ? item.source.trim()
+      : 'json_import'
+
+    const existingEntry = existingByContent.get(content)
+    if (existingEntry) {
+      if (existingEntry.status === 'pending' && status === 'confirmed') {
+        const patch: {
+          status: 'confirmed'
+          source?: string
+          created_at?: string
+          updated_at: string
+        } = {
+          status: 'confirmed',
+          updated_at: updatedAt,
+        }
+        if (typeof item.source === 'string' && item.source.trim()) patch.source = item.source.trim()
+        if (typeof item.createdAt === 'string' && Number.isFinite(Date.parse(item.createdAt))) {
+          patch.created_at = new Date(Date.parse(item.createdAt)).toISOString()
+        }
+        upgrades.push({ index, id: existingEntry.id, patch })
+        existingByContent.set(content, { ...existingEntry, status: 'confirmed' })
+      } else {
+        skipped += 1
+      }
+      return
+    }
+
+    const queued = rowsByContent.get(content)
+    if (queued) {
+      if (queued.row.status === 'pending' && status === 'confirmed') {
+        queued.row.status = 'confirmed'
+        queued.row.source = source
+        queued.row.created_at = createdAt
+        queued.row.updated_at = updatedAt
+      }
+      skipped += 1
+      return
+    }
+
+    rowsByContent.set(content, {
       index,
       row: {
         user_id: userId,
         content,
-        source: typeof item.source === 'string' && item.source.trim() ? item.source.trim() : 'json_import',
+        source,
         status,
         created_at: createdAt,
-        updated_at: normalizeMemoryImportTimestamp(item.updatedAt, createdAt),
+        updated_at: updatedAt,
         is_deleted: false,
       },
     })
   })
 
+  let updated = 0
+  let confirmedUpdated = 0
+  for (const upgrade of upgrades) {
+    const { data, error } = await supabase
+      .from('memory_entries')
+      .update(upgrade.patch)
+      .eq('id', upgrade.id)
+      .eq('user_id', userId)
+      .eq('status', 'pending')
+      .eq('is_deleted', false)
+      .select('id,user_id,content,source,status,created_at,updated_at,is_deleted')
+      .maybeSingle()
+    if (error) {
+      errors.push({ index: upgrade.index, message: error.message })
+      continue
+    }
+    if (!data) {
+      skipped += 1
+      continue
+    }
+    updated += 1
+    confirmedUpdated += 1
+  }
+
+  const rows = Array.from(rowsByContent.values())
   let inserted = 0
   let confirmedInserted = 0
   const chunkSize = 50
@@ -3212,7 +3289,7 @@ export const importMemoryEntries = async (
   }
 
   let embeddingJobId: string | null = null
-  if (confirmedInserted > 0) {
+  if (confirmedInserted + confirmedUpdated > 0) {
     try {
       embeddingJobId = await enqueueAllMemoryEmbeddingsIfActive()
     } catch (error) {
@@ -3222,9 +3299,11 @@ export const importMemoryEntries = async (
 
   return {
     inserted,
+    updated,
     skipped,
     failed: errors.length,
     confirmedInserted,
+    confirmedUpdated,
     errors,
     embeddingJobId,
   }
