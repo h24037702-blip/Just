@@ -92,7 +92,7 @@ test('Language Practice reuses Snacks, keeps search explicit, caps evidence call
   assert.match(lib, /只给一个很小的下一步/u)
   assert.match(lib, /3–5 个随机词/u)
   assert.match(lib, /不要求全部用上/u)
-  assert.match(page, />[\\s\\S]*?最后感想[\\s\\S]*?<\\/button>/u)
+  assert.match(page, />\s*最后感想\s*<\/button>/u)
   assert.match(page, /陪练角色/u)
   assert.match(page, /fetchRpNpcCards/u)
 
