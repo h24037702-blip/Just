@@ -53,9 +53,48 @@ export const normalizeInputDecoderConfig = (value: unknown): InputDecoderConfig 
   }
 }
 
-export const buildInputDecoderPrompt = (config: InputDecoderConfig): string => {
-  const confirmed = config.confirmed_patterns.slice(0, 12)
-  const candidates = config.candidate_patterns.slice(0, 8)
+
+const HAN_PATTERN = /[\u3400-\u9fff]/u
+const ASCII_RUN_PATTERN = /[a-z]{2,}/giu
+const SHORT_FRAGMENT_PATTERN = /(?:^|\s)[a-z]{1,3}\s+[a-z]{1,3}(?:\s|$)/iu
+const PINYIN_SIGNAL_PATTERN =
+  /(?:wo|ni|ta|shi|zhi|chi|bu|mei|yao|zen|zhe|na|de|le|ma|mi|xiang|dong|kan|shuo|wen|gei|hui|keyi|ke|yi|zai|you|hen|hao|xian|dao|shen|me|wei|guo|lai|qu|zuo|zhidao|budong)/iu
+
+export const shouldActivateInputDecoder = (
+  rawText: string,
+  config: InputDecoderConfig = DEFAULT_INPUT_DECODER_CONFIG,
+) => {
+  const text = rawText.trim()
+  if (!text) return false
+
+  const disabled = new Set(config.disabled_patterns.map((value) => value.trim()).filter(Boolean))
+  const learnedHit = [...config.confirmed_patterns, ...config.candidate_patterns]
+    .some((pattern) => !disabled.has(pattern.raw) && pattern.raw.trim() && text.includes(pattern.raw.trim()))
+  if (learnedHit) return true
+
+  const asciiRuns = text.match(ASCII_RUN_PATTERN) ?? []
+  if (HAN_PATTERN.test(text) && asciiRuns.length > 0) return true
+  if (SHORT_FRAGMENT_PATTERN.test(text)) return true
+
+  const asciiOnly = /^[a-z\s'’-]+$/iu.test(text)
+  if (asciiOnly && PINYIN_SIGNAL_PATTERN.test(text)) return true
+
+  const longRun = asciiRuns.some((run) => run.length >= 7)
+  return longRun && PINYIN_SIGNAL_PATTERN.test(text)
+}
+
+export const buildInputDecoderPrompt = (
+  rawText: string,
+  config: InputDecoderConfig,
+): string => {
+  if (!shouldActivateInputDecoder(rawText, config)) return ''
+
+  const confirmed = config.confirmed_patterns
+    .filter((item) => rawText.includes(item.raw))
+    .slice(0, 6)
+  const candidates = config.candidate_patterns
+    .filter((item) => rawText.includes(item.raw))
+    .slice(0, 4)
   const disabled = new Set(config.disabled_patterns)
 
   const learned: string[] = []
