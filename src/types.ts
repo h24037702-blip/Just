@@ -15,6 +15,7 @@ export type ChatSession = {
   rootMessageId?: string | null
   skillPromptNames?: string[]
   optionalSkillPromptNames?: string[]
+  conversationProfileKey?: string | null
 }
 
 export type ChatToolCallStatus = {
