@@ -39,7 +39,8 @@ const MCP_SERVERS: readonly McpServerDefinition[] = [
   { key: 'main', functionName: 'hamster-mcp' },
   { key: 'library', functionName: 'veyr-library-mcp' },
   { key: 'knowledge', functionName: 'hamster-knowledge-mcp' },
-  { key: 'web', functionName: 'veyr-web-search-mcp' },\n  { key: 'weread', functionName: 'veyr-weread-mcp' },
+  { key: 'web', functionName: 'veyr-web-search-mcp' },
+  { key: 'weread', functionName: 'veyr-weread-mcp' },
 ] as const
 
 const TOOLS_CACHE_TTL_MS = 5 * 60 * 1000
@@ -118,7 +119,8 @@ const parseJsonRpcResponse = async (response: Response, requestId: number): Prom
     // 无状态 Streamable HTTP 也可能以 SSE 包裹单条 JSON-RPC 响应。
     const text = await response.text()
     const dataLines = text
-      .split('\n')
+      .split('
+')
       .map((line) => line.trim())
       .filter((line) => line.startsWith('data:'))
       .map((line) => line.replace(/^data:\s*/, ''))
@@ -430,7 +432,8 @@ const flattenToolResultContent = (content: unknown): string => {
       return JSON.stringify(candidate)
     })
     .filter(Boolean)
-    .join('\n')
+    .join('
+')
 }
 
 export type McpToolCallResult = {
