@@ -686,12 +686,12 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       return { ...finalResult, content: finalResult.content || '（空回复）' }
     }
 
-    // Round 2: expose only the selected source. Execute at most four calls, then force a final prose answer.
+    // Round 2: expose only the selected source. Execute at most two calls, then force a final prose answer.
     const searched = await requestPracticeModel(routedMessages, auth, sourceTools)
     const allowedNames = new Set(sourceTools.map((tool) => tool.function.name))
     const actualCalls = searched.toolCalls
       .filter((call) => allowedNames.has(call.function.name))
-      .slice(0, 4)
+      .slice(0, 2)
     if (actualCalls.length === 0) {
       return { ...searched, content: searched.content || '（空回复）' }
     }
