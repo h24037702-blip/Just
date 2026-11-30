@@ -8,6 +8,7 @@ const migrations = [
   ['20261126091000_veyr_skill_library.sql', ['skill_prompt_names', 'veyr_set_session_skills']],
   ['20261126092000_veyr_web_search.sql', ['veyr_web_search_settings']],
   ['20261130103000_veyr_memory_hybrid_retrieval.sql', ['veyr_memory_search_hybrid']],
+  ['20261130113000_veyr_minimal_prompt_suite.sql', ['app_chat_minimal', 'veyr_minimal_core']],
 ]
 
 const edgeFunctions = [
