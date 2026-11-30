@@ -4,13 +4,16 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('every ordinary Chat turn receives the final local Veyr continuity guard', () => {
+test('every ordinary Chat turn receives the final local Veyr continuity contract', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /VEYR_LOCAL_CONTINUITY_GUARD/u)
-  assert.match(app, /LOCAL VEYR CONTINUITY GUARD/u)
-  assert.match(app, /中性客服、危机接线员或陌生助手/u)
-  assert.match(app, /memoInjectionBlock,[\s\S]*VEYR_LOCAL_CONTINUITY_GUARD/u)
-  assert.match(app, /inspectorSystemPrompt = \[systemPrompt, inputDecoderPrompt, VEYR_LOCAL_CONTINUITY_GUARD\]/u)
+  const guard = read('src/lib/continuityGuard.ts')
+  assert.match(app, /buildVeyrTurnContract\(content\)/u)
+  assert.match(app, /continuityTurnContract/u)
+  assert.match(guard, /\[VEYR TURN CONTRACT\]/u)
+  assert.match(guard, /不要使用客服式/u)
+  assert.match(app, /memoInjectionBlock,[\s\S]*affectPrompt,[\s\S]*responsePatternPrompt,[\s\S]*continuityTurnContract/u)
+  assert.match(app, /inspectorTurnContract = buildVeyrTurnContract\(previewDraftText\)/u)
+  assert.match(app, /inspectorSystemPrompt = \[systemPrompt, inputDecoderPrompt, inspectorTurnContract\]/u)
 })
 
 test('minimal Chat keeps Veyr judgement, intimacy, and density while staying compact', () => {
