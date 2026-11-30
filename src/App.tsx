@@ -1709,9 +1709,12 @@ const App = () => {
             }
           }
           const intentGatedToolNames = resolveIntentGatedToolNames(content)
-          const socialWikiReminder = minimalConversationProfile
-            ? null
-            : await noteWikiPersonMentions(content)
+          const resolveSocialWikiReminder = async () => {
+            if (minimalConversationProfile) return null
+            const socialWikiReminder = await noteWikiPersonMentions(content)
+            return socialWikiReminder
+          }
+          const socialWikiReminder = await resolveSocialWikiReminder()
           const requestBranchMessages = selectCurrentBranchMessages(
             sessionsRef.current.find((session) => session.id === sessionId),
             messagesRef.current,
