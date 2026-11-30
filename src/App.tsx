@@ -16,6 +16,7 @@ import {
   setSessionArchiveState,
   setSnapshot,
   updateSessionOverride,
+  updateSessionConversationProfile,
   updateSessionReasoningOverride,
 } from './storage/chatStorage'
 import {
@@ -52,6 +53,7 @@ import {
   renameRemoteSession,
   updateRemoteSessionArchiveState,
   updateRemoteSessionOverride,
+  updateRemoteSessionConversationProfile,
   updateRemoteSessionReasoningOverride,
 } from './storage/supabaseSync'
 import { supabase } from './supabase/client'
@@ -446,6 +448,43 @@ const buildOpenAiMessages = (
     })
   }
   return [...systemLayers, ...history]
+}
+
+const estimateChatHistoryTokens = (content: string) => {
+  const trimmed = content.trim()
+  if (!trimmed) return 8
+  const chineseChars = (trimmed.match(/[\u4e00-\u9fff]/g) ?? []).length
+  const englishWords = (trimmed.match(/[A-Za-z0-9_]+/g) ?? []).length
+  const otherChars = Math.max(trimmed.length - chineseChars, 0)
+  return Math.ceil(chineseChars * 1.7 + englishWords * 1.1 + otherChars * 0.3 + 8)
+}
+
+const capChatHistoryByTokens = (
+  messages: ChatMessage[],
+  maxHistoryTokens: number | null | undefined,
+) => {
+  if (
+    typeof maxHistoryTokens !== 'number'
+    || !Number.isFinite(maxHistoryTokens)
+    || maxHistoryTokens < 512
+  ) {
+    return messages
+  }
+
+  const selected: ChatMessage[] = []
+  let usedTokens = 0
+  const cap = Math.floor(maxHistoryTokens)
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (!message.content.trim() || message.meta?.streaming) continue
+    const tokens = estimateChatHistoryTokens(message.content)
+    // The newest eligible message is always retained, even when one unusually
+    // large user turn is itself above the profile cap.
+    if (selected.length > 0 && usedTokens + tokens > cap) break
+    selected.push(message)
+    usedTokens += tokens
+  }
+  return selected.reverse()
 }
 
 const buildRecentExtractionMessages = (
@@ -1039,6 +1078,30 @@ const App = () => {
     [applySnapshot, user],
   )
 
+  const handleSessionConversationProfileChange = useCallback(
+    async (sessionId: string, conversationProfileKey: string) => {
+      const normalized = conversationProfileKey.trim() || 'app_chat'
+      if (user && supabase) {
+        try {
+          const updated = await updateRemoteSessionConversationProfile(sessionId, normalized)
+          const nextSessions = sessionsRef.current.map((session) =>
+            session.id === sessionId ? updated : session,
+          )
+          applySnapshot(nextSessions, messagesRef.current)
+          return
+        } catch (error) {
+          console.warn('更新云端 Prompt 套装失败，已切换本地存储', error)
+        }
+      }
+      const updated = updateSessionConversationProfile(sessionId, normalized)
+      if (!updated) return
+      setSessions((prev) =>
+        prev.map((session) => (session.id === sessionId ? updated : session)),
+      )
+    },
+    [applySnapshot, user],
+  )
+
   const handleSessionReasoningOverrideChange = useCallback(
     async (sessionId: string, overrideReasoning: boolean | null) => {
       if (user && supabase) {
@@ -1533,9 +1596,13 @@ const App = () => {
           }
           let skillCatalog: SkillRuntimeCatalogItem[] = []
           let requiredSkillsEmbedded = false
+          let runtimeProfileKey = currentSession?.conversationProfileKey?.trim() || 'app_chat'
+          let runtimeMaxHistoryTokens: number | null = null
           try {
             const runtimePrompt = await resolveConversationRuntimePrompt(sessionId, turnSkillPolicy)
             systemPrompt = runtimePrompt.systemPrompt
+            runtimeProfileKey = runtimePrompt.profileKey || runtimeProfileKey
+            runtimeMaxHistoryTokens = runtimePrompt.contextRecipe.maxHistoryTokens
             skillCatalog = runtimePrompt.skillCatalog
             requiredSkillsEmbedded = true
           } catch (error) {
@@ -1574,9 +1641,12 @@ const App = () => {
               console.warn('Skill 目录回退读取失败，本轮不暴露 read_skill', skillError)
             }
           }
+          const minimalProfile = runtimeProfileKey === 'app_chat_minimal'
           const memoInjectionBlock = turnInjectionOptions.memoEnabled
             ? await buildMemoInjectionFromToggle(content)
-            : await buildMemoInjectionBlock(content)
+            : minimalProfile
+              ? null
+              : await buildMemoInjectionBlock(content)
           const manualTimelineResult = turnInjectionOptions.timelineEnabled
             ? await resolveTimelineFromToggle(content)
             : { detected: false, parsedRange: null, entries: [] as Array<{ eventDate: string; summary: string; recorder: string; createdAt: string }>, timelineText: null }
@@ -1630,7 +1700,7 @@ const App = () => {
             previousUserText: previousUserMessage?.content,
             previousAssistantText: previousAssistantMessage?.content,
           })
-          const automaticSearchIntent = archiveRecallRequested
+          const automaticSearchIntent = archiveRecallRequested || minimalProfile
             ? null
             : detectAutomaticSearchIntent(content) ?? repeatedUnresolvedSearchIntent
           const automaticSearchSuppressed = automaticSearchIntent
@@ -1664,9 +1734,13 @@ const App = () => {
             sessionsRef.current.find((session) => session.id === sessionId),
             messagesRef.current,
           )
+          const requestHistoryMessages = capChatHistoryByTokens(
+            requestBranchMessages,
+            runtimeMaxHistoryTokens,
+          )
           const messagesPayload = buildOpenAiMessages(
             sessionId,
-            requestBranchMessages,
+            requestHistoryMessages,
             requestSystemPromptWithTimeline,
             'daily-chat/openrouter-chat',
           )
@@ -2743,9 +2817,13 @@ const App = () => {
 
       const session = sessionsRef.current.find((item) => item.id === sessionId)
       const selectedBranchMessages = selectCurrentBranchMessages(session, messagesRef.current)
+      const inspectorHistoryMessages = capChatHistoryByTokens(
+        selectedBranchMessages,
+        runtimePrompt?.contextRecipe.maxHistoryTokens ?? null,
+      )
       const messagesPayload = buildOpenAiMessages(
         sessionId,
-        selectedBranchMessages,
+        inspectorHistoryMessages,
         systemPrompt,
         'daily-chat/context-inspector',
       )
@@ -3616,6 +3694,7 @@ const App = () => {
                 enabledModels={enabledModels}
                 defaultModel={defaultModelId}
                 onSelectModel={handleSessionOverrideChange}
+                onSelectConversationProfile={handleSessionConversationProfileChange}
                 defaultReasoning={activeSettings.chatReasoningEnabled}
                 onSelectReasoning={handleSessionReasoningOverrideChange}
                 onArchiveSession={handleSessionArchiveStateChange}
@@ -4047,6 +4126,7 @@ const ChatRoute = ({
   enabledModels,
   defaultModel,
   onSelectModel,
+  onSelectConversationProfile,
   defaultReasoning,
   onSelectReasoning,
   onArchiveSession,
@@ -4085,6 +4165,7 @@ const ChatRoute = ({
   enabledModels: string[]
   defaultModel: string
   onSelectModel: (sessionId: string, model: string | null) => Promise<void>
+  onSelectConversationProfile: (sessionId: string, conversationProfileKey: string) => Promise<void>
   defaultReasoning: boolean
   onSelectReasoning: (sessionId: string, reasoning: boolean | null) => Promise<void>
   onArchiveSession: (sessionId: string, isArchived: boolean) => Promise<void>
@@ -4205,6 +4286,9 @@ const ChatRoute = ({
         enabledModels={enabledModels}
         defaultModel={defaultModel}
         onSelectModel={(model) => onSelectModel(activeSession.id, model)}
+        onSelectConversationProfile={(profileKey) =>
+          onSelectConversationProfile(activeSession.id, profileKey)
+        }
         defaultReasoning={defaultReasoning}
         onSelectReasoning={(reasoning) =>
           onSelectReasoning(activeSession.id, reasoning)
