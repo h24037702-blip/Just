@@ -60,11 +60,8 @@ const normalizeWritingAssistMemory = (value: unknown): NovelWritingAssistMemory 
     : Array.isArray(row.locked_terms)
       ? row.locked_terms.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())).map((item) => item.trim())
       : []
-  const normalizeNotes = <T extends 'preference' | 'correction'>(
-    input: unknown,
-    kind: T,
-  ): T extends 'preference' ? NovelWritingPreference[] : NovelWritingCorrection[] => {
-    if (!Array.isArray(input)) return [] as never
+  const normalizeNotes = (input: unknown): Array<{ text: string; reason: string; createdAt: string }> => {
+    if (!Array.isArray(input)) return []
     return input.flatMap((item) => {
       if (typeof item === 'string') {
         const text = item.trim()
@@ -81,12 +78,12 @@ const normalizeWritingAssistMemory = (value: unknown): NovelWritingAssistMemory 
           ? note.createdAt
           : typeof note.created_at === 'string' ? note.created_at : '',
       }]
-    }) as never
+    })
   }
   return {
     lockedTerms: Array.from(new Set(lockedTerms)),
-    preferences: normalizeNotes(row.preferences, 'preference'),
-    corrections: normalizeNotes(row.corrections, 'correction'),
+    preferences: normalizeNotes(row.preferences),
+    corrections: normalizeNotes(row.corrections),
   }
 }
 
