@@ -65,6 +65,7 @@ export type ChatPageProps = {
   onSelectModel: (model: string | null) => void
   defaultReasoning: boolean
   onSelectReasoning: (reasoning: boolean | null) => void
+  onSelectPromptSuite: (profileKey: 'app_chat' | 'app_chat_minimal') => void
   user: User | null
   onReturnToGame?: () => void
 }
@@ -220,6 +221,7 @@ const ChatPage = ({
   onSelectModel,
   defaultReasoning,
   onSelectReasoning,
+  onSelectPromptSuite,
   user,
   onReturnToGame,
 }: ChatPageProps) => {
@@ -574,6 +576,10 @@ const ChatPage = ({
     setOpenInjectionMenu(false)
   }
 
+  const selectedPromptSuite = session.conversationProfileKey === 'app_chat_minimal'
+    ? 'app_chat_minimal'
+    : 'app_chat'
+  const selectedPromptSuiteLabel = selectedPromptSuite === 'app_chat_minimal' ? '极简 Veyr' : '完整 Veyr'
   const sessionOverride = session.overrideModel?.trim() || null
   const selectedModel = sessionOverride ?? defaultModel
   const hasOverride = Boolean(sessionOverride && sessionOverride !== defaultModel)
@@ -1641,6 +1647,25 @@ const ChatPage = ({
           </div>
         ) : null}
         <div className="composer-toolbar">
+          <label className="model-selector prompt-suite-selector">
+            <span className="chip-label">套装</span>
+            <span className="chip-value" title={selectedPromptSuiteLabel}>
+              {selectedPromptSuiteLabel}
+            </span>
+            <span className="chip-chevron" aria-hidden="true">
+              ˅
+            </span>
+            <select
+              aria-label="提示词套装"
+              value={selectedPromptSuite}
+              onChange={(event) => {
+                onSelectPromptSuite(event.target.value === 'app_chat_minimal' ? 'app_chat_minimal' : 'app_chat')
+              }}
+            >
+              <option value="app_chat">完整 Veyr</option>
+              <option value="app_chat_minimal">极简 Veyr</option>
+            </select>
+          </label>
           <label className="model-selector">
             <span className="chip-label">模型</span>
             <span className="chip-value" title={selectedModel}>
