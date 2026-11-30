@@ -233,6 +233,7 @@ const sendRemoteRequest = async ({
 Deno.serve(async (request) => {
   const origin = request.headers.get('origin') ?? ''
   const corsHeaders = corsHeadersForOrigin(origin)
+  try {
   if (!isAllowedBrowserOrigin(origin)) {
     return jsonResponse({ error: '来源不允许' }, 403, corsHeaders)
   }
@@ -253,7 +254,17 @@ Deno.serve(async (request) => {
     return jsonResponse({ error: '身份令牌无效' }, 401, corsHeaders)
   }
   if (!userId) return jsonResponse({ error: '身份令牌无效' }, 401, corsHeaders)
-  if (userId !== getOwnerUserId()) return jsonResponse({ error: '无权访问' }, 403, corsHeaders)
+
+  let ownerId = ''
+  try {
+    ownerId = getOwnerUserId()
+  } catch (error) {
+    console.error('[external-mcp] owner configuration invalid', error)
+    return jsonResponse({
+      error: `External MCP 服务配置异常：${error instanceof Error ? error.message : String(error)}`,
+    }, 500, corsHeaders)
+  }
+  if (userId !== ownerId) return jsonResponse({ error: '无权访问' }, 403, corsHeaders)
 
   const body = await request.json().catch(() => null) as {
     action?: unknown
@@ -360,4 +371,10 @@ Deno.serve(async (request) => {
     }
   }))
   return jsonResponse({ servers: results }, 200, corsHeaders)
+  } catch (error) {
+    console.error('[external-mcp] unhandled request failure', error)
+    return jsonResponse({
+      error: `External MCP 未捕获异常：${error instanceof Error ? error.message : String(error)}`,
+    }, 500, corsHeaders)
+  }
 })
