@@ -765,7 +765,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
             ? 'The user is trying to find wording. Give at least three genuinely different candidate words or phrasings when a choice is useful.'
             : 'Treat this as free writing. Preserve the user’s voice and chosen wording while helping it become fuller or clearer.'
 
-      const messagesPayload: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+      const messagesPayload: PracticeMessage[] = [
         { role: 'system', content: systemPrompt },
         ...(decoderPrompt ? [{ role: 'system' as const, content: decoderPrompt }] : []),
         {
@@ -775,7 +775,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
             `mode=${post.exerciseMode} (${modeLabel})`,
             `assist=${post.assistType ?? 'general'} (${assistLabel})`,
             modeInstruction,
-            'Do not automatically browse or claim external verification on this surface.',
+            'Do not automatically browse or claim external verification on this surface. If a later MANUAL VERIFICATION block is present, follow that explicit request.',
             '[/CURRENT EXERCISE]',
           ].join('\n'),
         },
@@ -786,16 +786,19 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
         })),
       ]
 
-      const result = await requestOpenRouter(messagesPayload)
+      const result = verificationEnabled
+        ? await requestVerifiedPracticeAnswer(messagesPayload)
+        : await requestOpenRouter(messagesPayload)
+      const finalContent = result.content.trim() || '（空回复）'
 
       setRepliesByPost((current) => ({
         ...current,
         [post.id]: (current[post.id] ?? []).map((item) =>
-          item.id === pendingAssistantId ? { ...item, content: result.content } : item,
+          item.id === pendingAssistantId ? { ...item, content: finalContent } : item,
         ),
       }))
 
-      await createSnackReply(post.id, 'assistant', result.content, {
+      await createSnackReply(post.id, 'assistant', finalContent, {
         provider: result.provider,
         protocol: result.protocol,
         model: result.model,
@@ -966,8 +969,21 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
               >
                 思考 {reasoningEnabled ? '开' : '关'}
               </button>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={verificationEnabled}
+                className={`ghost language-reasoning-toggle ${verificationEnabled ? 'is-on' : ''}`}
+                onClick={() => setVerificationEnabled((current) => !current)}
+                title="只在需要查出处、真实用法、专名或明确核实时开启"
+              >
+                查证 {verificationEnabled ? '开' : '关'}
+              </button>
             </div>
-            <p className="tips language-practice-mode-hint">{activeModeHint}</p>
+            <p className="tips language-practice-mode-hint">
+              {activeModeHint}
+              {verificationEnabled ? ' · 本轮 Veyr 回应会先查证，再整理答案。' : ''}
+            </p>
             <textarea
               rows={3}
               placeholder={
