@@ -16,6 +16,7 @@ import {
   setSessionArchiveState,
   setSnapshot,
   updateSessionOverride,
+  updateSessionConversationProfile,
   updateSessionReasoningOverride,
 } from './storage/chatStorage'
 import {
@@ -52,6 +53,7 @@ import {
   renameRemoteSession,
   updateRemoteSessionArchiveState,
   updateRemoteSessionOverride,
+  updateRemoteSessionConversationProfile,
   updateRemoteSessionReasoningOverride,
 } from './storage/supabaseSync'
 import { supabase } from './supabase/client'
@@ -1032,6 +1034,30 @@ const App = () => {
       if (!updated) {
         return
       }
+      setSessions((prev) =>
+        prev.map((session) => (session.id === sessionId ? updated : session)),
+      )
+    },
+    [applySnapshot, user],
+  )
+
+  const handleSessionConversationProfileChange = useCallback(
+    async (sessionId: string, profileKey: string) => {
+      const normalized = profileKey === 'app_chat_minimal' ? 'app_chat_minimal' : 'app_chat'
+      if (user && supabase) {
+        try {
+          const updated = await updateRemoteSessionConversationProfile(sessionId, normalized)
+          const nextSessions = sessionsRef.current.map((session) =>
+            session.id === sessionId ? updated : session,
+          )
+          applySnapshot(nextSessions, messagesRef.current)
+          return
+        } catch (error) {
+          console.warn('更新云端 Prompt 套装失败，已切换本地存储', error)
+        }
+      }
+      const updated = updateSessionConversationProfile(sessionId, normalized)
+      if (!updated) return
       setSessions((prev) =>
         prev.map((session) => (session.id === sessionId ? updated : session)),
       )
@@ -3616,6 +3642,7 @@ const App = () => {
                 enabledModels={enabledModels}
                 defaultModel={defaultModelId}
                 onSelectModel={handleSessionOverrideChange}
+                onSelectConversationProfile={handleSessionConversationProfileChange}
                 defaultReasoning={activeSettings.chatReasoningEnabled}
                 onSelectReasoning={handleSessionReasoningOverrideChange}
                 onArchiveSession={handleSessionArchiveStateChange}
@@ -4047,6 +4074,7 @@ const ChatRoute = ({
   enabledModels,
   defaultModel,
   onSelectModel,
+  onSelectConversationProfile,
   defaultReasoning,
   onSelectReasoning,
   onArchiveSession,
@@ -4085,6 +4113,7 @@ const ChatRoute = ({
   enabledModels: string[]
   defaultModel: string
   onSelectModel: (sessionId: string, model: string | null) => Promise<void>
+  onSelectConversationProfile: (sessionId: string, profileKey: string) => Promise<void>
   defaultReasoning: boolean
   onSelectReasoning: (sessionId: string, reasoning: boolean | null) => Promise<void>
   onArchiveSession: (sessionId: string, isArchived: boolean) => Promise<void>
@@ -4205,6 +4234,9 @@ const ChatRoute = ({
         enabledModels={enabledModels}
         defaultModel={defaultModel}
         onSelectModel={(model) => onSelectModel(activeSession.id, model)}
+        onSelectConversationProfile={(profileKey) =>
+          onSelectConversationProfile(activeSession.id, profileKey)
+        }
         defaultReasoning={defaultReasoning}
         onSelectReasoning={(reasoning) =>
           onSelectReasoning(activeSession.id, reasoning)
