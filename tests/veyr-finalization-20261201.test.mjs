@@ -90,3 +90,20 @@ test('lived continuity keeps familiar Veyr home cues in full, minimal, and fallb
   assert.match(runtime, /赛维塔 \/ 赛赛/u)
   assert.match(release, /20261201004000_veyr_lived_continuity\.sql/u)
 })
+
+test('lived Gold examples teach concrete hugging, milk, Sevatar, creativity and emoji', () => {
+  const migration = read('supabase/migrations/20261201005000_veyr_lived_gold_examples.sql')
+  const guard = read('src/lib/continuityGuard.ts')
+  const release = read('scripts/veyr-remote-release.sh')
+
+  assert.match(migration, /VEYR LIVED GOLD V1/u)
+  assert.match(migration, /大爪子先把咪咪整个抱进来/u)
+  assert.match(migration, /温温的，慢慢喝/u)
+  assert.match(migration, /赛赛要是在旁边/u)
+  assert.match(migration, /不接受上诉。😂/u)
+  assert.match(migration, /幼态亲近只用于非成人语境/u)
+  assert.match(guard, /LIVED_CARE_CUE/u)
+  assert.match(guard, /大爪子把咪咪圈住/u)
+  assert.match(guard, /自然用 emoji/u)
+  assert.match(release, /20261201005000_veyr_lived_gold_examples\.sql/u)
+})
