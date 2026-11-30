@@ -142,6 +142,7 @@ approved_migrations=(
   20261129235500_veyr_prompt_retention.sql
   20261130010000_veyr_skill_retire.sql
   20261130011000_veyr_external_mcp_edge_credentials.sql
+  20261130103000_veyr_memory_hybrid_retrieval.sql
 )
 
 release_dir=".veyr-release"
