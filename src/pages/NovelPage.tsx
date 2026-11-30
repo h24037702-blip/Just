@@ -470,6 +470,166 @@ const NovelPage = ({ user }: { user: User | null }) => {
     }
   }
 
+  const persistWritingAssistMemory = async (
+    next: NovelWritingAssistMemory,
+    notice: string,
+  ) => {
+    if (!book || book.title === GLOBAL_CONFIG_TITLE) return
+    setAssistMemorySaving(true)
+    setAssistError(null)
+    try {
+      const nextModelConfig: Record<string, unknown> = {
+        ...(book.modelConfig ?? {}),
+        writing_assist: next,
+      }
+      await updateNovelBookModelConfig(book.id, nextModelConfig)
+      const updatedBook: NovelBook = {
+        ...book,
+        modelConfig: nextModelConfig,
+        updatedAt: new Date().toISOString(),
+      }
+      setBook(updatedBook)
+      setBooks((prev) => prev.map((item) => item.id === updatedBook.id ? updatedBook : item))
+      setAssistNotice(notice)
+      setAssistMemoryInput('')
+      setAssistMemoryReason('')
+    } catch (error) {
+      setAssistError(error instanceof Error ? error.message : '写作记忆保存失败')
+    } finally {
+      setAssistMemorySaving(false)
+    }
+  }
+
+  const saveLockedTerm = async () => {
+    const term = assistMemoryInput.trim()
+    if (!term) return
+    const lockedTerms = writingAssistMemory.lockedTerms.includes(term)
+      ? writingAssistMemory.lockedTerms
+      : [...writingAssistMemory.lockedTerms, term]
+    await persistWritingAssistMemory(
+      { ...writingAssistMemory, lockedTerms },
+      `已锁定「${term}」；Writing Assist 会要求模型逐字保留。`,
+    )
+  }
+
+  const saveWritingPreference = async () => {
+    const text = assistMemoryInput.trim()
+    if (!text) return
+    const preference: NovelWritingPreference = {
+      text,
+      reason: assistMemoryReason.trim(),
+      createdAt: new Date().toISOString(),
+    }
+    await persistWritingAssistMemory(
+      { ...writingAssistMemory, preferences: [...writingAssistMemory.preferences, preference] },
+      '已记住这本书的写作偏好。',
+    )
+  }
+
+  const saveWritingCorrection = async () => {
+    const text = assistMemoryInput.trim()
+    if (!text) return
+    const correction: NovelWritingCorrection = {
+      text,
+      reason: assistMemoryReason.trim(),
+      createdAt: new Date().toISOString(),
+    }
+    await persistWritingAssistMemory(
+      { ...writingAssistMemory, corrections: [...writingAssistMemory.corrections, correction] },
+      '已记住这次纠正，只作用于当前这本书。',
+    )
+  }
+
+  const useSelectedNovelText = () => {
+    const selected = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() ?? '' : ''
+    if (!selected) {
+      setAssistError('当前页面没有选中文字，也可以直接粘贴到辅助文本框。')
+      return
+    }
+    setAssistText(selected)
+    setAssistError(null)
+  }
+
+  const onGenerateWritingAssist = async () => {
+    if (!book) return
+    const selectedText = assistText.trim()
+    const question = assistQuestion.trim()
+    if (!selectedText) {
+      setAssistError('请先选取或粘贴一段要处理的文字。')
+      return
+    }
+    if (!question) {
+      setAssistError('请写一句这次想解决的问题，例如“找一个更有重量感的动词”。')
+      return
+    }
+
+    setAssistGenerating(true)
+    setAssistError(null)
+    setAssistNotice(null)
+    try {
+      const model = activeBookConfig.writing_model || defaultModelId || 'openrouter/auto'
+      const decoderPrompt = buildHInputDecoderPrompt(question)
+      const lockedTerms = writingAssistMemory.lockedTerms.length > 0
+        ? writingAssistMemory.lockedTerms.map((term) => `- ${term}`).join('\n')
+        : '（无）'
+      const preferences = writingAssistMemory.preferences.length > 0
+        ? writingAssistMemory.preferences.slice(-20)
+            .map((item) => `- ${item.text}${item.reason ? `｜理由：${item.reason}` : ''}`)
+            .join('\n')
+        : '（无）'
+      const corrections = writingAssistMemory.corrections.length > 0
+        ? writingAssistMemory.corrections.slice(-20)
+            .map((item) => `- ${item.text}${item.reason ? `｜说明：${item.reason}` : ''}`)
+            .join('\n')
+        : '（无）'
+      const characters = (book.characters ?? [])
+        .map((character) => `- ${character.name || '未命名'}：${character.description || ''} ${character.personality || ''}`)
+        .join('\n')
+
+      const prompt = [
+        '你是小说 Writing Assist。只处理用户明确给出的文本与问题，不续写整章，不替用户决定最终版本。',
+        '必须给出 A/B/C 三个真正不同的方向。三个方案要在词汇、句式、节奏或意象选择上形成可辨别的差异，不能只做同义词微调。',
+        '任何【锁定词】必须逐字保留，不能改字、换词、拆开或删除。',
+        '返回严格 JSON，不要 markdown 代码块：',
+        '{"options":[{"label":"A","text":"","note":""},{"label":"B","text":"","note":""},{"label":"C","text":"","note":""}]}',
+        decoderPrompt,
+        `【书名】\n${book.title}`,
+        `【世界设定】\n${book.worldSetting || '（无）'}`,
+        `【角色卡】\n${characters || '（无）'}`,
+        `【锁定词】\n${lockedTerms}`,
+        `【本书偏好】\n${preferences}`,
+        `【已纠正问题】\n${corrections}`,
+        `【待处理文本】\n${selectedText}`,
+        `【这次的问题】\n${question}`,
+      ].filter(Boolean).join('\n\n')
+
+      const raw = await invokeModel(model, prompt, 'novel-assist')
+      const { objectText } = extractJson(raw)
+      const parsed = parseJsonSafely<Record<string, unknown>>(objectText, {}, 'Writing Assist', raw)
+      const rawOptions = Array.isArray(parsed.options) ? parsed.options : []
+      const labels: Array<'A' | 'B' | 'C'> = ['A', 'B', 'C']
+      const options = rawOptions.slice(0, 3).flatMap((item, index): NovelAssistOption[] => {
+        if (!item || typeof item !== 'object' || index >= 3) return []
+        const row = item as Record<string, unknown>
+        const text = typeof row.text === 'string' ? row.text.trim() : ''
+        if (!text) return []
+        return [{
+          label: labels[index],
+          text,
+          note: typeof row.note === 'string' ? row.note.trim() : '',
+        }]
+      })
+      if (options.length !== 3) {
+        throw new Error('Writing Assist 没有返回完整的 A/B/C 三个方案，请重新生成。')
+      }
+      setAssistOptions(options)
+    } catch (error) {
+      setAssistError(error instanceof Error ? error.message : 'Writing Assist 生成失败')
+    } finally {
+      setAssistGenerating(false)
+    }
+  }
+
   const onContinue = async () => {
     if (!book) return
     const nextNumber = (chapters[chapters.length - 1]?.chapterNumber ?? 0) + 1
