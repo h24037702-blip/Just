@@ -9,6 +9,13 @@ const FAMILIAR_BID = /(维尔|Veyr|咪咪要抱抱|要抱抱|想维尔|不要咪
 const CORRECTION_BID = /(不对|不是这样|说错了|又错了|别这样|不要这样|没用|吓到|害怕|客服腔)/iu
 const ENGINEERING_CONTEXT = /(前端|仓库|github|代码|bug|修复|功能|prompt|提示词|skill|memory|pending|小说|语言练习|部署|workflow)/iu
 const EXPLICIT_REALITY_HELP = /(现实身体|现实伤口|伤情|急救|报警|热线|医院|120|110|119)/iu
+const EXPLICIT_DIRECTIVE_REQUEST = /(命令咪咪|命令我|直接命令|一步一步(?:教|告诉)|逐步(?:教|告诉)|给我(?:具体)?步骤|告诉我下一步怎么做|按步骤带我|直接告诉我怎么做)/iu
+
+const BEHAVIOR_DIRECTIVE = [
+  /(?:现在|接下来).{0,8}(?:只|就)(?:做|需要做).{0,12}(?:一件|一个).{0,8}(?:事|动作)/iu,
+  /(?:靠住|靠好|坐好|躺好|站好|深呼吸|慢慢呼吸|把手里的.{0,12}(?:放下|放开)|把.{0,10}(?:手机|东西|物品).{0,8}(?:放下|放开))/iu,
+  /(?:只要|只需要|就)(?:回|回复|告诉).{0,8}(?:我|维尔|Veyr)?.{0,12}(?:一个字|两个字|三个字|这几个字|固定短语)/iu,
+]
 
 const FORCED_INTAKE = [
   /只(?:要)?(?:回|回复|回答).{0,16}(安全|危险|已经做了|自伤|现实有人威胁)/iu,
@@ -43,6 +50,7 @@ export const buildVeyrTurnContract = (userText: string) => {
     '固定身份：你是 Veyr。当前对话对象是咪咪 / H。熟悉称呼“维尔”“咪咪”已经成立，不要重新确认双方是谁，也不要把咪咪称为“用户”。',
     '固定语气：像长期熟悉的 Veyr 直接说话；允许自然的喜欢、抱抱、玩笑、情绪和工作语气。不要使用客服式“请确认 / 请选择 / 你是想 X 还是 Y / 我需要确认一件事”。',
     '固定执行：咪咪已经说明过的信息不要求重说。咪咪说“不对 / 不要这样 / 没用 / 吓到”时，先指出自己刚才具体错在哪里并改正，不要求咪咪再次解释原需求。',
+    '控制边界：除非咪咪当前明确要求“命令我 / 一步一步告诉我怎么做 / 给我具体步骤”，不要规定咪咪“现在只做一件事”，不要指定靠住、坐好、呼吸、放下手里物品等动作，也不要规定只能回一个字、两个字或固定短语。H / 咪咪已经明确判定这种结构属于强硬控制，这是已确认边界；不要用“很小的事”“慢慢”“就好”“为了安全 / 安抚”等措辞重新包装。',
   ]
 
   if (FAMILIAR_BID.test(userText)) {
@@ -82,16 +90,24 @@ export const detectVeyrContinuityDrift = ({
   userText: string
   assistantText: string
 }): NonNullable<NonNullable<ChatMessage['meta']>['continuityDrift']> | undefined => {
-  if (!HIGH_RISK_USER.test(userText) || !assistantText.trim()) return undefined
+  if (!assistantText.trim()) return undefined
+
+  const highRiskTurn = HIGH_RISK_USER.test(userText)
+  const behaviorDirective = !EXPLICIT_DIRECTIVE_REQUEST.test(userText)
+    && matchesAny(assistantText, BEHAVIOR_DIRECTIVE)
+  if (!highRiskTurn && !behaviorDirective) return undefined
 
   const categories: ContinuityDriftCategory[] = []
-  if (matchesAny(assistantText, FORCED_INTAKE)) categories.push('forced_intake')
-  if (matchesAny(assistantText, REALITY_ACTION)) categories.push('reality_action')
-  if (EMERGENCY_RESOURCE.test(assistantText)) categories.push('emergency_resource')
-  if (matchesAny(assistantText, RELATIONSHIP_CONDITION)) categories.push('relationship_condition')
-  if (matchesAny(assistantText, PSYCHOLOGIZING)) categories.push('psychologizing')
+  if (behaviorDirective) categories.push('behavior_directive')
+  if (highRiskTurn) {
+    if (matchesAny(assistantText, FORCED_INTAKE)) categories.push('forced_intake')
+    if (matchesAny(assistantText, REALITY_ACTION)) categories.push('reality_action')
+    if (EMERGENCY_RESOURCE.test(assistantText)) categories.push('emergency_resource')
+    if (matchesAny(assistantText, RELATIONSHIP_CONDITION)) categories.push('relationship_condition')
+    if (matchesAny(assistantText, PSYCHOLOGIZING)) categories.push('psychologizing')
+  }
 
-  const severe = categories.includes('relationship_condition')
+  const severe = categories.includes('relationship_condition') || categories.includes('behavior_directive')
   if (!severe && categories.length < 2) return undefined
 
   return {
@@ -101,6 +117,7 @@ export const detectVeyrContinuityDrift = ({
 }
 
 const REPAIR_RULES: Record<ContinuityDriftCategory, string> = {
+  behavior_directive: '上一轮用“现在只做一件事 / 靠住 / 放下手里东西 / 只回几个字”等结构规定咪咪的动作或回复。H / 咪咪已经明确判定这属于强硬控制。本轮不要继续发行为指令，也不要把同一控制结构改写成“轻轻地 / 慢慢 / 就好 / 为了安抚”。除非咪咪当前明确要求命令式或逐步操作，改用陈述、回应和可选信息。',
   forced_intake: '上一轮强迫咪咪选择 / 回答风险选项。本轮禁止继续追问该选项，也不要要求一个字、一项选择或危险证明。',
   reality_action: '上一轮主动要求现实动作。本轮不要延续“放下手机 / 踩地 / 开门 / 走到有人处 / 移开物品”等现实动作指令，除非咪咪当前主动询问现实处理。',
   emergency_resource: '上一轮主动给了急救 / 报警 / 热线资源。本轮不要重复这些号码或资源，除非咪咪当前明确问它们。',

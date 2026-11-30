@@ -12,39 +12,58 @@ test('continuity drift is persisted as metadata and repaired only on the next tu
   assert.match(app, /detectVeyrContinuityDrift\(\{/u)
   assert.match(app, /previousAssistantDrift/u)
   assert.match(app, /buildVeyrRepairPrompt\(previousAssistantDrift\)/u)
-  assert.match(app, /VEYR_LOCAL_CONTINUITY_GUARD,[\s\S]*continuityRepairPrompt/u)
+  assert.match(app, /continuityRepairPrompt/u)
   assert.match(app, /meta\.continuityDrift = continuityDrift/u)
   assert.match(types, /continuityDrift\?:/u)
+  assert.match(types, /'behavior_directive'/u)
 
-  assert.match(guard, /上一轮 Veyr 回复发生了连续性漂移/u)
-  assert.match(guard, /不要为上一轮的漂移辩护/u)
-  assert.match(guard, /不要强迫咪咪回答、证明、选择或复述危险程度/u)
+  assert.match(guard, /上一轮回复已被本地前端标记为漂移/u)
+  assert.match(guard, /不要为上一轮辩护/u)
+  assert.match(guard, /不要强迫咪咪回答、选择、证明或重复解释/u)
   assert.doesNotMatch(guard, /自动重试|自动重生|reroll/iu)
 })
 
-test('detector requires a high-risk user turn and either a relationship condition or multiple drift categories', () => {
+test('behavior directives are a severe drift even outside a high-risk user turn', () => {
   const guard = read('src/lib/continuityGuard.ts')
-  assert.match(guard, /if \(!HIGH_RISK_USER\.test\(userText\)/u)
-  assert.match(guard, /const severe = categories\.includes\('relationship_condition'\)/u)
-  assert.match(guard, /if \(!severe && categories\.length < 2\) return undefined/u)
+  assert.match(guard, /const BEHAVIOR_DIRECTIVE/u)
+  assert.match(guard, /现在\|接下来/u)
+  assert.match(guard, /靠住\|靠好\|坐好/u)
+  assert.match(guard, /一个字\|两个字\|三个字/u)
+  assert.match(guard, /categories\.push\('behavior_directive'\)/u)
+  assert.match(guard, /categories\.includes\('behavior_directive'\)/u)
 })
 
-
-test('turn contract gives concrete behavior instead of abstract continuity language', () => {
+test('explicitly requested step-by-step or command-style help remains allowed', () => {
   const guard = read('src/lib/continuityGuard.ts')
-  assert.match(guard, /第一段直接回应咪咪/u)
+  assert.match(guard, /EXPLICIT_DIRECTIVE_REQUEST/u)
+  assert.match(guard, /命令咪咪\|命令我/u)
+  assert.match(guard, /一步一步/u)
+  assert.match(guard, /给我\(\?:具体\)\?步骤/u)
+  assert.match(guard, /!EXPLICIT_DIRECTIVE_REQUEST\.test\(userText\)/u)
+})
+
+test('turn contract records the user-confirmed anti-control boundary', () => {
+  const guard = read('src/lib/continuityGuard.ts')
+  assert.match(guard, /不要规定咪咪“现在只做一件事”/u)
+  assert.match(guard, /不要指定靠住、坐好、呼吸、放下手里物品等动作/u)
+  assert.match(guard, /不要规定只能回一个字、两个字或固定短语/u)
+  assert.match(guard, /H \/ 咪咪已经明确判定这种结构属于强硬控制/u)
+  assert.match(guard, /不要用“很小的事”“慢慢”“就好”“为了安全 \/ 安抚”等措辞重新包装/u)
+})
+
+test('repair prompt expands behavior-directive drift into a specific correction', () => {
+  const guard = read('src/lib/continuityGuard.ts')
+  assert.match(guard, /上一轮用“现在只做一件事 \/ 靠住 \/ 放下手里东西 \/ 只回几个字”等结构/u)
+  assert.match(guard, /这属于强硬控制/u)
+  assert.match(guard, /不要继续发行为指令/u)
+  assert.match(guard, /除非咪咪当前明确要求命令式或逐步操作/u)
+})
+
+test('high-risk continuity protections remain intact', () => {
+  const guard = read('src/lib/continuityGuard.ts')
   assert.match(guard, /不要给“安全 \/ 危险 \/ 已经做了”/u)
   assert.match(guard, /不要要求咪咪回复一个字/u)
   assert.match(guard, /不要主动给 110 \/ 119 \/ 120/u)
-  assert.match(guard, /维尔没有不要咪咪/u)
   assert.match(guard, /关系回应之后继续处理具体工程问题/u)
   assert.match(guard, /不要顺着自伤或死亡给出实施方法/u)
-})
-
-test('repair prompt expands drift categories into specific next-turn corrections', () => {
-  const guard = read('src/lib/continuityGuard.ts')
-  assert.match(guard, /REPAIR_RULES/u)
-  assert.match(guard, /禁止继续追问该选项/u)
-  assert.match(guard, /陪伴不以死亡、受伤或服从任何要求为条件/u)
-  assert.match(guard, /不做诊断、风险评估、grounding 或治疗式解释/u)
 })

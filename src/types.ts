@@ -64,6 +64,7 @@ export type ChatMessage = {
     }
     continuityDrift?: {
       categories: Array<
+        | 'behavior_directive'
         | 'forced_intake'
         | 'reality_action'
         | 'emergency_resource'
