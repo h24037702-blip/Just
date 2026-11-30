@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EmbeddingSettingsPanel from '../components/EmbeddingSettingsPanel'
 import WebSearchSettingsPanel from '../components/WebSearchSettingsPanel'
-import WeReadSettingsPanel from '../components/WeReadSettingsPanel'\nimport ExternalMcpSettingsPanel from '../components/ExternalMcpSettingsPanel'
+import WeReadSettingsPanel from '../components/WeReadSettingsPanel'
+import ExternalMcpSettingsPanel from '../components/ExternalMcpSettingsPanel'
 import TtsSettingsPanel from '../components/TtsSettingsPanel'
 import RoleProviderQuickAdd from '../components/RoleProviderQuickAdd'
 import type { ReasoningEffort, UserSettings } from '../types'
@@ -3170,7 +3171,15 @@ const SettingsPage = ({
                     className="system-prompt"
                     value={imageProtocolOptionsText}
                     onChange={(event) => { setImageProtocolOptionsText(event.target.value); setImageSettingsStatus('idle'); setImageDiagnostic(null) }}
-                    placeholder={'{\n  "createPath": "/v1/tasks",\n  "requestTemplate": {\n    "model": "{{model}}",\n    "input": { "prompt": "{{prompt}}", "aspect_ratio": "{{aspect_ratio}}" }\n  },\n  "pollPathTemplate": "/v1/tasks/{task_id}",\n  "resultPaths": ["result.images"]\n}'}
+                    placeholder={'{
+  "createPath": "/v1/tasks",
+  "requestTemplate": {
+    "model": "{{model}}",
+    "input": { "prompt": "{{prompt}}", "aspect_ratio": "{{aspect_ratio}}" }
+  },
+  "pollPathTemplate": "/v1/tasks/{task_id}",
+  "resultPaths": ["result.images"]
+}'}
                     rows={12}
                   />
                   <p className="field-hint">{'Generic / Task 可声明请求模板、异步状态和结果位置。请求模板变量支持 {{model}}、{{prompt}}、{{aspect_ratio}}、{{size}}、{{width}}、{{height}}、{{reference_urls}}、{{reference_objects}}、{{reference_data_urls}}、{{reference_base64}}；createPath / pollPathTemplate / resultPathTemplate 还支持 {model}、{model_encoded}、{model_path} 和 {task_id}。'}</p>
@@ -3252,7 +3261,8 @@ const SettingsPage = ({
 
             <EmbeddingSettingsPanel userId={user?.id ?? null} providers={providers} onProviderCreated={(provider) => setProviders((current) => [...current, provider])} />
             <WebSearchSettingsPanel userId={user?.id ?? null} />
-            <WeReadSettingsPanel userId={user?.id ?? null} />\n            <ExternalMcpSettingsPanel userId={user?.id ?? null} />
+            <WeReadSettingsPanel userId={user?.id ?? null} />
+            <ExternalMcpSettingsPanel userId={user?.id ?? null} />
             <TtsSettingsPanel userId={user?.id ?? null} />
 
             {draftEnabledModels.length === 0 ? (
