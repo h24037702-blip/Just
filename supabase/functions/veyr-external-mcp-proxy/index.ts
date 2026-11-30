@@ -300,16 +300,16 @@ Deno.serve(async (request) => {
 
   const serverIds = servers.map((server) => server.id)
   const { data: credentialData, error: credentialError } = serverIds.length > 0
-    ? await admin
-      .schema('private')
-      .from('veyr_external_mcp_credentials')
-      .select('server_id,header_name,header_value')
-      .eq('user_id', userId)
-      .in('server_id', serverIds)
+    ? await admin.rpc('veyr_external_mcp_credentials_for_edge', {
+        p_user_id: userId,
+        p_server_ids: serverIds,
+      })
     : { data: [] as CredentialRow[], error: null }
   if (credentialError) {
-    console.error('[external-mcp] credential query failed', credentialError.code)
-    return jsonResponse({ error: '读取 External MCP 凭据失败' }, 500, corsHeaders)
+    console.error('[external-mcp] credential RPC failed', credentialError.code)
+    return jsonResponse({
+      error: `读取 External MCP 凭据失败${credentialError.code ? ` (${credentialError.code})` : ''}`,
+    }, 500, corsHeaders)
   }
   const credentialByServer = new Map(
     ((credentialData ?? []) as CredentialRow[]).map((row) => [row.server_id, row]),
