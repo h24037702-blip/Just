@@ -805,6 +805,9 @@ const normalizeModelId = (modelId: string | null | undefined) => {
 
 const resolveRequestModelId = async (
   payload: OpenRouterPayload,
+  reqUrl: string,
+  authHeader: string,
+  apiKeyHeader: string,
   userId: string,
   runtimeProvider: RuntimeProviderConfig,
 ) => {
