@@ -196,6 +196,7 @@ const injectMemoryBlock = (messages: OpenAiMessage[], memoryMessage: OpenAiMessa
 }
 
 const shouldInjectSnackFeedMemory = (payload: OpenRouterPayload) => payload.module === 'snack-feed'
+const shouldInjectLanguagePracticeMemory = (payload: OpenRouterPayload) => payload.module === 'language-practice'
 
 type ReasoningEffortIntent = 'auto' | 'low' | 'medium' | 'high' | 'xhigh'
 type ProviderReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -3355,6 +3356,31 @@ const MEMORY_CONFIRMED_INJECT_LIMIT = 10
 const MEMORY_PENDING_INJECT_LIMIT = 4
 const MEMORY_FALLBACK_CONFIRMED_LIMIT = 4
 const MEMORY_FALLBACK_PENDING_LIMIT = 2
+const LANGUAGE_PRACTICE_MEMORY_CONFIRMED_LIMIT = 4
+const LANGUAGE_PRACTICE_MEMORY_PENDING_LIMIT = 2
+const LANGUAGE_PRACTICE_MEMORY_FALLBACK_CONFIRMED_LIMIT = 2
+const LANGUAGE_PRACTICE_MEMORY_FALLBACK_PENDING_LIMIT = 1
+
+type MemoryRetrievalLimits = {
+  confirmed: number
+  pending: number
+  fallbackConfirmed: number
+  fallbackPending: number
+}
+
+const DEFAULT_MEMORY_RETRIEVAL_LIMITS: MemoryRetrievalLimits = {
+  confirmed: MEMORY_CONFIRMED_INJECT_LIMIT,
+  pending: MEMORY_PENDING_INJECT_LIMIT,
+  fallbackConfirmed: MEMORY_FALLBACK_CONFIRMED_LIMIT,
+  fallbackPending: MEMORY_FALLBACK_PENDING_LIMIT,
+}
+
+const LANGUAGE_PRACTICE_MEMORY_LIMITS: MemoryRetrievalLimits = {
+  confirmed: LANGUAGE_PRACTICE_MEMORY_CONFIRMED_LIMIT,
+  pending: LANGUAGE_PRACTICE_MEMORY_PENDING_LIMIT,
+  fallbackConfirmed: LANGUAGE_PRACTICE_MEMORY_FALLBACK_CONFIRMED_LIMIT,
+  fallbackPending: LANGUAGE_PRACTICE_MEMORY_FALLBACK_PENDING_LIMIT,
+}
 
 const fetchRecentMemories = async (
   client: ReturnType<typeof buildSupabaseServiceRoleClient>,
@@ -3456,13 +3482,14 @@ const searchMemoryHybrid = async (
 const retrieveMemoryContext = async (
   userId: string,
   queryText: string,
+  limits: MemoryRetrievalLimits = DEFAULT_MEMORY_RETRIEVAL_LIMITS,
 ): Promise<{ confirmed: string[]; pending: string[] }> => {
   const client = buildSupabaseServiceRoleClient()
   const cleanQuery = queryText.trim()
   if (!cleanQuery) {
     const [confirmed, pending] = await Promise.all([
-      fetchRecentMemories(client, userId, 'confirmed', MEMORY_FALLBACK_CONFIRMED_LIMIT),
-      fetchRecentMemories(client, userId, 'pending', MEMORY_FALLBACK_PENDING_LIMIT),
+      fetchRecentMemories(client, userId, 'confirmed', limits.fallbackConfirmed),
+      fetchRecentMemories(client, userId, 'pending', limits.fallbackPending),
     ])
     return { confirmed, pending }
   }
@@ -3475,7 +3502,7 @@ const retrieveMemoryContext = async (
       userId,
       cleanQuery,
       'confirmed',
-      MEMORY_CONFIRMED_INJECT_LIMIT,
+      limits.confirmed,
       profile,
       queryEmbedding,
     ),
@@ -3484,7 +3511,7 @@ const retrieveMemoryContext = async (
       userId,
       cleanQuery,
       'pending',
-      MEMORY_PENDING_INJECT_LIMIT,
+      limits.pending,
       null,
       null,
     ),
@@ -3493,10 +3520,10 @@ const retrieveMemoryContext = async (
   const [confirmedFallback, pendingFallback] = await Promise.all([
     confirmedHits.length > 0
       ? Promise.resolve([] as string[])
-      : fetchRecentMemories(client, userId, 'confirmed', MEMORY_FALLBACK_CONFIRMED_LIMIT),
+      : fetchRecentMemories(client, userId, 'confirmed', limits.fallbackConfirmed),
     pendingHits.length > 0
       ? Promise.resolve([] as string[])
-      : fetchRecentMemories(client, userId, 'pending', MEMORY_FALLBACK_PENDING_LIMIT),
+      : fetchRecentMemories(client, userId, 'pending', limits.fallbackPending),
   ])
 
   return {
@@ -3517,6 +3544,7 @@ const maybeInjectMemory = async (
 ): Promise<OpenAiMessage[]> => {
   if (
     !shouldInjectSnackFeedMemory(payload)
+    && !shouldInjectLanguagePracticeMemory(payload)
     && !shouldInjectSyzygyFeedMemory(payload)
     && !shouldInjectChitchatMemory(payload)
     && !shouldInjectBubbleChatMemory(payload)
@@ -3526,7 +3554,10 @@ const maybeInjectMemory = async (
 
   try {
     const queryText = latestUserText(messages)
-    const memory = await retrieveMemoryContext(userId, queryText)
+    const limits = shouldInjectLanguagePracticeMemory(payload)
+      ? LANGUAGE_PRACTICE_MEMORY_LIMITS
+      : DEFAULT_MEMORY_RETRIEVAL_LIMITS
+    const memory = await retrieveMemoryContext(userId, queryText, limits)
     if (memory.confirmed.length === 0 && memory.pending.length === 0) return messages
     return injectMemoryBlock(messages, buildMemoryMessage(memory.confirmed, memory.pending))
   } catch (error) {

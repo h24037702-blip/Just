@@ -31,6 +31,13 @@ import "./gameHud.css";
 const SnacksPage = lazy(() => import("../pages/SnacksPage"));
 const SyzygyFeedPage = lazy(() => import("../pages/SyzygyFeedPage"));
 
+type LanguagePracticeAiConfig = {
+  model: string;
+  temperature: number;
+  topP: number;
+  maxTokens: number;
+};
+
 type SharedSnackAiConfig = {
   model: string;
   reasoning: boolean;
@@ -57,7 +64,7 @@ type GameModeShellProps = {
   onOpenChat: (npcId: OpenNpcActionsPayload["npcId"]) => void;
   user: User | null;
   hasUnreadLetters: boolean;
-  snackAiConfig: SharedSnackAiConfig;
+  snackAiConfig: LanguagePracticeAiConfig;
   syzygyAiConfig: SharedSnackAiConfig;
   bubbleChatConfig: BubbleChatConfig;
 };
@@ -68,7 +75,7 @@ const GAME_FEATURE_META: Record<
   GameFeatureId,
   { title: string; subtitle: string }
 > = {
-  snacks: { title: "留言板", subtitle: "小屋面板 · 留言与回复" },
+  snacks: { title: "语言练习", subtitle: "小屋面板 · 找词、句式与自由写作" },
   syzygy: { title: "观察日志", subtitle: "小屋面板 · 观察记录" },
   checkin: { title: "打卡", subtitle: "小屋面板 · 每日陪伴记录" },
   export: { title: "数据导出", subtitle: "小屋面板 · 导出数据包" },

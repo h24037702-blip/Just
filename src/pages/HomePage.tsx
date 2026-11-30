@@ -253,7 +253,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
       { id: "improve", defaultEmoji: "🛠️", label: "改进室", route: "/improve" },
       { id: "search", defaultEmoji: "🔎", label: "搜索", route: "/search" },
       { id: "prompts", defaultEmoji: "✎", label: "提示词库", route: "/prompts" },
-      { id: "snacks", defaultEmoji: "✉️", label: "留言板", route: "/snacks" },
+      { id: "snacks", defaultEmoji: "✎", label: "语言练习", route: "/snacks" },
       { id: "syzygy", defaultEmoji: "📘", label: "观察日志", route: "/syzygy" },
       { id: "settings", defaultEmoji: "⚙️", label: "设置", route: "/settings" },
       { id: "export", defaultEmoji: "📦", label: "导出", route: "/export" },

@@ -78,7 +78,7 @@ const CheckinPage = ({ user, entryMode = 'phone' }: CheckinPageProps) => {
     () => [
       { label: '聊天', path: '/' },
       { label: '记忆库', path: '/memory-vault' },
-      { label: '留言板', path: '/snacks' },
+      { label: '语言练习', path: '/snacks' },
       { label: 'Veyr 观察日志', path: '/syzygy' },
       { label: '打卡', path: '/checkin' },
       { label: '设置', path: '/settings' },

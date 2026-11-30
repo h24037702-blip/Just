@@ -96,3 +96,165 @@
   .novel-reader-content{font-size:14.5px}
   .novel-title-wrap .ui-title{font-size:16px}
 }
+
+
+/* Writing Assist: intentionally uses the low-stimulation Veyr palette even while
+   the legacy Novel surface still carries its older light theme. */
+.novel-writing-assist{
+  border:1px solid #3b3658;
+  border-radius:16px;
+  background:#1a1830;
+  color:#c7c4d6;
+  overflow:hidden;
+}
+.novel-writing-assist>summary{
+  cursor:pointer;
+  list-style:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:11px 14px;
+  font-size:13px;
+  font-weight:600;
+}
+.novel-writing-assist>summary::-webkit-details-marker{display:none}
+.novel-writing-assist>summary::before{
+  content:'▸';
+  color:#5e5a7a;
+  font-size:11px;
+  transition:transform .15s ease;
+}
+.novel-writing-assist[open]>summary::before{transform:rotate(90deg)}
+.novel-writing-assist__summary-meta{
+  margin-left:auto;
+  color:#8e8aa4;
+  font-size:11px;
+  font-weight:400;
+}
+.novel-writing-assist__body{
+  display:grid;
+  gap:10px;
+  padding:12px 14px 14px;
+  border-top:1px solid #2a2642;
+}
+.novel-writing-assist__head{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:10px;
+}
+.novel-writing-assist__head p{
+  margin:0;
+  color:#aaa6bd;
+  font-size:12px;
+  line-height:1.55;
+}
+.novel-writing-assist .novel-info-textarea,
+.novel-writing-assist .novel-char-input{
+  background:#0f0e1a;
+  border-color:#3b3658;
+  color:#c7c4d6;
+}
+.novel-writing-assist .novel-pill-btn{
+  background:#2a2642;
+  border-color:#5e5a7a;
+  color:#c7c4d6;
+}
+.novel-writing-assist .novel-pill-btn--primary{
+  background:#3b3658;
+  border-color:#c7c4d6;
+}
+.novel-writing-assist__actions{
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.novel-writing-assist__options{
+  display:grid;
+  gap:9px;
+}
+.novel-writing-assist__option{
+  border:1px solid #3b3658;
+  border-radius:12px;
+  background:#0f0e1a;
+  padding:10px 12px;
+  display:grid;
+  gap:7px;
+}
+.novel-writing-assist__option-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+}
+.novel-writing-assist__option strong{
+  font-size:15px;
+  color:#c7c4d6;
+}
+.novel-writing-assist__option p{
+  margin:0;
+  white-space:pre-wrap;
+  line-height:1.7;
+  color:#c7c4d6;
+}
+.novel-writing-assist__option small{
+  color:#8e8aa4;
+  line-height:1.5;
+}
+.novel-writing-assist__notice{
+  margin:0;
+  color:#aaa6bd;
+  font-size:12px;
+}
+.novel-writing-memory{
+  display:grid;
+  gap:8px;
+  margin-top:2px;
+  padding-top:10px;
+  border-top:1px solid #2a2642;
+}
+.novel-writing-memory__head{
+  display:flex;
+  justify-content:space-between;
+  gap:8px;
+  align-items:baseline;
+}
+.novel-writing-memory__head h4{
+  margin:0;
+  font-size:13px;
+}
+.novel-writing-memory__head span{
+  color:#8e8aa4;
+  font-size:11px;
+}
+.novel-writing-memory__chips{
+  display:flex;
+  gap:6px;
+  flex-wrap:wrap;
+}
+.novel-writing-memory__chip{
+  border:1px solid #5e5a7a;
+  border-radius:999px;
+  background:#2a2642;
+  color:#c7c4d6;
+  padding:5px 9px;
+  font-size:12px;
+  cursor:pointer;
+}
+.novel-writing-memory__chip:disabled{opacity:.55;cursor:not-allowed}
+
+@media (max-width:560px){
+  .novel-writing-assist__head,
+  .novel-writing-memory__head{
+    display:grid;
+  }
+  .novel-writing-assist>summary{
+    align-items:flex-start;
+    flex-wrap:wrap;
+  }
+  .novel-writing-assist__summary-meta{
+    width:100%;
+    margin-left:20px;
+  }
+}

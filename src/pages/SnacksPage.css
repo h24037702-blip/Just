@@ -567,3 +567,217 @@
   transform: scale(0.97);
   filter: brightness(0.96);
 }
+
+
+/* Language Practice controls reuse the retired Snacks shell without reviving its old Feed identity. */
+.language-practice-controls {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text-main);
+}
+
+.practice-control-group {
+  display: grid;
+  gap: 8px;
+}
+
+.practice-control-label {
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.practice-chip-row,
+.practice-switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.practice-chip,
+.practice-switch {
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  padding: 7px 11px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.practice-chip.selected,
+.practice-switch.enabled {
+  border-color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-2) 82%);
+}
+
+.language-practice-controls .tips {
+  margin: 0;
+  text-align: left;
+  color: var(--text-subtle);
+}
+
+.decoder-learning {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: var(--surface-deep);
+}
+
+.decoder-learning-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.decoder-learning-grid label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.decoder-learning-grid input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  padding: 8px 10px;
+  font: inherit;
+}
+
+.decoder-candidate-list {
+  display: grid;
+  gap: 7px;
+}
+
+.decoder-candidate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .decoder-learning-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .decoder-candidate-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .practice-chip-row,
+  .practice-switch-row {
+    gap: 6px;
+  }
+}
+
+
+/* Final Nightmist override: retire the legacy white/pink Feed skin without changing layout. */
+.snacks-page .profile-header-card,
+.snacks-page .snacks-composer,
+.snacks-page .snacks-feed,
+.snacks-page .post-card,
+.snacks-page .reply-list,
+.snacks-page .reply-bubble,
+.snacks-page .reply-toggle,
+.snacks-page .reply-composer textarea {
+  background: var(--surface);
+  background-image: none;
+  border-color: var(--glass-border);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.snacks-page .profile-cover-banner,
+.snacks-page .profile-avatar-surrogate,
+.snacks-page .reply-bubble.user {
+  background: var(--surface-2);
+  background-image: none;
+  border-color: var(--glass-border);
+  box-shadow: none;
+}
+.snacks-page .profile-avatar-letter,
+.snacks-page .profile-title,
+.snacks-page .reply-role,
+.snacks-page .reply-toggle-main,
+.snacks-page textarea,
+.snacks-page input,
+.snacks-page select {
+  color: var(--text-main);
+}
+.snacks-page .profile-bio,
+.snacks-page .post-footer,
+.snacks-page .reply-preview,
+.snacks-page .reply-chevron,
+.snacks-page .reply-time,
+.snacks-page .tips,
+.snacks-page .ghost {
+  color: var(--text-subtle);
+}
+.snacks-page .post-card::before,
+.snacks-page .feed-badge,
+.snacks-page .post-actions .primary {
+  background: var(--surface-2);
+  border-color: var(--glass-border);
+  color: var(--text-main);
+}
+.snacks-page .tts-button,
+.snacks-page .tts-button:hover:not(:disabled),
+.snacks-page .tts-button--playing {
+  background: var(--surface-2);
+  border-color: var(--glass-border);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.snacks-page .error,
+.snacks-page .danger {
+  color: var(--text-main);
+}
+.snacks-page.game-feature-page .profile-header-card,
+.snacks-page.game-feature-page .snacks-composer,
+.snacks-page.game-feature-page .snacks-feed,
+.snacks-page.game-feature-page .post-card,
+.snacks-page.game-feature-page .reply-toggle,
+.snacks-page.game-feature-page .reply-composer textarea,
+.snacks-page.game-feature-page .tips,
+.snacks-page.game-feature-page .error {
+  background: var(--surface);
+  background-image: none;
+  border-color: var(--glass-border);
+  box-shadow: none;
+  color: var(--text-main);
+}
+
+.snacks-page .snacks-composer textarea,
+.snacks-page .snacks-composer textarea:focus,
+.snacks-page .reply-composer textarea:focus {
+  background: var(--surface-2);
+  background-image: none;
+  border-color: var(--glass-border);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.snacks-page .tts-spinner {
+  border-color: var(--glass-border);
+  border-top-color: var(--text-subtle);
+}
+.snacks-page .tts-button--playing {
+  animation: none;
+}
