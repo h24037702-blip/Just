@@ -15,7 +15,7 @@ type GameMenuOverlayProps = {
 }
 
 const GAME_MENU_ENTRIES: MenuEntry[] = [
-  { id: 'snacks', title: '留言板', description: '以游戏模式外壳进入留言与回复功能。' },
+  { id: 'snacks', title: '语言练习', description: '找词、句式、语感与自由写作。' },
   { id: 'syzygy', title: '观察日志', description: '以游戏模式外壳查看你的观察记录。' },
   { id: 'export', title: '数据导出', description: '以游戏模式外壳进入数据导出功能。' },
 ]
