@@ -279,3 +279,22 @@ export const scheduleMemoryEmbeddingIfActive = async (memoryId: string): Promise
   return { attempted: true, profileId: profile.id, jobId }
 }
 
+
+export const scheduleMissingMemoryEmbeddingsIfActive = async () => {
+  const profile = await getActiveEmbeddingProfile()
+  if (!profile) return { attempted: false as const, reason: 'no_active_profile' as const }
+
+  const jobId = await enqueueEmbeddingJob({
+    profileId: profile.id,
+    sourceType: 'memory_all',
+    mode: 'missing',
+  })
+  void continueEmbeddingJob(jobId, 8).catch((error) => {
+    console.warn('[memory] automatic import backfill failed; queued job remains resumable', {
+      jobId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  })
+  return { attempted: true as const, profileId: profile.id, jobId }
+}
+
