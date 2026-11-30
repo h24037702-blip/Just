@@ -3435,6 +3435,13 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "rp_messages_parent_same_session_fkey"
+            columns: ["user_id", "session_id", "parent_message_id"]
+            isOneToOne: false
+            referencedRelation: "rp_messages"
+            referencedColumns: ["user_id", "session_id", "id"]
+          },
+          {
             foreignKeyName: "rp_messages_session_id_fkey"
             columns: ["session_id"]
             isOneToOne: false
@@ -3537,9 +3544,9 @@ export type Database = {
           is_archived: boolean
           player_avatar_url: string | null
           player_display_name: string | null
+          root_message_id: string | null
           rp_context_token_limit: number | null
           rp_keep_recent_messages: number | null
-          root_message_id: string | null
           settings: Json
           tile_color: string | null
           title: string | null
@@ -3555,9 +3562,9 @@ export type Database = {
           is_archived?: boolean
           player_avatar_url?: string | null
           player_display_name?: string | null
+          root_message_id?: string | null
           rp_context_token_limit?: number | null
           rp_keep_recent_messages?: number | null
-          root_message_id?: string | null
           settings?: Json
           tile_color?: string | null
           title?: string | null
@@ -3573,9 +3580,9 @@ export type Database = {
           is_archived?: boolean
           player_avatar_url?: string | null
           player_display_name?: string | null
+          root_message_id?: string | null
           rp_context_token_limit?: number | null
           rp_keep_recent_messages?: number | null
-          root_message_id?: string | null
           settings?: Json
           tile_color?: string | null
           title?: string | null
@@ -3667,9 +3674,9 @@ export type Database = {
           import_source: string | null
           imported_at: string | null
           is_archived: boolean
+          optional_skill_prompt_names: string[]
           override_model: string | null
           override_reasoning: boolean | null
-          optional_skill_prompt_names: string[]
           root_message_id: string | null
           routing_config: Json
           session_key: string | null
@@ -3691,9 +3698,9 @@ export type Database = {
           import_source?: string | null
           imported_at?: string | null
           is_archived?: boolean
+          optional_skill_prompt_names?: string[]
           override_model?: string | null
           override_reasoning?: boolean | null
-          optional_skill_prompt_names?: string[]
           root_message_id?: string | null
           routing_config?: Json
           session_key?: string | null
@@ -3715,9 +3722,9 @@ export type Database = {
           import_source?: string | null
           imported_at?: string | null
           is_archived?: boolean
+          optional_skill_prompt_names?: string[]
           override_model?: string | null
           override_reasoning?: boolean | null
-          optional_skill_prompt_names?: string[]
           root_message_id?: string | null
           routing_config?: Json
           session_key?: string | null
@@ -3731,24 +3738,30 @@ export type Database = {
       }
       snack_posts: {
         Row: {
+          assist_type: string
           content: string
           created_at: string
+          exercise_mode: string
           id: string
           is_deleted: boolean
           updated_at: string
           user_id: string
         }
         Insert: {
+          assist_type?: string
           content?: string
           created_at?: string
+          exercise_mode?: string
           id?: string
           is_deleted?: boolean
           updated_at?: string
           user_id?: string
         }
         Update: {
+          assist_type?: string
           content?: string
           created_at?: string
+          exercise_mode?: string
           id?: string
           is_deleted?: boolean
           updated_at?: string
@@ -4555,11 +4568,12 @@ export type Database = {
           enable_reasoning: boolean
           enabled_models: string[]
           frequency_penalty: number
+          input_decoder_config: Json
           letter_reply_system_prompt: string | null
           lounge_scene_prompt: string | null
           max_tokens: number
-          memory_auto_extract_enabled: boolean
           memory_auto_extract_cooldown_minutes: number
+          memory_auto_extract_enabled: boolean
           memory_extract_model: string | null
           memory_merge_enabled: boolean
           rp_reasoning_effort: string
@@ -4593,11 +4607,12 @@ export type Database = {
           enable_reasoning?: boolean
           enabled_models?: string[]
           frequency_penalty?: number
+          input_decoder_config?: Json
           letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
           max_tokens?: number
-          memory_auto_extract_enabled?: boolean
           memory_auto_extract_cooldown_minutes?: number
+          memory_auto_extract_enabled?: boolean
           memory_extract_model?: string | null
           memory_merge_enabled?: boolean
           rp_reasoning_effort?: string
@@ -4631,11 +4646,12 @@ export type Database = {
           enable_reasoning?: boolean
           enabled_models?: string[]
           frequency_penalty?: number
+          input_decoder_config?: Json
           letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
           max_tokens?: number
-          memory_auto_extract_enabled?: boolean
           memory_auto_extract_cooldown_minutes?: number
+          memory_auto_extract_enabled?: boolean
           memory_extract_model?: string | null
           memory_merge_enabled?: boolean
           rp_reasoning_effort?: string
@@ -4652,71 +4668,6 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
-      }
-      veyr_rp_branch_compression_cache: {
-        Row: {
-          branch_tip_message_id: string
-          compressed_up_to_message_id: string
-          conversation_id: string
-          summary_text: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          branch_tip_message_id: string
-          compressed_up_to_message_id: string
-          conversation_id: string
-          summary_text: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          branch_tip_message_id?: string
-          compressed_up_to_message_id?: string
-          conversation_id?: string
-          summary_text?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
-      veyr_session_checkpoints: {
-        Row: {
-          content: string
-          created_at: string
-          id: string
-          session_id: string
-          topic: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          content: string
-          created_at?: string
-          id?: string
-          session_id: string
-          topic: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          content?: string
-          created_at?: string
-          id?: string
-          session_id?: string
-          topic?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "veyr_session_checkpoints_session_id_fkey"
-            columns: ["session_id"]
-            isOneToOne: false
-            referencedRelation: "sessions"
-            referencedColumns: ["id"]
-          },
-        ]
       }
       veyr_branch_compression_cache: {
         Row: {
@@ -4785,6 +4736,7 @@ export type Database = {
       }
       veyr_chat_assets: {
         Row: {
+          content_hash: string | null
           created_at: string
           filename: string
           height: number | null
@@ -4805,6 +4757,7 @@ export type Database = {
           width: number | null
         }
         Insert: {
+          content_hash?: string | null
           created_at?: string
           filename: string
           height?: number | null
@@ -4825,6 +4778,7 @@ export type Database = {
           width?: number | null
         }
         Update: {
+          content_hash?: string | null
           created_at?: string
           filename?: string
           height?: number | null
@@ -4986,12 +4940,50 @@ export type Database = {
           },
         ]
       }
+      veyr_external_mcp_servers: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          endpoint_url: string
+          id: string
+          name: string
+          slug: string
+          transport: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          enabled?: boolean
+          endpoint_url: string
+          id?: string
+          name: string
+          slug: string
+          transport?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          endpoint_url?: string
+          id?: string
+          name?: string
+          slug?: string
+          transport?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       veyr_image_settings: {
         Row: {
           allow_auto_tool: boolean
           created_at: string
           default_aspect_ratio: string
           enabled: boolean
+          image_protocol: string
+          image_protocol_options: Json
           max_reference_images: number
           model_id: string
           provider_id: string | null
@@ -5003,6 +4995,8 @@ export type Database = {
           created_at?: string
           default_aspect_ratio?: string
           enabled?: boolean
+          image_protocol?: string
+          image_protocol_options?: Json
           max_reference_images?: number
           model_id?: string
           provider_id?: string | null
@@ -5014,6 +5008,8 @@ export type Database = {
           created_at?: string
           default_aspect_ratio?: string
           enabled?: boolean
+          image_protocol?: string
+          image_protocol_options?: Json
           max_reference_images?: number
           model_id?: string
           provider_id?: string | null
@@ -5316,51 +5312,6 @@ export type Database = {
           },
         ]
       }
-      veyr_provider_trash: {
-        Row: {
-          chat_asset_ids: Json
-          display_name: string
-          embedding_profiles_snapshot: Json
-          enabled_models_snapshot: Json
-          id: string
-          image_settings_snapshot: Json | null
-          original_provider_id: string
-          provider_name: string
-          provider_snapshot: Json
-          role_settings_snapshot: Json
-          trashed_at: string
-          user_id: string
-        }
-        Insert: {
-          chat_asset_ids?: Json
-          display_name: string
-          embedding_profiles_snapshot?: Json
-          enabled_models_snapshot?: Json
-          id?: string
-          image_settings_snapshot?: Json | null
-          original_provider_id: string
-          provider_name: string
-          provider_snapshot: Json
-          role_settings_snapshot?: Json
-          trashed_at?: string
-          user_id?: string
-        }
-        Update: {
-          chat_asset_ids?: Json
-          display_name?: string
-          embedding_profiles_snapshot?: Json
-          enabled_models_snapshot?: Json
-          id?: string
-          image_settings_snapshot?: Json | null
-          original_provider_id?: string
-          provider_name?: string
-          provider_snapshot?: Json
-          role_settings_snapshot?: Json
-          trashed_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
       veyr_parse_jobs: {
         Row: {
           completed_units: number
@@ -5428,6 +5379,172 @@ export type Database = {
             referencedColumns: ["user_id", "id"]
           },
         ]
+      }
+      veyr_provider_trash: {
+        Row: {
+          chat_asset_ids: Json
+          display_name: string
+          embedding_profiles_snapshot: Json
+          enabled_models_snapshot: Json
+          id: string
+          image_settings_snapshot: Json | null
+          original_provider_id: string
+          provider_name: string
+          provider_snapshot: Json
+          role_settings_snapshot: Json
+          trashed_at: string
+          user_id: string
+        }
+        Insert: {
+          chat_asset_ids?: Json
+          display_name: string
+          embedding_profiles_snapshot?: Json
+          enabled_models_snapshot?: Json
+          id?: string
+          image_settings_snapshot?: Json | null
+          original_provider_id: string
+          provider_name: string
+          provider_snapshot: Json
+          role_settings_snapshot?: Json
+          trashed_at?: string
+          user_id?: string
+        }
+        Update: {
+          chat_asset_ids?: Json
+          display_name?: string
+          embedding_profiles_snapshot?: Json
+          enabled_models_snapshot?: Json
+          id?: string
+          image_settings_snapshot?: Json | null
+          original_provider_id?: string
+          provider_name?: string
+          provider_snapshot?: Json
+          role_settings_snapshot?: Json
+          trashed_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_rp_branch_compression_cache: {
+        Row: {
+          branch_tip_message_id: string
+          compressed_up_to_message_id: string
+          conversation_id: string
+          summary_text: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          branch_tip_message_id: string
+          compressed_up_to_message_id: string
+          conversation_id: string
+          summary_text: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          branch_tip_message_id?: string
+          compressed_up_to_message_id?: string
+          conversation_id?: string
+          summary_text?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_rp_branch_cache_progress_fkey"
+            columns: [
+              "user_id",
+              "conversation_id",
+              "compressed_up_to_message_id",
+            ]
+            isOneToOne: false
+            referencedRelation: "rp_messages"
+            referencedColumns: ["user_id", "session_id", "id"]
+          },
+          {
+            foreignKeyName: "veyr_rp_branch_cache_session_fkey"
+            columns: ["user_id", "conversation_id"]
+            isOneToOne: false
+            referencedRelation: "rp_sessions"
+            referencedColumns: ["user_id", "id"]
+          },
+          {
+            foreignKeyName: "veyr_rp_branch_cache_tip_fkey"
+            columns: ["user_id", "conversation_id", "branch_tip_message_id"]
+            isOneToOne: true
+            referencedRelation: "rp_messages"
+            referencedColumns: ["user_id", "session_id", "id"]
+          },
+        ]
+      }
+      veyr_session_checkpoints: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          session_id: string
+          topic: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          session_id: string
+          topic: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          session_id?: string
+          topic?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_session_checkpoints_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      veyr_tts_settings: {
+        Row: {
+          created_at: string
+          model_id: string
+          saved_voices: Json
+          updated_at: string
+          user_id: string
+          voice_id: string
+          voice_name: string
+        }
+        Insert: {
+          created_at?: string
+          model_id?: string
+          saved_voices?: Json
+          updated_at?: string
+          user_id: string
+          voice_id?: string
+          voice_name?: string
+        }
+        Update: {
+          created_at?: string
+          model_id?: string
+          saved_voices?: Json
+          updated_at?: string
+          user_id?: string
+          voice_id?: string
+          voice_name?: string
+        }
+        Relationships: []
       }
       veyr_voss_advice: {
         Row: {
@@ -5529,37 +5646,31 @@ export type Database = {
           },
         ]
       }
-      veyr_external_mcp_servers: {
+      veyr_web_search_settings: {
         Row: {
+          api_key: string
           created_at: string
           enabled: boolean
-          endpoint_url: string
-          id: string
-          name: string
-          slug: string
-          transport: string
+          max_results: number
+          provider: string
           updated_at: string
           user_id: string
         }
         Insert: {
+          api_key?: string
           created_at?: string
           enabled?: boolean
-          endpoint_url: string
-          id?: string
-          name: string
-          slug: string
-          transport?: string
+          max_results?: number
+          provider?: string
           updated_at?: string
-          user_id: string
+          user_id?: string
         }
         Update: {
+          api_key?: string
           created_at?: string
           enabled?: boolean
-          endpoint_url?: string
-          id?: string
-          name?: string
-          slug?: string
-          transport?: string
+          max_results?: number
+          provider?: string
           updated_at?: string
           user_id?: string
         }
@@ -5602,67 +5713,74 @@ export type Database = {
           status?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "veyr_wiki_name_candidates_linked_wiki_entry_id_fkey"
+            columns: ["linked_wiki_entry_id"]
+            isOneToOne: false
+            referencedRelation: "wiki_entries"
+            referencedColumns: ["id"]
+          },
+        ]
       }
-      veyr_tts_settings: {
+      veyr_wiki_relationship_weights: {
         Row: {
+          blue_pushes: number
+          blue_votes: number
           created_at: string
-          model_id: string
+          green_pushes: number
+          green_votes: number
+          holds: number
+          last_reviewed_at: string | null
+          last_vote_at: string | null
+          red_pushes: number
+          red_votes: number
+          score: number
           updated_at: string
           user_id: string
-          voice_id: string
-          saved_voices: Json
-          voice_name: string
+          wiki_entry_id: string
         }
         Insert: {
+          blue_pushes?: number
+          blue_votes?: number
           created_at?: string
-          model_id?: string
+          green_pushes?: number
+          green_votes?: number
+          holds?: number
+          last_reviewed_at?: string | null
+          last_vote_at?: string | null
+          red_pushes?: number
+          red_votes?: number
+          score?: number
           updated_at?: string
-          user_id: string
-          voice_id?: string
-          saved_voices?: Json
-          voice_name?: string
+          user_id?: string
+          wiki_entry_id: string
         }
         Update: {
+          blue_pushes?: number
+          blue_votes?: number
           created_at?: string
-          model_id?: string
+          green_pushes?: number
+          green_votes?: number
+          holds?: number
+          last_reviewed_at?: string | null
+          last_vote_at?: string | null
+          red_pushes?: number
+          red_votes?: number
+          score?: number
           updated_at?: string
           user_id?: string
-          voice_id?: string
-          saved_voices?: Json
-          voice_name?: string
+          wiki_entry_id?: string
         }
-        Relationships: []
-      }
-      veyr_web_search_settings: {
-        Row: {
-          api_key: string
-          created_at: string
-          enabled: boolean
-          max_results: number
-          provider: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          api_key?: string
-          created_at?: string
-          enabled?: boolean
-          max_results?: number
-          provider?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Update: {
-          api_key?: string
-          created_at?: string
-          enabled?: boolean
-          max_results?: number
-          provider?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "veyr_wiki_relationship_weights_wiki_entry_id_fkey"
+            columns: ["wiki_entry_id"]
+            isOneToOne: false
+            referencedRelation: "wiki_entries"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       wallet_transactions: {
         Row: {
@@ -5761,65 +5879,6 @@ export type Database = {
           week_start?: string
         }
         Relationships: []
-      }
-      veyr_wiki_relationship_weights: {
-        Row: {
-          blue_pushes: number
-          blue_votes: number
-          created_at: string
-          green_pushes: number
-          green_votes: number
-          holds: number
-          last_reviewed_at: string | null
-          last_vote_at: string | null
-          red_pushes: number
-          red_votes: number
-          score: number
-          updated_at: string
-          user_id: string
-          wiki_entry_id: string
-        }
-        Insert: {
-          blue_pushes?: number
-          blue_votes?: number
-          created_at?: string
-          green_pushes?: number
-          green_votes?: number
-          holds?: number
-          last_reviewed_at?: string | null
-          last_vote_at?: string | null
-          red_pushes?: number
-          red_votes?: number
-          score?: number
-          updated_at?: string
-          user_id?: string
-          wiki_entry_id: string
-        }
-        Update: {
-          blue_pushes?: number
-          blue_votes?: number
-          created_at?: string
-          green_pushes?: number
-          green_votes?: number
-          holds?: number
-          last_reviewed_at?: string | null
-          last_vote_at?: string | null
-          red_pushes?: number
-          red_votes?: number
-          score?: number
-          updated_at?: string
-          user_id?: string
-          wiki_entry_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "veyr_wiki_relationship_weights_wiki_entry_id_fkey"
-            columns: ["wiki_entry_id"]
-            isOneToOne: false
-            referencedRelation: "wiki_entries"
-            referencedColumns: ["id"]
-          },
-        ]
       }
       wiki_entries: {
         Row: {
@@ -6217,9 +6276,9 @@ export type Database = {
           import_source: string | null
           imported_at: string | null
           is_archived: boolean
+          optional_skill_prompt_names: string[]
           override_model: string | null
           override_reasoning: boolean | null
-          optional_skill_prompt_names: string[]
           root_message_id: string | null
           routing_config: Json
           session_key: string | null
@@ -6599,6 +6658,32 @@ export type Database = {
           updated_at: string
         }[]
       }
+      veyr_append_rp_message: {
+        Args: {
+          p_content: string
+          p_created_at?: string
+          p_meta?: Json
+          p_parent_message_id?: string
+          p_role: string
+          p_session_id: string
+          p_use_current_parent?: boolean
+        }
+        Returns: {
+          branch_position: number
+          client_created_at: string
+          client_id: string
+          content: string
+          created_at: string
+          current_message_id: string
+          id: string
+          meta: Json
+          parent_message_id: string
+          role: string
+          root_message_id: string
+          session_id: string
+          user_id: string
+        }[]
+      }
       veyr_chat_archive_context_service: {
         Args: {
           p_after?: number
@@ -6714,6 +6799,15 @@ export type Database = {
         }
         Returns: string
       }
+      veyr_delete_chat_branch: {
+        Args: { p_message_id: string }
+        Returns: {
+          current_message_id: string
+          deleted_count: number
+          root_message_id: string
+          session_id: string
+        }[]
+      }
       veyr_delete_chat_message: {
         Args: { p_message_id: string }
         Returns: {
@@ -6735,6 +6829,18 @@ export type Database = {
         Returns: number
       }
       veyr_delete_provider: { Args: { p_provider_id: string }; Returns: string }
+      veyr_delete_rp_message: {
+        Args: { p_message_id: string }
+        Returns: {
+          current_message_id: string
+          root_message_id: string
+          session_id: string
+        }[]
+      }
+      veyr_detach_provider_usage: {
+        Args: { p_provider_id: string }
+        Returns: Json
+      }
       veyr_embedding_index_status: {
         Args: { p_profile_id: string }
         Returns: {
@@ -6765,6 +6871,44 @@ export type Database = {
           p_source_type: string
         }
         Returns: string
+      }
+      veyr_external_mcp_credentials_for_edge: {
+        Args: { p_server_ids: string[]; p_user_id: string }
+        Returns: {
+          header_name: string
+          header_value: string
+          server_id: string
+        }[]
+      }
+      veyr_external_mcp_delete: { Args: { p_id: string }; Returns: boolean }
+      veyr_external_mcp_upsert: {
+        Args: {
+          p_clear_credential?: boolean
+          p_enabled: boolean
+          p_endpoint_url: string
+          p_header_name?: string
+          p_header_value?: string
+          p_id: string
+          p_name: string
+          p_slug: string
+        }
+        Returns: {
+          created_at: string
+          enabled: boolean
+          endpoint_url: string
+          id: string
+          name: string
+          slug: string
+          transport: string
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "veyr_external_mcp_servers"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       veyr_finalize_chat_import: {
         Args: { p_current_external_message_id?: string; p_session_id: string }
@@ -6864,6 +7008,30 @@ export type Database = {
           source_locator: Json
         }[]
       }
+      veyr_memory_search_hybrid: {
+        Args: {
+          p_limit?: number
+          p_profile_id?: string
+          p_query: string
+          p_query_embedding?: string
+          p_status?: string
+          p_user_id?: string
+        }
+        Returns: {
+          content: string
+          created_at: string
+          hybrid_score: number
+          lexical_rank: number
+          lexical_score: number
+          memory_id: string
+          retrieval_mode: string
+          source: string
+          status: string
+          updated_at: string
+          vector_rank: number
+          vector_score: number
+        }[]
+      }
       veyr_memory_search_text: {
         Args: { p_limit?: number; p_query: string }
         Returns: {
@@ -6873,6 +7041,48 @@ export type Database = {
           rank: number
           source: string
           status: string
+        }[]
+      }
+      veyr_preview_chat_branch_delete: {
+        Args: { p_message_id: string }
+        Returns: {
+          current_inside_branch: boolean
+          delete_count: number
+          session_id: string
+          sibling_count: number
+        }[]
+      }
+      veyr_provider_dependency_report: {
+        Args: { p_provider_id: string }
+        Returns: Json
+      }
+      veyr_purge_provider_trash: {
+        Args: { p_trash_id: string }
+        Returns: undefined
+      }
+      veyr_record_wiki_relationship_signal: {
+        Args: {
+          p_direction: string
+          p_user_id: string
+          p_wiki_entry_id: string
+        }
+        Returns: {
+          direction: string
+          duplicate_today: boolean
+          previous_color: string
+          relationship_color: string
+          title: string
+          updated_at: string
+        }[]
+      }
+      veyr_record_wiki_relationship_vote: {
+        Args: { p_user_id: string; p_vote: string; p_wiki_entry_id: string }
+        Returns: {
+          duplicate_today: boolean
+          relationship_color: string
+          title: string
+          updated_at: string
+          vote: string
         }[]
       }
       veyr_register_library_file: {
@@ -6905,6 +7115,24 @@ export type Database = {
           updated_at: string
         }[]
       }
+      veyr_restore_provider: { Args: { p_trash_id: string }; Returns: string }
+      veyr_rp_branch_path: {
+        Args: { p_session_id: string; p_tip_message_id?: string }
+        Returns: {
+          branch_position: number
+          client_created_at: string
+          client_id: string
+          content: string
+          created_at: string
+          depth: number
+          id: string
+          meta: Json
+          parent_message_id: string
+          role: string
+          session_id: string
+          user_id: string
+        }[]
+      }
       veyr_set_active_embedding_profile: {
         Args: { p_profile_id: string }
         Returns: undefined
@@ -6913,107 +7141,17 @@ export type Database = {
         Args: { p_provider_id: string }
         Returns: undefined
       }
-      veyr_append_rp_message: {
-        Args: {
-          p_content: string
-          p_created_at?: string
-          p_meta?: Json
-          p_parent_message_id?: string
-          p_role: string
-          p_session_id: string
-          p_use_current_parent?: boolean
-        }
-        Returns: {
-          branch_position: number
-          client_created_at: string | null
-          client_id: string
-          content: string
-          created_at: string
-          current_message_id: string
-          id: string
-          meta: Json
-          parent_message_id: string | null
-          role: string
-          root_message_id: string | null
-          session_id: string
-          user_id: string
-        }[]
-      }
-      veyr_delete_rp_message: {
-        Args: { p_message_id: string }
-        Returns: {
-          current_message_id: string | null
-          root_message_id: string | null
-          session_id: string
-        }[]
-      }
-      veyr_rp_branch_path: {
-        Args: { p_session_id: string; p_tip_message_id?: string }
-        Returns: {
-          branch_position: number | null
-          client_created_at: string | null
-          client_id: string | null
-          content: string
-          created_at: string
-          depth: number
-          id: string
-          meta: Json
-          parent_message_id: string | null
-          role: string
-          session_id: string
-          user_id: string
-        }[]
-      }
-      veyr_set_current_rp_branch: {
+      veyr_set_current_chat_branch: {
         Args: { p_session_id: string; p_tip_message_id: string }
         Returns: boolean
       }
-      veyr_switch_rp_sibling: {
-        Args: { p_direction: number; p_message_id: string }
-        Returns: {
-          selected_message_id: string
-          session_id: string
-          sibling_count: number
-          sibling_index: number
-          tip_message_id: string
-        }[]
-      }
-      veyr_set_current_chat_branch: {
+      veyr_set_current_rp_branch: {
         Args: { p_session_id: string; p_tip_message_id: string }
         Returns: boolean
       }
       veyr_set_default_model: {
         Args: { p_model_id: string; p_provider_id: string }
         Returns: undefined
-      }
-      veyr_external_mcp_delete: {
-        Args: { p_id: string }
-        Returns: boolean
-      }
-      veyr_external_mcp_upsert: {
-        Args: {
-          p_clear_credential?: boolean
-          p_enabled: boolean
-          p_endpoint_url: string
-          p_header_name?: string | null
-          p_header_value?: string | null
-          p_id: string | null
-          p_name: string
-          p_slug: string
-        }
-        Returns: Database["public"]["Tables"]["veyr_external_mcp_servers"]["Row"]
-      }
-      veyr_wiki_candidate_note: {
-        Args: { p_name: string }
-        Returns: Database["public"]["Tables"]["veyr_wiki_name_candidates"]["Row"]
-      }
-      veyr_wiki_candidate_resolve: {
-        Args: {
-          p_id: string
-          p_linked_wiki_entry_id?: string | null
-          p_status: string
-        }
-        Returns: Database["public"]["Tables"]["veyr_wiki_name_candidates"]["Row"]
       }
       veyr_set_embedding_job_status: {
         Args: { p_action: string; p_job_id: string }
@@ -7026,10 +7164,6 @@ export type Database = {
           meta: Json
         }[]
       }
-      veyr_set_session_skills: {
-        Args: { p_session_id: string; p_skill_names: string[] }
-        Returns: string[]
-      }
       veyr_set_session_skill_policy: {
         Args: {
           p_optional_names: string[]
@@ -7038,12 +7172,9 @@ export type Database = {
         }
         Returns: Json
       }
-      veyr_skill_retire: {
-        Args: {
-          p_expected_active_version?: number
-          p_name: string
-        }
-        Returns: Json
+      veyr_set_session_skills: {
+        Args: { p_session_id: string; p_skill_names: string[] }
+        Returns: string[]
       }
       veyr_skill_publish: {
         Args: {
@@ -7071,6 +7202,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      veyr_skill_retire: {
+        Args: { p_expected_active_version?: number; p_name: string }
+        Returns: Json
+      }
       veyr_switch_chat_sibling: {
         Args: { p_direction: number; p_message_id: string }
         Returns: {
@@ -7081,6 +7216,17 @@ export type Database = {
           tip_message_id: string
         }[]
       }
+      veyr_switch_rp_sibling: {
+        Args: { p_direction: number; p_message_id: string }
+        Returns: {
+          selected_message_id: string
+          session_id: string
+          sibling_count: number
+          sibling_index: number
+          tip_message_id: string
+        }[]
+      }
+      veyr_trash_provider: { Args: { p_provider_id: string }; Returns: string }
       veyr_voss_answer_question: {
         Args: {
           p_answer: string
@@ -7101,6 +7247,52 @@ export type Database = {
           title: string
           updated_at: string
         }[]
+      }
+      veyr_wiki_candidate_note: {
+        Args: { p_name: string }
+        Returns: {
+          first_seen_at: string
+          id: string
+          last_seen_at: string
+          linked_wiki_entry_id: string | null
+          mention_count: number
+          name: string
+          normalized_name: string
+          resolved_at: string | null
+          status: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "veyr_wiki_name_candidates"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      veyr_wiki_candidate_resolve: {
+        Args: {
+          p_id: string
+          p_linked_wiki_entry_id?: string
+          p_status: string
+        }
+        Returns: {
+          first_seen_at: string
+          id: string
+          last_seen_at: string
+          linked_wiki_entry_id: string | null
+          mention_count: number
+          name: string
+          normalized_name: string
+          resolved_at: string | null
+          status: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "veyr_wiki_name_candidates"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       wallet_app_mutate: {
         Args: { p_payload: Json; p_request_id: string }
