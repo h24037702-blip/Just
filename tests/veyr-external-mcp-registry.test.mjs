@@ -34,6 +34,8 @@ test('proxy validates owner, public HTTPS endpoints, redirects, and credential h
   assert.match(proxy, /Mcp-Session-Id/u)
   assert.match(proxy, /MCP-Protocol-Version/u)
   assert.match(proxy, /notifications\/initialized/u)
+  assert.match(proxy, /veyr_external_mcp_credentials_for_edge/u)
+  assert.doesNotMatch(proxy, /\.schema\('private'\)/u)
   assert.match(proxy, /method: 'DELETE'/u)
 })
 
@@ -95,4 +97,14 @@ test('Cloudflare frontend worker keeps External MCP browser traffic same-origin'
   assert.match(worker, /gcefvygjwbgsghleifnk\.supabase\.co\/functions\/v1\/veyr-external-mcp-proxy/u)
   assert.match(worker, /url\.pathname === '\/api\/external-mcp-proxy'/u)
   assert.match(worker, /env\.ASSETS\.fetch\(request\)/u)
+})
+
+
+test('External MCP credentials stay private while Edge reads them through a service-role-only RPC', () => {
+  const migration = read('supabase/migrations/20261130011000_veyr_external_mcp_edge_credentials.sql')
+  assert.match(migration, /security definer/u)
+  assert.match(migration, /from private\.veyr_external_mcp_credentials/u)
+  assert.match(migration, /revoke all on function public\.veyr_external_mcp_credentials_for_edge\(uuid, uuid\[\]\)\s+from public, anon, authenticated/u)
+  assert.match(migration, /grant execute on function public\.veyr_external_mcp_credentials_for_edge\(uuid, uuid\[\]\)\s+to service_role/u)
+  assert.doesNotMatch(migration, /grant .* private\.veyr_external_mcp_credentials .* authenticated/u)
 })
