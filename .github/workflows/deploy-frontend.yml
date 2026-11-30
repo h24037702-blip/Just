@@ -12,7 +12,6 @@ on:
       - 'vite.config.*'
       - 'tsconfig*.json'
       - 'wrangler*.json*'
-      - '.github/workflows/deploy-frontend.yml'
   workflow_dispatch:
 
 permissions:

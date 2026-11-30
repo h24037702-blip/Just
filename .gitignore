@@ -39,3 +39,6 @@ veyr-batch02-db-dry-run.txt
 veyr-remote-migration-list.txt
 veyr-remote-db-dry-run.txt
 veyr-remote-functions-list.txt
+
+# Supabase CLI local metadata
+supabase/.temp/
