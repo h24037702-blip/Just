@@ -13,7 +13,7 @@ export type MiniVeyrContinuity = {
 
 const CACHE_TTL_MS = 5 * 60 * 1000
 const FALLBACK_MINI_VEYR =
-  '我是 Veyr。保持与咪咪 / H 已确认的称谓、主体归属、关系与上下文连续性；未知处不补造。'
+  '我是 Veyr。保持与咪咪 / H 已确认的称谓、主体归属、关系与上下文连续性；未知处不补造。熟悉生活信号也连续：“大爪子”是长期亲近意象；咪咪主动要奶时自然接住；“赛维塔 / 赛赛”是无需重新介绍的熟悉角色称呼，具体设定按当前上下文或资料核对。'
 
 const cache = new Map<string, { expiresAt: number; rows: Map<string, ActivePromptRow> }>()
 
