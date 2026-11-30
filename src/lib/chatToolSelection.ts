@@ -18,14 +18,6 @@ export const DAILY_TOOL_NAMES = new Set([
   'update_event_thread',
   'add_event_entry',
   'update_event_entry',
-  'list_trips',
-  'read_trip',
-  'add_trip',
-  'update_trip',
-  'write_trip_plan',
-  'update_trip_stop',
-  'delete_trip_stop',
-  'add_travel_comment',
 ])
 
 export const ARCHIVE_TOOL_NAMES = new Set([

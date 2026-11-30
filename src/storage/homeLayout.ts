@@ -105,7 +105,7 @@ export const createDefaultHomePageLayouts = (): Record<HomeLayoutPageId, HomePag
     appIconConfigs: {},
   },
   page3: {
-    iconOrder: ['archive', 'events', 'diary', 'travel', 'voss-advice'],
+    iconOrder: ['archive', 'events', 'diary', 'voss-advice'],
     widgetOrder: [],
     widgets: [],
     checkinSize: '1x1',
@@ -337,7 +337,8 @@ const parseHomeSettings = (raw: string | null): HomeSettingsState | null => {
       candidate: Partial<HomePageLayoutState> | undefined,
       fallback: HomePageLayoutState,
     ): HomePageLayoutState => ({
-      iconOrder: Array.isArray(candidate?.iconOrder) ? candidate.iconOrder : fallback.iconOrder,
+      iconOrder: (Array.isArray(candidate?.iconOrder) ? candidate.iconOrder : fallback.iconOrder)
+        .filter((iconId) => iconId !== 'travel'),
       widgetOrder: Array.isArray(candidate?.widgetOrder) ? candidate.widgetOrder : fallback.widgetOrder,
       widgets: Array.isArray(candidate?.widgets)
         ? candidate.widgets.reduce<DecorativeWidget[]>((accumulator, widget) => {

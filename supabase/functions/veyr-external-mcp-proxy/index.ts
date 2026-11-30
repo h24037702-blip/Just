@@ -27,7 +27,20 @@ type JsonRpcEnvelope = {
   error?: { code?: unknown; message?: unknown }
 }
 
+type CachedRemoteSession = {
+  endpoint: string
+  credentialHeaderName: string | null
+  credentialHeaderValue: string | null
+  protocolVersion: string
+  sessionId: string
+  expiresAt: number
+}
+
+const remoteSessionCache = new Map<string, CachedRemoteSession>()
+
 const REQUEST_TIMEOUT_MS = 20_000
+const TOOL_CALL_TIMEOUT_MS = 90_000
+const SESSION_REUSE_TTL_MS = 60_000
 const MAX_ENABLED_SERVERS = 20
 const MAX_TOOLS_PER_SERVER = 100
 const ALLOWED_CREDENTIAL_HEADERS = new Set(['Authorization', 'X-API-Key', 'X-Auth-Token'])
@@ -107,19 +120,21 @@ const postRemoteJsonRpc = async ({
   envelope,
   protocolVersion,
   sessionId,
+  timeoutMs,
 }: {
   endpoint: URL
   credential: CredentialRow | null
   envelope: Record<string, unknown>
   protocolVersion?: string
   sessionId?: string | null
+  timeoutMs?: number
 }) => {
   return await fetch(endpoint, {
     method: 'POST',
     headers: buildRemoteHeaders(credential, protocolVersion, sessionId),
     body: JSON.stringify(envelope),
     redirect: 'error',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs ?? REQUEST_TIMEOUT_MS),
   })
 }
 
@@ -192,6 +207,46 @@ const closeRemoteMcpSession = async (
   }
 }
 
+const cachedSessionMatches = (
+  cached: CachedRemoteSession,
+  endpoint: URL,
+  credential: CredentialRow | null,
+) =>
+  cached.endpoint === endpoint.href
+  && cached.credentialHeaderName === (credential?.header_name ?? null)
+  && cached.credentialHeaderValue === (credential?.header_value ?? null)
+  && cached.expiresAt > Date.now()
+
+const acquireRemoteMcpSession = async (
+  server: ExternalServerRow,
+  endpoint: URL,
+  credential: CredentialRow | null,
+  forceFresh = false,
+) => {
+  const cached = remoteSessionCache.get(server.id)
+  if (!forceFresh && cached && cachedSessionMatches(cached, endpoint, credential)) {
+    return {
+      protocolVersion: cached.protocolVersion,
+      sessionId: cached.sessionId,
+      reused: true,
+    }
+  }
+
+  if (cached) remoteSessionCache.delete(server.id)
+  const initialized = await initializeRemoteMcp(endpoint, credential)
+  if (initialized.sessionId) {
+    remoteSessionCache.set(server.id, {
+      endpoint: endpoint.href,
+      credentialHeaderName: credential?.header_name ?? null,
+      credentialHeaderValue: credential?.header_value ?? null,
+      protocolVersion: initialized.protocolVersion,
+      sessionId: initialized.sessionId,
+      expiresAt: Date.now() + SESSION_REUSE_TTL_MS,
+    })
+  }
+  return { ...initialized, reused: false }
+}
+
 const sendRemoteRequest = async ({
   server,
   credential,
@@ -205,29 +260,44 @@ const sendRemoteRequest = async ({
 }) => {
   const endpoint = parseSafeProviderBaseUrl(server.endpoint_url)
   if (!endpoint) throw new Error('远程 MCP endpoint 不是安全的公开 HTTPS 地址')
+  const timeoutMs = method === 'tools/call' ? TOOL_CALL_TIMEOUT_MS : REQUEST_TIMEOUT_MS
 
-  const { protocolVersion, sessionId } = await initializeRemoteMcp(endpoint, credential)
-  try {
+  const execute = async (forceFresh = false): Promise<Record<string, unknown>> => {
+    const session = await acquireRemoteMcpSession(server, endpoint, credential, forceFresh)
     const requestId = crypto.randomUUID()
-    const response = await postRemoteJsonRpc({
-      endpoint,
-      credential,
-      protocolVersion,
-      sessionId,
-      envelope: { jsonrpc: '2.0', id: requestId, method, ...(params ? { params } : {}) },
-    })
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      throw new Error(`远程 MCP HTTP ${response.status}: ${body.slice(0, 240)}`)
+    try {
+      const response = await postRemoteJsonRpc({
+        endpoint,
+        credential,
+        protocolVersion: session.protocolVersion,
+        sessionId: session.sessionId,
+        timeoutMs,
+        envelope: { jsonrpc: '2.0', id: requestId, method, ...(params ? { params } : {}) },
+      })
+      if (!response.ok) {
+        const body = await response.text().catch(() => '')
+        throw new Error(`远程 MCP HTTP ${response.status}: ${body.slice(0, 240)}`)
+      }
+      const envelope = await parseJsonRpcResponse(response, requestId)
+      if (envelope.error) {
+        throw new Error(`远程 MCP JSON-RPC 错误 ${String(envelope.error.code ?? '')}: ${String(envelope.error.message ?? '未知错误')}`)
+      }
+      if (session.sessionId) {
+        const cached = remoteSessionCache.get(server.id)
+        if (cached) cached.expiresAt = Date.now() + SESSION_REUSE_TTL_MS
+      }
+      return envelope.result ?? {}
+    } catch (error) {
+      if (session.sessionId) remoteSessionCache.delete(server.id)
+      if (session.reused) {
+        await closeRemoteMcpSession(endpoint, credential, session.protocolVersion, session.sessionId)
+        return await execute(true)
+      }
+      throw error
     }
-    const envelope = await parseJsonRpcResponse(response, requestId)
-    if (envelope.error) {
-      throw new Error(`远程 MCP JSON-RPC 错误 ${String(envelope.error.code ?? '')}: ${String(envelope.error.message ?? '未知错误')}`)
-    }
-    return envelope.result ?? {}
-  } finally {
-    await closeRemoteMcpSession(endpoint, credential, protocolVersion, sessionId)
   }
+
+  return await execute(false)
 }
 
 Deno.serve(async (request) => {
