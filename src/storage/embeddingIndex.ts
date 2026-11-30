@@ -262,15 +262,16 @@ const kickEmbeddingJob = (jobId: string, maxBatches: number) => {
 export const enqueueMemoryEmbeddingIfActive = async (memoryId: string): Promise<string | null> => {
   const profileId = await activeEmbeddingProfileId()
   if (!profileId) return null
-  const jobId = await enqueueEmbeddingJob({
-    profileId,
-    sourceType: 'memory',
-    sourceId: memoryId,
-    mode: 'missing',
+  const { data, error } = await dbClient().rpc('veyr_enqueue_memory_embedding_job', {
+    p_profile_id: profileId,
+    p_memory_id: memoryId,
+    p_mode: 'missing',
   })
+  if (error) throw error
+  if (typeof data !== 'string') throw new Error('Memory embedding 任务没有返回 job id')
   // 单条 Memory 一个 batch 足够；失败时 job 仍保留为可重试状态。
-  kickEmbeddingJob(jobId, 1)
-  return jobId
+  kickEmbeddingJob(data, 1)
+  return data
 }
 
 export const enqueueAllMemoryEmbeddingsIfActive = async (): Promise<string | null> => {
