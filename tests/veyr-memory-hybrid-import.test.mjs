@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+test('Memory JSON import is previewed in the Vault and preserves supported metadata', () => {
+  const page = read('src/pages/MemoryVaultPage.tsx')
+  const storage = read('src/storage/supabaseSync.ts')
+  assert.match(page, /JSON 批量导入/u)
+  assert.match(page, /memory_entries/u)
+  assert.match(page, /importMemoryEntries/u)
+  assert.match(storage, /export type MemoryImportItem/u)
+  assert.match(storage, /source: typeof item\.source/u)
+  assert.match(storage, /created_at: createdAt/u)
+  assert.match(storage, /updated_at: normalizeMemoryImportTimestamp/u)
+  assert.match(storage, /seen\.has\(content\)/u)
+})
+
+test('confirmed Memory mutations enqueue vector work without making vectors canonical', () => {
+  const storage = read('src/storage/supabaseSync.ts')
+  const embedding = read('src/storage/embeddingIndex.ts')
+  assert.match(storage, /enqueueMemoryVectorBestEffort/u)
+  assert.match(storage, /enqueueAllMemoryEmbeddingsIfActive/u)
+  assert.match(embedding, /sourceType: 'memory'/u)
+  assert.match(embedding, /sourceType: 'memory_all'/u)
+  assert.match(embedding, /continueEmbeddingJob\(jobId, maxBatches\)/u)
+  assert.match(embedding, /后台推进 Memory 向量任务失败/u)
+})
+
+test('Memory hybrid retrieval searches the full corpus and rejects stale vectors', () => {
+  const migration = read('supabase/migrations/20261130103000_veyr_memory_hybrid_retrieval.sql')
+  const chat = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(migration, /veyr_memory_search_hybrid/u)
+  assert.match(migration, /m\.status = desired_status/u)
+  assert.match(migration, /desired_status = 'confirmed'/u)
+  assert.match(migration, /extensions\.digest\(m\.content, 'sha256'\)/u)
+  assert.match(migration, /operator\(extensions\.<=>\)/u)
+  assert.match(chat, /veyr_memory_search_hybrid/u)
+  assert.match(chat, /fetchRecentMemoriesByStatus/u)
+  assert.doesNotMatch(chat, /limit: '50'/u)
+  assert.doesNotMatch(chat, /selectRelevantMemories/u)
+})
+
+test('pending Memory retrieval never requests a query embedding', () => {
+  const chat = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(chat, /const profile = status === 'confirmed'/u)
+  assert.match(chat, /const queryEmbedding = status === 'confirmed'/u)
+  assert.match(chat, /p_status: status/u)
+})
