@@ -32,12 +32,16 @@ test('Minimal Veyr keeps Memory access and a bounded short history', () => {
 
 test('Minimal Veyr avoids automatic Memory injection, search and MCP discovery unless explicitly needed', () => {
   const app = read('src/App.tsx')
+  const contract = read('supabase/functions/openrouter-chat/context-contract.ts')
   assert.match(app, /turnInjectionOptions\.memoEnabled[\s\S]*?buildMemoInjectionFromToggle\(content\)[\s\S]*?: minimalConversationProfile[\s\S]*?\? null[\s\S]*?: await buildMemoInjectionBlock\(content\)/u)
   assert.match(app, /automaticSearchIntent = archiveRecallRequested \|\| minimalConversationProfile[\s\S]*?\? null/u)
   assert.match(app, /shouldDiscoverMcpTools = !minimalConversationProfile/u)
   assert.match(app, /const alwaysOnNames = minimalConversationProfile[\s\S]*?new Set<string>\(\)/u)
   assert.match(app, /shouldDiscoverPreviewTools = !minimalConversationProfile/u)
   assert.match(app, /极简 Veyr：本轮没有显式工具需求，跳过 MCP 工具目录发现/u)
+  assert.match(contract, /profile_key: string \| null/u)
+  assert.match(contract, /contract\.profile_key === 'app_chat_minimal'\) return false/u)
+  assert.match(contract, /contract\.external_sources\.includes\('memory_entries'\)/u)
 })
 
 test('H Input Decoder stores tiny learned state and does not trigger merely because tech English appears in Chinese', () => {
