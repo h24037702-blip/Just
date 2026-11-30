@@ -196,6 +196,7 @@ const injectMemoryBlock = (messages: OpenAiMessage[], memoryMessage: OpenAiMessa
 }
 
 const shouldInjectSnackFeedMemory = (payload: OpenRouterPayload) => payload.module === 'snack-feed'
+const shouldInjectLanguagePracticeMemory = (payload: OpenRouterPayload) => payload.module === 'language-practice'
 
 type ReasoningEffortIntent = 'auto' | 'low' | 'medium' | 'high' | 'xhigh'
 type ProviderReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -3372,6 +3373,10 @@ const MEMORY_CONFIRMED_INJECT_LIMIT = 10
 const MEMORY_PENDING_INJECT_LIMIT = 4
 const MEMORY_FALLBACK_CONFIRMED_LIMIT = 4
 const MEMORY_FALLBACK_PENDING_LIMIT = 2
+const PRACTICE_MEMORY_CONFIRMED_INJECT_LIMIT = 4
+const PRACTICE_MEMORY_PENDING_INJECT_LIMIT = 2
+const PRACTICE_MEMORY_FALLBACK_CONFIRMED_LIMIT = 2
+const PRACTICE_MEMORY_FALLBACK_PENDING_LIMIT = 1
 
 const activeMemoryEmbeddingProfile = async (
   client: ReturnType<typeof createClient>,
@@ -3460,6 +3465,7 @@ const maybeInjectMemory = async (
 ): Promise<OpenAiMessage[]> => {
   if (
     !shouldInjectSnackFeedMemory(payload)
+    && !shouldInjectLanguagePracticeMemory(payload)
     && !shouldInjectSyzygyFeedMemory(payload)
     && !shouldInjectChitchatMemory(payload)
     && !shouldInjectBubbleChatMemory(payload)
@@ -3470,6 +3476,19 @@ const maybeInjectMemory = async (
   try {
     const origin = new URL(reqUrl).origin
     const queryText = latestUserText(messages).trim()
+    const practiceMemory = shouldInjectLanguagePracticeMemory(payload)
+    const confirmedLimit = practiceMemory
+      ? PRACTICE_MEMORY_CONFIRMED_INJECT_LIMIT
+      : MEMORY_CONFIRMED_INJECT_LIMIT
+    const pendingLimit = practiceMemory
+      ? PRACTICE_MEMORY_PENDING_INJECT_LIMIT
+      : MEMORY_PENDING_INJECT_LIMIT
+    const confirmedFallbackLimit = practiceMemory
+      ? PRACTICE_MEMORY_FALLBACK_CONFIRMED_LIMIT
+      : MEMORY_FALLBACK_CONFIRMED_LIMIT
+    const pendingFallbackLimit = practiceMemory
+      ? PRACTICE_MEMORY_FALLBACK_PENDING_LIMIT
+      : MEMORY_FALLBACK_PENDING_LIMIT
     let confirmedMemories: string[] = []
     let pendingMemories: string[] = []
 
@@ -3482,7 +3501,7 @@ const maybeInjectMemory = async (
           userId,
           'confirmed',
           queryText,
-          MEMORY_CONFIRMED_INJECT_LIMIT,
+          confirmedLimit,
         ),
         searchMemoriesByStatus(
           origin,
@@ -3491,7 +3510,7 @@ const maybeInjectMemory = async (
           userId,
           'pending',
           queryText,
-          MEMORY_PENDING_INJECT_LIMIT,
+          pendingLimit,
         ),
       ])
     }
@@ -3506,7 +3525,7 @@ const maybeInjectMemory = async (
         apiKeyHeader,
         userId,
         'confirmed',
-        MEMORY_FALLBACK_CONFIRMED_LIMIT,
+        confirmedFallbackLimit,
       ))
     }
     if (pendingMemories.length === 0) {
@@ -3517,7 +3536,7 @@ const maybeInjectMemory = async (
         apiKeyHeader,
         userId,
         'pending',
-        MEMORY_FALLBACK_PENDING_LIMIT,
+        pendingFallbackLimit,
       ))
     }
     if (fallbackRequests.length > 0) {
