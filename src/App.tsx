@@ -1639,13 +1639,13 @@ const App = () => {
           }
           try {
             const decoderConfig = await loadInputDecoderConfig(user?.id)
-            const decoderPrompt = buildInputDecoderPrompt(decoderConfig)
+            const decoderPrompt = buildInputDecoderPrompt(content, decoderConfig)
             if (decoderPrompt && !systemPrompt.includes('[H INPUT DECODER]')) {
               systemPrompt = [systemPrompt, decoderPrompt].filter(Boolean).join('\n\n')
             }
           } catch (decoderError) {
             console.warn('Input Decoder 配置读取失败，本轮使用基础 Prompt', decoderError)
-            const decoderPrompt = buildInputDecoderPrompt({
+            const decoderPrompt = buildInputDecoderPrompt(content, {
               confirmed_patterns: [],
               candidate_patterns: [],
               disabled_patterns: [],
@@ -2876,7 +2876,7 @@ const App = () => {
       }
       try {
         const decoderConfig = await loadInputDecoderConfig(user?.id)
-        const decoderPrompt = buildInputDecoderPrompt(decoderConfig)
+        const decoderPrompt = buildInputDecoderPrompt(inspectionOptions?.draftText ?? '', decoderConfig)
         if (decoderPrompt && !systemPrompt.includes('[H INPUT DECODER]')) {
           systemPrompt = [systemPrompt, decoderPrompt].filter(Boolean).join('\n\n')
         }
