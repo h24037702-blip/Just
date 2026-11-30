@@ -15,6 +15,7 @@ export type ChatSession = {
   rootMessageId?: string | null
   skillPromptNames?: string[]
   optionalSkillPromptNames?: string[]
+  conversationProfileKey?: string | null
 }
 
 export type ChatToolCallStatus = {
@@ -108,10 +109,15 @@ export type ExtractMessageInput = {
   content: string
 }
 
+export type LanguagePracticeMode = 'random_word' | 'theme_word' | 'word_finding' | 'free_write'
+export type LanguagePracticeAssistType = 'sentence' | 'word' | 'knowledge' | 'tone' | 'imagery' | 'usage'
+
 export type SnackPost = {
   id: string
   userId: string
   content: string
+  exerciseMode: LanguagePracticeMode
+  assistType: LanguagePracticeAssistType
   createdAt: string
   updatedAt: string
   isDeleted: boolean
