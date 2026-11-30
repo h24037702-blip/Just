@@ -517,6 +517,16 @@ const NovelPage = ({ user }: { user: User | null }) => {
     )
   }
 
+  const removeLockedTerm = async (term: string) => {
+    await persistWritingAssistMemory(
+      {
+        ...writingAssistMemory,
+        lockedTerms: writingAssistMemory.lockedTerms.filter((item) => item !== term),
+      },
+      `已解除「${term}」的锁定。`,
+    )
+  }
+
   const saveWritingPreference = async () => {
     const text = assistMemoryInput.trim()
     if (!text) return
@@ -571,6 +581,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
     setAssistGenerating(true)
     setAssistError(null)
     setAssistNotice(null)
+    setAssistOptions([])
     try {
       const model = activeBookConfig.writing_model || defaultModelId || 'openrouter/auto'
       const decoderPrompt = buildHInputDecoderPrompt(question)
@@ -1056,6 +1067,114 @@ const NovelPage = ({ user }: { user: User | null }) => {
         </article>
       )}
     </section>
+
+    <details className='novel-writing-assist'>
+      <summary>
+        <span>Writing Assist</span>
+        <span className='novel-writing-assist__summary-meta'>
+          锁定 {writingAssistMemory.lockedTerms.length} · 偏好 {writingAssistMemory.preferences.length} · 纠正 {writingAssistMemory.corrections.length}
+        </span>
+      </summary>
+      <div className='novel-writing-assist__body'>
+        <div className='novel-writing-assist__head'>
+          <p>选一段正文或直接粘贴。这里给 A/B/C 三个方向，不自动改正文。</p>
+          <button className='novel-pill-btn' type='button' onClick={useSelectedNovelText}>读取当前选中</button>
+        </div>
+        <textarea
+          className='novel-info-textarea'
+          rows={6}
+          value={assistText}
+          onChange={(e) => setAssistText(e.target.value)}
+          placeholder='要找词、改句或调整语感的原文…'
+        />
+        <textarea
+          className='novel-info-textarea'
+          rows={3}
+          value={assistQuestion}
+          onChange={(e) => setAssistQuestion(e.target.value)}
+          placeholder='这次想解决什么？例如：找一个更有重量感的动词；保留“潮湿”，但把句子变得更冷。'
+        />
+        <div className='novel-writing-assist__actions'>
+          <button
+            className='novel-pill-btn novel-pill-btn--primary'
+            type='button'
+            onClick={() => void onGenerateWritingAssist()}
+            disabled={assistGenerating || !assistText.trim() || !assistQuestion.trim()}
+          >
+            {assistGenerating ? '生成 A/B/C 中…' : '生成 A/B/C'}
+          </button>
+        </div>
+        {assistError ? <p className='novel-settings-error'>{assistError}</p> : null}
+        {assistNotice ? <p className='novel-writing-assist__notice'>{assistNotice}</p> : null}
+
+        {assistOptions.length === 3 ? (
+          <div className='novel-writing-assist__options'>
+            {assistOptions.map((option) => (
+              <article key={option.label} className='novel-writing-assist__option'>
+                <div className='novel-writing-assist__option-head'>
+                  <strong>{option.label}</strong>
+                  <button
+                    className='novel-pill-btn'
+                    type='button'
+                    onClick={() => setAssistText(option.text)}
+                  >
+                    用这个继续改
+                  </button>
+                </div>
+                <p>{option.text}</p>
+                {option.note ? <small>{option.note}</small> : null}
+              </article>
+            ))}
+          </div>
+        ) : null}
+
+        <section className='novel-writing-memory'>
+          <div className='novel-writing-memory__head'>
+            <h4>本书写作记忆</h4>
+            <span>只写入当前书的 model_config</span>
+          </div>
+          {writingAssistMemory.lockedTerms.length > 0 ? (
+            <div className='novel-writing-memory__chips'>
+              {writingAssistMemory.lockedTerms.map((term) => (
+                <button
+                  key={term}
+                  type='button'
+                  className='novel-writing-memory__chip'
+                  onClick={() => void removeLockedTerm(term)}
+                  disabled={assistMemorySaving}
+                  title='点击解除锁定'
+                >
+                  🔒 {term} ×
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <input
+            className='novel-char-input'
+            value={assistMemoryInput}
+            onChange={(e) => setAssistMemoryInput(e.target.value)}
+            placeholder='要锁定的词 / 要记住的偏好 / 这次纠正'
+          />
+          <input
+            className='novel-char-input'
+            value={assistMemoryReason}
+            onChange={(e) => setAssistMemoryReason(e.target.value)}
+            placeholder='理由或说明（可选）：节奏、重量、水感、温度、语域、多义性…'
+          />
+          <div className='novel-writing-assist__actions'>
+            <button className='novel-pill-btn' type='button' onClick={() => void saveLockedTerm()} disabled={assistMemorySaving || !assistMemoryInput.trim()}>
+              🔒 保留
+            </button>
+            <button className='novel-pill-btn' type='button' onClick={() => void saveWritingPreference()} disabled={assistMemorySaving || !assistMemoryInput.trim()}>
+              ✓ 记住偏好
+            </button>
+            <button className='novel-pill-btn' type='button' onClick={() => void saveWritingCorrection()} disabled={assistMemorySaving || !assistMemoryInput.trim()}>
+              ↩ 记住这次纠正
+            </button>
+          </div>
+        </section>
+      </div>
+    </details>
 
     {!!chapter.summary.trim() || summaryEditing ? (
       <section className='novel-summary-card'>
