@@ -14,11 +14,14 @@ test('model-facing memory injection carries a stable Veyr continuity anchor', ()
   assert.match(chat, /MEMORY \(PENDING \/ tentative\):/u)
 })
 
-test('pending memories remain model-facing and clearly tentative', () => {
+test('pending memories remain model-facing, tentative, and full-corpus searchable', () => {
   const chat = read('supabase/functions/openrouter-chat/index.ts')
-  assert.match(chat, /status: 'confirmed' \| 'pending'/u)
-  assert.match(chat, /fetchMemoriesByStatus[\s\S]*?'confirmed'/u)
-  assert.match(chat, /fetchMemoriesByStatus[\s\S]*?'pending'/u)
+  assert.match(chat, /type MemorySearchStatus = 'confirmed' \| 'pending'/u)
+  assert.match(chat, /veyr_memory_search_hybrid/u)
+  assert.match(chat, /searchMemoryHybrid[\s\S]*?'confirmed'/u)
+  assert.match(chat, /searchMemoryHybrid[\s\S]*?'pending'/u)
+  assert.doesNotMatch(chat, /fetchMemoriesByStatus/u)
+  assert.doesNotMatch(chat, /limit=50/u)
   assert.match(chat, /Pending items are tentative/u)
   assert.match(chat, /const MEMORY_PENDING_INJECT_LIMIT = 4/u)
   assert.match(chat, /const MEMORY_FALLBACK_PENDING_LIMIT = 2/u)
