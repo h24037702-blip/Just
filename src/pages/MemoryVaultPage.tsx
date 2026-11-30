@@ -1,17 +1,109 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { ExtractMessageInput, MemoryEntry } from '../types'
+import type { ExtractMessageInput, MemoryEntry, MemoryStatus } from '../types'
 import {
   confirmMemory,
   createMemory,
   discardMemory,
+  importMemories,
   listMemories,
   updateMemory,
+  type MemoryImportInput,
 } from '../storage/supabaseSync'
 import { invokeMemoryExtraction } from '../storage/memoryExtraction'
 import { loadMemoryMergeEnabled, saveMemoryMergeEnabled } from '../storage/userSettings'
 import { supabase } from '../supabase/client'
 import './MemoryVaultPage.css'
+
+type MemoryImportPreview = {
+  fileName: string
+  rows: MemoryImportInput[]
+  invalid: number
+  deleted: number
+  explicitConfirmed: number
+  explicitPending: number
+  missingStatus: number
+}
+
+const readObject = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+
+const extractMemoryImportItems = (root: unknown): unknown[] => {
+  if (Array.isArray(root)) return root
+  const object = readObject(root)
+  if (!object) return []
+
+  const directKeys = ['memoryEntries', 'memory_entries', 'memories', 'entries']
+  for (const key of directKeys) {
+    if (Array.isArray(object[key])) return object[key] as unknown[]
+  }
+
+  const data = readObject(object.data)
+  if (data) {
+    for (const key of directKeys) {
+      if (Array.isArray(data[key])) return data[key] as unknown[]
+    }
+  }
+
+  const combined: unknown[] = []
+  if (Array.isArray(object.confirmed)) {
+    combined.push(...object.confirmed.map((item) => ({ value: item, forcedStatus: 'confirmed' as const })))
+  }
+  if (Array.isArray(object.pending)) {
+    combined.push(...object.pending.map((item) => ({ value: item, forcedStatus: 'pending' as const })))
+  }
+  return combined
+}
+
+const parseMemoryImportFile = async (file: File): Promise<MemoryImportPreview> => {
+  const root = JSON.parse(await file.text()) as unknown
+  const items = extractMemoryImportItems(root)
+  const rows: MemoryImportInput[] = []
+  let invalid = 0
+  let deleted = 0
+  let explicitConfirmed = 0
+  let explicitPending = 0
+  let missingStatus = 0
+
+  items.forEach((raw) => {
+    const wrapper = readObject(raw)
+    const forcedStatus = wrapper?.forcedStatus === 'confirmed' || wrapper?.forcedStatus === 'pending'
+      ? wrapper.forcedStatus
+      : null
+    const value = wrapper && 'forcedStatus' in wrapper && 'value' in wrapper ? wrapper.value : raw
+    if (typeof value === 'string') {
+      if (!value.trim()) { invalid += 1; return }
+      if (forcedStatus === 'confirmed') explicitConfirmed += 1
+      else if (forcedStatus === 'pending') explicitPending += 1
+      else missingStatus += 1
+      rows.push({ content: value, status: forcedStatus })
+      return
+    }
+
+    const item = readObject(value)
+    if (!item) { invalid += 1; return }
+    if (item.is_deleted === true || item.isDeleted === true) { deleted += 1; return }
+    const contentValue = item.content ?? item.text ?? item.memory
+    if (typeof contentValue !== 'string' || !contentValue.trim()) { invalid += 1; return }
+    const rawStatus = forcedStatus ?? item.status
+    const status: MemoryStatus | null = rawStatus === 'confirmed' || rawStatus === 'pending' ? rawStatus : null
+    if (status === 'confirmed') explicitConfirmed += 1
+    else if (status === 'pending') explicitPending += 1
+    else missingStatus += 1
+    rows.push({
+      content: contentValue,
+      status,
+      source: typeof item.source === 'string' ? item.source : null,
+      createdAt: typeof item.createdAt === 'string' ? item.createdAt : typeof item.created_at === 'string' ? item.created_at : null,
+      updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : typeof item.updated_at === 'string' ? item.updated_at : null,
+    })
+  })
+
+  if (items.length === 0) throw new Error('JSON 里没有找到可识别的 Memory 数组。')
+  return { fileName: file.name, rows, invalid, deleted, explicitConfirmed, explicitPending, missingStatus }
+}
 
 const MemoryVaultPage = ({
   recentMessages,
