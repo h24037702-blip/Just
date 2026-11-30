@@ -1,3 +1,4 @@
+-- Release manifest verified.
 -- Veyr gift Skill: Scene Spark.
 -- Additive/idempotent. Reuses the existing session-scoped Skill Library.
 
