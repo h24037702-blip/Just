@@ -274,7 +274,11 @@ const NovelPage = ({ user }: { user: User | null }) => {
     }
   }
 
-  const invokeModel = async (model: string, prompt: string) => {
+  const invokeModel = async (
+    model: string,
+    prompt: string,
+    module: 'novel' | 'novel-assist' = 'novel',
+  ) => {
     if (!supabase) throw new Error('Supabase 未配置')
     const { data: sessionData } = await supabase.auth.getSession()
     const accessToken = sessionData.session?.access_token
@@ -288,7 +292,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
         apikey: anonKey,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ model, module: 'novel', messages, stream: false }),
+      body: JSON.stringify({ model, module, messages, stream: false }),
     })
     if (!response.ok) {
       const errorText = await response.text().catch(() => '')
@@ -309,7 +313,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
 
     logLlmUsage(
       {
-        module: 'novel',
+        module,
         conversationId: null,
         model: typeof data.model === 'string' ? data.model : model,
       },
