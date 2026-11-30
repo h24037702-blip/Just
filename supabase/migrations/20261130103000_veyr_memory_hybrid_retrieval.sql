@@ -8,10 +8,6 @@ create index if not exists idx_memory_entries_content_trgm
   on public.memory_entries using gin (content public.gin_trgm_ops)
   where not is_deleted;
 
-create index if not exists idx_memory_entries_content_tsv
-  on public.memory_entries using gin (to_tsvector('simple'::regconfig, content))
-  where not is_deleted;
-
 create or replace function public.veyr_memory_search_hybrid(
   p_query text,
   p_query_embedding extensions.vector default null,
