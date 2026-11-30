@@ -1,5 +1,5 @@
 /// <reference types="npm:@supabase/functions-js@2.110.8/src/edge-runtime.d.ts" />
-import { createClient } from 'npm:@supabase/supabase-js@2.110.8'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.110.8'
 import { isAllowedBrowserOrigin } from '../_shared/cors.ts'
 import { getOwnerUserId } from '../_shared/owner.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
@@ -51,7 +51,7 @@ const verifyUser = async (supabaseUrl: string, apiKey: string, authorization: st
 }
 
 const ownerIdForRequest = async (
-  admin: ReturnType<typeof createClient>,
+  admin: SupabaseClient,
 ): Promise<string> => {
   try {
     return getOwnerUserId()
@@ -67,7 +67,7 @@ const ownerIdForRequest = async (
 }
 
 const getSettings = async (
-  admin: ReturnType<typeof createClient>,
+  admin: SupabaseClient,
   userId: string,
 ): Promise<SettingsRow | null> => {
   const { data, error } = await admin
