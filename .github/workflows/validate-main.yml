@@ -1,11 +1,6 @@
 name: Validate Veyr main
-# final-current-head-validation
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/validate-main.yml'
   pull_request:
     paths-ignore:
       - 'docs/**'
