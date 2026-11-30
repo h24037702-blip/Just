@@ -207,7 +207,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
         apikey: anonKey,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ model, messages, stream: false }),
+      body: JSON.stringify({ model, module: 'novel', messages, stream: false }),
     })
     if (!response.ok) {
       const errorText = await response.text().catch(() => '')
@@ -226,7 +226,6 @@ const NovelPage = ({ user }: { user: User | null }) => {
     const data = parseResponseJson()
     if (!data) return responseText.trim()
 
-    // 小说模块的请求体未携带 module 参数，写表时用固定标识便于区分。
     logLlmUsage(
       {
         module: 'novel',
