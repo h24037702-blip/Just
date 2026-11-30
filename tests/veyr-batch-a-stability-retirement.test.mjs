@@ -44,3 +44,25 @@ test('confirmed orphan and Travel UI pages are physically removed', () => {
     assert.equal(existsSync(path), false, `${path} should be retired`)
   }
 })
+
+
+test('frequent lazy pages prefetch only after pointer intent', () => {
+  const home = read('src/pages/HomePage.tsx')
+  assert.match(home, /const prefetchAppRoute/u)
+  assert.match(home, /onPointerEnter/u)
+  assert.match(home, /onPointerDown/u)
+  assert.match(home, /import\('\.\/WikiPage'\)/u)
+  assert.match(home, /import\('\.\/NovelPage'\)/u)
+  assert.doesNotMatch(home, /requestIdleCallback/u)
+})
+
+test('Wiki and Image Library keep short-lived revisit caches', () => {
+  const wiki = read('src/pages/WikiPage.tsx')
+  const images = read('src/pages/ImageLibraryPage.tsx')
+  assert.match(wiki, /WIKI_PAGE_CACHE_TTL_MS = 60_000/u)
+  assert.match(wiki, /wikiPageCache/u)
+  assert.match(wiki, /refresh\(true\)/u)
+  assert.match(images, /IMAGE_LIBRARY_CACHE_TTL_MS = 60_000/u)
+  assert.match(images, /imageLibraryCache/u)
+  assert.match(images, /cacheFresh/u)
+})
