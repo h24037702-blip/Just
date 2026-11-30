@@ -1760,6 +1760,36 @@ export const fetchRpNpcCards = async (sessionId: string, userId: string): Promis
   return (data ?? []).map((row) => mapRpNpcCardRow(row as RpNpcCardRow))
 }
 
+export const fetchUserRpNpcCards = async (userId: string): Promise<RpNpcCard[]> => {
+  if (!supabase) return []
+  const { data, error } = await supabase
+    .from('rp_npc_cards')
+    .select(RP_NPC_CARD_SELECT_FIELDS)
+    .eq('user_id', userId)
+    .order('display_name', { ascending: true })
+    .order('created_at', { ascending: true })
+  if (error) throw error
+  return (data ?? []).map((row) => mapRpNpcCardRow(row as RpNpcCardRow))
+}
+
+export const fetchRpSummaryText = async (sessionId: string): Promise<string> => {
+  if (!supabase) return ''
+  await requireAuthenticatedUserId()
+  const { data, error } = await supabase
+    .from('compression_cache')
+    .select('summary_text,updated_at')
+    .eq('module', 'rp')
+    .eq('conversation_id', sessionId)
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) {
+    console.warn('读取 RP 连续摘要失败', error)
+    return ''
+  }
+  return typeof data?.summary_text === 'string' ? data.summary_text.trim() : ''
+}
+
 export const createRpNpcCard = async (
   payload: {
     sessionId: string
