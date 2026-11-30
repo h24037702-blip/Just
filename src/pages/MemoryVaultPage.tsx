@@ -394,6 +394,61 @@ const MemoryVaultPage = ({
         </button>
       </header>
 
+      <section className="memory-section memory-import-section">
+        <div className="memory-section-heading">
+          <h2 className="ui-title">批量导入 JSON</h2>
+        </div>
+        <p className="tips">
+          支持 Veyr 导出的 data.memoryEntries、Memory 数组，以及 memories / entries / memory_entries / confirmed+pending。
+          先预览再写入；正文重复会跳过，已有 pending 只有在 JSON 明确为 confirmed 时才升级。
+        </p>
+        <label className="memory-import-file">
+          <span>选择 Memory JSON</span>
+          <input
+            type="file"
+            accept="application/json,.json"
+            disabled={importing}
+            onChange={(event) => {
+              const file = event.target.files?.[0] ?? null
+              void handleMemoryImportFile(file)
+            }}
+          />
+        </label>
+        {importPreview ? (
+          <div className="memory-import-preview">
+            <strong>{importPreview.fileName}</strong>
+            <p>
+              {'可识别 ' + importPreview.rows.length + ' 条 · confirmed ' + importPreview.explicitConfirmed
+                + ' · pending ' + importPreview.explicitPending
+                + ' · 缺 status ' + importPreview.missingStatus
+                + (importPreview.deleted > 0 ? ' · 忽略已删除 ' + importPreview.deleted : '')
+                + (importPreview.invalid > 0 ? ' · 无效 ' + importPreview.invalid : '')}
+            </p>
+            {importPreview.missingStatus > 0 ? (
+              <label className="memory-import-default">
+                <span>缺 status 的条目导入为</span>
+                <select
+                  value={importDefaultStatus}
+                  onChange={(event) => setImportDefaultStatus(event.target.value as MemoryStatus)}
+                  disabled={importing}
+                >
+                  <option value="pending">pending（默认）</option>
+                  <option value="confirmed">confirmed</option>
+                </select>
+              </label>
+            ) : null}
+            <button
+              type="button"
+              className="memory-save-sticker"
+              disabled={importing || importPreview.rows.length === 0}
+              onClick={() => void handleImportMemories()}
+            >
+              {importing ? '导入中…' : '导入 ' + importPreview.rows.length + ' 条'}
+            </button>
+          </div>
+        ) : null}
+        {importNotice ? <p className="tips">{importNotice}</p> : null}
+      </section>
       <section className="memory-section memory-section--archive">
         <h2 className="ui-title">已确认记忆</h2>
         <div className="memory-memo-pad">
