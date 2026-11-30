@@ -3390,13 +3390,21 @@ const activeMemoryEmbeddingProfile = async (
   return data as ActiveMemoryEmbeddingProfile
 }
 
+const shouldCreateMemoryQueryEmbedding = (query: string) => {
+  const compact = query.replace(/\s/gu, '')
+  const informativeCharacters = Array.from(compact).filter((char) => /[\p{L}\p{N}]/u.test(char)).length
+  return informativeCharacters >= 6
+}
+
 const createMemoryQueryEmbedding = async (
   client: ReturnType<typeof buildSupabaseServiceRoleClient>,
   userId: string,
   query: string,
   profile: ActiveMemoryEmbeddingProfile | null,
 ) => {
-  if (!profile?.provider_id) return null as number[] | null
+  if (!profile?.provider_id || !shouldCreateMemoryQueryEmbedding(query)) {
+    return null as number[] | null
+  }
   try {
     const provider = await resolveLlmProviderById(client, userId, profile.provider_id)
     if (!provider) return null
