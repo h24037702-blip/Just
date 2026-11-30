@@ -240,3 +240,48 @@ export const continueEmbeddingJob = async (jobId: string, maxBatches = 8) => {
   }
   return last
 }
+
+const activeEmbeddingProfileId = async (): Promise<string | null> => {
+  const { data, error } = await dbClient()
+    .from('veyr_embedding_profiles')
+    .select('id')
+    .eq('active', true)
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  const id = (data as { id?: unknown } | null)?.id
+  return typeof id === 'string' && id ? id : null
+}
+
+const kickEmbeddingJob = (jobId: string, maxBatches: number) => {
+  void continueEmbeddingJob(jobId, maxBatches).catch((error) => {
+    console.warn('后台推进 Memory 向量任务失败，已保留队列供稍后继续', error)
+  })
+}
+
+export const enqueueMemoryEmbeddingIfActive = async (memoryId: string): Promise<string | null> => {
+  const profileId = await activeEmbeddingProfileId()
+  if (!profileId) return null
+  const jobId = await enqueueEmbeddingJob({
+    profileId,
+    sourceType: 'memory',
+    sourceId: memoryId,
+    mode: 'missing',
+  })
+  // 单条 Memory 一个 batch 足够；失败时 job 仍保留为可重试状态。
+  kickEmbeddingJob(jobId, 1)
+  return jobId
+}
+
+export const enqueueAllMemoryEmbeddingsIfActive = async (): Promise<string | null> => {
+  const profileId = await activeEmbeddingProfileId()
+  if (!profileId) return null
+  const jobId = await enqueueEmbeddingJob({
+    profileId,
+    sourceType: 'memory_all',
+    mode: 'missing',
+  })
+  // 批量导入只建立一个 job，先推进有限批次，避免一次导入制造大量并发 Provider 请求。
+  kickEmbeddingJob(jobId, 8)
+  return jobId
+}
