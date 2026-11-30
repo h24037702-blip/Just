@@ -8,6 +8,13 @@ import type { NovelBook, NovelChapter, NovelCharacterCard, NovelModelConfig } fr
 import { createNovelBook, createNovelChapter, listNovelBooks, listNovelChaptersByBookId, updateNovelBookMeta, updateNovelBookModelConfig, updateNovelChapter } from '../storage/supabaseSync'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 import { buildHInputDecoderPrompt } from '../lib/hInputDecoder'
+import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
+import {
+  createSearchRouterTool,
+  parseSearchRouterArguments,
+  SEARCH_ROUTER_TOOL_NAME,
+  selectSearchSourceTools,
+} from '../lib/searchRouting'
 import './NovelPage.css'
 
 const GLOBAL_CONFIG_TITLE = '__global_config__'
@@ -44,6 +51,22 @@ type NovelAssistOption = {
   label: 'A' | 'B' | 'C'
   text: string
   note: string
+}
+
+type NovelAssistToolCall = {
+  id: string
+  type?: string
+  function: {
+    name: string
+    arguments: string
+  }
+}
+
+type NovelAssistMessage = {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string
+  tool_calls?: NovelAssistToolCall[]
+  tool_call_id?: string
 }
 
 const EMPTY_WRITING_ASSIST_MEMORY: NovelWritingAssistMemory = {
@@ -143,6 +166,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const [assistText, setAssistText] = useState('')
   const [assistQuestion, setAssistQuestion] = useState('')
   const [assistGenerating, setAssistGenerating] = useState(false)
+  const [assistVerificationEnabled, setAssistVerificationEnabled] = useState(false)
   const [assistOptions, setAssistOptions] = useState<NovelAssistOption[]>([])
   const [assistError, setAssistError] = useState<string | null>(null)
   const [assistMemoryInput, setAssistMemoryInput] = useState('')
