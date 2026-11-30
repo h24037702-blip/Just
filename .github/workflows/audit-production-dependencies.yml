@@ -1,4 +1,4 @@
-name: Audit production dependencies
+name: Refresh and audit production dependencies
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
       - '.github/workflows/audit-production-dependencies.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   audit:
@@ -19,5 +19,19 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Upgrade React Router within v7 patched line
+        run: npm install react-router-dom@7.18.7
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
+      - name: Commit dependency refresh
+        shell: bash
+        run: |
+          if git diff --quiet -- package.json package-lock.json; then
+            echo "Dependency files already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          git commit -m "fix: update React Router to patched v7 release"
+          git push origin HEAD:main
