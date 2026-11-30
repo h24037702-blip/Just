@@ -56,6 +56,7 @@ test('H Input Decoder stores tiny learned state and does not trigger merely beca
 
   assert.match(decoder, /Normal project terms such as GitHub \/ API \/ MCP \/ Veyr must not inject/u)
   assert.match(decoder, /countPinyinSignals/u)
+  assert.match(decoder, /SHORT_FRAGMENT_PATTERN\.test\(text\) && signalCount > 0/u)
   assert.match(decoder, /containsLearnedPattern/u)
   assert.match(decoder, /shouldActivateInputDecoder\(rawText, config\)/u)
   assert.match(decoder, /addInputDecoderCandidate/u)
@@ -76,6 +77,8 @@ test('Language Practice reuses Snacks, keeps search explicit, caps evidence call
   assert.match(page, /const allTools = await listMcpTools\(auth\)/u)
   assert.match(page, /\.slice\(0, 2\)/u)
   assert.match(page, /module: 'language-practice'/u)
+  assert.match(page, /const \[practiceReasoning, setPracticeReasoning\] = useState\(false\)/u)
+  assert.match(page, /veyr-language-practice-reasoning/u)
   assert.match(page, /Decoder \{showDecoderLearning \? '收起' : '学习'\}/u)
   assert.match(lib, /至少给三个有区别的可用方向/u)
   assert.match(lib, /只给一个很小的下一步/u)
