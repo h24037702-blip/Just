@@ -120,6 +120,7 @@ import { resolveConversationRuntimePrompt } from './storage/conversationDispatch
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
 import { buildVeyrAffectPrompt, parseVeyrAffectReply } from './lib/affectEngine'
+import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { fetchChatSummaryStatus } from './storage/chatSummary'
@@ -1246,9 +1247,11 @@ const App = () => {
         .find((message) => message.role === 'assistant')
       const previousAssistantDrift = previousAssistantMessageForState?.meta?.continuityDrift
       const previousAssistantAffect = previousAssistantMessageForState?.meta?.affectState
+      const previousResponsePatternState = previousAssistantMessageForState?.meta?.responsePatternState
       const continuityRepairPrompt = buildVeyrRepairPrompt(previousAssistantDrift)
       const continuityTurnContract = buildVeyrTurnContract(content)
       const affectPrompt = buildVeyrAffectPrompt(previousAssistantAffect)
+      const responsePatternPrompt = buildVeyrResponsePatternPrompt(previousResponsePatternState)
       const inferredParentId = currentSessionMessages[currentSessionMessages.length - 1]?.id
         ?? sessionsRef.current.find((session) => session.id === sessionId)?.currentMessageId
         ?? null
@@ -1424,6 +1427,8 @@ const App = () => {
         let imageGenerationSucceeded = false
         let continuityDrift: NonNullable<ChatMessage['meta']>['continuityDrift'] | undefined
         let assistantAffectState = previousAssistantAffect
+        let assistantResponsePatternState = previousResponsePatternState
+        let responsePatternFinalized = false
         let affectFinalized = false
         const finalizeAffect = () => {
           if (affectFinalized) return
@@ -1431,6 +1436,19 @@ const App = () => {
           assistantContent = parsedAffect.visibleText
           assistantAffectState = parsedAffect.snapshot
           affectFinalized = true
+        }
+
+        const finalizeResponsePatternState = () => {
+          if (responsePatternFinalized) return
+          const patterns = detectVeyrResponsePatterns({
+            assistantText: assistantContent,
+            continuityDrift,
+          })
+          assistantResponsePatternState = transitionVeyrResponsePatternState(
+            previousResponsePatternState,
+            patterns,
+          )
+          responsePatternFinalized = true
         }
 
         const openTag = '<think>'
@@ -1595,6 +1613,9 @@ const App = () => {
           }
           if (!streaming && assistantAffectState) {
             meta.affectState = assistantAffectState
+          }
+          if (!streaming && assistantResponsePatternState) {
+            meta.responsePatternState = assistantResponsePatternState
           }
           return meta
         }
@@ -1764,6 +1785,7 @@ const App = () => {
             inputDecoderPrompt,
             memoInjectionBlock,
             affectPrompt,
+            responsePatternPrompt,
             continuityTurnContract,
             continuityRepairPrompt,
           ]
@@ -2716,6 +2738,7 @@ const App = () => {
             userText: content,
             assistantText: assistantContent,
           })
+          finalizeResponsePatternState()
 
           const { message: assistantMessage, updatedAt } = await addRemoteMessage(
             sessionId,
@@ -2750,6 +2773,11 @@ const App = () => {
           flushPending()
           if (error instanceof DOMException && error.name === 'AbortError') {
             finalizeAffect()
+            continuityDrift = detectVeyrContinuityDrift({
+              userText: content,
+              assistantText: assistantContent,
+            })
+            finalizeResponsePatternState()
             if (assistantContent.trim().length > 0) {
               const { message: assistantMessage, updatedAt } = await addRemoteMessage(
                 sessionId,

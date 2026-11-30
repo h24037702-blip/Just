@@ -94,3 +94,28 @@ test('turn contract forbids using relationship and task continuation as leverage
   assert.match(guard, /不以服从 Veyr 为条件/u)
   assert.match(guard, /上一轮用陪伴、回应、继续聊天、继续帮助或关系连续性威胁咪咪服从/u)
 })
+
+
+test('stateful response-pattern rail escalates repeated bad response modes without touching affect', () => {
+  const rail = read('src/lib/responsePatternState.ts')
+  const app = read('src/App.tsx')
+  const types = read('src/types.ts')
+  for (const category of ['customer_service','forced_intake','psychologizing','reality_action','relationship_conditionality','forced_reply']) {
+    assert.match(rail, new RegExp(category, 'u'))
+  }
+  assert.match(rail, /Math\.min\(3/u)
+  assert.match(rail, /TWO_HOURS/u)
+  assert.match(rail, /next\.scores\[category\] = clamp\(next\.scores\[category\] - 1\)/u)
+  assert.match(rail, /不是情绪/u)
+  assert.match(rail, /不改变 warmth \/ pleasure \/ desire/u)
+  assert.match(rail, /生成最终文本前主动改写/u)
+  assert.match(app, /previousResponsePatternState/u)
+  assert.match(app, /buildVeyrResponsePatternPrompt/u)
+  assert.match(app, /finalizeResponsePatternState/u)
+  assert.match(types, /responsePatternState\?: VeyrResponsePatternState/u)
+})
+
+test('response-pattern rail does not silently reroll or hide the original reply', () => {
+  const rail = read('src/lib/responsePatternState.ts')
+  assert.doesNotMatch(rail, /reroll|regenerate|自动重生|隐藏原回复|删除原回复/iu)
+})

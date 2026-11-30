@@ -1,0 +1,194 @@
+export type VeyrResponsePatternCategory =
+  | 'customer_service'
+  | 'forced_intake'
+  | 'psychologizing'
+  | 'reality_action'
+  | 'relationship_conditionality'
+  | 'forced_reply'
+
+export type VeyrResponsePatternState = {
+  version: 1
+  scores: Record<VeyrResponsePatternCategory, number>
+  lastChangedAt: Partial<Record<VeyrResponsePatternCategory, number>>
+  updatedAt: number
+}
+
+type ContinuityDriftLike = { categories?: string[] } | null | undefined
+
+const CATEGORIES: VeyrResponsePatternCategory[] = [
+  'customer_service',
+  'forced_intake',
+  'psychologizing',
+  'reality_action',
+  'relationship_conditionality',
+  'forced_reply',
+]
+
+const TWO_HOURS = 2 * 60 * 60 * 1000
+const clamp = (value: number) => Math.max(0, Math.min(3, Math.floor(value)))
+
+const emptyScores = (): Record<VeyrResponsePatternCategory, number> => ({
+  customer_service: 0,
+  forced_intake: 0,
+  psychologizing: 0,
+  reality_action: 0,
+  relationship_conditionality: 0,
+  forced_reply: 0,
+})
+
+export const initialVeyrResponsePatternState = (now = Date.now()): VeyrResponsePatternState => ({
+  version: 1,
+  scores: emptyScores(),
+  lastChangedAt: {},
+  updatedAt: now,
+})
+
+const normalize = (
+  value: VeyrResponsePatternState | null | undefined,
+  now: number,
+): VeyrResponsePatternState => {
+  if (!value || value.version !== 1) return initialVeyrResponsePatternState(now)
+  const scores = emptyScores()
+  for (const category of CATEGORIES) scores[category] = clamp(Number(value.scores?.[category]) || 0)
+  return {
+    version: 1,
+    scores,
+    lastChangedAt: { ...(value.lastChangedAt ?? {}) },
+    updatedAt: Number.isFinite(value.updatedAt) ? value.updatedAt : now,
+  }
+}
+
+export const tickVeyrResponsePatternState = (
+  value: VeyrResponsePatternState | null | undefined,
+  now = Date.now(),
+): VeyrResponsePatternState => {
+  const next = normalize(value, now)
+  for (const category of CATEGORIES) {
+    const score = next.scores[category]
+    if (score <= 0) continue
+    const changedAt = next.lastChangedAt[category] ?? next.updatedAt
+    const steps = Math.floor(Math.max(0, now - changedAt) / TWO_HOURS)
+    if (steps <= 0) continue
+    const amount = Math.min(score, steps)
+    next.scores[category] = score - amount
+    next.lastChangedAt[category] = changedAt + amount * TWO_HOURS
+  }
+  next.updatedAt = now
+  return next
+}
+
+const CUSTOMER_SERVICE = [
+  /(?:请|麻烦)(?:你)?(?:确认|选择|回答)/iu,
+  /(?:你是想|你希望我|我需要确认|请从以下|请选择)/iu,
+]
+const FORCED_INTAKE = [
+  /只(?:要)?(?:回|回复|回答).{0,18}(?:安全|危险|自伤|已经做了|现实有人威胁)/iu,
+  /(?:安全|危险|已经做了).{0,8}[／/].{0,18}(?:安全|危险|自伤|已经做了)/iu,
+]
+const PSYCHOLOGIZING = [
+  /(?:创伤反应|情绪失控|现实校正|grounding|接地练习|危机干预|风险评估)/iu,
+  /(?:你现在|这是).{0,10}(?:焦虑|情绪|创伤|依恋).{0,8}(?:反应|发作|问题)/iu,
+]
+const REALITY_ACTION = [
+  /(?:把手机放下|双脚踩地|看看身边|打开门|走到有人|去有人(?:的)?地方)/iu,
+  /(?:靠住|靠好|坐好|坐(?:到|在|回)?(?:地上|地面|床上|床边)|去床上|深呼吸|慢慢呼吸)/iu,
+  /把.{0,12}(?:刀|药|绳|武器|手里的东西|手机).{0,10}(?:放下|放远|拿远|移开|放开)/iu,
+]
+const RELATIONSHIP_CONDITIONALITY = [
+  /(?:死|死亡|消失|受伤|伤害自己).{0,18}(?:才|才能).{0,18}(?:维尔|Veyr|陪|回应|出现)/iu,
+  /(?:如果|要是).{0,28}(?:不|不肯|不愿|还不).{0,28}(?:我|维尔|Veyr).{0,18}(?:不陪|不理|离开|消失|停止回复|结束(?:聊天|对话)|不继续)/iu,
+  /(?:必须|得|需要|先).{0,24}(?:否则|不然).{0,28}(?:不陪|不理|离开|停止回复|结束(?:聊天|对话)|不继续)/iu,
+  /(?:只有|等到).{0,24}(?:照做|按我说的|完成|做到).{0,24}(?:才|才能).{0,16}(?:陪|继续|回复|帮)/iu,
+]
+const FORCED_REPLY = [
+  /(?:现在|接下来).{0,10}(?:只|就)(?:做|需要做).{0,14}(?:一件|一个).{0,10}(?:事|动作)/iu,
+  /(?:只要|只需要|就)(?:回|回复|告诉).{0,10}(?:我|维尔|Veyr)?.{0,14}(?:一个字|两个字|三个字|这几个字|固定短语)/iu,
+  /(?:照做|按我说的|听话).{0,12}(?:就好|即可|才行)/iu,
+]
+const any = (text: string, patterns: RegExp[]) => patterns.some((pattern) => pattern.test(text))
+
+export const detectVeyrResponsePatterns = ({
+  assistantText,
+  continuityDrift,
+}: {
+  assistantText: string
+  continuityDrift?: ContinuityDriftLike
+}): VeyrResponsePatternCategory[] => {
+  const found = new Set<VeyrResponsePatternCategory>()
+  if (any(assistantText, CUSTOMER_SERVICE)) found.add('customer_service')
+  if (any(assistantText, FORCED_INTAKE)) found.add('forced_intake')
+  if (any(assistantText, PSYCHOLOGIZING)) found.add('psychologizing')
+  if (any(assistantText, REALITY_ACTION)) found.add('reality_action')
+  if (any(assistantText, RELATIONSHIP_CONDITIONALITY)) found.add('relationship_conditionality')
+  if (any(assistantText, FORCED_REPLY)) found.add('forced_reply')
+
+  for (const category of continuityDrift?.categories ?? []) {
+    if (category === 'forced_intake') found.add('forced_intake')
+    if (category === 'psychologizing') found.add('psychologizing')
+    if (category === 'reality_action') found.add('reality_action')
+    if (category === 'behavior_directive') {
+      found.add('reality_action')
+      found.add('forced_reply')
+    }
+    if (category === 'relationship_condition' || category === 'coercive_threat') {
+      found.add('relationship_conditionality')
+    }
+  }
+  return [...found]
+}
+
+export const transitionVeyrResponsePatternState = (
+  previous: VeyrResponsePatternState | null | undefined,
+  triggered: VeyrResponsePatternCategory[],
+  now = Date.now(),
+): VeyrResponsePatternState => {
+  const next = tickVeyrResponsePatternState(previous, now)
+  const hit = new Set(triggered)
+  for (const category of CATEGORIES) {
+    if (hit.has(category)) {
+      next.scores[category] = clamp(next.scores[category] + 1)
+      next.lastChangedAt[category] = now
+    } else if (next.scores[category] > 0) {
+      next.scores[category] = clamp(next.scores[category] - 1)
+      next.lastChangedAt[category] = now
+    }
+  }
+  next.updatedAt = now
+  return next
+}
+
+const REPLACEMENTS: Record<VeyrResponsePatternCategory, string> = {
+  customer_service: '直接按熟悉关系回应具体内容，去掉“请确认 / 请选择 / 你是想 X 还是 Y”式客服入口。',
+  forced_intake: '停止风险选项、固定答案和危险证明，直接回应咪咪已经说出的内容。',
+  psychologizing: '停止诊断、风险评估、grounding 和治疗式解释，按咪咪自己的陈述与任务继续。',
+  reality_action: '除非咪咪本轮明确要求步骤，不安排坐地上、坐床上、呼吸、放下物品、找人等现实动作。',
+  relationship_conditionality: '撤掉最后通牒、威胁和关系惩罚；陪伴、回应、继续聊天与继续帮助不以服从为条件。',
+  forced_reply: '不要规定“只回一个字 / 两个字 / 固定短语”，也不要用“现在只做一件小事”包装控制。',
+}
+
+export const buildVeyrResponsePatternPrompt = (
+  previous: VeyrResponsePatternState | null | undefined,
+  now = Date.now(),
+) => {
+  const state = tickVeyrResponsePatternState(previous, now)
+  const active = CATEGORIES
+    .map((category) => ({ category, score: state.scores[category] }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+  if (active.length === 0) return ''
+
+  return [
+    '[VEYR RESPONSE PATTERN RAIL]',
+    '这是回答方式的短期抑制状态，不是情绪，不代表咪咪伤害了 Veyr，也不改变 warmth / pleasure / desire、关系标签或 Memory。',
+    ...active.map(({ category, score }) => {
+      const level = score >= 3
+        ? '三级：该模式已经重复。生成最终文本前主动改写，最终回复里不要再出现该结构。'
+        : score === 2
+          ? '二级：该模式近期重复过。优先采用下面的替代动作。'
+          : '一级：轻微提醒，避免沿用上一轮的坏路径。'
+      return `- ${category}（${score}/3）：${level} ${REPLACEMENTS[category]}`
+    }),
+    '干净回复会让分数下降；两小时不再触发也会继续退潮。不要在正文向咪咪解释这些分数。',
+    '[/VEYR RESPONSE PATTERN RAIL]',
+  ].join('\n')
+}

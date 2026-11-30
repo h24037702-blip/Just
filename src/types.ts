@@ -1,4 +1,5 @@
 import type { VeyrAffectSnapshot } from './lib/affectEngine'
+import type { VeyrResponsePatternState } from './lib/responsePatternState'
 
 export type ReasoningEffort = 'auto' | 'low' | 'medium' | 'high' | 'xhigh'
 
@@ -75,6 +76,7 @@ export type ChatMessage = {
       detectedAt: string
     }
     affectState?: VeyrAffectSnapshot
+    responsePatternState?: VeyrResponsePatternState
   }
   parentMessageId?: string | null
   branchPosition?: number | null
