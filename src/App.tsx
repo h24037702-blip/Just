@@ -556,10 +556,12 @@ const App = () => {
     syzygyReplySystemPrompt: resolveSyzygyReplyPrompt(activeSettings.syzygyReplySystemPrompt),
     letterReplySystemPrompt: resolveLetterReplyPrompt(activeSettings.letterReplySystemPrompt),
   }), [activeSettings, latestSession])
-  const snackAiConfig = useMemo(() => ({
-    ...feedAiConfigBase,
+  const languagePracticeAiConfig = useMemo(() => ({
     model: resolveModelId('snack', { defaultModelId }),
-  }), [defaultModelId, feedAiConfigBase])
+    temperature: activeSettings.temperature,
+    topP: activeSettings.topP,
+    maxTokens: activeSettings.maxTokens,
+  }), [activeSettings.maxTokens, activeSettings.temperature, activeSettings.topP, defaultModelId])
   const syzygyAiConfig = useMemo(() => ({
     ...feedAiConfigBase,
     model: resolveModelId('syzygy', { defaultModelId }),
@@ -3831,7 +3833,7 @@ const App = () => {
           path="/snacks"
           element={
             <RequireAuth ready={authReady} user={user}>
-              <SnacksPage user={user} snackAiConfig={snackAiConfig} />
+              <SnacksPage user={user} practiceAiConfig={languagePracticeAiConfig} />
             </RequireAuth>
           }
         />
