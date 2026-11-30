@@ -252,11 +252,11 @@ export const continueEmbeddingJob = async (jobId: string, maxBatches = 8) => {
   return last
 }
 
-export type MemoryEmbeddingSyncResult =
+export type MemoryEmbeddingScheduleResult =
   | { attempted: false; reason: 'no_active_profile' }
-  | { attempted: true; profileId: string; jobId: string; completed: boolean }
+  | { attempted: true; profileId: string; jobId: string }
 
-export const syncMemoryEmbeddingIfActive = async (memoryId: string): Promise<MemoryEmbeddingSyncResult> => {
+export const scheduleMemoryEmbeddingIfActive = async (memoryId: string): Promise<MemoryEmbeddingScheduleResult> => {
   const profile = await getActiveEmbeddingProfile()
   if (!profile) return { attempted: false, reason: 'no_active_profile' }
 
@@ -266,12 +266,16 @@ export const syncMemoryEmbeddingIfActive = async (memoryId: string): Promise<Mem
     sourceId: memoryId,
     mode: 'missing',
   })
-  const result = await continueEmbeddingJob(jobId, 1)
-  return {
-    attempted: true,
-    profileId: profile.id,
-    jobId,
-    completed: result.completed === true || result.status === 'completed',
-  }
+
+  // Saving Memory stays responsive: persist the resumable job first, then
+  // advance its single-item batch without making the save wait on the provider.
+  void continueEmbeddingJob(jobId, 1).catch((error) => {
+    console.warn('[memory] automatic embedding advance failed; queued job remains resumable', {
+      memoryId,
+      jobId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  })
+  return { attempted: true, profileId: profile.id, jobId }
 }
 
