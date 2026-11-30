@@ -4,6 +4,7 @@ export type ConversationContextRecipe = {
   epoch: 'asia_shanghai_day' | 'session'
   selection: 'newest_within_token_budget'
   external_sources: string[]
+  max_history_tokens: number | null
 }
 
 export type ContextMessageRow = {
@@ -32,6 +33,13 @@ export const parseConversationContextRecipe = (
 ): ConversationContextRecipe => {
   const recipe = asRecord(value)
   const externalSources = recipe?.external_sources
+  const rawMaxHistoryTokens = recipe?.max_history_tokens
+  const maxHistoryTokens = rawMaxHistoryTokens === undefined || rawMaxHistoryTokens === null
+    ? null
+    : typeof rawMaxHistoryTokens === 'number' && Number.isInteger(rawMaxHistoryTokens)
+      && rawMaxHistoryTokens >= 512 && rawMaxHistoryTokens <= 128_000
+      ? rawMaxHistoryTokens
+      : Number.NaN
   if (
     typeof recipe?.version !== 'number' ||
     !Number.isInteger(recipe.version) ||
@@ -42,7 +50,8 @@ export const parseConversationContextRecipe = (
     !Array.isArray(externalSources) ||
     externalSources.some(
       (source) => typeof source !== 'string' || !source.trim(),
-    )
+    ) ||
+    Number.isNaN(maxHistoryTokens)
   ) {
     throw new Error(
       'active conversation profile has an invalid context recipe',
@@ -55,6 +64,7 @@ export const parseConversationContextRecipe = (
     epoch: recipe.epoch,
     selection: 'newest_within_token_budget',
     external_sources: externalSources.map((source) => source.trim()),
+    max_history_tokens: maxHistoryTokens,
   }
 }
 
@@ -94,11 +104,13 @@ export const resolveHistoryTokenBudget = ({
   maxOutputTokens,
   triggerRatio,
   contextLimit,
+  maxHistoryTokens,
 }: {
   systemPrompt: string
   maxOutputTokens: number
   triggerRatio: number | null
   contextLimit?: number | null
+  maxHistoryTokens?: number | null
 }): number => {
   const normalizedRatio = typeof triggerRatio === 'number' && Number.isFinite(triggerRatio)
     ? Math.min(Math.max(triggerRatio, MIN_TRIGGER_RATIO), MAX_TRIGGER_RATIO)
@@ -111,7 +123,13 @@ export const resolveHistoryTokenBudget = ({
   const reservedTokens = estimateTextTokens(systemPrompt) +
     Math.max(0, Math.floor(maxOutputTokens)) +
     CONTEXT_SAFETY_TOKENS
-  return Math.max(0, targetTokens - reservedTokens)
+  const modelBudget = Math.max(0, targetTokens - reservedTokens)
+  const profileCap = typeof maxHistoryTokens === 'number'
+    && Number.isFinite(maxHistoryTokens)
+    && maxHistoryTokens >= 512
+    ? Math.floor(maxHistoryTokens)
+    : null
+  return profileCap === null ? modelBudget : Math.min(modelBudget, profileCap)
 }
 
 const isEligibleContextMessage = (
