@@ -567,3 +567,124 @@
   transform: scale(0.97);
   filter: brightness(0.96);
 }
+
+
+/* Language Practice controls reuse the retired Snacks shell without reviving its old Feed identity. */
+.language-practice-controls {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text-main);
+}
+
+.practice-control-group {
+  display: grid;
+  gap: 8px;
+}
+
+.practice-control-label {
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.practice-chip-row,
+.practice-switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.practice-chip,
+.practice-switch {
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  padding: 7px 11px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.practice-chip.selected,
+.practice-switch.enabled {
+  border-color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-2) 82%);
+}
+
+.language-practice-controls .tips {
+  margin: 0;
+  text-align: left;
+  color: var(--text-subtle);
+}
+
+.decoder-learning {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: var(--surface-deep);
+}
+
+.decoder-learning-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.decoder-learning-grid label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.decoder-learning-grid input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  padding: 8px 10px;
+  font: inherit;
+}
+
+.decoder-candidate-list {
+  display: grid;
+  gap: 7px;
+}
+
+.decoder-candidate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .decoder-learning-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .decoder-candidate-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .practice-chip-row,
+  .practice-switch-row {
+    gap: 6px;
+  }
+}
