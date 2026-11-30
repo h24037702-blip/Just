@@ -119,8 +119,7 @@ const parseJsonRpcResponse = async (response: Response, requestId: number): Prom
     // 无状态 Streamable HTTP 也可能以 SSE 包裹单条 JSON-RPC 响应。
     const text = await response.text()
     const dataLines = text
-      .split('
-')
+      .split('\n')
       .map((line) => line.trim())
       .filter((line) => line.startsWith('data:'))
       .map((line) => line.replace(/^data:\s*/, ''))
@@ -432,8 +431,7 @@ const flattenToolResultContent = (content: unknown): string => {
       return JSON.stringify(candidate)
     })
     .filter(Boolean)
-    .join('
-')
+    .join('\n')
 }
 
 export type McpToolCallResult = {
