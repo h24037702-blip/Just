@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/*_veyr_*.sql'
+      - '.github/workflows/sync-veyr-database.yml'
 
 permissions:
   contents: read
