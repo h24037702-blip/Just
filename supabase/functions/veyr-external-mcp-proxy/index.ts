@@ -120,6 +120,7 @@ const postRemoteJsonRpc = async ({
   envelope,
   protocolVersion,
   sessionId,
+  timeoutMs,
 }: {
   endpoint: URL
   credential: CredentialRow | null
