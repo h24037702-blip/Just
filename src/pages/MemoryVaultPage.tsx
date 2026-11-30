@@ -135,6 +135,10 @@ const MemoryVaultPage = ({
   const [autoExtractSaving, setAutoExtractSaving] = useState(false)
   const [cooldownInput, setCooldownInput] = useState(String(autoExtractCooldownMinutes))
   const [cooldownSaving, setCooldownSaving] = useState(false)
+  const [importPreview, setImportPreview] = useState<MemoryImportPreview | null>(null)
+  const [importDefaultStatus, setImportDefaultStatus] = useState<MemoryStatus>('pending')
+  const [importing, setImporting] = useState(false)
+  const [importNotice, setImportNotice] = useState<string | null>(null)
 
   useEffect(() => {
     setCooldownInput(String(autoExtractCooldownMinutes))
@@ -210,6 +214,46 @@ const MemoryVaultPage = ({
       setError('保存归并设置失败，请稍后重试')
     } finally {
       setMergeSaving(false)
+    }
+  }
+
+  const handleMemoryImportFile = async (file: File | null) => {
+    setImportNotice(null)
+    setImportPreview(null)
+    if (!file) return
+    try {
+      const preview = await parseMemoryImportFile(file)
+      setImportPreview(preview)
+      setError(null)
+    } catch (importError) {
+      console.warn('解析 Memory JSON 失败', importError)
+      setError(importError instanceof Error ? importError.message : '解析 Memory JSON 失败')
+    }
+  }
+
+  const handleImportMemories = async () => {
+    if (!importPreview || importing) return
+    setImporting(true)
+    setImportNotice(null)
+    setError(null)
+    try {
+      const result = await importMemories(importPreview.rows, importDefaultStatus)
+      const vectorNote = result.confirmedChanged > 0
+        ? '；' + result.confirmedChanged + ' 条 confirmed 已安排向量补建'
+        : ''
+      const issueNote = result.failed > 0 ? '；' + result.failed + ' 条失败' : ''
+      setImportNotice(
+        '导入完成：新增 ' + result.imported
+        + '，pending→confirmed ' + result.upgraded
+        + '，跳过重复 ' + result.skipped
+        + issueNote + vectorNote + '。',
+      )
+      await loadMemories()
+    } catch (importError) {
+      console.warn('导入 Memory JSON 失败', importError)
+      setError(importError instanceof Error ? importError.message : '导入 Memory JSON 失败')
+    } finally {
+      setImporting(false)
     }
   }
 
