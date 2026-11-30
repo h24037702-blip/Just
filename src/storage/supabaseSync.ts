@@ -124,6 +124,8 @@ type SnackPostRow = {
   id: string
   user_id: string
   content: string
+  exercise_mode?: string | null
+  assist_type?: string | null
   created_at: string
   updated_at: string
   is_deleted: boolean
@@ -468,6 +470,21 @@ const mapSnackPostRow = (row: SnackPostRow): SnackPost => ({
   id: row.id,
   userId: row.user_id,
   content: row.content,
+  exerciseMode:
+    row.exercise_mode === 'random_word'
+    || row.exercise_mode === 'themed_word'
+    || row.exercise_mode === 'word_finding'
+      ? row.exercise_mode
+      : 'free_write',
+  assistType:
+    row.assist_type === 'sentence'
+    || row.assist_type === 'word'
+    || row.assist_type === 'knowledge'
+    || row.assist_type === 'register'
+    || row.assist_type === 'imagery'
+    || row.assist_type === 'usage'
+      ? row.assist_type
+      : null,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   isDeleted: row.is_deleted,
@@ -2223,53 +2240,92 @@ export const deleteRemoteChatBranch = async (messageId: string): Promise<{
 }
 
 
+const SNACK_POST_SELECT =
+  'id,user_id,content,exercise_mode,assist_type,created_at,updated_at,is_deleted'
+
 export const fetchSnackPosts = async (): Promise<SnackPost[]> => {
-  if (!supabase) {
-    return []
-  }
-  const { data, error } = await supabase
+  if (!supabase) return []
+  // exercise_mode / assist_type are additive Language Practice columns. Keep
+  // this compatibility boundary until database.types is regenerated after release.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any
+  const { data, error } = await client
     .from('snack_posts')
-    .select('id,user_id,content,created_at,updated_at,is_deleted')
+    .select(SNACK_POST_SELECT)
     .eq('is_deleted', false)
     .order('created_at', { ascending: false })
   if (error) {
-    throw error
+    // During staged rollout the frontend may precede the additive migration.
+    const fallback = await client
+      .from('snack_posts')
+      .select('id,user_id,content,created_at,updated_at,is_deleted')
+      .eq('is_deleted', false)
+      .order('created_at', { ascending: false })
+    if (fallback.error) throw fallback.error
+    return (fallback.data ?? []).map((row: SnackPostRow) => mapSnackPostRow(row))
   }
-  return (data ?? []).map((row) => mapSnackPostRow(row as SnackPostRow))
+  return (data ?? []).map((row: SnackPostRow) => mapSnackPostRow(row))
 }
 
 
 export const fetchDeletedSnackPosts = async (): Promise<SnackPost[]> => {
-  if (!supabase) {
-    return []
-  }
-  const { data, error } = await supabase
+  if (!supabase) return []
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any
+  const { data, error } = await client
     .from('snack_posts')
-    .select('id,user_id,content,created_at,updated_at,is_deleted')
+    .select(SNACK_POST_SELECT)
     .eq('is_deleted', true)
     .order('updated_at', { ascending: false })
-
   if (error) {
-    throw error
+    const fallback = await client
+      .from('snack_posts')
+      .select('id,user_id,content,created_at,updated_at,is_deleted')
+      .eq('is_deleted', true)
+      .order('updated_at', { ascending: false })
+    if (fallback.error) throw fallback.error
+    return (fallback.data ?? []).map((row: SnackPostRow) => mapSnackPostRow(row))
   }
-  return (data ?? []).map((row) => mapSnackPostRow(row as SnackPostRow))
+  return (data ?? []).map((row: SnackPostRow) => mapSnackPostRow(row))
 }
 
-export const createSnackPost = async (content: string): Promise<SnackPost> => {
+export const createSnackPost = async (
+  content: string,
+  options: {
+    exerciseMode?: SnackPost['exerciseMode']
+    assistType?: SnackPost['assistType']
+  } = {},
+): Promise<SnackPost> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
   }
-  const { data, error } = await supabase
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const client = supabase as any
+  const insertPayload = {
+    content,
+    exercise_mode: options.exerciseMode ?? 'free_write',
+    assist_type: options.assistType ?? null,
+  }
+  let result = await client
     .from('snack_posts')
-    .insert({ content })
-    .select('id,user_id,content,created_at,updated_at,is_deleted')
+    .insert(insertPayload)
+    .select(SNACK_POST_SELECT)
     .single()
 
-  if (error || !data) {
-    throw error ?? new Error('发布零食记录失败')
+  if (result.error) {
+    // Migration-safe fallback: preserve the user's text even if the new metadata
+    // columns have not reached the remote project yet.
+    result = await client
+      .from('snack_posts')
+      .insert({ content })
+      .select('id,user_id,content,created_at,updated_at,is_deleted')
+      .single()
   }
-  const post = mapSnackPostRow(data as SnackPostRow)
-  return post
+
+  if (result.error || !result.data) {
+    throw result.error ?? new Error('创建语言练习失败')
+  }
+  return mapSnackPostRow(result.data as SnackPostRow)
 }
 
 
