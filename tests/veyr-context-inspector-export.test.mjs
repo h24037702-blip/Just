@@ -23,3 +23,18 @@ test('export uses the already loaded inspector result and does not call chat or 
   assert.match(exportBlock, /contextInspectorResult/u)
   assert.doesNotMatch(exportBlock, /onInspectContext\(|openrouter-chat|fetch\(/u)
 })
+
+
+test('Context Inspector exposes local Veyr affect and response-rail state without another model request', () => {
+  const page = read('src/pages/ChatPage.tsx')
+  const app = read('src/App.tsx')
+  const inspector = read('src/storage/contextInspector.ts')
+  assert.match(inspector, /veyrState\?:/u)
+  assert.match(inspector, /VeyrAffectSnapshot/u)
+  assert.match(inspector, /VeyrResponsePatternState/u)
+  assert.match(app, /localVeyrState/u)
+  assert.match(app, /affect: latestAssistantStateMessage\?\.meta\?\.affectState/u)
+  assert.match(app, /responsePattern: latestAssistantStateMessage\?\.meta\?\.responsePatternState/u)
+  assert.match(page, /Veyr affect/u)
+  assert.match(page, /回应护轨/u)
+})

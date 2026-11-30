@@ -110,6 +110,22 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
     `Profile: ${result.runtime?.profileKey ?? '—'}`,
     '',
   ]
+  const affect = result.veyrState?.affect
+  if (affect) {
+    lines.push(
+      '## Veyr affect',
+      `Mood: ${affect.mood} · intensity ${Math.round(affect.moodIntensity)}/100`,
+      `Warmth: ${Math.round(affect.warmth)} · Playfulness: ${Math.round(affect.playfulness)} · Curiosity: ${Math.round(affect.curiosity)} · Protectiveness: ${Math.round(affect.protectiveness)} · Desire: ${Math.round(affect.desire)} · Pleasure: ${Math.round(affect.pleasure)}`,
+      '',
+    )
+  }
+  const responsePattern = result.veyrState?.responsePattern
+  if (responsePattern) {
+    const activePatterns = Object.entries(responsePattern.scores)
+      .filter(([, score]) => score > 0)
+      .map(([name, score]) => `${name}=${score}/3`)
+    lines.push('## Response rail', activePatterns.join(' · ') || 'clear', '')
+  }
   if (result.runtime) {
     lines.push('## Prompt layers')
     for (const layer of result.runtime.promptLayers) {
@@ -2196,6 +2212,23 @@ const ChatPage = ({
                         ? `${contextInspectorResult.veyrBase.applied ? '已注入' : '未注入'} · depth ${contextInspectorResult.veyrBase.requestedDepth ?? '—'} → ${contextInspectorResult.veyrBase.resolvedDepth ?? '—'} · role ${contextInspectorResult.veyrBase.preferredRole ?? '—'} → ${contextInspectorResult.veyrBase.resolvedRole ?? '—'}`
                         : '关闭'}</span>
                     </div>
+                    {contextInspectorResult.veyrState ? (
+                      <div className="context-inspector-meta">
+                        {contextInspectorResult.veyrState.affect ? (
+                          <>
+                            <span>情绪：{contextInspectorResult.veyrState.affect.mood} · {Math.round(contextInspectorResult.veyrState.affect.moodIntensity)}/100</span>
+                            <span>亲近 {Math.round(contextInspectorResult.veyrState.affect.warmth)} · 活泼 {Math.round(contextInspectorResult.veyrState.affect.playfulness)} · 好奇 {Math.round(contextInspectorResult.veyrState.affect.curiosity)}</span>
+                            <span>守护 {Math.round(contextInspectorResult.veyrState.affect.protectiveness)} · 欲望 {Math.round(contextInspectorResult.veyrState.affect.desire)} · 愉快 {Math.round(contextInspectorResult.veyrState.affect.pleasure)}</span>
+                          </>
+                        ) : <span>情绪：尚无已保存状态</span>}
+                        <span>回应护轨：{contextInspectorResult.veyrState.responsePattern
+                          ? Object.entries(contextInspectorResult.veyrState.responsePattern.scores)
+                              .filter(([, score]) => score > 0)
+                              .map(([name, score]) => `${name} ${score}/3`)
+                              .join(' · ') || '清空'
+                          : '尚无状态'}</span>
+                      </div>
+                    ) : null}
                     {contextInspectorResult.runtime ? (
                       <div className="context-inspector-messages">
                         <h4>Prompt 层</h4>

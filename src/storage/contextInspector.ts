@@ -1,3 +1,5 @@
+import type { VeyrAffectSnapshot } from '../lib/affectEngine'
+import type { VeyrResponsePatternState } from '../lib/responsePatternState'
 import { supabase, supabasePublicConfig } from '../supabase/client'
 
 export type ContextInspectorMessage = {
@@ -29,6 +31,10 @@ export type ContextInspectorResult = {
     requestedEffort: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | null
     resolvedEffort: string | null
     note: string | null
+  }
+  veyrState?: {
+    affect: VeyrAffectSnapshot | null
+    responsePattern: VeyrResponsePatternState | null
   }
   veyrBase?: {
     enabled: boolean

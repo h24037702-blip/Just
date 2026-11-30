@@ -119,7 +119,7 @@ import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
-import { buildVeyrAffectPrompt, parseVeyrAffectReply } from './lib/affectEngine'
+import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
@@ -1250,6 +1250,13 @@ const App = () => {
       const previousResponsePatternState = previousAssistantMessageForState?.meta?.responsePatternState
       const continuityRepairPrompt = buildVeyrRepairPrompt(previousAssistantDrift)
       const continuityTurnContract = buildVeyrTurnContract(content)
+      const responsePatternActive = Object.values(previousResponsePatternState?.scores ?? {})
+        .some((score) => Number(score) > 0)
+      const calmResolutionBlocked = shouldBlockVeyrCalmResolution(
+        content,
+        Boolean(previousAssistantDrift),
+        responsePatternActive,
+      )
       const affectPrompt = buildVeyrAffectPrompt(previousAssistantAffect)
       const responsePatternPrompt = buildVeyrResponsePatternPrompt(previousResponsePatternState)
       const inferredParentId = currentSessionMessages[currentSessionMessages.length - 1]?.id
@@ -1432,7 +1439,11 @@ const App = () => {
         let affectFinalized = false
         const finalizeAffect = () => {
           if (affectFinalized) return
-          const parsedAffect = parseVeyrAffectReply(assistantContent, previousAssistantAffect)
+          const parsedAffect = parseVeyrAffectReply(
+            assistantContent,
+            previousAssistantAffect,
+            { blockCalmResolution: calmResolutionBlocked || Boolean(continuityDrift) },
+          )
           assistantContent = parsedAffect.visibleText
           assistantAffectState = parsedAffect.snapshot
           affectFinalized = true
@@ -2733,11 +2744,11 @@ const App = () => {
             }
           }
 
-          finalizeAffect()
           continuityDrift = detectVeyrContinuityDrift({
             userText: content,
             assistantText: assistantContent,
           })
+          finalizeAffect()
           finalizeResponsePatternState()
 
           const { message: assistantMessage, updatedAt } = await addRemoteMessage(
@@ -2772,11 +2783,11 @@ const App = () => {
           }
           flushPending()
           if (error instanceof DOMException && error.name === 'AbortError') {
-            finalizeAffect()
             continuityDrift = detectVeyrContinuityDrift({
               userText: content,
               assistantText: assistantContent,
             })
+            finalizeAffect()
             finalizeResponsePatternState()
             if (assistantContent.trim().length > 0) {
               const { message: assistantMessage, updatedAt } = await addRemoteMessage(
@@ -3011,6 +3022,13 @@ const App = () => {
         .filter((item): item is string => Boolean(item?.trim()))
         .join('\n\n')
       const selectedBranchMessages = selectCurrentBranchMessages(session, messagesRef.current)
+      const latestAssistantStateMessage = [...selectedBranchMessages]
+        .reverse()
+        .find((message) => message.role === 'assistant')
+      const localVeyrState = {
+        affect: latestAssistantStateMessage?.meta?.affectState ?? null,
+        responsePattern: latestAssistantStateMessage?.meta?.responsePatternState ?? null,
+      }
       const messagesPayload = buildOpenAiMessages(
         sessionId,
         selectedBranchMessages,
@@ -3121,6 +3139,7 @@ const App = () => {
               toolSelection.finalToolNames = toolNames
               return {
                 ...inspection,
+                veyrState: localVeyrState,
                 runtime: {
                   surface: 'chat',
                   profileKey: runtimePrompt?.profileKey ?? session?.conversationProfileKey ?? 'legacy',
@@ -3227,6 +3246,7 @@ const App = () => {
 
       return {
         ...inspection,
+        veyrState: localVeyrState,
         runtime: {
           surface: 'chat',
           profileKey: runtimePrompt?.profileKey ?? session?.conversationProfileKey ?? 'legacy',

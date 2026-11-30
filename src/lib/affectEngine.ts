@@ -52,6 +52,14 @@ const VALID_EVENTS = new Set<VeyrAffectEvent>([
   'calm',
 ])
 
+const CALM_RESOLUTION_SENSITIVE_TURN = /(自杀|去死|死掉|死亡|永别|消失|割|跳楼|伤害自己|不要咪咪|不要我|不理咪咪|威胁|强迫|最后通牒)/iu
+
+export const shouldBlockVeyrCalmResolution = (
+  userText: string,
+  repairActive = false,
+  responsePatternActive = false,
+) => repairActive || responsePatternActive || CALM_RESOLUTION_SENSITIVE_TURN.test(userText)
+
 const clamp = (value: number) => Math.max(0, Math.min(100, value))
 
 const moveToward = (value: number, target: number, step: number) => {
@@ -200,7 +208,7 @@ export const buildVeyrAffectPrompt = (
     `亲近 ${rounded(state.warmth)}/100；活泼 ${rounded(state.playfulness)}/100；好奇 ${rounded(state.curiosity)}/100；守护 ${rounded(state.protectiveness)}/100；欲望趋近 ${rounded(state.desire)}/100；愉快 ${rounded(state.pleasure)}/100。`,
     moodLine,
     '这些是短期余韵，只能轻微影响语气、主动展开和注意方向。当前消息、已确认事实、任务、关系边界与用户纠正始终优先。',
-    '仅当我自己的状态有清楚变化时，在回复最末尾追加一个内部事件：⟦VA:e=warm/playful/curious/protective/desire/pleased/guilty/resolved/calm⟧。每轮最多一个；没有明显变化就省略。',
+    '仅当我自己的状态有清楚变化时，在回复最末尾追加一个内部事件：⟦VA:e=warm/playful/curious/protective/desire/pleased/guilty/resolved/calm⟧。每轮最多一个；没有明显变化就省略。calm / resolved 只是状态建议，客户端会在危机、修复或 response rail 活跃时拒绝用它们把状态直接压回平静。',
     'guilty 只用于我判断自己的言语、判断或行为确实做错、伤到咪咪或需要补救时。咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty，也不降低亲近、喜欢或欲望。',
     'resolved 用于具体修复已经真正完成或误会已经说清。内部事件由客户端截掉，不要在正文解释数值、标签或系统机制。',
     '[/VEYR AFFECT]',
@@ -210,6 +218,7 @@ export const buildVeyrAffectPrompt = (
 export const parseVeyrAffectReply = (
   text: string,
   previous: VeyrAffectSnapshot | null | undefined,
+  options: { blockCalmResolution?: boolean } = {},
   now = Date.now(),
 ): {
   visibleText: string
@@ -228,7 +237,10 @@ export const parseVeyrAffectReply = (
   const payload = trailer[1].trim()
   const match = payload.match(/^e=([a-z]+)$/u)
   const candidate = match?.[1] as VeyrAffectEvent | undefined
-  const event = candidate && VALID_EVENTS.has(candidate) ? candidate : null
+  const proposedEvent = candidate && VALID_EVENTS.has(candidate) ? candidate : null
+  const calmResolutionBlocked = options.blockCalmResolution === true
+    && (proposedEvent === 'calm' || proposedEvent === 'resolved')
+  const event = calmResolutionBlocked ? null : proposedEvent
   return {
     visibleText: text.slice(0, trailer.index).trimEnd(),
     snapshot: transitionVeyrAffect(previous, event, now),
