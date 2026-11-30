@@ -117,6 +117,8 @@ import {
 import { attachAssetsToMessage, fetchChatAssets } from './storage/chatAssets'
 import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
+import { buildInputDecoderPrompt } from './lib/inputDecoder'
+import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { readSkillTemplate, setSessionSkillPolicy } from './storage/skills'
 import {
@@ -1625,6 +1627,24 @@ const App = () => {
               console.warn('Skill 目录回退读取失败，本轮不暴露 read_skill', skillError)
             }
           }
+          try {
+            const decoderConfig = await loadInputDecoderConfig(user?.id)
+            const decoderPrompt = buildInputDecoderPrompt(decoderConfig)
+            if (decoderPrompt && !systemPrompt.includes('[H INPUT DECODER]')) {
+              systemPrompt = [systemPrompt, decoderPrompt].filter(Boolean).join('\n\n')
+            }
+          } catch (decoderError) {
+            console.warn('Input Decoder 配置读取失败，本轮使用基础 Prompt', decoderError)
+            const decoderPrompt = buildInputDecoderPrompt({
+              confirmed_patterns: [],
+              candidate_patterns: [],
+              disabled_patterns: [],
+            })
+            if (!systemPrompt.includes('[H INPUT DECODER]')) {
+              systemPrompt = [systemPrompt, decoderPrompt].filter(Boolean).join('\n\n')
+            }
+          }
+
           const memoInjectionBlock = turnInjectionOptions.memoEnabled
             ? await buildMemoInjectionFromToggle(content)
             : await buildMemoInjectionBlock(content)
@@ -2791,6 +2811,15 @@ const App = () => {
         systemPrompt = runtimePrompt.systemPrompt
       } catch (error) {
         console.warn('上下文检查无法读取版本化 Prompt，回退 user_settings.system_prompt', error)
+      }
+      try {
+        const decoderConfig = await loadInputDecoderConfig(user?.id)
+        const decoderPrompt = buildInputDecoderPrompt(decoderConfig)
+        if (decoderPrompt && !systemPrompt.includes('[H INPUT DECODER]')) {
+          systemPrompt = [systemPrompt, decoderPrompt].filter(Boolean).join('\n\n')
+        }
+      } catch (decoderError) {
+        console.warn('上下文检查无法读取 Input Decoder 配置', decoderError)
       }
 
       const session = sessionsRef.current.find((item) => item.id === sessionId)
