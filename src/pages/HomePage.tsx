@@ -76,6 +76,19 @@ const PAGE_LABELS: Record<HomeLayoutPageId, string> = {
 };
 const createDefaultPageLayouts = () => createDefaultHomePageLayouts();
 
+const prefetchAppRoute = (route?: string) => {
+  switch (route) {
+    case '/wiki': void import('./WikiPage'); break;
+    case '/search': void import('./SearchPage'); break;
+    case '/images': void import('./ImageLibraryPage'); break;
+    case '/draw': void import('./DrawingStudioPage'); break;
+    case '/improve': void import('./ImprovementRoomPage'); break;
+    case '/prompts': void import('./PromptLibraryPage'); break;
+    case '/novels': void import('./NovelPage'); break;
+    default: break;
+  }
+}
+
 const imageCache = new Map<string, string>();
 
 const hexToRgb = (hex: string) => {
@@ -1724,7 +1737,13 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
                           onDragStart={(event) =>
                             event.dataTransfer.setData("text/icon-id", icon.id)
                           }
-                          onPointerDown={triggerEditModeByHold}
+                          onPointerDown={() => {
+                            if (!editMode) prefetchAppRoute(icon.route)
+                            triggerEditModeByHold()
+                          }}
+                          onPointerEnter={() => {
+                            if (!editMode) prefetchAppRoute(icon.route)
+                          }}
                           onPointerUp={cancelHold}
                           onPointerLeave={cancelHold}
                           onClick={() => {
