@@ -22,18 +22,47 @@ const HAN_PATTERN = /[\u3400-\u9fff]/u
 const ASCII_RUN_PATTERN = /[a-z]{2,}/giu
 const SHORT_FRAGMENT_PATTERN = /(?:^|\s)[a-z]{1,3}\s+[a-z]{1,3}(?:\s|$)/iu
 const PINYIN_SIGNAL_PATTERN =
-  /(?:wo|ni|ta|shi|zhi|chi|bu|mei|yao|zen|zhe|na|de|le|ma|mi|xiang|dong|kan|shuo|wen|gei|hui|keyi|ke|yi|zai|you|hen|hao|xian|dao|shen|me|wei|guo|lai|qu|zuo|zhidao|budong)/iu
+  /(?:mimi|zhidao|budong|buzhi|zenme|shenme|keyi|xiang|dong|shuo|zhao|xian|fandai|fan|dai|wan|gai|zhi|shi|chi|bu|yao|kan|gei|hui|zai|you|guo|lai|qu|zuo|wen|wo|ni|ta|le|ma)/giu
 
-export const shouldActivateInputDecoder = (rawText: string) => {
+const countPinyinSignals = (text: string) => text.match(PINYIN_SIGNAL_PATTERN)?.length ?? 0
+
+const containsLearnedPattern = (text: string, config?: InputDecoderConfig) => {
+  if (!config) return false
+  const haystack = text.toLocaleLowerCase()
+  const disabled = new Set(config.disabled_patterns.map((item) => item.toLocaleLowerCase()))
+  return [...config.confirmed_patterns, ...config.candidate_patterns].some((item) => {
+    const raw = item.raw.trim().toLocaleLowerCase()
+    return raw.length > 0 && !disabled.has(raw) && haystack.includes(raw)
+  })
+}
+
+export const shouldActivateInputDecoder = (
+  rawText: string,
+  config?: InputDecoderConfig,
+) => {
   const text = rawText.trim()
   if (!text) return false
-  const asciiRuns = text.match(ASCII_RUN_PATTERN) ?? []
-  if (HAN_PATTERN.test(text) && asciiRuns.length > 0) return true
+  if (containsLearnedPattern(text, config)) return true
   if (SHORT_FRAGMENT_PATTERN.test(text)) return true
+
+  const asciiRuns = text.match(ASCII_RUN_PATTERN) ?? []
+  const signalCount = countPinyinSignals(text)
   const asciiOnly = /^[a-z\s'’-]+$/iu.test(text)
-  if (asciiOnly && PINYIN_SIGNAL_PATTERN.test(text)) return true
-  const longRun = asciiRuns.some((run) => run.length >= 7)
-  return longRun && PINYIN_SIGNAL_PATTERN.test(text)
+  if (asciiOnly && signalCount > 0) return true
+
+  if (HAN_PATTERN.test(text)) {
+    // Normal project terms such as GitHub / API / MCP / Veyr must not inject the
+    // decoder by themselves. Mixed text needs repeated pinyin evidence, or one
+    // strong signal inside a long lower-case run that looks like unconverted input.
+    if (signalCount >= 2) return true
+    return asciiRuns.some((run) =>
+      run.length >= 7
+      && run === run.toLocaleLowerCase()
+      && countPinyinSignals(run) > 0
+    )
+  }
+
+  return false
 }
 
 const cleanText = (value: unknown, maxLength: number) =>
@@ -76,7 +105,7 @@ export const buildInputDecoderPrompt = (
   config: InputDecoderConfig,
   rawText?: string,
 ): string => {
-  if (typeof rawText === 'string' && !shouldActivateInputDecoder(rawText)) return ''
+  if (typeof rawText === 'string' && !shouldActivateInputDecoder(rawText, config)) return ''
   const confirmed = config.confirmed_patterns.slice(0, 12)
   const candidates = config.candidate_patterns.slice(0, 8)
   const disabled = new Set(config.disabled_patterns)
