@@ -1464,11 +1464,11 @@ const App = () => {
             streaming,
             params: paramsSnapshot,
           }
-          if (reasoningContent) {
+          if (!streaming && reasoningContent) {
             meta.reasoning = reasoningContent
             meta.reasoning_text = reasoningContent
           }
-          if (reasoningType) {
+          if (!streaming && reasoningType) {
             meta.reasoning_type = reasoningType
           }
           if (toolStatuses.length > 0) {
@@ -1480,6 +1480,9 @@ const App = () => {
           return meta
         }
 
+        // Keep provider streaming for transport/tool execution, but buffer visible
+        // assistant text in memory. Rendering every delta makes long mobile chats
+        // reflow and shifts the scroll position; final/aborted content is committed once.
         const flushPending = () => {
           if (!pendingDelta && !pendingReasoningDelta) {
             return
@@ -1492,17 +1495,6 @@ const App = () => {
             reasoningContent += pendingReasoningDelta
             pendingReasoningDelta = ''
           }
-          applyStreamingMessage({
-            id: assistantClientId,
-            sessionId,
-            role: 'assistant',
-            clientId: assistantClientId,
-            content: assistantContent,
-            createdAt: assistantClientCreatedAt,
-            clientCreatedAt: assistantClientCreatedAt,
-            meta: buildAssistantMeta(true),
-            pending: true,
-          })
         }
 
         const streamingFlushDelay = () => {
@@ -1970,7 +1962,7 @@ const App = () => {
               sessionId,
               role: 'assistant',
               clientId: assistantClientId,
-              content: assistantContent,
+              content: '',
               createdAt: assistantClientCreatedAt,
               clientCreatedAt: assistantClientCreatedAt,
               meta: buildAssistantMeta(true),
