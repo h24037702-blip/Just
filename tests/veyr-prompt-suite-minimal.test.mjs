@@ -44,3 +44,16 @@ test('only minimal Chat opts into the compact provenance block', () => {
   assert.match(prompt, /\[PROMPT PROVENANCE\]/u)
   assert.match(dispatch, /compactProvenance: profileKey === 'app_chat_minimal'/u)
 })
+
+test('minimal suite caps only its own browser history window', () => {
+  const migration = read('supabase/migrations/20261130113000_veyr_minimal_prompt_suite.sql')
+  const context = read('supabase/functions/conversation-dispatch/context.ts')
+  const client = read('src/storage/conversationDispatch.ts')
+  const app = read('src/App.tsx')
+  assert.match(migration, /"max_history_tokens": 6000/u)
+  assert.match(context, /max_history_tokens: number \| null/u)
+  assert.match(client, /maxHistoryTokens/u)
+  assert.match(app, /maxHistoryTokens\?: number \| null/u)
+  assert.match(app, /historyTokenLimit = runtimePrompt\.contextRecipe\.maxHistoryTokens/u)
+  assert.match(app, /runtimePrompt\?\.contextRecipe\.maxHistoryTokens \?\? null/u)
+})
