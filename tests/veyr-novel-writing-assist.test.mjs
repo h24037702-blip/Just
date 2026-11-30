@@ -7,8 +7,9 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 test('pure Novel generation is explicitly isolated from chitchat Memory', () => {
   const page = read('src/pages/NovelPage.tsx')
   const contract = read('supabase/functions/openrouter-chat/context-contract.ts')
-  assert.match(page, /body: JSON\.stringify\(\{ model, module, messages, stream: false \}\)/u)
+  assert.match(page, /const body: Record<string, unknown> = \{ model, module, messages, stream: false \}/u)
   assert.match(page, /module: 'novel' \| 'novel-assist' = 'novel'/u)
+  assert.match(page, /invokeNovelRequest\(model, module, \[\{ role: 'user', content: prompt \}\]\)/u)
   assert.match(contract, /return !payload\.module \|\| payload\.module === 'chitchat'/u)
   assert.doesNotMatch(contract, /payload\.module === 'novel'/u)
 })
@@ -63,4 +64,35 @@ test('Writing Assist is a separate panel and never auto-edits chapter content', 
   const continueStart = page.indexOf("const onContinue", assistStart)
   const assistCode = page.slice(assistStart, continueStart)
   assert.doesNotMatch(assistCode, /updateNovelChapter/u)
+})
+
+test('Writing Assist evidence lookup is explicit and bounded', () => {
+  const page = read('src/pages/NovelPage.tsx')
+  assert.match(page, /assistVerificationEnabled[\s\S]*?useState\(false\)|useState\(false\)[\s\S]*?assistVerificationEnabled/u)
+  assert.match(page, /查证 \{assistVerificationEnabled \? '开' : '关'\}/u)
+  assert.match(page, /assistVerificationEnabled[\s\S]*?requestVerifiedNovelAssist\(model, prompt\)/u)
+  assert.match(page, /createSearchRouterTool\(\)/u)
+  assert.match(page, /parseSearchRouterArguments/u)
+  assert.match(page, /selectSearchSourceTools\(listedTools, routed\.source\)/u)
+  assert.match(page, /sourceResult\.toolCalls[\s\S]*?slice\(0, 2\)/u)
+  assert.match(page, /callMcpTool\(auth, call\.function\.name, call\.function\.arguments\)/u)
+})
+
+test('pure Novel generation never exposes search tools', () => {
+  const page = read('src/pages/NovelPage.tsx')
+  const invokeStart = page.indexOf('const invokeModel =')
+  const aiGenerateStart = page.indexOf('const requestVerifiedNovelAssist =')
+  assert.ok(invokeStart >= 0 && aiGenerateStart > invokeStart)
+  const pureWrapper = page.slice(invokeStart, aiGenerateStart)
+  assert.doesNotMatch(pureWrapper, /listMcpTools/u)
+  assert.doesNotMatch(pureWrapper, /callMcpTool/u)
+  assert.doesNotMatch(pureWrapper, /createSearchRouterTool/u)
+})
+
+test('verified Writing Assist performs Router, one source round, then JSON synthesis', () => {
+  const page = read('src/pages/NovelPage.tsx')
+  assert.match(page, /invokeNovelRequest\(model, 'novel-assist', routedMessages, \[routerTool\]\)/u)
+  assert.match(page, /Use at least one available source tool/u)
+  assert.match(page, /Return the exact JSON schema requested in the original user prompt/u)
+  assert.match(page, /invokeNovelRequest\(model, 'novel-assist', finalMessages\)/u)
 })
