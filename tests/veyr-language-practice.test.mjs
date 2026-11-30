@@ -83,3 +83,36 @@ test('visible entry points call Snacks storage Language Practice', () => {
   assert.match(read('src/game/GameModeShell.tsx'), /title: "语言练习"/u)
   assert.match(read('src/game/ui/GameMenuOverlay.tsx'), /title: '语言练习'/u)
 })
+
+test('Language Practice verification is explicit, bounded, and off by default', () => {
+  const page = read('src/pages/SnacksPage.tsx')
+  assert.match(page, /verificationEnabled[\s\S]*?useState\(false\)|useState\(false\)[\s\S]*?verificationEnabled/u)
+  assert.match(page, /查证 \{verificationEnabled \? '开' : '关'\}/u)
+  assert.match(page, /verificationEnabled[\s\S]*?requestVerifiedPracticeAnswer/u)
+  assert.match(page, /createSearchRouterTool/u)
+  assert.match(page, /parseSearchRouterArguments/u)
+  assert.match(page, /selectSearchSourceTools/u)
+  assert.match(page, /listMcpTools\(auth\)/u)
+  assert.match(page, /sourceResult\.toolCalls[\s\S]*?slice\(0, 2\)/u)
+  assert.match(page, /callMcpTool\(auth, call\.function\.name, call\.function\.arguments\)/u)
+})
+
+test('Language Practice plain replies do not discover MCP tools', () => {
+  const page = read('src/pages/SnacksPage.tsx')
+  assert.match(page, /const result = verificationEnabled[\s\S]*?requestVerifiedPracticeAnswer\(messagesPayload\)[\s\S]*?: await requestOpenRouter\(messagesPayload\)/u)
+  const plainRequestStart = page.indexOf('const requestOpenRouter =')
+  const verifiedStart = page.indexOf('const requestVerifiedPracticeAnswer =')
+  assert.ok(plainRequestStart >= 0 && verifiedStart > plainRequestStart)
+  const plainRequest = page.slice(plainRequestStart, verifiedStart)
+  assert.doesNotMatch(plainRequest, /listMcpTools/u)
+  assert.doesNotMatch(plainRequest, /callMcpTool/u)
+})
+
+test('Language Practice manual verification uses Router then one source-tool round then final synthesis', () => {
+  const page = read('src/pages/SnacksPage.tsx')
+  assert.match(page, /requestOpenRouter\(routedMessages, \[routerTool\]\)/u)
+  assert.match(page, /selectSearchSourceTools\(listedTools, routed\.source\)/u)
+  assert.match(page, /requestOpenRouter\([\s\S]*?sourceTools\)/u)
+  assert.match(page, /Now answer the language exercise using only the retrieved evidence actually present above/u)
+  assert.match(page, /const final = await requestOpenRouter\(finalMessages\)/u)
+})
