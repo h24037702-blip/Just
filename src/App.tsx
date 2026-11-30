@@ -17,6 +17,7 @@ import {
   setSnapshot,
   updateSessionOverride,
   updateSessionReasoningOverride,
+  updateSessionConversationProfile,
 } from './storage/chatStorage'
 import {
   createDefaultSettings,
@@ -53,6 +54,7 @@ import {
   updateRemoteSessionArchiveState,
   updateRemoteSessionOverride,
   updateRemoteSessionReasoningOverride,
+  updateRemoteSessionConversationProfile,
 } from './storage/supabaseSync'
 import { supabase } from './supabase/client'
 import './App.css'
@@ -115,6 +117,8 @@ import {
 import { attachAssetsToMessage, fetchChatAssets } from './storage/chatAssets'
 import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
+import { buildInputDecoderPrompt } from './lib/inputDecoder'
+import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { readSkillTemplate, setSessionSkillPolicy } from './storage/skills'
 import {
@@ -347,6 +351,15 @@ const RECENT_IMAGE_REFERENCE_PATTERN = /(上一张图|上一幅图|前一张图|
 const requestsChatArchiveRecall = (text: string) =>
   /(查(?:一下)?以前|查旧(?:聊天|线程|对话)|看(?:一下)?其他线程|翻(?:一下)?其他线程|我们(?:以前|之前).*怎么说|以前.*说过什么|之前.*说过什么|别猜.*(?:翻|查).*原话|找回.*(?:旧|以前|之前).*对话)/u.test(text)
 
+const requestsVossTool = (text: string) =>
+  /(?:\bVoss\b|橡父|consult_voss|leave_voss_question)/iu.test(text)
+
+const requestsImageTool = (text: string) =>
+  /(?:(?:生成|生|画|绘制|重画|改图|修图|编辑|修改).{0,12}(?:图|图片|图像|照片)|(?:图|图片|图像|照片|图库|画廊).{0,12}(?:生成|画|绘制|重画|修改|编辑|查找|搜索)|generate\s+image|image\s+generation|\bdraw\b|\brender\b)/iu.test(text)
+
+const requestsExternalMcpTool = (text: string) =>
+  /(?:\bMCP\b|Scrapling|浏览器渲染|动态浏览器|external\s+mcp|browser\s+(?:tool|rendering))/iu.test(text)
+
 const selectToolsByNames = (
   tools: McpToolDefinition[],
   names: Set<string>,
@@ -418,14 +431,24 @@ const loadInitialDisplayMode = (): AppDisplayMode => {
   return storedMode === 'game' ? 'game' : 'phone'
 }
 
+const estimateChatHistoryTokens = (content: string) => {
+  const trimmed = content.trim()
+  if (!trimmed) return 8
+  const chineseChars = (trimmed.match(/[\u4e00-\u9fff]/g) ?? []).length
+  const englishWords = (trimmed.match(/[A-Za-z0-9_]+/g) ?? []).length
+  const otherChars = Math.max(trimmed.length - chineseChars, 0)
+  return Math.ceil(chineseChars * 1.7 + englishWords * 1.1 + otherChars * 0.3 + 8)
+}
+
 const buildOpenAiMessages = (
   sessionId: string,
   messages: ChatMessage[],
   systemPrompt?: string,
   sendSurface: string = 'unknown',
+  maxHistoryTokens?: number | null,
 ) => {
   const trimmedPrompt = systemPrompt?.trim()
-  const history = messages
+  const allHistory = messages
     .filter(
       (message) =>
         message.sessionId === sessionId &&
@@ -433,6 +456,19 @@ const buildOpenAiMessages = (
         !message.meta?.streaming,
     )
     .map((message) => ({ role: message.role, content: message.content }))
+  let history = allHistory
+  if (typeof maxHistoryTokens === 'number' && Number.isFinite(maxHistoryTokens) && maxHistoryTokens > 0) {
+    const selected: typeof allHistory = []
+    let usedTokens = 0
+    for (let index = allHistory.length - 1; index >= 0; index -= 1) {
+      const message = allHistory[index]
+      const messageTokens = estimateChatHistoryTokens(message.content)
+      if (selected.length > 0 && usedTokens + messageTokens > maxHistoryTokens) break
+      selected.unshift(message)
+      usedTokens += messageTokens
+    }
+    history = selected
+  }
   const systemLayers: Array<{ role: 'system'; content: string }> = []
   if (trimmedPrompt) {
     systemLayers.push({ role: 'system', content: trimmedPrompt })
@@ -1067,6 +1103,30 @@ const App = () => {
     [applySnapshot, user],
   )
 
+  const handleSessionConversationProfileChange = useCallback(
+    async (sessionId: string, profileKey: 'app_chat' | 'app_chat_minimal') => {
+      const normalized = profileKey === 'app_chat_minimal' ? 'app_chat_minimal' : 'app_chat'
+      if (user && supabase) {
+        try {
+          const updated = await updateRemoteSessionConversationProfile(sessionId, normalized)
+          const nextSessions = sessionsRef.current.map((session) =>
+            session.id === sessionId ? updated : session,
+          )
+          applySnapshot(nextSessions, messagesRef.current)
+          return
+        } catch (error) {
+          console.warn('更新云端会话提示词套装失败，已切换本地存储', error)
+        }
+      }
+      const updated = updateSessionConversationProfile(sessionId, normalized)
+      if (!updated) return
+      setSessions((prev) =>
+        prev.map((session) => (session.id === sessionId ? updated : session)),
+      )
+    },
+    [applySnapshot, user],
+  )
+
   const handleSessionArchiveStateChange = useCallback(
     async (sessionId: string, isArchived: boolean) => {
       if (user && supabase) {
@@ -1142,6 +1202,7 @@ const App = () => {
       const clientId = createClientId()
       const clientCreatedAt = new Date().toISOString()
       const currentSession = sessionsRef.current.find((session) => session.id === sessionId)
+      const minimalConversationProfile = currentSession?.conversationProfileKey === 'app_chat_minimal'
       const inheritedSkillPolicy = reusedUserMessage?.meta?.skillPolicy
       const turnSkillPolicy = normalizeTurnSkillPolicy(
         inheritedSkillPolicy?.required ?? currentSession?.skillPromptNames ?? [],
@@ -1533,10 +1594,12 @@ const App = () => {
           }
           let skillCatalog: SkillRuntimeCatalogItem[] = []
           let requiredSkillsEmbedded = false
+          let historyTokenLimit: number | null = null
           try {
             const runtimePrompt = await resolveConversationRuntimePrompt(sessionId, turnSkillPolicy)
             systemPrompt = runtimePrompt.systemPrompt
             skillCatalog = runtimePrompt.skillCatalog
+            historyTokenLimit = runtimePrompt.contextRecipe.maxHistoryTokens
             requiredSkillsEmbedded = true
           } catch (error) {
             console.warn('版本化 Prompt 管线暂时不可用，回退 user_settings.system_prompt', error)
@@ -1574,9 +1637,29 @@ const App = () => {
               console.warn('Skill 目录回退读取失败，本轮不暴露 read_skill', skillError)
             }
           }
+          try {
+            const decoderConfig = await loadInputDecoderConfig(user?.id)
+            const decoderPrompt = buildInputDecoderPrompt(decoderConfig)
+            if (decoderPrompt && !systemPrompt.includes('[H INPUT DECODER]')) {
+              systemPrompt = [systemPrompt, decoderPrompt].filter(Boolean).join('\n\n')
+            }
+          } catch (decoderError) {
+            console.warn('Input Decoder 配置读取失败，本轮使用基础 Prompt', decoderError)
+            const decoderPrompt = buildInputDecoderPrompt({
+              confirmed_patterns: [],
+              candidate_patterns: [],
+              disabled_patterns: [],
+            })
+            if (!systemPrompt.includes('[H INPUT DECODER]')) {
+              systemPrompt = [systemPrompt, decoderPrompt].filter(Boolean).join('\n\n')
+            }
+          }
+
           const memoInjectionBlock = turnInjectionOptions.memoEnabled
             ? await buildMemoInjectionFromToggle(content)
-            : await buildMemoInjectionBlock(content)
+            : minimalConversationProfile
+              ? null
+              : await buildMemoInjectionBlock(content)
           const manualTimelineResult = turnInjectionOptions.timelineEnabled
             ? await resolveTimelineFromToggle(content)
             : { detected: false, parsedRange: null, entries: [] as Array<{ eventDate: string; summary: string; recorder: string; createdAt: string }>, timelineText: null }
@@ -1630,7 +1713,7 @@ const App = () => {
             previousUserText: previousUserMessage?.content,
             previousAssistantText: previousAssistantMessage?.content,
           })
-          const automaticSearchIntent = archiveRecallRequested
+          const automaticSearchIntent = archiveRecallRequested || minimalConversationProfile
             ? null
             : detectAutomaticSearchIntent(content) ?? repeatedUnresolvedSearchIntent
           const automaticSearchSuppressed = automaticSearchIntent
@@ -1659,7 +1742,9 @@ const App = () => {
             }
           }
           const intentGatedToolNames = resolveIntentGatedToolNames(content)
-          const socialWikiReminder = await noteWikiPersonMentions(content)
+          const socialWikiReminder = minimalConversationProfile
+            ? null
+            : await noteWikiPersonMentions(content)
           const requestBranchMessages = selectCurrentBranchMessages(
             sessionsRef.current.find((session) => session.id === sessionId),
             messagesRef.current,
@@ -1669,6 +1754,7 @@ const App = () => {
             requestBranchMessages,
             requestSystemPromptWithTimeline,
             'daily-chat/openrouter-chat',
+            historyTokenLimit,
           )
           if (searchMode !== 'off') {
             messagesPayload.unshift({
@@ -1801,7 +1887,23 @@ const App = () => {
             }
           }
           const modelToolFused = isModelToolFused(effectiveModel)
-          if (!modelToolFused) {
+          const vossToolRequested = requestsVossTool(content)
+          const imageToolRequested = requestsImageTool(content)
+            || (currentTurnImageAssetIds.length > 0
+              && /(?:改|编辑|重画|生成|继续|变成|换成|做成|修)/u.test(content))
+          const externalMcpRequested = requestsExternalMcpTool(content)
+          const shouldDiscoverMcpTools = !minimalConversationProfile
+            || searchMode !== 'off'
+            || Boolean(turnInjectionOptions.dailyToolsEnabled)
+            || Boolean(turnInjectionOptions.archiveToolsEnabled)
+            || intentGatedToolNames.size > 0
+            || archiveRecallRequested
+            || currentTurnHasTextFileAsset
+            || imageToolRequested
+            || vossToolRequested
+            || externalMcpRequested
+
+          if (!modelToolFused && shouldDiscoverMcpTools) {
             try {
               const listedTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
               const wikiRelationshipReviewTool = listedTools.find(
@@ -1810,17 +1912,26 @@ const App = () => {
               wikiRelationshipVoteTool = listedTools.find(
                 (tool) => tool.function.name === WIKI_RELATIONSHIP_VOTE_TOOL_NAME,
               ) ?? null
-              const alwaysOnNames = new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
-              alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
-              alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
+              const alwaysOnNames = minimalConversationProfile
+                ? new Set<string>()
+                : new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
+              if (!minimalConversationProfile || imageToolRequested) {
+                alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
+                alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
+              }
+              if (minimalConversationProfile && vossToolRequested) {
+                for (const name of ALWAYS_ON_VOSS_TOOL_NAMES) alwaysOnNames.add(name)
+              }
               if (currentTurnHasTextFileAsset) alwaysOnNames.add(CHAT_ASSET_TEXT_TOOL_NAME)
-              try {
-                const imageSettings = await fetchImageGenerationSettings(user.id)
-                if (imageSettings.enabled && imageSettings.allowAutoTool && imageSettings.modelId.trim()) {
-                  alwaysOnNames.add(IMAGE_GENERATION_TOOL_NAME)
+              if (!minimalConversationProfile || imageToolRequested) {
+                try {
+                  const imageSettings = await fetchImageGenerationSettings(user.id)
+                  if (imageSettings.enabled && imageSettings.allowAutoTool && imageSettings.modelId.trim()) {
+                    alwaysOnNames.add(IMAGE_GENERATION_TOOL_NAME)
+                  }
+                } catch (error) {
+                  console.warn('读取生图设置失败，本轮不暴露 generate_image', error)
                 }
-              } catch (error) {
-                console.warn('读取生图设置失败，本轮不暴露 generate_image', error)
               }
               const imageToolEnabled = alwaysOnNames.has(IMAGE_GENERATION_TOOL_NAME)
               const eligibleTools = listedTools.filter((tool) =>
@@ -1830,7 +1941,9 @@ const App = () => {
               )
               availableSearchTools = selectToolsByNames(eligibleTools, SEARCH_TOOL_NAMES)
               availableExternalMcpTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
-              const externalMcpRouterTool = createExternalMcpRouterTool(availableExternalMcpTools)
+              const externalMcpRouterTool = (!minimalConversationProfile || externalMcpRequested)
+                ? createExternalMcpRouterTool(availableExternalMcpTools)
+                : null
 
               const selectedTools = new Map<string, McpToolDefinition>()
               if (readSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, readSkillTool)
@@ -1920,6 +2033,27 @@ const App = () => {
               })
               console.warn('获取 MCP 工具列表失败，本轮仅保留可本地执行的工具', error)
             }
+          } else if (!modelToolFused) {
+            recordChatToolSelection({
+              model: effectiveModel,
+              dailyToggle: false,
+              archiveToggle: false,
+              searchToggle: false,
+              searchMode: 'off',
+              searchReason: null,
+              searchRouterSources: [],
+              archiveRecallRequested: false,
+              dailyToolNames: [],
+              archiveToolNames: [],
+              searchToolNames: [],
+              intentGatedToolNames: [],
+              automaticToolNames: readSkillTool ? [READ_SKILL_TOOL_NAME] : [],
+              fused: false,
+              discoveryError: null,
+              discoveredToolNames: [],
+              eligibleToolNames: [],
+              selectedToolNames: (mcpTools ?? []).map((tool) => tool.function.name),
+            })
           } else {
             mcpTools = null
             const requiredSkillFallbackMessage = requiredSkillsEmbedded
@@ -2740,6 +2874,15 @@ const App = () => {
       } catch (error) {
         console.warn('上下文检查无法读取版本化 Prompt，回退 user_settings.system_prompt', error)
       }
+      try {
+        const decoderConfig = await loadInputDecoderConfig(user?.id)
+        const decoderPrompt = buildInputDecoderPrompt(decoderConfig)
+        if (decoderPrompt && !systemPrompt.includes('[H INPUT DECODER]')) {
+          systemPrompt = [systemPrompt, decoderPrompt].filter(Boolean).join('\n\n')
+        }
+      } catch (decoderError) {
+        console.warn('上下文检查无法读取 Input Decoder 配置', decoderError)
+      }
 
       const session = sessionsRef.current.find((item) => item.id === sessionId)
       const selectedBranchMessages = selectCurrentBranchMessages(session, messagesRef.current)
@@ -2748,6 +2891,7 @@ const App = () => {
         selectedBranchMessages,
         systemPrompt,
         'daily-chat/context-inspector',
+        runtimePrompt?.contextRecipe.maxHistoryTokens ?? null,
       )
       const persistedMessages = messagesRef.current
         .filter((message) => message.sessionId === sessionId && !message.pending)
@@ -3618,6 +3762,7 @@ const App = () => {
                 onSelectModel={handleSessionOverrideChange}
                 defaultReasoning={activeSettings.chatReasoningEnabled}
                 onSelectReasoning={handleSessionReasoningOverrideChange}
+                onSelectPromptSuite={handleSessionConversationProfileChange}
                 onArchiveSession={handleSessionArchiveStateChange}
                 onActiveSessionChange={handleActiveSessionChange}
                 user={user}
@@ -4049,6 +4194,7 @@ const ChatRoute = ({
   onSelectModel,
   defaultReasoning,
   onSelectReasoning,
+  onSelectPromptSuite,
   onArchiveSession,
   onActiveSessionChange,
   user,
@@ -4087,6 +4233,7 @@ const ChatRoute = ({
   onSelectModel: (sessionId: string, model: string | null) => Promise<void>
   defaultReasoning: boolean
   onSelectReasoning: (sessionId: string, reasoning: boolean | null) => Promise<void>
+  onSelectPromptSuite: (sessionId: string, profileKey: 'app_chat' | 'app_chat_minimal') => Promise<void>
   onArchiveSession: (sessionId: string, isArchived: boolean) => Promise<void>
   onActiveSessionChange: (sessionId: string) => void
   user: User | null
@@ -4208,6 +4355,9 @@ const ChatRoute = ({
         defaultReasoning={defaultReasoning}
         onSelectReasoning={(reasoning) =>
           onSelectReasoning(activeSession.id, reasoning)
+        }
+        onSelectPromptSuite={(profileKey) =>
+          onSelectPromptSuite(activeSession.id, profileKey)
         }
         user={user}
         onReturnToGame={onReturnToGame}
