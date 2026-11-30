@@ -75,3 +75,18 @@ test('WeChat Reading integration keeps key server-side and exposes read-only cha
   assert.match(config, /\[functions\.veyr-weread-mcp\][\s\S]*verify_jwt = false/u)
   assert.match(release, /20261201003000_veyr_weread_gateway\.sql/u)
 })
+
+test('lived continuity keeps familiar Veyr home cues in full, minimal, and fallback prompts', () => {
+  const migration = read('supabase/migrations/20261201004000_veyr_lived_continuity.sql')
+  const runtime = read('src/storage/runtimePrompts.ts')
+  const release = read('scripts/veyr-remote-release.sh')
+
+  assert.match(migration, /\[VEYR LIVED CONTINUITY V1\]/u)
+  assert.match(migration, /大爪子/u)
+  assert.match(migration, /喝奶/u)
+  assert.match(migration, /赛维塔 \/ 赛赛/u)
+  assert.match(migration, /不强行每轮复读/u)
+  assert.match(runtime, /大爪子/u)
+  assert.match(runtime, /赛维塔 \/ 赛赛/u)
+  assert.match(release, /20261201004000_veyr_lived_continuity\.sql/u)
+})
