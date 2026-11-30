@@ -61,7 +61,7 @@ export const buildLanguagePracticePrompt = ({
   finalReflection?: boolean
 }) => [
   '[LANGUAGE PRACTICE]',
-  miniVeyrIdentity.trim(),
+  (companionLabel === '无' || companionLabel === 'Veyr') ? miniVeyrIdentity.trim() : '',
   userBackground.trim()
     ? `<user_background>\n${userBackground.trim()}\n</user_background>`
     : '',
