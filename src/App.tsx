@@ -542,9 +542,16 @@ const App = () => {
     letterReplySystemPrompt: resolveLetterReplyPrompt(activeSettings.letterReplySystemPrompt),
   }), [activeSettings, latestSession])
   const snackAiConfig = useMemo(() => ({
-    ...feedAiConfigBase,
     model: resolveModelId('snack', { defaultModelId }),
-  }), [defaultModelId, feedAiConfigBase])
+    temperature: activeSettings.temperature,
+    topP: activeSettings.topP,
+    maxTokens: activeSettings.maxTokens,
+  }), [
+    activeSettings.maxTokens,
+    activeSettings.temperature,
+    activeSettings.topP,
+    defaultModelId,
+  ])
   const syzygyAiConfig = useMemo(() => ({
     ...feedAiConfigBase,
     model: resolveModelId('syzygy', { defaultModelId }),
