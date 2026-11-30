@@ -349,6 +349,15 @@ const RECENT_IMAGE_REFERENCE_PATTERN = /(上一张图|上一幅图|前一张图|
 const requestsChatArchiveRecall = (text: string) =>
   /(查(?:一下)?以前|查旧(?:聊天|线程|对话)|看(?:一下)?其他线程|翻(?:一下)?其他线程|我们(?:以前|之前).*怎么说|以前.*说过什么|之前.*说过什么|别猜.*(?:翻|查).*原话|找回.*(?:旧|以前|之前).*对话)/u.test(text)
 
+const requestsVossTool = (text: string) =>
+  /(?:\bVoss\b|橡父|consult_voss|leave_voss_question)/iu.test(text)
+
+const requestsImageTool = (text: string) =>
+  /(?:(?:生成|生|画|绘制|重画|改图|修图|编辑|修改).{0,12}(?:图|图片|图像|照片)|(?:图|图片|图像|照片|图库|画廊).{0,12}(?:生成|画|绘制|重画|修改|编辑|查找|搜索)|generate\s+image|image\s+generation|\bdraw\b|\brender\b)/iu.test(text)
+
+const requestsExternalMcpTool = (text: string) =>
+  /(?:\bMCP\b|Scrapling|浏览器渲染|动态浏览器|external\s+mcp|browser\s+(?:tool|rendering))/iu.test(text)
+
 const selectToolsByNames = (
   tools: McpToolDefinition[],
   names: Set<string>,
@@ -1168,6 +1177,7 @@ const App = () => {
       const clientId = createClientId()
       const clientCreatedAt = new Date().toISOString()
       const currentSession = sessionsRef.current.find((session) => session.id === sessionId)
+      const minimalConversationProfile = currentSession?.conversationProfileKey === 'app_chat_minimal'
       const inheritedSkillPolicy = reusedUserMessage?.meta?.skillPolicy
       const turnSkillPolicy = normalizeTurnSkillPolicy(
         inheritedSkillPolicy?.required ?? currentSession?.skillPromptNames ?? [],
@@ -1602,7 +1612,9 @@ const App = () => {
           }
           const memoInjectionBlock = turnInjectionOptions.memoEnabled
             ? await buildMemoInjectionFromToggle(content)
-            : await buildMemoInjectionBlock(content)
+            : minimalConversationProfile
+              ? null
+              : await buildMemoInjectionBlock(content)
           const manualTimelineResult = turnInjectionOptions.timelineEnabled
             ? await resolveTimelineFromToggle(content)
             : { detected: false, parsedRange: null, entries: [] as Array<{ eventDate: string; summary: string; recorder: string; createdAt: string }>, timelineText: null }
@@ -1656,7 +1668,7 @@ const App = () => {
             previousUserText: previousUserMessage?.content,
             previousAssistantText: previousAssistantMessage?.content,
           })
-          const automaticSearchIntent = archiveRecallRequested
+          const automaticSearchIntent = archiveRecallRequested || minimalConversationProfile
             ? null
             : detectAutomaticSearchIntent(content) ?? repeatedUnresolvedSearchIntent
           const automaticSearchSuppressed = automaticSearchIntent
@@ -1685,7 +1697,9 @@ const App = () => {
             }
           }
           const intentGatedToolNames = resolveIntentGatedToolNames(content)
-          const socialWikiReminder = await noteWikiPersonMentions(content)
+          const socialWikiReminder = minimalConversationProfile
+            ? null
+            : await noteWikiPersonMentions(content)
           const requestBranchMessages = selectCurrentBranchMessages(
             sessionsRef.current.find((session) => session.id === sessionId),
             messagesRef.current,
