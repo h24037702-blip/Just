@@ -17,6 +17,7 @@ import {
   setSnapshot,
   updateSessionOverride,
   updateSessionReasoningOverride,
+  updateSessionConversationProfile,
 } from './storage/chatStorage'
 import {
   createDefaultSettings,
@@ -53,6 +54,7 @@ import {
   updateRemoteSessionArchiveState,
   updateRemoteSessionOverride,
   updateRemoteSessionReasoningOverride,
+  updateRemoteSessionConversationProfile,
 } from './storage/supabaseSync'
 import { supabase } from './supabase/client'
 import './App.css'
@@ -1060,6 +1062,30 @@ const App = () => {
       if (!updated) {
         return
       }
+      setSessions((prev) =>
+        prev.map((session) => (session.id === sessionId ? updated : session)),
+      )
+    },
+    [applySnapshot, user],
+  )
+
+  const handleSessionConversationProfileChange = useCallback(
+    async (sessionId: string, profileKey: 'app_chat' | 'app_chat_minimal') => {
+      const normalized = profileKey === 'app_chat_minimal' ? 'app_chat_minimal' : 'app_chat'
+      if (user && supabase) {
+        try {
+          const updated = await updateRemoteSessionConversationProfile(sessionId, normalized)
+          const nextSessions = sessionsRef.current.map((session) =>
+            session.id === sessionId ? updated : session,
+          )
+          applySnapshot(nextSessions, messagesRef.current)
+          return
+        } catch (error) {
+          console.warn('更新云端会话提示词套装失败，已切换本地存储', error)
+        }
+      }
+      const updated = updateSessionConversationProfile(sessionId, normalized)
+      if (!updated) return
       setSessions((prev) =>
         prev.map((session) => (session.id === sessionId ? updated : session)),
       )
@@ -3618,6 +3644,7 @@ const App = () => {
                 onSelectModel={handleSessionOverrideChange}
                 defaultReasoning={activeSettings.chatReasoningEnabled}
                 onSelectReasoning={handleSessionReasoningOverrideChange}
+                onSelectPromptSuite={handleSessionConversationProfileChange}
                 onArchiveSession={handleSessionArchiveStateChange}
                 onActiveSessionChange={handleActiveSessionChange}
                 user={user}
@@ -4049,6 +4076,7 @@ const ChatRoute = ({
   onSelectModel,
   defaultReasoning,
   onSelectReasoning,
+  onSelectPromptSuite,
   onArchiveSession,
   onActiveSessionChange,
   user,
@@ -4087,6 +4115,7 @@ const ChatRoute = ({
   onSelectModel: (sessionId: string, model: string | null) => Promise<void>
   defaultReasoning: boolean
   onSelectReasoning: (sessionId: string, reasoning: boolean | null) => Promise<void>
+  onSelectPromptSuite: (sessionId: string, profileKey: 'app_chat' | 'app_chat_minimal') => Promise<void>
   onArchiveSession: (sessionId: string, isArchived: boolean) => Promise<void>
   onActiveSessionChange: (sessionId: string) => void
   user: User | null
@@ -4208,6 +4237,9 @@ const ChatRoute = ({
         defaultReasoning={defaultReasoning}
         onSelectReasoning={(reasoning) =>
           onSelectReasoning(activeSession.id, reasoning)
+        }
+        onSelectPromptSuite={(profileKey) =>
+          onSelectPromptSuite(activeSession.id, profileKey)
         }
         user={user}
         onReturnToGame={onReturnToGame}
