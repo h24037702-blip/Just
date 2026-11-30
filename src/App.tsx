@@ -2966,15 +2966,21 @@ const App = () => {
                 runtime: {
                   surface: 'chat',
                   profileKey: runtimePrompt?.profileKey ?? session?.conversationProfileKey ?? 'legacy',
-                  promptLayers: runtimePrompt?.promptLayers ?? [{ slot: 'legacy', name: 'user_settings.system_prompt', version: null }],
-                  skillNames: runtimePrompt?.skillNames ?? [],
-                  skillPolicy: runtimePrompt?.skillPolicy ?? null,
-                  contextRecipe: runtimePrompt?.contextRecipe ?? null,
+                  promptLayers: runtimePrompt?.promptLayers ?? [{
+                    slot: 'legacy',
+                    name: 'user_settings.system_prompt',
+                    version: null,
+                    source: 'legacy_system_prompt',
+                  }],
+                  skillNames: runtimePrompt?.skillPromptNames ?? session?.skillPromptNames ?? [],
+                  skillPolicy: {
+                    requiredNames: runtimePrompt?.skillPromptNames ?? session?.skillPromptNames ?? [],
+                    optionalNames: runtimePrompt?.optionalSkillPromptNames ?? session?.optionalSkillPromptNames ?? [],
+                    catalog: previewSkillCatalog,
+                  },
+                  toolNames,
+                  toolsNote,
                   toolSelection,
-                },
-                tools: {
-                  names: toolNames,
-                  note: toolsNote,
                 },
               }
             }
@@ -3065,7 +3071,7 @@ const App = () => {
         ...inspection,
         runtime: {
           surface: 'chat',
-          profileKey: runtimePrompt?.profileKey ?? 'legacy',
+          profileKey: runtimePrompt?.profileKey ?? session?.conversationProfileKey ?? 'legacy',
           promptLayers: runtimePrompt?.promptLayers ?? [{
             slot: 'legacy',
             name: 'user_settings.system_prompt',
