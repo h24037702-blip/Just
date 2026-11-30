@@ -38,6 +38,11 @@ export type ConversationRuntimePromptLayer = {
   source: 'prompt_templates' | 'legacy_system_prompt'
 }
 
+export type ConversationRuntimeContextRecipe = {
+  maxHistoryTokens: number | null
+  externalSources: string[]
+}
+
 export type ConversationRuntimePrompt = {
   systemPrompt: string
   profileKey: string
@@ -45,6 +50,7 @@ export type ConversationRuntimePrompt = {
   skillPromptNames: string[]
   optionalSkillPromptNames: string[]
   skillCatalog: SkillRuntimeCatalogItem[]
+  contextRecipe: ConversationRuntimeContextRecipe
 }
 
 export const resolveConversationRuntimePrompt = async (
@@ -106,6 +112,7 @@ export const resolveConversationRuntimePrompt = async (
     skill_prompt_names?: unknown
     optional_skill_prompt_names?: unknown
     skill_catalog?: unknown
+    context_recipe?: unknown
   }
   if (typeof payload.system_prompt !== 'string') {
     throw new Error('会话 Prompt 解析结果无效')
@@ -136,6 +143,19 @@ export const resolveConversationRuntimePrompt = async (
       })
     : []
 
+  const contextRecipeRow = payload.context_recipe && typeof payload.context_recipe === 'object' && !Array.isArray(payload.context_recipe)
+    ? payload.context_recipe as Record<string, unknown>
+    : {}
+  const rawHistoryLimit = contextRecipeRow.max_history_tokens
+  const contextRecipe: ConversationRuntimeContextRecipe = {
+    maxHistoryTokens: typeof rawHistoryLimit === 'number' && Number.isFinite(rawHistoryLimit)
+      ? Math.max(512, Math.floor(rawHistoryLimit))
+      : null,
+    externalSources: Array.isArray(contextRecipeRow.external_sources)
+      ? contextRecipeRow.external_sources.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      : [],
+  }
+
   return {
     systemPrompt: payload.system_prompt,
     profileKey: typeof payload.profile_key === 'string' ? payload.profile_key : '',
@@ -143,6 +163,7 @@ export const resolveConversationRuntimePrompt = async (
     skillPromptNames: policy.required,
     optionalSkillPromptNames: policy.optional,
     skillCatalog,
+    contextRecipe,
   }
 }
 
