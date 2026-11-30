@@ -63,6 +63,7 @@ export type ChatPageProps = {
   enabledModels: string[]
   defaultModel: string
   onSelectModel: (model: string | null) => void
+  onSelectConversationProfile: (profileKey: 'app_chat' | 'app_chat_minimal') => void
   defaultReasoning: boolean
   onSelectReasoning: (reasoning: boolean | null) => void
   user: User | null
@@ -218,6 +219,7 @@ const ChatPage = ({
   enabledModels,
   defaultModel,
   onSelectModel,
+  onSelectConversationProfile,
   defaultReasoning,
   onSelectReasoning,
   user,
@@ -573,6 +575,13 @@ const ChatPage = ({
     toggle()
     setOpenInjectionMenu(false)
   }
+
+  const selectedConversationProfile = session.conversationProfileKey === 'app_chat_minimal'
+    ? 'app_chat_minimal'
+    : 'app_chat'
+  const selectedConversationProfileLabel = selectedConversationProfile === 'app_chat_minimal'
+    ? '极简 Veyr'
+    : '完整 Veyr'
 
   const sessionOverride = session.overrideModel?.trim() || null
   const selectedModel = sessionOverride ?? defaultModel
@@ -1204,7 +1213,7 @@ const ChatPage = ({
                       navigate('/snacks')
                     }}
                   >
-                    留言板
+                    语言练习
                   </button>
 
                   <button
@@ -1641,6 +1650,28 @@ const ChatPage = ({
           </div>
         ) : null}
         <div className="composer-toolbar">
+          <label className="model-selector prompt-suite-selector">
+            <span className="chip-label">模式</span>
+            <span className="chip-value" title={selectedConversationProfileLabel}>
+              {selectedConversationProfileLabel}
+            </span>
+            <span className="chip-chevron" aria-hidden="true">
+              ˅
+            </span>
+            <select
+              aria-label="选择 Veyr 模式"
+              value={selectedConversationProfile}
+              onChange={(event) => {
+                const next = event.target.value === 'app_chat_minimal'
+                  ? 'app_chat_minimal'
+                  : 'app_chat'
+                onSelectConversationProfile(next)
+              }}
+            >
+              <option value="app_chat">完整 Veyr</option>
+              <option value="app_chat_minimal">极简 Veyr</option>
+            </select>
+          </label>
           <label className="model-selector">
             <span className="chip-label">模型</span>
             <span className="chip-value" title={selectedModel}>
@@ -1678,7 +1709,7 @@ const ChatPage = ({
           </label>
         </div>
         <span className="model-hint">
-          当前模型：{selectedModel}
+          当前模式：{selectedConversationProfileLabel} · 当前模型：{selectedModel}
           {hasOverride ? '（会话覆盖）' : '（默认）'}
         </span>
         {(pendingAssets.length > 0 || referenceAssets.length > 0) ? (
