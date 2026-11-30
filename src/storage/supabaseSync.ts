@@ -79,6 +79,7 @@ import type {
   NovelCharacterCard,
 } from '../types'
 import { supabase } from '../supabase/client'
+import { enqueueAllMemoryEmbeddingsIfActive, enqueueMemoryEmbeddingIfActive } from './embeddingIndex'
 import type { Json } from '../supabase/database.types'
 
 const FORUM_USER_AUTHOR_NAME = '你'
@@ -2980,6 +2981,38 @@ export const fetchAllMemoryEntries = async (): Promise<MemoryEntry[]> => {
   return (data ?? []).map((row) => mapMemoryEntryRow(row as MemoryEntryRow))
 }
 
+export type MemoryImportItem = {
+  content: string
+  status?: MemoryStatus
+  source?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export type MemoryImportResult = {
+  inserted: number
+  skipped: number
+  failed: number
+  confirmedInserted: number
+  errors: Array<{ index: number; message: string }>
+  embeddingJobId: string | null
+}
+
+const normalizeMemoryImportTimestamp = (value: string | undefined, fallback: string) => {
+  if (!value) return fallback
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : fallback
+}
+
+const enqueueMemoryVectorBestEffort = async (entry: MemoryEntry) => {
+  if (entry.status !== 'confirmed') return
+  try {
+    await enqueueMemoryEmbeddingIfActive(entry.id)
+  } catch (error) {
+    console.warn('Memory 已保存，但自动建立向量任务失败', error)
+  }
+}
+
 export const listMemories = async (status: MemoryStatus): Promise<MemoryEntry[]> => {
   if (!supabase) {
     return []
@@ -3036,7 +3069,9 @@ export const createMemory = async (content: string, status: 'confirmed' | 'pendi
   if (error || !data) {
     throw error ?? new Error('创建记忆失败')
   }
-  return mapMemoryEntryRow(data as MemoryEntryRow)
+  const entry = mapMemoryEntryRow(data as MemoryEntryRow)
+  await enqueueMemoryVectorBestEffort(entry)
+  return entry
 }
 
 export const updateMemory = async (id: string, content: string): Promise<MemoryEntry> => {
@@ -3054,7 +3089,9 @@ export const updateMemory = async (id: string, content: string): Promise<MemoryE
   if (error || !data) {
     throw error ?? new Error('更新记忆失败')
   }
-  return mapMemoryEntryRow(data as MemoryEntryRow)
+  const entry = mapMemoryEntryRow(data as MemoryEntryRow)
+  await enqueueMemoryVectorBestEffort(entry)
+  return entry
 }
 
 export const confirmMemory = async (id: string, content?: string): Promise<MemoryEntry> => {
@@ -3080,7 +3117,117 @@ export const confirmMemory = async (id: string, content?: string): Promise<Memor
   if (error || !data) {
     throw error ?? new Error('确认记忆失败')
   }
-  return mapMemoryEntryRow(data as MemoryEntryRow)
+  const entry = mapMemoryEntryRow(data as MemoryEntryRow)
+  await enqueueMemoryVectorBestEffort(entry)
+  return entry
+}
+
+export const importMemoryEntries = async (
+  items: MemoryImportItem[],
+  defaultStatus: MemoryStatus = 'pending',
+): Promise<MemoryImportResult> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const userId = await requireAuthenticatedUserId()
+  const now = new Date().toISOString()
+  const existing = await fetchAllMemoryEntries()
+  const seen = new Set(existing.map((entry) => entry.content.trim()).filter(Boolean))
+  const rows: Array<{
+    index: number
+    row: {
+      user_id: string
+      content: string
+      source: string
+      status: MemoryStatus
+      created_at: string
+      updated_at: string
+      is_deleted: boolean
+    }
+  }> = []
+  const errors: Array<{ index: number; message: string }> = []
+  let skipped = 0
+
+  items.forEach((item, index) => {
+    const content = typeof item.content === 'string' ? item.content.trim() : ''
+    if (!content) {
+      errors.push({ index, message: 'content 为空' })
+      return
+    }
+    if (seen.has(content)) {
+      skipped += 1
+      return
+    }
+    seen.add(content)
+    const status: MemoryStatus = item.status === 'confirmed' || item.status === 'pending'
+      ? item.status
+      : defaultStatus
+    const createdAt = normalizeMemoryImportTimestamp(item.createdAt, now)
+    rows.push({
+      index,
+      row: {
+        user_id: userId,
+        content,
+        source: typeof item.source === 'string' && item.source.trim() ? item.source.trim() : 'json_import',
+        status,
+        created_at: createdAt,
+        updated_at: normalizeMemoryImportTimestamp(item.updatedAt, createdAt),
+        is_deleted: false,
+      },
+    })
+  })
+
+  let inserted = 0
+  let confirmedInserted = 0
+  const chunkSize = 50
+  for (let offset = 0; offset < rows.length; offset += chunkSize) {
+    const chunk = rows.slice(offset, offset + chunkSize)
+    const { data, error } = await supabase
+      .from('memory_entries')
+      .insert(chunk.map((item) => item.row))
+      .select('id,user_id,content,source,status,created_at,updated_at,is_deleted')
+    if (!error) {
+      const entries = (data ?? []).map((row) => mapMemoryEntryRow(row as MemoryEntryRow))
+      inserted += entries.length
+      confirmedInserted += entries.filter((entry) => entry.status === 'confirmed').length
+      continue
+    }
+
+    // A malformed row should not poison the whole import batch.
+    for (const item of chunk) {
+      const single = await supabase
+        .from('memory_entries')
+        .insert(item.row)
+        .select('id,user_id,content,source,status,created_at,updated_at,is_deleted')
+        .single()
+      if (single.error || !single.data) {
+        errors.push({
+          index: item.index,
+          message: single.error?.message ?? '写入失败',
+        })
+        continue
+      }
+      const entry = mapMemoryEntryRow(single.data as MemoryEntryRow)
+      inserted += 1
+      if (entry.status === 'confirmed') confirmedInserted += 1
+    }
+  }
+
+  let embeddingJobId: string | null = null
+  if (confirmedInserted > 0) {
+    try {
+      embeddingJobId = await enqueueAllMemoryEmbeddingsIfActive()
+    } catch (error) {
+      console.warn('JSON 导入成功，但自动建立 Memory 向量任务失败', error)
+    }
+  }
+
+  return {
+    inserted,
+    skipped,
+    failed: errors.length,
+    confirmedInserted,
+    errors,
+    embeddingJobId,
+  }
 }
 
 export const discardMemory = async (id: string): Promise<void> => {
