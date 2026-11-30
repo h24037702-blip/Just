@@ -207,6 +207,24 @@
   backdrop-filter: blur(10px);
 }
 
+.memory-control-bar .field-group {
+  display: grid;
+  gap: 6px;
+  min-width: min(220px, 100%);
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+
+.memory-control-bar .field-group select {
+  width: 100%;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  padding: 8px 10px;
+  font: inherit;
+}
+
 .ios-toggle {
   display: inline-flex;
   align-items: center;
