@@ -364,3 +364,58 @@
   border-color: var(--glass-border);
   color: var(--text-subtle);
 }
+
+
+.memory-import-section {
+  display: grid;
+  gap: 10px;
+}
+
+.memory-import-file {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px dashed var(--glass-border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-main);
+}
+
+.memory-import-file input {
+  width: 100%;
+  color: var(--text-subtle);
+}
+
+.memory-import-preview {
+  display: grid;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-main);
+}
+
+.memory-import-preview p {
+  margin: 0;
+  color: var(--text-subtle);
+  line-height: 1.55;
+}
+
+.memory-import-default {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--text-subtle);
+}
+
+.memory-import-default select {
+  min-width: 170px;
+  border: 1px solid var(--glass-border);
+  border-radius: 9px;
+  padding: 7px 9px;
+  background: var(--surface-2);
+  color: var(--text-main);
+}
