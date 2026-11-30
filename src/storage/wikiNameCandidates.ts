@@ -54,7 +54,7 @@ export const resolveWikiNameCandidate = async (
   const { error } = await supabase.rpc('veyr_wiki_candidate_resolve', {
     p_id: id,
     p_status: status,
-    p_linked_wiki_entry_id: linkedWikiEntryId ?? null,
+    ...(linkedWikiEntryId ? { p_linked_wiki_entry_id: linkedWikiEntryId } : {}),
   })
   if (error) throw error
 }
