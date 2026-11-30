@@ -13,6 +13,9 @@ declare
   v_description text;
   v_content text;
   v_next_version integer;
+  v_session record;
+  v_required text[];
+  v_optional text[];
 begin
   for v_owner in
     select distinct user_id
@@ -506,14 +509,49 @@ Stay in the scene. If a boundary genuinely needs to be addressed, handle it brie
       );
     end loop;
 
-    update public.sessions
-    set skill_prompt_names = case
-          when 'skill_veyr_voice' = any(skill_prompt_names) then skill_prompt_names
-          else array_append(skill_prompt_names, 'skill_veyr_voice')
-        end,
-        optional_skill_prompt_names = array_remove(optional_skill_prompt_names, 'skill_veyr_voice'),
-        updated_at = now()
-    where user_id = v_owner.user_id;
+    for v_session in
+      select id, skill_prompt_names, optional_skill_prompt_names
+      from public.sessions
+      where user_id = v_owner.user_id
+    loop
+      v_required := array_remove(v_session.skill_prompt_names, 'skill_character_fandom_trpg');
+      if 'skill_character_fandom_trpg' = any(v_session.skill_prompt_names) then
+        if not ('skill_fandom_creation' = any(v_required)) then
+          v_required := array_append(v_required, 'skill_fandom_creation');
+        end if;
+        if not ('skill_trpg_gameplay' = any(v_required)) then
+          v_required := array_append(v_required, 'skill_trpg_gameplay');
+        end if;
+      end if;
+      if not ('skill_veyr_voice' = any(v_required)) then
+        v_required := array_append(v_required, 'skill_veyr_voice');
+      end if;
+
+      v_optional := array_remove(v_session.optional_skill_prompt_names, 'skill_character_fandom_trpg');
+      if 'skill_character_fandom_trpg' = any(v_session.optional_skill_prompt_names) then
+        if not ('skill_fandom_creation' = any(v_required))
+           and not ('skill_fandom_creation' = any(v_optional)) then
+          v_optional := array_append(v_optional, 'skill_fandom_creation');
+        end if;
+        if not ('skill_trpg_gameplay' = any(v_required))
+           and not ('skill_trpg_gameplay' = any(v_optional)) then
+          v_optional := array_append(v_optional, 'skill_trpg_gameplay');
+        end if;
+      end if;
+      v_optional := array_remove(v_optional, 'skill_veyr_voice');
+
+      update public.sessions
+      set skill_prompt_names = v_required,
+          optional_skill_prompt_names = v_optional,
+          updated_at = now()
+      where id = v_session.id;
+    end loop;
+
+    update public.prompt_templates
+    set active = false
+    where user_id = v_owner.user_id
+      and name = 'skill_character_fandom_trpg'
+      and active = true;
   end loop;
 end
 $migration$;
