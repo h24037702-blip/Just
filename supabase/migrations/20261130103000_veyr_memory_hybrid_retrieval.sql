@@ -8,6 +8,102 @@ create index if not exists idx_memory_entries_content_trgm
   on public.memory_entries using gin (content public.gin_trgm_ops)
   where not is_deleted;
 
+create or replace function public.veyr_enqueue_memory_embedding_job(
+  p_profile_id uuid,
+  p_memory_id uuid,
+  p_mode text default 'missing'
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid := auth.uid();
+  v_mode text := lower(btrim(coalesce(p_mode, 'missing')));
+  v_hash text;
+  existing_job uuid;
+  new_job uuid;
+begin
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if v_mode not in ('missing', 'rebuild') then
+    raise exception 'Embedding mode must be missing or rebuild' using errcode = '22023';
+  end if;
+  if not exists (
+    select 1
+    from public.veyr_embedding_profiles p
+    where p.user_id = owner_id and p.id = p_profile_id
+  ) then
+    raise exception 'Embedding profile not found' using errcode = 'P0002';
+  end if;
+
+  select encode(extensions.digest(m.content, 'sha256'), 'hex')
+  into v_hash
+  from public.memory_entries m
+  where m.user_id = owner_id
+    and m.id = p_memory_id
+    and m.status = 'confirmed'
+    and not m.is_deleted;
+
+  if v_hash is null then
+    raise exception 'Memory entry not found' using errcode = 'P0002';
+  end if;
+
+  select j.id
+  into existing_job
+  from public.veyr_embedding_jobs j
+  where j.user_id = owner_id
+    and j.profile_id = p_profile_id
+    and j.source_type = 'memory'
+    and j.source_id = p_memory_id
+    and j.status = any(array['queued'::text, 'running'::text, 'paused'::text])
+    and coalesce(j.metadata->>'mode', 'missing') = v_mode
+    and j.metadata->>'content_hash' = v_hash
+  order by j.created_at desc
+  limit 1;
+
+  if existing_job is not null then
+    return existing_job;
+  end if;
+
+  insert into public.veyr_embedding_jobs (
+    user_id,
+    profile_id,
+    source_type,
+    source_id,
+    status,
+    total_items,
+    completed_items,
+    failed_items,
+    cursor,
+    metadata
+  ) values (
+    owner_id,
+    p_profile_id,
+    'memory',
+    p_memory_id,
+    'queued',
+    1,
+    0,
+    0,
+    jsonb_build_object('last_id', null),
+    jsonb_build_object('mode', v_mode, 'content_hash', v_hash)
+  )
+  returning id into new_job;
+
+  return new_job;
+end
+$function$;
+
+revoke all on function public.veyr_enqueue_memory_embedding_job(uuid, uuid, text) from public, anon;
+grant execute on function public.veyr_enqueue_memory_embedding_job(uuid, uuid, text)
+  to authenticated, service_role;
+
+comment on function public.veyr_enqueue_memory_embedding_job(uuid, uuid, text) is
+  'Queues one confirmed Memory embedding using the current content hash, so an in-flight job for older content is never reused.';
+
 create or replace function public.veyr_memory_search_hybrid(
   p_query text,
   p_query_embedding extensions.vector default null,
