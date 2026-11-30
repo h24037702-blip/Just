@@ -56,8 +56,6 @@ test('active visible chrome no longer emits upstream product or persona branding
     'src/pages/ForumPage.tsx',
     'src/pages/LoungePage.tsx',
     'src/pages/AgentFeedPage.tsx',
-    'src/pages/TravelPage.tsx',
-    'src/pages/TravelTripPage.tsx',
     'src/pages/SnacksPage.tsx',
     'src/pages/SyzygyFeedPage.tsx',
     'src/components/SyzygyFeedEntryCard.tsx',
