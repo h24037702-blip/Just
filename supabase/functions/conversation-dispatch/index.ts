@@ -309,6 +309,7 @@ const loadActiveConversationGeneration = async (
         names: promptNames,
         activePrompts,
         legacySystemPrompt,
+        compactProvenance: profileKey === 'app_chat_minimal',
       })
   const skills = composeSkillCatalog(
     normalizedRequiredSkillNames,
@@ -413,9 +414,11 @@ const loadConversationRuntimePrompt = async (
     skillPolicyOverride?.optional ?? sessionResult.data.optional_skill_prompt_names ?? [],
   )
 
+  const contextRecipe = parseConversationContextRecipe(profile.context_recipe)
   return {
     systemPrompt: generation.systemPrompt,
     profileKey,
+    contextRecipe,
     promptLayers: generation.promptLayers,
     skillPromptNames: generation.skillPromptNames,
     optionalSkillPromptNames: generation.optionalSkillPromptNames,
@@ -753,6 +756,7 @@ const loadConversationRequest = async (
     maxOutputTokens: settings.max_tokens,
     triggerRatio: settings.compression_trigger_ratio,
     contextLimit: effectiveContextLimit,
+    maxHistoryTokens: contextRecipe.max_history_tokens,
   })
   const epochStart = contextRecipe.epoch === 'asia_shanghai_day'
     ? startOfShanghaiDayIso(dispatch.user_message.created_at)
@@ -785,6 +789,7 @@ const loadConversationRequest = async (
         epoch: contextRecipe.epoch,
         selection: contextRecipe.selection,
         external_sources: contextRecipe.external_sources,
+        max_history_tokens: contextRecipe.max_history_tokens,
         context_limit: effectiveContextLimit,
       },
     },
@@ -895,6 +900,7 @@ Deno.serve(async (request) => {
         {
           system_prompt: runtimePrompt.systemPrompt,
           profile_key: runtimePrompt.profileKey,
+          context_recipe: runtimePrompt.contextRecipe,
           prompt_layers: runtimePrompt.promptLayers,
           skill_prompt_names: runtimePrompt.skillPromptNames,
           optional_skill_prompt_names: runtimePrompt.optionalSkillPromptNames,
