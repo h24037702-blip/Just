@@ -3247,74 +3247,131 @@ export const importMemories = async (
   }
 
   const now = new Date().toISOString()
-  const rows: Array<{
+  const newRows: Array<{
+    sourceIndex: number
+    status: MemoryStatus
+    row: {
+      user_id: string
+      content: string
+      source: string
+      status: MemoryStatus
+      created_at: string
+      updated_at: string
+      is_deleted: boolean
+    }
+  }> = []
+  const upgradeRows: Array<{
+    sourceIndex: number
     id: string
-    user_id: string
     content: string
     source: string
-    status: MemoryStatus
-    created_at: string
-    updated_at: string
-    is_deleted: boolean
+    createdAt: string
+    updatedAt: string
   }> = []
-  let imported = 0
-  let upgraded = 0
-  let confirmedChanged = 0
 
   for (const [key, item] of incoming) {
     const existing = existingByKey.get(key)
     if (existing) {
       if (existing.status === 'pending' && item.status === 'confirmed') {
-        rows.push({
+        upgradeRows.push({
+          sourceIndex: item.index,
           id: existing.id,
-          user_id: userId,
           content: item.content,
           source: item.source ?? existing.source,
-          status: 'confirmed',
-          created_at: item.createdAt ?? existing.created_at,
-          updated_at: item.updatedAt ?? now,
-          is_deleted: false,
+          createdAt: item.createdAt ?? existing.created_at,
+          updatedAt: item.updatedAt ?? now,
         })
-        upgraded += 1
-        confirmedChanged += 1
       } else {
         skipped += 1
       }
       continue
     }
 
-    rows.push({
-      id: crypto.randomUUID(),
-      user_id: userId,
-      content: item.content,
-      source: item.source ?? 'json_import',
+    newRows.push({
+      sourceIndex: item.index,
       status: item.status,
-      created_at: item.createdAt ?? now,
-      updated_at: item.updatedAt ?? item.createdAt ?? now,
-      is_deleted: false,
+      row: {
+        user_id: userId,
+        content: item.content,
+        source: item.source ?? 'json_import',
+        status: item.status,
+        created_at: item.createdAt ?? now,
+        updated_at: item.updatedAt ?? item.createdAt ?? now,
+        is_deleted: false,
+      },
     })
-    imported += 1
-    if (item.status === 'confirmed') confirmedChanged += 1
   }
 
-  if (rows.length > 0) {
+  let imported = 0
+  let upgraded = 0
+  let confirmedChanged = 0
+
+  // Upgrades are explicit updates rather than UPSERTs. This keeps RLS semantics
+  // simple and avoids requiring the browser to manufacture primary keys.
+  for (const item of upgradeRows) {
+    const { data, error } = await supabase
+      .from('memory_entries')
+      .update({
+        content: item.content,
+        source: item.source,
+        status: 'confirmed',
+        created_at: item.createdAt,
+        updated_at: item.updatedAt,
+        is_deleted: false,
+      })
+      .eq('id', item.id)
+      .eq('user_id', userId)
+      .eq('is_deleted', false)
+      .select('id')
+      .maybeSingle()
+
+    if (error || !data) {
+      issues.push({
+        index: item.sourceIndex,
+        message: error?.message ?? 'pending→confirmed 升级未写入',
+      })
+      continue
+    }
+
+    upgraded += 1
+    confirmedChanged += 1
+  }
+
+  if (newRows.length > 0) {
     const BATCH_SIZE = 100
-    for (let start = 0; start < rows.length; start += BATCH_SIZE) {
-      const batch = rows.slice(start, start + BATCH_SIZE)
-      const { error } = await supabase
+    for (let start = 0; start < newRows.length; start += BATCH_SIZE) {
+      const batch = newRows.slice(start, start + BATCH_SIZE)
+      const { error: batchError } = await supabase
         .from('memory_entries')
-        .upsert(batch, { onConflict: 'id' })
-      if (error) {
-        batch.forEach((row) => {
-          const sourceIndex = incoming.get(normalizeMemoryImportKey(row.content))?.index ?? start
-          issues.push({ index: sourceIndex, message: error.message })
-        })
-        // The whole batch failed; keep counts honest.
-        const failedNew = batch.filter((row) => !existingByKey.has(normalizeMemoryImportKey(row.content))).length
-        const failedUpgrades = batch.length - failedNew
-        imported -= failedNew
-        upgraded -= failedUpgrades
-        confirmedChanged -= batch.filter((row) => row.status === 'confirmed').length
+        .insert(batch.map((item) => item.row))
+
+      if (!batchError) {
+        imported += batch.length
+        confirmedChanged += batch.filter((item) => item.status === 'confirmed').length
+        continue
+      }
+
+      // A single malformed/legacy-incompatible row must not sink the entire package.
+      // Postgres statements are atomic, so after a batch failure it is safe to retry
+      // each row and retain every valid memory.
+      console.warn('[memory] batch JSON import failed; retrying rows individually', {
+        start,
+        size: batch.length,
+        error: batchError.message,
+      })
+
+      for (const item of batch) {
+        const { error: rowError } = await supabase
+          .from('memory_entries')
+          .insert(item.row)
+
+        if (rowError) {
+          issues.push({ index: item.sourceIndex, message: rowError.message })
+          continue
+        }
+
+        imported += 1
+        if (item.status === 'confirmed') confirmedChanged += 1
       }
     }
   }
