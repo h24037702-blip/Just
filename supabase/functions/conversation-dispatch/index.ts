@@ -309,6 +309,7 @@ const loadActiveConversationGeneration = async (
         names: promptNames,
         activePrompts,
         legacySystemPrompt,
+        compactProvenance: profileKey === 'app_chat_minimal',
       })
   const skills = composeSkillCatalog(
     normalizedRequiredSkillNames,
