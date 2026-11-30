@@ -20,6 +20,13 @@ import {
 } from '../storage/supabaseSync'
 import { supabase } from '../supabase/client'
 import { buildHInputDecoderPrompt } from '../lib/hInputDecoder'
+import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
+import {
+  createSearchRouterTool,
+  parseSearchRouterArguments,
+  SEARCH_ROUTER_TOOL_NAME,
+  selectSearchSourceTools,
+} from '../lib/searchRouting'
 import { loadLanguagePracticeSystemPrompt } from '../storage/languagePracticePrompt'
 import './SnacksPage.css'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
@@ -62,6 +69,22 @@ const ASSIST_LABELS = Object.fromEntries(
   LANGUAGE_ASSIST_TYPES.filter((item) => item.value).map((item) => [item.value, item.label]),
 ) as Record<LanguageAssistType, string>
 
+type PracticeToolCall = {
+  id: string
+  type?: string
+  function: {
+    name: string
+    arguments: string
+  }
+}
+
+type PracticeMessage = {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string
+  tool_calls?: PracticeToolCall[]
+  tool_call_id?: string
+}
+
 const createPendingReplyId = (postId: string) =>
   `pending-${postId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -87,6 +110,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
   const [exerciseMode, setExerciseMode] = useState<LanguageExerciseMode>('free_write')
   const [assistType, setAssistType] = useState<LanguageAssistType | null>(null)
   const [reasoningEnabled, setReasoningEnabled] = useState(false)
+  const [verificationEnabled, setVerificationEnabled] = useState(false)
   const [posts, setPosts] = useState<SnackPost[]>([])
   const [repliesByPost, setRepliesByPost] = useState<Record<string, SnackReply[]>>({})
   const [expandedPostIds, setExpandedPostIds] = useState<Record<string, boolean>>({})
