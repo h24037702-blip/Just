@@ -70,8 +70,10 @@ type SyzygyReplyRow = {
 type MemoryEntryRow = {
   id: string
   content: string
+  source: string
   status: 'confirmed' | 'pending'
   created_at: string
+  updated_at: string
   is_deleted: boolean
 }
 
@@ -538,7 +540,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
       if (modules.memory) {
         const { data: memoryRows, error: memoryError } = await supabase
           .from('memory_entries')
-          .select('id,content,status,created_at,is_deleted')
+          .select('id,content,source,status,created_at,updated_at,is_deleted')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false })
         if (memoryError) {

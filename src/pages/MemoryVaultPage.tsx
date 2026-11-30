@@ -1,17 +1,109 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { ExtractMessageInput, MemoryEntry } from '../types'
+import type { ExtractMessageInput, MemoryEntry, MemoryStatus } from '../types'
 import {
   confirmMemory,
   createMemory,
   discardMemory,
+  importMemories,
   listMemories,
   updateMemory,
+  type MemoryImportInput,
 } from '../storage/supabaseSync'
 import { invokeMemoryExtraction } from '../storage/memoryExtraction'
 import { loadMemoryMergeEnabled, saveMemoryMergeEnabled } from '../storage/userSettings'
 import { supabase } from '../supabase/client'
 import './MemoryVaultPage.css'
+
+type MemoryImportPreview = {
+  fileName: string
+  rows: MemoryImportInput[]
+  invalid: number
+  deleted: number
+  explicitConfirmed: number
+  explicitPending: number
+  missingStatus: number
+}
+
+const readObject = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+
+const extractMemoryImportItems = (root: unknown): unknown[] => {
+  if (Array.isArray(root)) return root
+  const object = readObject(root)
+  if (!object) return []
+
+  const directKeys = ['memoryEntries', 'memory_entries', 'memories', 'entries']
+  for (const key of directKeys) {
+    if (Array.isArray(object[key])) return object[key] as unknown[]
+  }
+
+  const data = readObject(object.data)
+  if (data) {
+    for (const key of directKeys) {
+      if (Array.isArray(data[key])) return data[key] as unknown[]
+    }
+  }
+
+  const combined: unknown[] = []
+  if (Array.isArray(object.confirmed)) {
+    combined.push(...object.confirmed.map((item) => ({ value: item, forcedStatus: 'confirmed' as const })))
+  }
+  if (Array.isArray(object.pending)) {
+    combined.push(...object.pending.map((item) => ({ value: item, forcedStatus: 'pending' as const })))
+  }
+  return combined
+}
+
+const parseMemoryImportFile = async (file: File): Promise<MemoryImportPreview> => {
+  const root = JSON.parse(await file.text()) as unknown
+  const items = extractMemoryImportItems(root)
+  const rows: MemoryImportInput[] = []
+  let invalid = 0
+  let deleted = 0
+  let explicitConfirmed = 0
+  let explicitPending = 0
+  let missingStatus = 0
+
+  items.forEach((raw) => {
+    const wrapper = readObject(raw)
+    const forcedStatus = wrapper?.forcedStatus === 'confirmed' || wrapper?.forcedStatus === 'pending'
+      ? wrapper.forcedStatus
+      : null
+    const value = wrapper && 'forcedStatus' in wrapper && 'value' in wrapper ? wrapper.value : raw
+    if (typeof value === 'string') {
+      if (!value.trim()) { invalid += 1; return }
+      if (forcedStatus === 'confirmed') explicitConfirmed += 1
+      else if (forcedStatus === 'pending') explicitPending += 1
+      else missingStatus += 1
+      rows.push({ content: value, status: forcedStatus })
+      return
+    }
+
+    const item = readObject(value)
+    if (!item) { invalid += 1; return }
+    if (item.is_deleted === true || item.isDeleted === true) { deleted += 1; return }
+    const contentValue = item.content ?? item.text ?? item.memory
+    if (typeof contentValue !== 'string' || !contentValue.trim()) { invalid += 1; return }
+    const rawStatus = forcedStatus ?? item.status
+    const status: MemoryStatus | null = rawStatus === 'confirmed' || rawStatus === 'pending' ? rawStatus : null
+    if (status === 'confirmed') explicitConfirmed += 1
+    else if (status === 'pending') explicitPending += 1
+    else missingStatus += 1
+    rows.push({
+      content: contentValue,
+      status,
+      source: typeof item.source === 'string' ? item.source : null,
+      createdAt: typeof item.createdAt === 'string' ? item.createdAt : typeof item.created_at === 'string' ? item.created_at : null,
+      updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : typeof item.updated_at === 'string' ? item.updated_at : null,
+    })
+  })
+
+  if (items.length === 0) throw new Error('JSON 里没有找到可识别的 Memory 数组。')
+  return { fileName: file.name, rows, invalid, deleted, explicitConfirmed, explicitPending, missingStatus }
+}
 
 const MemoryVaultPage = ({
   recentMessages,
@@ -43,6 +135,10 @@ const MemoryVaultPage = ({
   const [autoExtractSaving, setAutoExtractSaving] = useState(false)
   const [cooldownInput, setCooldownInput] = useState(String(autoExtractCooldownMinutes))
   const [cooldownSaving, setCooldownSaving] = useState(false)
+  const [importPreview, setImportPreview] = useState<MemoryImportPreview | null>(null)
+  const [importDefaultStatus, setImportDefaultStatus] = useState<MemoryStatus>('pending')
+  const [importing, setImporting] = useState(false)
+  const [importNotice, setImportNotice] = useState<string | null>(null)
 
   useEffect(() => {
     setCooldownInput(String(autoExtractCooldownMinutes))
@@ -118,6 +214,46 @@ const MemoryVaultPage = ({
       setError('保存归并设置失败，请稍后重试')
     } finally {
       setMergeSaving(false)
+    }
+  }
+
+  const handleMemoryImportFile = async (file: File | null) => {
+    setImportNotice(null)
+    setImportPreview(null)
+    if (!file) return
+    try {
+      const preview = await parseMemoryImportFile(file)
+      setImportPreview(preview)
+      setError(null)
+    } catch (importError) {
+      console.warn('解析 Memory JSON 失败', importError)
+      setError(importError instanceof Error ? importError.message : '解析 Memory JSON 失败')
+    }
+  }
+
+  const handleImportMemories = async () => {
+    if (!importPreview || importing) return
+    setImporting(true)
+    setImportNotice(null)
+    setError(null)
+    try {
+      const result = await importMemories(importPreview.rows, importDefaultStatus)
+      const vectorNote = result.confirmedChanged > 0
+        ? '；' + result.confirmedChanged + ' 条 confirmed 已安排向量补建'
+        : ''
+      const issueNote = result.failed > 0 ? '；' + result.failed + ' 条失败' : ''
+      setImportNotice(
+        '导入完成：新增 ' + result.imported
+        + '，pending→confirmed ' + result.upgraded
+        + '，跳过重复 ' + result.skipped
+        + issueNote + vectorNote + '。',
+      )
+      await loadMemories()
+    } catch (importError) {
+      console.warn('导入 Memory JSON 失败', importError)
+      setError(importError instanceof Error ? importError.message : '导入 Memory JSON 失败')
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -258,6 +394,61 @@ const MemoryVaultPage = ({
         </button>
       </header>
 
+      <section className="memory-section memory-import-section">
+        <div className="memory-section-heading">
+          <h2 className="ui-title">批量导入 JSON</h2>
+        </div>
+        <p className="tips">
+          支持 Veyr 导出的 data.memoryEntries、Memory 数组，以及 memories / entries / memory_entries / confirmed+pending。
+          先预览再写入；正文重复会跳过，已有 pending 只有在 JSON 明确为 confirmed 时才升级。
+        </p>
+        <label className="memory-import-file">
+          <span>选择 Memory JSON</span>
+          <input
+            type="file"
+            accept="application/json,.json"
+            disabled={importing}
+            onChange={(event) => {
+              const file = event.target.files?.[0] ?? null
+              void handleMemoryImportFile(file)
+            }}
+          />
+        </label>
+        {importPreview ? (
+          <div className="memory-import-preview">
+            <strong>{importPreview.fileName}</strong>
+            <p>
+              {'可识别 ' + importPreview.rows.length + ' 条 · confirmed ' + importPreview.explicitConfirmed
+                + ' · pending ' + importPreview.explicitPending
+                + ' · 缺 status ' + importPreview.missingStatus
+                + (importPreview.deleted > 0 ? ' · 忽略已删除 ' + importPreview.deleted : '')
+                + (importPreview.invalid > 0 ? ' · 无效 ' + importPreview.invalid : '')}
+            </p>
+            {importPreview.missingStatus > 0 ? (
+              <label className="memory-import-default">
+                <span>缺 status 的条目导入为</span>
+                <select
+                  value={importDefaultStatus}
+                  onChange={(event) => setImportDefaultStatus(event.target.value as MemoryStatus)}
+                  disabled={importing}
+                >
+                  <option value="pending">pending（默认）</option>
+                  <option value="confirmed">confirmed</option>
+                </select>
+              </label>
+            ) : null}
+            <button
+              type="button"
+              className="memory-save-sticker"
+              disabled={importing || importPreview.rows.length === 0}
+              onClick={() => void handleImportMemories()}
+            >
+              {importing ? '导入中…' : '导入 ' + importPreview.rows.length + ' 条'}
+            </button>
+          </div>
+        ) : null}
+        {importNotice ? <p className="tips">{importNotice}</p> : null}
+      </section>
       <section className="memory-section memory-section--archive">
         <h2 className="ui-title">已确认记忆</h2>
         <div className="memory-memo-pad">

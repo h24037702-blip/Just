@@ -128,6 +128,17 @@ const mapJob = (row: JobRow): EmbeddingJob => ({
   updatedAt: row.updated_at,
 })
 
+export const getActiveEmbeddingProfile = async (): Promise<EmbeddingProfile | null> => {
+  const { data, error } = await dbClient().from('veyr_embedding_profiles')
+    .select('id,user_id,provider_id,name,model_id,dimensions,active,status,metadata,updated_at')
+    .eq('active', true)
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  return data ? mapProfile(data as ProfileRow) : null
+}
+
 export const listEmbeddingProfiles = async (): Promise<EmbeddingProfile[]> => {
   const { data, error } = await dbClient().from('veyr_embedding_profiles')
     .select('id,user_id,provider_id,name,model_id,dimensions,active,status,metadata,updated_at')
@@ -240,3 +251,50 @@ export const continueEmbeddingJob = async (jobId: string, maxBatches = 8) => {
   }
   return last
 }
+
+export type MemoryEmbeddingScheduleResult =
+  | { attempted: false; reason: 'no_active_profile' }
+  | { attempted: true; profileId: string; jobId: string }
+
+export const scheduleMemoryEmbeddingIfActive = async (memoryId: string): Promise<MemoryEmbeddingScheduleResult> => {
+  const profile = await getActiveEmbeddingProfile()
+  if (!profile) return { attempted: false, reason: 'no_active_profile' }
+
+  const jobId = await enqueueEmbeddingJob({
+    profileId: profile.id,
+    sourceType: 'memory',
+    sourceId: memoryId,
+    mode: 'missing',
+  })
+
+  // Saving Memory stays responsive: persist the resumable job first, then
+  // advance its single-item batch without making the save wait on the provider.
+  void continueEmbeddingJob(jobId, 1).catch((error) => {
+    console.warn('[memory] automatic embedding advance failed; queued job remains resumable', {
+      memoryId,
+      jobId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  })
+  return { attempted: true, profileId: profile.id, jobId }
+}
+
+
+export const scheduleMissingMemoryEmbeddingsIfActive = async () => {
+  const profile = await getActiveEmbeddingProfile()
+  if (!profile) return { attempted: false as const, reason: 'no_active_profile' as const }
+
+  const jobId = await enqueueEmbeddingJob({
+    profileId: profile.id,
+    sourceType: 'memory_all',
+    mode: 'missing',
+  })
+  void continueEmbeddingJob(jobId, 8).catch((error) => {
+    console.warn('[memory] automatic import backfill failed; queued job remains resumable', {
+      jobId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  })
+  return { attempted: true as const, profileId: profile.id, jobId }
+}
+

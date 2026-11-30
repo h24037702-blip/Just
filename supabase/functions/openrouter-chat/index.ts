@@ -26,6 +26,8 @@ import {
 } from '../_shared/provider-protocol.ts'
 import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
 import { probeImageProvider } from '../_shared/image-provider.ts'
+import { resolveLlmProviderById } from '../_shared/llm-provider.ts'
+import { callProviderEmbeddings } from '../_shared/embedding-provider.ts'
 
 const DAILY_QUOTA = 1000
 
@@ -3324,35 +3326,29 @@ const inspectRuntimeContext = async (
   })
 }
 
-const fetchMemoriesByStatus = async (
-  origin: string,
-  authHeader: string,
-  apikey: string,
-  userId: string,
-  status: 'confirmed' | 'pending',
-): Promise<string[]> => {
-  const query = new URLSearchParams({
-    select: 'content',
-    user_id: `eq.${userId}`,
-    status: `eq.${status}`,
-    is_deleted: 'eq.false',
-    order: 'updated_at.desc.nullslast,created_at.desc',
-    limit: '50',
-  })
-  const memoriesUrl = `${origin}/rest/v1/memory_entries?${query.toString()}`
-  const response = await fetch(memoriesUrl, {
-    headers: {
-      apikey,
-      Authorization: authHeader,
-    },
-  })
-  if (!response.ok) {
-    return []
-  }
-  const data = (await response.json()) as Array<{ content?: unknown }>
-  return data
-    .map((entry) => (typeof entry.content === 'string' ? entry.content.trim() : ''))
-    .filter((content) => content.length > 0)
+type MemorySearchStatus = 'confirmed' | 'pending'
+
+type MemoryHybridRow = {
+  memory_id: string
+  content: string
+  source: string
+  status: MemorySearchStatus
+  created_at: string
+  updated_at: string
+  lexical_rank: number | null
+  vector_rank: number | null
+  lexical_score: number
+  vector_score: number
+  hybrid_score: number
+  retrieval_mode: string
+}
+
+type ActiveMemoryEmbeddingProfile = {
+  id: string
+  provider_id: string | null
+  model_id: string
+  dimensions: number | null
+  metadata: Record<string, unknown> | null
 }
 
 const MEMORY_CONFIRMED_INJECT_LIMIT = 10
@@ -3360,46 +3356,153 @@ const MEMORY_PENDING_INJECT_LIMIT = 4
 const MEMORY_FALLBACK_CONFIRMED_LIMIT = 4
 const MEMORY_FALLBACK_PENDING_LIMIT = 2
 
-const memoryTerms = (text: string): Set<string> => {
-  const normalized = text.toLowerCase().replace(/\s+/g, ' ').trim()
-  const terms = new Set<string>()
-  for (const token of normalized.match(/[a-z0-9_]{2,}|[\u4e00-\u9fff]{2,}/g) ?? []) {
-    if (/^[\u4e00-\u9fff]+$/u.test(token)) {
-      for (let index = 0; index < token.length - 1; index += 1) {
-        terms.add(token.slice(index, index + 2))
-      }
-    } else {
-      terms.add(token)
-    }
-  }
-  return terms
+const fetchRecentMemories = async (
+  client: ReturnType<typeof buildSupabaseServiceRoleClient>,
+  userId: string,
+  status: MemorySearchStatus,
+  limit: number,
+): Promise<string[]> => {
+  const { data, error } = await client
+    .from('memory_entries')
+    .select('content')
+    .eq('user_id', userId)
+    .eq('status', status)
+    .eq('is_deleted', false)
+    .order('updated_at', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) return []
+  return ((data ?? []) as Array<{ content?: unknown }>)
+    .map((entry) => typeof entry.content === 'string' ? entry.content.trim() : '')
+    .filter(Boolean)
 }
 
-const selectRelevantMemories = (
-  memories: string[],
-  queryText: string,
-  limit: number,
-  fallbackLimit: number,
-): string[] => {
-  if (memories.length <= limit) return memories
-  const queryTerms = memoryTerms(queryText)
-  if (queryTerms.size === 0) return memories.slice(0, fallbackLimit)
+const activeMemoryEmbeddingProfile = async (
+  client: ReturnType<typeof buildSupabaseServiceRoleClient>,
+  userId: string,
+): Promise<ActiveMemoryEmbeddingProfile | null> => {
+  const { data, error } = await client
+    .from('veyr_embedding_profiles')
+    .select('id,provider_id,model_id,dimensions,metadata')
+    .eq('user_id', userId)
+    .eq('active', true)
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error || !data) return null
+  return data as ActiveMemoryEmbeddingProfile
+}
 
-  const scored = memories.map((content, index) => {
-    const terms = memoryTerms(content)
-    let overlap = 0
-    for (const term of terms) {
-      if (queryTerms.has(term)) overlap += 1
-    }
-    const exactBonus = content && queryText.includes(content.slice(0, Math.min(12, content.length))) ? 2 : 0
-    return { content, index, score: overlap + exactBonus }
+const shouldCreateMemoryQueryEmbedding = (query: string) => {
+  const compact = query.replace(/\s/gu, '')
+  const informativeCharacters = Array.from(compact).filter((char) => /[\p{L}\p{N}]/u.test(char)).length
+  return informativeCharacters >= 6
+}
+
+const createMemoryQueryEmbedding = async (
+  client: ReturnType<typeof buildSupabaseServiceRoleClient>,
+  userId: string,
+  query: string,
+  profile: ActiveMemoryEmbeddingProfile | null,
+) => {
+  if (!profile?.provider_id || !shouldCreateMemoryQueryEmbedding(query)) {
+    return null as number[] | null
+  }
+  try {
+    const provider = await resolveLlmProviderById(client, userId, profile.provider_id)
+    if (!provider) return null
+    const vectors = await callProviderEmbeddings(provider, profile.model_id, [query], {
+      dimensions: profile.dimensions,
+      sendDimensions: profile.metadata?.send_dimensions === true,
+    })
+    return vectors[0] ?? null
+  } catch (error) {
+    console.warn('[openrouter-chat] memory query embedding failed; using text retrieval', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return null
+  }
+}
+
+const searchMemoryHybrid = async (
+  client: ReturnType<typeof buildSupabaseServiceRoleClient>,
+  userId: string,
+  query: string,
+  status: MemorySearchStatus,
+  limit: number,
+  profile: ActiveMemoryEmbeddingProfile | null,
+  queryEmbedding: number[] | null,
+): Promise<string[]> => {
+  const { data, error } = await client.rpc('veyr_memory_search_hybrid', {
+    p_query: query,
+    p_query_embedding: status === 'confirmed' ? queryEmbedding : null,
+    p_profile_id: status === 'confirmed' ? profile?.id ?? null : null,
+    p_status: status,
+    p_limit: limit,
+    p_user_id: userId,
   })
-  const relevant = scored
-    .filter((item) => item.score > 0)
-    .sort((left, right) => right.score - left.score || left.index - right.index)
-    .slice(0, limit)
-    .map((item) => item.content)
-  return relevant.length > 0 ? relevant : memories.slice(0, fallbackLimit)
+  if (error) {
+    console.warn('[openrouter-chat] hybrid memory retrieval failed; using recent fallback', {
+      status,
+      error: error.message,
+    })
+    return []
+  }
+  return ((data ?? []) as MemoryHybridRow[])
+    .map((row) => row.content?.trim() ?? '')
+    .filter(Boolean)
+}
+
+const retrieveMemoryContext = async (
+  userId: string,
+  queryText: string,
+): Promise<{ confirmed: string[]; pending: string[] }> => {
+  const client = buildSupabaseServiceRoleClient()
+  const cleanQuery = queryText.trim()
+  if (!cleanQuery) {
+    const [confirmed, pending] = await Promise.all([
+      fetchRecentMemories(client, userId, 'confirmed', MEMORY_FALLBACK_CONFIRMED_LIMIT),
+      fetchRecentMemories(client, userId, 'pending', MEMORY_FALLBACK_PENDING_LIMIT),
+    ])
+    return { confirmed, pending }
+  }
+
+  const profile = await activeMemoryEmbeddingProfile(client, userId)
+  const queryEmbedding = await createMemoryQueryEmbedding(client, userId, cleanQuery, profile)
+  const [confirmedHits, pendingHits] = await Promise.all([
+    searchMemoryHybrid(
+      client,
+      userId,
+      cleanQuery,
+      'confirmed',
+      MEMORY_CONFIRMED_INJECT_LIMIT,
+      profile,
+      queryEmbedding,
+    ),
+    searchMemoryHybrid(
+      client,
+      userId,
+      cleanQuery,
+      'pending',
+      MEMORY_PENDING_INJECT_LIMIT,
+      null,
+      null,
+    ),
+  ])
+
+  const [confirmedFallback, pendingFallback] = await Promise.all([
+    confirmedHits.length > 0
+      ? Promise.resolve([] as string[])
+      : fetchRecentMemories(client, userId, 'confirmed', MEMORY_FALLBACK_CONFIRMED_LIMIT),
+    pendingHits.length > 0
+      ? Promise.resolve([] as string[])
+      : fetchRecentMemories(client, userId, 'pending', MEMORY_FALLBACK_PENDING_LIMIT),
+  ])
+
+  return {
+    confirmed: confirmedHits.length > 0 ? confirmedHits : confirmedFallback,
+    pending: pendingHits.length > 0 ? pendingHits : pendingFallback,
+  }
 }
 
 const latestUserText = (messages: OpenAiMessage[]) => {
@@ -3411,9 +3514,6 @@ const maybeInjectMemory = async (
   payload: OpenRouterPayload,
   messages: OpenAiMessage[],
   userId: string,
-  reqUrl: string,
-  authHeader: string,
-  apiKeyHeader: string,
 ): Promise<OpenAiMessage[]> => {
   if (
     !shouldInjectSnackFeedMemory(payload)
@@ -3425,29 +3525,15 @@ const maybeInjectMemory = async (
   }
 
   try {
-    const [confirmedMemories, pendingMemories] = await Promise.all([
-      fetchMemoriesByStatus(new URL(reqUrl).origin, authHeader, apiKeyHeader, userId, 'confirmed'),
-      fetchMemoriesByStatus(new URL(reqUrl).origin, authHeader, apiKeyHeader, userId, 'pending'),
-    ])
-    if (confirmedMemories.length === 0 && pendingMemories.length === 0) {
-      return messages
-    }
     const queryText = latestUserText(messages)
-    const selectedConfirmed = selectRelevantMemories(
-      confirmedMemories,
-      queryText,
-      MEMORY_CONFIRMED_INJECT_LIMIT,
-      MEMORY_FALLBACK_CONFIRMED_LIMIT,
-    )
-    const selectedPending = selectRelevantMemories(
-      pendingMemories,
-      queryText,
-      MEMORY_PENDING_INJECT_LIMIT,
-      MEMORY_FALLBACK_PENDING_LIMIT,
-    )
-    return injectMemoryBlock(messages, buildMemoryMessage(selectedConfirmed, selectedPending))
-  } catch {
-    // 如果记忆加载失败，则不注入，避免阻塞主流程。
+    const memory = await retrieveMemoryContext(userId, queryText)
+    if (memory.confirmed.length === 0 && memory.pending.length === 0) return messages
+    return injectMemoryBlock(messages, buildMemoryMessage(memory.confirmed, memory.pending))
+  } catch (error) {
+    console.warn('[openrouter-chat] memory retrieval failed; continuing without memory', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    // Memory failure must never block the chat request.
     return messages
   }
 }
@@ -3730,9 +3816,6 @@ serve(async (req) => {
       resolvedPayload,
       messages,
       userId,
-      req.url,
-      authHeader,
-      apiKeyHeader,
     )
     const inspection = await inspectRuntimeContext(
       resolvedPayload,
@@ -3806,7 +3889,7 @@ serve(async (req) => {
   }
 
   if (userId && !internalLounge) {
-    messages = await maybeInjectMemory(resolvedPayload, messages, userId, req.url, authHeader, apiKeyHeader)
+    messages = await maybeInjectMemory(resolvedPayload, messages, userId)
     const compressionResult = await maybeCompressRuntimeContext(
       resolvedPayload,
       messages,
