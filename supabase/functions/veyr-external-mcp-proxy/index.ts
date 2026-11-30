@@ -261,7 +261,7 @@ const sendRemoteRequest = async ({
   if (!endpoint) throw new Error('远程 MCP endpoint 不是安全的公开 HTTPS 地址')
   const timeoutMs = method === 'tools/call' ? TOOL_CALL_TIMEOUT_MS : REQUEST_TIMEOUT_MS
 
-  const execute = async (forceFresh = false) => {
+  const execute = async (forceFresh = false): Promise<Record<string, unknown>> => {
     const session = await acquireRemoteMcpSession(server, endpoint, credential, forceFresh)
     const requestId = crypto.randomUUID()
     try {
