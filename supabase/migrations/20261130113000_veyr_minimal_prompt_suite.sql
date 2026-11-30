@@ -151,7 +151,8 @@ begin
           "history_scope": "current_session",
           "epoch": "session",
           "selection": "newest_within_token_budget",
-          "external_sources": ["memory_entries"]
+          "external_sources": ["memory_entries"],
+          "max_history_tokens": 6000
         }'::jsonb,
         v_next_version,
         true
