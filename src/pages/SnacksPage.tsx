@@ -4,7 +4,12 @@ import { useNavigate } from 'react-router-dom'
 import type { MouseEvent } from 'react'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
-import type { SnackPost, SnackReply } from '../types'
+import type {
+  LanguagePracticeAssistType,
+  LanguagePracticeMode,
+  SnackPost,
+  SnackReply,
+} from '../types'
 import {
   createSnackPost,
   createSnackReply,
@@ -19,29 +24,58 @@ import {
   softDeleteSnackReply,
 } from '../storage/supabaseSync'
 import { supabase } from '../supabase/client'
-import { withTimePrefix } from '../utils/time'
 import {
-  DEFAULT_SYZYGY_REPLY_PROMPT,
-  resolveSyzygyReplyPrompt,
-} from '../constants/aiOverlays'
+  LANGUAGE_PRACTICE_ASSISTS,
+  LANGUAGE_PRACTICE_MODES,
+  buildLanguagePracticePrompt,
+} from '../lib/languagePractice'
+import { buildInputDecoderPrompt, type InputDecoderConfig } from '../lib/inputDecoder'
+import {
+  keepInputDecoderCandidate,
+  loadInputDecoderConfig,
+  rejectInputDecoderPattern,
+  rememberInputDecoderCandidate,
+} from '../storage/inputDecoder'
+import { loadMiniVeyrContinuity } from '../storage/runtimePrompts'
+import { callMcpTool, listMcpTools, type McpAuth, type McpToolDefinition } from '../lib/mcpTools'
+import {
+  SEARCH_ROUTER_TOOL_NAME,
+  createSearchRouterTool,
+  parseSearchRouterArguments,
+  selectSearchSourceTools,
+} from '../lib/searchRouting'
 import './SnacksPage.css'
-import { maybeInjectTimelineContext } from '../utils/timelineAutoInject'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 
 type SnacksPageProps = {
   user: User | null
   entryMode?: 'phone' | 'game'
-  snackAiConfig: {
+  practiceAiConfig: {
     model: string
-    reasoning: boolean
     temperature: number
     topP: number
     maxTokens: number
-    systemPrompt: string
-    snackSystemOverlay: string
-    syzygyPostSystemPrompt: string
-    syzygyReplySystemPrompt: string
   }
+}
+
+type PracticeMessage = {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string
+  tool_calls?: Array<{
+    id: string
+    type: 'function'
+    function: { name: string; arguments: string }
+  }>
+  tool_call_id?: string
+}
+
+type PracticeModelResult = {
+  content: string
+  reasoningText?: string
+  model: string
+  provider: string
+  protocol?: string
+  toolCalls: NonNullable<PracticeMessage['tool_calls']>
 }
 
 const maxLength = 1000
@@ -64,7 +98,7 @@ const getReplyPreview = (reply: SnackReply | undefined) => {
   return reply.content.length > 30 ? `${reply.content.slice(0, 30)}…` : reply.content
 }
 
-const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProps) => {
+const SnacksPage = ({ user, practiceAiConfig, entryMode = 'phone' }: SnacksPageProps) => {
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
   const [posts, setPosts] = useState<SnackPost[]>([])
