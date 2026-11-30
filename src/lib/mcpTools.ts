@@ -45,6 +45,7 @@ const MCP_SERVERS: readonly McpServerDefinition[] = [
 const TOOLS_CACHE_TTL_MS = 5 * 60 * 1000
 const PARTIAL_TOOLS_CACHE_TTL_MS = 30 * 1000
 const REQUEST_TIMEOUT_MS = 30 * 1000
+const EXTERNAL_TOOL_TIMEOUT_MS = 100 * 1000
 const IMAGE_GENERATION_TIMEOUT_MS = 120 * 1000
 
 // Travel is retired from the Veyr runtime. Keep dormant backend/data for
@@ -235,8 +236,9 @@ const requestExternalMcp = async (
   auth: McpAuth,
   body: Record<string, unknown>,
   signal?: AbortSignal,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ) => {
-  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  const timeoutSignal = AbortSignal.timeout(timeoutMs)
   const response = await fetch(externalMcpEndpoint(), {
     method: 'POST',
     headers: {
@@ -471,7 +473,7 @@ export const callMcpTool = async (
           server_id: route.serverId,
           tool_name: route.originalName,
           arguments: parsedArguments,
-        }, signal)).result as Record<string, unknown> ?? {})
+        }, signal, EXTERNAL_TOOL_TIMEOUT_MS)).result as Record<string, unknown> ?? {})
       : await sendJsonRpc(
           auth,
           route?.kind === 'internal' ? route.serverKey : fallbackServerForTool(name),
