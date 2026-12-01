@@ -19,8 +19,8 @@ test('Veyr home keeps an inhabited dark texture and a PWA install door', () => {
   assert.match(skin, /repeating-radial-gradient\(ellipse at 88% 10%/u)
   assert.match(skin, /\.home-page \.icon-emoji[\s\S]*?rgba\(168,139,98,.30\)/u)
   assert.match(manifest, /"display": "standalone"/u)
-  assert.match(sw, /veyr-app-shell-v9/u)
-  assert.match(sw, /veyr-runtime-v9/u)
+  assert.match(sw, /veyr-app-shell-v10/u)
+  assert.match(sw, /veyr-runtime-v10/u)
 })
 
 test('Veyr console final guard covers legacy status cards and controls', () => {
