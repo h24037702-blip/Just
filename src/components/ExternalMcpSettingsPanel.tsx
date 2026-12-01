@@ -11,8 +11,10 @@ import { describeError } from '../utils/errorDetails'
 type Props = { userId: string | null }
 
 const externalMcpPresets = [
-  { name: 'GitHub MCP', slug: 'github' },
-  { name: 'Scrapling MCP', slug: 'scrapling' },
+  { name: 'GitHub MCP', slug: 'github', endpointUrl: '', hint: '填写 GitHub MCP 的 HTTPS Streamable HTTP endpoint。' },
+  { name: 'Scrapling MCP', slug: 'scrapling', endpointUrl: '', hint: 'VPS 或独立服务侧运行 Scrapling；这里只登记 HTTPS endpoint。' },
+  { name: 'Bilibili MCP', slug: 'bilibili', endpointUrl: '', hint: '推荐 Gsxcheng/Bilibili-Agent-mcp 的远程 HTTP 模式；只读评论、字幕、弹幕和视频信息。' },
+  { name: 'Xiaohongshu MCP', slug: 'xiaohongshu', endpointUrl: '', hint: '推荐 xpzouying/xiaohongshu-mcp；VPS 反代其 /mcp 为 HTTPS，Veyr 只暴露读取工具。' },
 ] as const
 
 const emptyDraft = {
@@ -66,8 +68,8 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
   }
 
   const applyPreset = (preset: (typeof externalMcpPresets)[number]) => {
-    setDraft({ ...emptyDraft, name: preset.name, slug: preset.slug })
-    setMessage(`${preset.name} 预设已填入；请填写实际 HTTPS Endpoint 与需要的凭据。`)
+    setDraft({ ...emptyDraft, name: preset.name, slug: preset.slug, endpointUrl: preset.endpointUrl })
+    setMessage(`${preset.name}：${preset.hint}`)
   }
 
   const save = async () => {
@@ -155,7 +157,7 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
               <button type="button" className="ghost small" key={preset.slug} onClick={() => applyPreset(preset)}>{preset.name}</button>
             ))}
           </div>
-          <p className="field-hint">Scrapling 作为 Web Reader / crawler 在 VPS 或独立服务侧运行；这里仅登记它的 Streamable HTTP endpoint，不把爬虫源码装进前端。</p>
+          <p className="field-hint">这些都是连接预设，不会把爬虫源码塞进前端。B站/小红书建议运行在咪咪现有 VPS，再通过 HTTPS endpoint 接入；媒体写操作不会暴露给 Veyr。</p>
         </div>
         <div className="field-group">
           <label htmlFor="external-mcp-name">名称</label>
