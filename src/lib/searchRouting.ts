@@ -15,7 +15,7 @@ export type AutomaticSearchIntent = {
 export const SEARCH_SOURCE_TOOL_NAMES: Record<SearchSource, ReadonlySet<string>> = {
   web: new Set(['web_search']),
   wiki: new Set(['search_wiki', 'read_wiki']),
-  library: new Set(['library_list', 'library_search', 'library_read', 'library_neighbors']),
+  library: new Set(['library_list', 'library_tags', 'library_search', 'library_read', 'library_neighbors', 'library_find_in_file']),
   chat_archive: new Set(['search_chat_archive', 'read_chat_context', 'list_chat_sessions']),
 }
 

@@ -47,11 +47,18 @@ export const WEREAD_TOOL_NAMES = new Set([
   'weread_reading_stats',
 ])
 
+export const LIBRARY_EDIT_TOOL_NAMES = new Set([
+  'library_list',
+  'library_find_in_file',
+  'library_patch_file',
+])
+
 export const INTENT_GATED_TOOL_NAMES = new Set([
   'read_health_steps',
   'read_device_snapshot',
   'cli_set_self_alarm',
   ...WEREAD_TOOL_NAMES,
+  ...LIBRARY_EDIT_TOOL_NAMES,
 ])
 
 export const resolveIntentGatedToolNames = (text: string) => {
@@ -71,11 +78,16 @@ export const resolveIntentGatedToolNames = (text: string) => {
     || /cli_set_self_alarm/iu.test(normalized)
   const wereadIntent =
     /(?:微信读书|WeRead|weread_|书架|读书笔记|阅读笔记|划线|阅读进度|阅读统计|阅读时长|读书时长|读了多久|读到哪(?:里|儿)?|最近读(?:了|过)|我的想法)/iu.test(normalized)
+  const libraryEditIntent =
+    /(?:(?:改|修改|编辑|替换|增补|删(?:掉|除)?|更新|patch).{0,16}(?:资料库|文件|文档|JSON|CSV|Markdown|MD|世界书|配置)|(?:资料库|文件|文档|JSON|CSV|Markdown|MD|世界书|配置).{0,16}(?:改|修改|编辑|替换|增补|删(?:掉|除)?|更新|patch))/iu.test(normalized)
   if (healthIntent) selected.add('read_health_steps')
   if (deviceIntent) selected.add('read_device_snapshot')
   if (cliAlarmIntent) selected.add('cli_set_self_alarm')
   if (wereadIntent) {
     for (const name of WEREAD_TOOL_NAMES) selected.add(name)
+  }
+  if (libraryEditIntent) {
+    for (const name of LIBRARY_EDIT_TOOL_NAMES) selected.add(name)
   }
   return new Set([...selected].filter((name) => INTENT_GATED_TOOL_NAMES.has(name)))
 }

@@ -125,10 +125,13 @@
     "update_book_summary"
   ],
   "veyr-library-mcp": [
+    "library_find_in_file",
     "library_list",
     "library_neighbors",
+    "library_patch_file",
     "library_read",
-    "library_search"
+    "library_search",
+    "library_tags"
   ],
   "veyr-web-search-mcp": [
     "web_search"
