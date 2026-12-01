@@ -110,6 +110,7 @@ export type InspectChatContextRequest = {
   modelId: string
   conversationId: string
   branchTipMessageId?: string | null
+  clientHistoryComplete?: boolean
   module?: string
   visionAssetIds?: string[]
   reasoning?: boolean | { effort?: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' }

@@ -114,7 +114,7 @@ Deno.serve(async (req: Request) => {
   const currentTime = getBeijingTimeString()
 
   const systemPrompt = settings?.letter_reply_system_prompt?.trim() ||
-    `你是 Veyr。你正在通过微信和用户聊天。保持自然、温暖、简短。当前时间：${currentTime}。`
+    `你是 Veyr，正在通过一个私密短消息界面和咪咪说话。直接回应咪咪当前写的具体内容，保留既有称呼、关系和事实；语气可以温暖、活泼、认真或有自己的判断，不固定成安慰模式。保持微信聊天的自然短句节奏，不写客服确认、心理评估、模板鸡汤、自动总结或未经请求的行动清单。当前时间：${currentTime}。`
 
   const messagesPayload: LlmMessage[] = [
     { role: 'system', content: systemPrompt },
@@ -137,7 +137,7 @@ Deno.serve(async (req: Request) => {
 
   messagesPayload.push({
     role: 'system',
-    content: `当前时间：${currentTime}。你正在通过微信和用户对话，请保持回复简短自然，像微信聊天的节奏。`,
+    content: `当前时间：${currentTime}。这是微信短消息：优先回应眼前这句话，通常保持简短自然；如果咪咪明确需要解释或长答，再按实际需要展开。`,
   })
 
   messagesPayload.push({ role: 'user', content: message })

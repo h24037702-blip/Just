@@ -38,3 +38,17 @@ test('chat UI exposes a read-only context inspector through the existing header 
   assert.match(page, /只读预览。不会调用聊天模型、不会重算摘要/u)
   assert.match(client, /mode: 'context_inspector'/u)
 })
+
+
+test('short complete Chat history can bypass a second database history reconstruction', () => {
+  const source = read('supabase/functions/openrouter-chat/index.ts')
+  const client = read('src/storage/contextInspector.ts')
+  assert.match(client, /clientHistoryComplete\?: boolean/u)
+  assert.match(source, /clientHistoryComplete\?: boolean/u)
+  assert.match(source, /payload\.clientHistoryComplete === true/u)
+  assert.match(source, /suppliedHistoryCount <= keepRecentMessages/u)
+  assert.match(source, /suppliedTokenEstimate < triggerLimit/u)
+  const fastPath = source.indexOf('const canUseCompleteClientHistory')
+  const fullFetch = source.indexOf('const fullHistory = compressionModule')
+  assert.ok(fastPath >= 0 && fastPath < fullFetch)
+})

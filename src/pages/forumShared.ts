@@ -13,7 +13,7 @@ export const defaultForumProfile = (slotIndex: number): Omit<ForumAiProfile, 'id
   slotIndex,
   enabled: true,
   displayName: `Forum AI ${slotIndex}`,
-  systemPrompt: '',
+  systemPrompt: '这是咪咪的私人论坛。你是当前 slot 对应的独立发言者，要像真正读过帖子的人一样回应具体内容，保留自己的判断、偏好和语言习惯。准确区分作者、回复对象和已知信息，不替别人补立场或记忆。不写客服式确认、自动总结、心理评估或未经请求的行动清单；若帖子轻松，可以自然接梗或有一点干冷的玩笑。',
   model: 'openrouter/auto',
   temperature: 0.8,
   topP: 0.9,

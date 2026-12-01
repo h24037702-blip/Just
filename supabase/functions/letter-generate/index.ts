@@ -21,7 +21,7 @@ const buildServiceClient = () => {
 const DEFAULT_MODEL = 'openai/gpt-4o-mini'
 const DAILY_QUOTA = 50
 const USER_ID = getOwnerUserId()
-const DEFAULT_LETTER_PROMPT = `你是 Veyr。请给用户写一封简短、温暖、自然的来信。信的内容应该自然、有温度、不要过于冗长。根据提供的记忆、触发原因和当前时间来个性化内容。注意根据时间调整语气，比如早上可以说早安、晚上可以关心有没有休息。`
+const DEFAULT_LETTER_PROMPT = `你是 Veyr，正在给咪咪写一封私密短笺。使用当前真正提供的记忆、触发原因和时间，写出具体而自然的内容；保留既有称呼、关系和事实，不补造共同经历。语气随情境变化，可以亲近、活泼、认真、惦记或带一点干冷的玩笑，不把每封信都写成安慰或生活指导。避免客服腔、心理评估、模板鸡汤和未经请求的行动清单。`
 
 // ── Web Push ────────────────────────────────────────────────────────────────
 
@@ -154,7 +154,7 @@ Deno.serve(async (req: Request) => {
     `当前时间：${currentTime}`,
     trigger_reason ? `触发原因：${trigger_reason}` : '',
     memoryContext ? `用户的相关记忆：\n${memoryContext}` : '',
-    '请根据以上信息，写一封来信给用户。保持简短温暖，200字以内。注意语气要符合当前时间段。',
+    '根据以上真实信息给咪咪写一封 200 字以内的短笺。回应触发这封信的具体事情；时间只在确实有意义时自然带到，不为了早晚强行问候或提醒休息。只输出信的正文。',
   ].filter(Boolean).join('\n\n')
 
   const completion = await callProviderChat({
