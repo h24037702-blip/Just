@@ -214,3 +214,30 @@
     background-image: none;
   }
 }
+
+
+/* Veyr light creative canon
+   A low-stimulation paper/mist counterpart to the dark feather palette.
+   Creative/reading surfaces can use these tokens without becoming pink or pure white. */
+:root {
+  --veyr-paper: #e3dfd8;
+  --veyr-paper-soft: #ece8e2;
+  --veyr-paper-deep: #d5d3d0;
+  --veyr-mist: #c9cad0;
+  --veyr-mist-blue: #b9bdc7;
+  --veyr-ink: #3a3843;
+  --veyr-ink-soft: #5f5b68;
+  --veyr-ink-muted: #797480;
+  --veyr-line: rgba(82, 78, 101, 0.24);
+  --veyr-line-strong: rgba(82, 78, 101, 0.42);
+  --veyr-brass: #9b7d58;
+  --veyr-brass-soft: rgba(155, 125, 88, 0.18);
+  --veyr-dusk: #74728a;
+  --veyr-dusk-soft: rgba(116, 114, 138, 0.14);
+  --veyr-star: rgba(155, 125, 88, 0.28);
+  --veyr-paper-shadow: 0 10px 24px rgba(46, 44, 55, 0.10);
+  --veyr-paper-bg:
+    radial-gradient(circle at 12% 4%, rgba(185, 189, 199, 0.46), transparent 34%),
+    radial-gradient(circle at 88% 10%, rgba(155, 125, 88, 0.10), transparent 28%),
+    linear-gradient(180deg, #d1d1d4 0%, #dedbd6 38%, #d7d5d1 100%);
+}
