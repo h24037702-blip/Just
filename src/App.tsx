@@ -2248,6 +2248,7 @@ const App = () => {
           const loopMessages: Array<Record<string, unknown>> = [...messagesPayload]
           let toolsEnabled = Boolean(mcpTools && mcpTools.length > 0)
           let toolRounds = 0
+          let emptyPostToolFinalizationRetries = 0
           const optionalSkillReads = new Set<string>()
           // 同名工具连续失败 2 次即熔断：后续轮次不再附带 tools，让模型直接收尾。
           const toolFailureStreaks = new Map<string, number>()
@@ -2506,7 +2507,31 @@ const App = () => {
             )
 
             const executableToolCalls = roundToolCalls.filter((call) => call.name)
-            if (!includeTools || executableToolCalls.length === 0) {
+            const roundVisibleContent = assistantContent
+              .slice(contentLengthAtRoundStart)
+              .trim()
+
+            if (executableToolCalls.length === 0) {
+              if (toolRounds > 0 && roundVisibleContent.length === 0) {
+                if (emptyPostToolFinalizationRetries < 1) {
+                  emptyPostToolFinalizationRetries += 1
+                  toolsEnabled = false
+                  loopMessages.push({
+                    role: 'system',
+                    content: [
+                      'The requested tool call already completed and its result is present above.',
+                      'Return a visible assistant reply now that directly answers the user from the tool result.',
+                      'Do not return an empty message. Do not request the same tool again in this finalization pass.',
+                    ].join(' '),
+                  })
+                  continue
+                }
+                throw new Error('工具调用已经完成，但模型连续返回空回复；已阻止静默截断。')
+              }
+              break
+            }
+
+            if (!includeTools) {
               break
             }
 

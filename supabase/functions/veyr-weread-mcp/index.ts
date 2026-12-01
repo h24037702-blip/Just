@@ -138,6 +138,91 @@ const toolError = (message: string) => ({
   content: [{ type: 'text', text: message }],
 })
 
+const asRecord = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+
+const isNonEmptyValue = (value: unknown) => {
+  if (Array.isArray(value)) return value.length > 0
+  if (value && typeof value === 'object') return Object.keys(value as Record<string, unknown>).length > 0
+  return Boolean(value)
+}
+
+const compactShelfResult = (value: unknown) => {
+  const source = asRecord(value)
+  const sourceBooks = Array.isArray(source.books) ? source.books : []
+  const sourceAlbums = Array.isArray(source.albums) ? source.albums : []
+  const sourceArchives = Array.isArray(source.archive) ? source.archive : []
+
+  const books = sourceBooks.map((item) => {
+    const book = asRecord(item)
+    return {
+      bookId: book.bookId,
+      title: book.title,
+      author: book.author,
+      category: book.category,
+      readUpdateTime: book.readUpdateTime,
+      finishReading: book.finishReading,
+      updateTime: book.updateTime,
+      isTop: book.isTop,
+      secret: book.secret,
+      readerLink: book.readerLink,
+      deepLink: book.deepLink,
+    }
+  })
+
+  const albums = sourceAlbums.map((item) => {
+    const album = asRecord(item)
+    const info = asRecord(album.albumInfo)
+    const extra = asRecord(album.albumInfoExtra)
+    return {
+      albumInfo: {
+        albumId: info.albumId,
+        name: info.name,
+        authorName: info.authorName,
+        trackCount: info.trackCount,
+        finishStatus: info.finishStatus,
+        finish: info.finish,
+        payType: info.payType,
+        updateTime: info.updateTime,
+      },
+      albumInfoExtra: {
+        secret: extra.secret,
+        lecturePaid: extra.lecturePaid,
+        lectureReadUpdateTime: extra.lectureReadUpdateTime,
+        isTop: extra.isTop,
+      },
+    }
+  })
+
+  const mpPresent = isNonEmptyValue(source.mp)
+  const privateBooks = books.filter((book) => Number(book.secret) === 1).length
+  const privateAlbums = albums.filter((album) => Number(album.albumInfoExtra.secret) === 1).length
+  const publicBooks = books.filter((book) => Number(book.secret) !== 1).length
+  const publicAlbums = albums.filter((album) => Number(album.albumInfoExtra.secret) !== 1).length
+
+  return {
+    visibleCount: books.length + albums.length + (mpPresent ? 1 : 0),
+    electronicBookCount: books.length,
+    albumCount: albums.length,
+    mpPresent,
+    publicCount: publicBooks + publicAlbums,
+    privateCount: privateBooks + privateAlbums + (mpPresent ? 1 : 0),
+    books,
+    albums,
+    archive: sourceArchives.map((item) => {
+      const archive = asRecord(item)
+      const bookIds = Array.isArray(archive.bookIds) ? archive.bookIds : []
+      return {
+        name: archive.name,
+        bookCount: bookIds.length,
+      }
+    }),
+    upgrade_info: source.upgrade_info,
+  }
+}
+
 const TOOLS = [
   {
     name: 'weread_search',
@@ -229,7 +314,7 @@ const executeTool = async (
       }))
     }
     case 'weread_shelf':
-      return toolResult(await callGateway(apiKey, '/shelf/sync'))
+      return toolResult(compactShelfResult(await callGateway(apiKey, '/shelf/sync')))
     case 'weread_notebooks':
       return toolResult(await callGateway(apiKey, '/user/notebooks', {
         count: Number.isInteger(args.count) ? args.count : 20,
