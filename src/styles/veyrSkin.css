@@ -1159,3 +1159,194 @@ body.settings-page-active .settings-page .section-title p {
 .feed-page button{
   border-color:rgba(168,139,98,.28)!important;
 }
+
+
+/* Veyr console + home final surface guard 2026-12-02 */
+/* Home should feel inhabited even without a custom background: low-contrast stars and orbital arcs. */
+.home-page {
+  position: relative !important;
+  isolation: isolate;
+  background:
+    var(--home-background-image, none) center / cover no-repeat,
+    radial-gradient(circle at 14% 8%, rgba(112,109,134,.15), transparent 30%),
+    radial-gradient(circle at 84% 82%, rgba(168,139,98,.055), transparent 25%),
+    linear-gradient(180deg,#12121c 0%,#191927 52%,#14141e 100%) !important;
+}
+.home-page::before {
+  content:"";
+  position:fixed;
+  inset:0;
+  z-index:0;
+  pointer-events:none;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(199,196,214,.095) .7px, transparent .9px) 0 0 / 36px 36px,
+    radial-gradient(circle at 1px 1px, rgba(168,139,98,.08) .65px, transparent .9px) 18px 16px / 58px 58px,
+    repeating-radial-gradient(ellipse at 88% 10%, transparent 0 74px, rgba(168,139,98,.035) 75px, transparent 76px 122px);
+  opacity:.68;
+  -webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,.92),rgba(0,0,0,.42) 72%,transparent);
+  mask-image:linear-gradient(to bottom,rgba(0,0,0,.92),rgba(0,0,0,.42) 72%,transparent);
+}
+.home-page > * { position:relative; z-index:1; }
+.home-page .phone-shell__mask {
+  border-color:rgba(168,139,98,.28)!important;
+  background:linear-gradient(180deg,rgba(37,37,50,.20),rgba(23,23,34,.06))!important;
+  box-shadow:inset 0 0 0 1px rgba(112,109,134,.08)!important;
+}
+.home-page .icon-emoji {
+  background:color-mix(in srgb,var(--icon-tile-bg) 88%,#252532)!important;
+  border-color:rgba(168,139,98,.30)!important;
+  box-shadow:inset 0 0 0 1px rgba(112,109,134,.14),0 5px 14px rgba(0,0,0,.16)!important;
+}
+.home-page .app-icon-button:active .icon-emoji {
+  transform:translateY(1px);
+  border-color:rgba(168,139,98,.52)!important;
+}
+.home-page .home-page-switch,
+.home-page .home-mode-toggle {
+  border-color:rgba(168,139,98,.28)!important;
+  background:rgba(45,45,58,.72)!important;
+}
+.home-page .home-page-switch button.active,
+.home-page .home-mode-toggle button.active {
+  background:#3a374a!important;
+  box-shadow:inset 0 0 0 1px rgba(168,139,98,.18)!important;
+}
+.home-page .edit-button,
+.home-page .home-install-button {
+  background:rgba(45,45,58,.80)!important;
+  border-color:rgba(168,139,98,.34)!important;
+  color:var(--veyr-ink)!important;
+  box-shadow:none!important;
+}
+.home-page .edit-button:active,
+.home-page .home-install-button:active {
+  background:#414050!important;
+  border-color:rgba(168,139,98,.52)!important;
+}
+
+/* Console had dedicated legacy cards that escaped the shared card guard. */
+.veyr-console-page .veyr-status-card,
+.veyr-console-page .veyr-mini-card,
+.veyr-console-page .veyr-v3-detail,
+.veyr-console-page .veyr-console-nested-stack > .veyr-console-card,
+.veyr-console-page .veyr-command-item,
+.veyr-console-page .veyr-feed-card,
+.veyr-console-page .veyr-feed-content pre,
+.veyr-console-page .veyr-feed-metadata {
+  background:#252532!important;
+  background-image:none!important;
+  border-color:rgba(168,139,98,.22)!important;
+  color:var(--veyr-ink)!important;
+  box-shadow:0 10px 22px rgba(0,0,0,.14)!important;
+}
+.veyr-console-page .veyr-status-card--agent,
+.veyr-console-page .veyr-status-card--runner,
+.veyr-console-page .veyr-status-card--queue,
+.veyr-console-page .veyr-status-card--tasks {
+  background:linear-gradient(145deg,#2d2d3a 0%,#252532 100%)!important;
+}
+.veyr-console-page .veyr-status-card::after {
+  background:rgba(112,109,134,.12)!important;
+  border:1px solid rgba(168,139,98,.08)!important;
+}
+.veyr-console-page .veyr-status-card__icon {
+  background:#333241!important;
+  border-color:rgba(168,139,98,.28)!important;
+  color:#bca783!important;
+}
+.veyr-console-page .veyr-status-card span,
+.veyr-console-page .veyr-status-card small,
+.veyr-console-page .veyr-mini-card small,
+.veyr-console-page .veyr-mini-card em,
+.veyr-console-page .veyr-v3-detail small,
+.veyr-console-page .veyr-console-card__hint,
+.veyr-console-page .veyr-console-accordion__header small,
+.veyr-console-page .veyr-cli-runtime__type,
+.veyr-console-page .veyr-cli-runtime__time {
+  color:var(--veyr-ink-muted)!important;
+}
+.veyr-console-page .veyr-status-card strong,
+.veyr-console-page .veyr-mini-card p,
+.veyr-console-page .veyr-v3-detail p,
+.veyr-console-page .veyr-console-accordion__header h2,
+.veyr-console-page .veyr-cli-runtime__head h3,
+.veyr-console-page .veyr-cli-runtime__role,
+.veyr-console-page .veyr-console-channel-title,
+.veyr-console-page .veyr-feed-card__title-row strong,
+.veyr-console-page .veyr-feed-content {
+  color:var(--veyr-ink)!important;
+}
+.veyr-console-page .veyr-status-card.warning {
+  border-color:rgba(181,148,95,.52)!important;
+  box-shadow:0 10px 22px rgba(0,0,0,.16)!important;
+}
+.veyr-console-page .veyr-cli-runtime {
+  border-top-color:rgba(168,139,98,.24)!important;
+}
+.veyr-console-page .veyr-cli-runtime__tag,
+.veyr-console-page .veyr-cli-runtime__item,
+.veyr-console-page .veyr-console-channel-row,
+.veyr-console-page .veyr-console-toggle,
+.veyr-console-page .veyr-console-codex-status,
+.veyr-console-page .veyr-feed-pill {
+  background:#2d2d3a!important;
+  border-color:rgba(168,139,98,.22)!important;
+  color:var(--veyr-ink-soft)!important;
+}
+.veyr-console-page .veyr-cli-runtime__btn,
+.veyr-console-page .veyr-toggle,
+.veyr-console-page .veyr-template-item,
+.veyr-console-page .veyr-feed-filter,
+.veyr-console-page .veyr-console-codex-actions button,
+.veyr-console-page .veyr-feed-actions button {
+  background:#383846!important;
+  background-image:none!important;
+  border:1px solid rgba(168,139,98,.30)!important;
+  color:var(--veyr-ink)!important;
+  box-shadow:none!important;
+}
+.veyr-console-page .veyr-cli-runtime__btn:hover:not(:disabled),
+.veyr-console-page .veyr-toggle:hover:not(:disabled),
+.veyr-console-page .veyr-template-item:hover:not(:disabled),
+.veyr-console-page .veyr-feed-filter:hover:not(:disabled) {
+  background:#414150!important;
+  transform:none!important;
+}
+.veyr-console-page .veyr-toggle.enabled,
+.veyr-console-page .veyr-template-item.active,
+.veyr-console-page .veyr-feed-filter.active {
+  background:#444052!important;
+  border-color:rgba(168,139,98,.52)!important;
+  color:#ded7cc!important;
+  box-shadow:inset 0 0 0 1px rgba(112,109,134,.16)!important;
+}
+.veyr-console-page .veyr-cli-runtime__feedback.success,
+.veyr-console-page .veyr-command-status.done,
+.veyr-console-page .veyr-command-status.completed,
+.veyr-console-page .veyr-command-status.printed,
+.veyr-console-page .veyr-command-status.queued {
+  background:#2b3832!important;
+  border-color:#476555!important;
+  color:#a9c6b3!important;
+}
+.veyr-console-page .veyr-cli-runtime__feedback.error,
+.veyr-console-page .veyr-command-status.failed {
+  background:#3b2d31!important;
+  border-color:#6f4a51!important;
+  color:#d0a9ae!important;
+}
+.veyr-console-page .veyr-command-status.pending,
+.veyr-console-page .veyr-command-status.running,
+.veyr-console-page .veyr-command-status.cancelled,
+.veyr-console-page .veyr-command-status.draft,
+.veyr-console-page .veyr-feed-pill.status.unread,
+.veyr-console-page .veyr-feed-pill.status.read,
+.veyr-console-page .veyr-feed-pill.status.archived,
+.veyr-console-page .veyr-feed-pill.status.expired,
+.veyr-console-page .veyr-feed-pill.pinned,
+.veyr-console-page .veyr-feed-pill.priority.high,
+.veyr-console-page .veyr-feed-pill.priority.urgent {
+  background:#343340!important;
+  border-color:rgba(168,139,98,.24)!important;
+  color:var(--veyr-ink-soft)!important;
+}
