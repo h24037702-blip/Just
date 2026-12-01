@@ -110,7 +110,7 @@ const DiaryPage = () => {
         </button>
         <div className="diary-title-wrap">
           <p className="diary-kicker">Veyr Diary</p>
-          <h1 className="ui-title">Veyr 日记本</h1>
+          <h1 className="ui-title">Veyr 日记</h1>
         </div>
         <span className="diary-lock-badge" title="未公开的页数">
           🔒 {counts ? counts.privateCount : '…'}
