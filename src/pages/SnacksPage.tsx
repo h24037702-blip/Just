@@ -5,6 +5,7 @@ import type { MouseEvent } from 'react'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import type {
+  LanguagePracticeAssistType,
   LanguagePracticeMode,
   SnackPost,
   SnackReply,
@@ -27,6 +28,7 @@ import {
 } from '../storage/supabaseSync'
 import { supabase } from '../supabase/client'
 import {
+  LANGUAGE_PRACTICE_ASSISTS,
   LANGUAGE_PRACTICE_MODES,
   buildLanguagePracticePrompt,
 } from '../lib/languagePractice'
@@ -129,6 +131,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
   const [notice, setNotice] = useState<string | null>(null)
   const [generatingPostId, setGeneratingPostId] = useState<string | null>(null)
   const [exerciseMode, setExerciseMode] = useState<LanguagePracticeMode>('free_write')
+  const [assistType, setAssistType] = useState<LanguagePracticeAssistType>('auto')
   const [wordCount, setWordCount] = useState<3 | 4 | 5>(3)
   const [practiceCompanion, setPracticeCompanion] = useState<PracticeCompanion>('none')
   const [practiceNpcCards, setPracticeNpcCards] = useState<RpNpcCard[]>([])
@@ -211,12 +214,15 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     try {
       const stored = window.localStorage.getItem(practicePreferenceKey(user.id))
       if (stored) {
-        const parsed = JSON.parse(stored) as { wordCount?: unknown; companion?: unknown }
+        const parsed = JSON.parse(stored) as { wordCount?: unknown; companion?: unknown; assistType?: unknown }
         if (parsed.wordCount === 3 || parsed.wordCount === 4 || parsed.wordCount === 5) {
           setWordCount(parsed.wordCount)
         }
         if (typeof parsed.companion === 'string') {
           setPracticeCompanion(parsed.companion as PracticeCompanion)
+        }
+        if (typeof parsed.assistType === 'string') {
+          setAssistType(parsed.assistType as LanguagePracticeAssistType)
         }
       }
     } catch {
@@ -250,12 +256,12 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     try {
       window.localStorage.setItem(
         practicePreferenceKey(user.id),
-        JSON.stringify({ wordCount, companion: practiceCompanion }),
+        JSON.stringify({ wordCount, companion: practiceCompanion, assistType }),
       )
     } catch {
       // Local preference persistence is best-effort.
     }
-  }, [practiceCompanion, user, wordCount])
+  }, [assistType, practiceCompanion, user, wordCount])
 
   useEffect(() => {
     if (!user) return
@@ -321,9 +327,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     try {
       const created = await createSnackPost(publishContent, {
         exerciseMode,
-        // Legacy database compatibility only. The visible fixed assist categories were retired;
-        // the model now follows the user's wording, practice mode and custom inline markers.
-        assistType: 'sentence',
+        assistType,
       })
       setPosts((current) => [created, ...current])
       setDraft('')
@@ -868,6 +872,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
         : selectedNpc?.systemPrompt ?? ''
       const practicePrompt = buildLanguagePracticePrompt({
         mode: post.exerciseMode,
+        assistType: post.assistType,
         miniVeyrIdentity: continuity.identity,
         userBackground: continuity.userBackground,
         decoderPrompt,
@@ -882,6 +887,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
           role: 'user',
           content: [
             `练习模式：${LANGUAGE_PRACTICE_MODES.find((item) => item.value === post.exerciseMode)?.label ?? post.exerciseMode}`,
+            `这轮怎么帮：${LANGUAGE_PRACTICE_ASSISTS.find((item) => item.value === post.assistType)?.label ?? post.assistType}`,
             `本轮词数：${wordCount}`,
             `陪练角色：${companionLabel}`,
             finalReflection ? '本轮动作：最后感想' : '本轮动作：继续练习',
@@ -1092,8 +1098,25 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
             </div>
 
             <div className="practice-control-group">
-              <span className="practice-control-label">语言桥</span>
-              <p className="tips">直接写你想表达的内容。找词、句式、知识、语感、意象和用法由文字本身决定，不需要先点分类；自定义 emoji / 符号可在 Decoder 学习里设成 inline marker。</p>
+              <span className="practice-control-label">这轮怎么帮（可不指定）</span>
+              <div className="practice-chip-row">
+                {LANGUAGE_PRACTICE_ASSISTS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={assistType === item.value ? 'practice-chip selected' : 'practice-chip'}
+                    aria-pressed={assistType === item.value}
+                    onClick={() => setAssistType(item.value)}
+                    title={item.hint}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <p className="tips">
+                {LANGUAGE_PRACTICE_ASSISTS.find((item) => item.value === assistType)?.hint}
+              </p>
+              <p className="tips">这是整轮的帮助方式，不是给你的表达判型；局部需求仍可用 Decoder 里的自定义 marker。</p>
             </div>
 
             <div className="practice-switch-row">
@@ -1277,10 +1300,18 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
               const latestReply = replies.at(-1)
               const replyDraft = replyDrafts[post.id] ?? ''
               const modeLabel = LANGUAGE_PRACTICE_MODES.find((item) => item.value === post.exerciseMode)?.label ?? '自由写'
+              const assistLabel = LANGUAGE_PRACTICE_ASSISTS.find((item) => item.value === post.assistType)?.label
+                ?? (post.assistType === 'sentence' ? '旧版·句式'
+                  : post.assistType === 'word' ? '旧版·找词'
+                    : post.assistType === 'knowledge' ? '旧版·知识'
+                      : post.assistType === 'tone' ? '旧版·语感'
+                        : post.assistType === 'imagery' ? '旧版·意象'
+                          : post.assistType === 'usage' ? '旧版·用法'
+                            : post.assistType)
               return (
                 <article key={post.id} className="post-card">
                   <div className="post-header">
-                    <span className="feed-badge">{modeLabel}</span>
+                    <span className="feed-badge">{modeLabel}{post.assistType !== 'auto' ? ` · ${assistLabel}` : ''}</span>
                   </div>
                   <p className="post-content">{post.content}</p>
                   <div className="post-footer">
