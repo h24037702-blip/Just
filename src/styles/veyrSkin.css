@@ -933,3 +933,229 @@ body.settings-page-active .settings-page .section-title p {
 .home-page--settings .primary,.home-page--settings .ghost{
   background:#383846!important;border-color:rgba(168,139,98,.28)!important;color:var(--veyr-ink)!important;
 }
+
+
+/* Veyr Nightmist hidden-surface closure · checkin / forum / letters / agent feed */
+.checkin-page,
+.forum-page,
+.letters-page,
+.feed-page{
+  color-scheme:dark;
+  color:var(--veyr-ink)!important;
+  background:
+    radial-gradient(circle at 12% 5%,rgba(68,69,87,.26),transparent 34%),
+    radial-gradient(circle at 88% 8%,rgba(168,139,98,.07),transparent 28%),
+    linear-gradient(180deg,#171722 0%,#20202c 52%,#191923 100%)!important;
+}
+
+/* Check-in: functional record surface, no tape / pink stamp book. */
+.checkin-page .checkin-page-header,
+.checkin-page .checkin-card,
+.checkin-page .metric-card,
+.checkin-page .calendar-panel{
+  background:#252532!important;
+  background-image:none!important;
+  border-color:rgba(168,139,98,.22)!important;
+  color:var(--veyr-ink)!important;
+  box-shadow:var(--veyr-paper-shadow)!important;
+}
+.checkin-page .calendar-tape{display:none!important}
+.checkin-page .checkin-nav-tab,
+.checkin-page .calendar-day,
+.checkin-page .checkin-button{
+  background:#2d2d3a!important;
+  border-color:rgba(168,139,98,.22)!important;
+  color:var(--veyr-ink-soft)!important;
+  box-shadow:none!important;
+}
+.checkin-page .checkin-nav-tab.active,
+.checkin-page .calendar-day.checked,
+.checkin-page .checkin-button.checked,
+.checkin-page .checkin-button.unchecked{
+  background:linear-gradient(180deg,#3a3744,#302e3a)!important;
+  border-color:rgba(168,139,98,.48)!important;
+  color:#ded7d0!important;
+}
+.checkin-page .metric-card strong,
+.checkin-page .day-stamp{color:var(--veyr-brass)!important}
+.checkin-page .calendar-weekdays span,
+.checkin-page .checkin-tip,
+.checkin-page .metric-card p{color:var(--veyr-ink-muted)!important}
+.checkin-page .calendar-day.blank{background:transparent!important;border-color:transparent!important}
+.checkin-page .calendar-day.unchecked{background:#24232f!important;border-style:solid!important}
+.checkin-page .day-number,.checkin-page .checkin-header,.checkin-page .checkin-header h2{color:var(--veyr-ink)!important}
+.checkin-page .checkin-button.unchecked{animation:none!important}
+
+/* Forum: preserve BBS/pixel character, replace pink/white plastic with dusk/brass hardware. */
+.forum-page .forum-page__wrapper,
+.forum-page .forum-header,
+.forum-page .forum-thread-list,
+.forum-page .forum-thread-item,
+.forum-page .forum-bbs-card,
+.forum-page .forum-editor,
+.forum-page .forum-inline-editor,
+.forum-page .forum-settings-list,
+.forum-page .forum-settings-editor,
+.forum-page .forum-settings-strip,
+.forum-page .forum-settings-summary-card,
+.forum-page .glass-card,
+.forum-page .glass-panel{
+  background:#252532!important;
+  background-image:none!important;
+  border-color:rgba(168,139,98,.28)!important;
+  color:var(--veyr-ink)!important;
+  box-shadow:3px 3px 0 rgba(112,109,134,.22)!important;
+}
+.forum-page .forum-header--thread,
+.forum-page .forum-settings-header{
+  background:#1d1d28!important;
+  border-color:rgba(168,139,98,.34)!important;
+  box-shadow:3px 3px 0 rgba(112,109,134,.26)!important;
+}
+.forum-page .forum-pixel-btn,
+.forum-page button,
+.forum-page .forum-op-badge,
+.forum-page .forum-status-check{
+  background:#383846!important;
+  background-image:none!important;
+  border-color:rgba(168,139,98,.30)!important;
+  color:var(--veyr-ink)!important;
+  box-shadow:2px 2px 0 rgba(0,0,0,.18)!important;
+}
+.forum-page .forum-pixel-btn--primary,
+.forum-page .forum-pixel-btn.active{
+  background:#403b42!important;
+  border-color:rgba(168,139,98,.52)!important;
+  color:#e1d9cf!important;
+}
+.forum-page input:not([type='checkbox']):not([type='radio']),
+.forum-page textarea,
+.forum-page select,
+.forum-page .input-glass,
+.forum-page .textarea-glass,
+.forum-page .forum-terminal-field{
+  background:#1c1b29!important;
+  color:var(--veyr-ink)!important;
+  border-color:rgba(168,139,98,.30)!important;
+  box-shadow:none!important;
+  color-scheme:dark;
+}
+.forum-page input::placeholder,.forum-page textarea::placeholder{color:var(--veyr-ink-muted)!important}
+.forum-page .forum-thread-item__preview,
+.forum-page .forum-settings-summary,
+.forum-page .forum-settings-summary-card__meta,
+.forum-page .forum-editor__target,
+.forum-page .forum-inline-editor__target{color:var(--veyr-ink-soft)!important}
+.forum-page .forum-settings-summary-card__name,
+.forum-page .ui-title{color:var(--veyr-ink)!important}
+.forum-page .forum-settings-summary-card__dot{
+  background:#706d86!important;border-color:#a88b62!important;box-shadow:none!important;
+}
+
+/* Letters: a dark letter case, no pink paper. */
+.letters-page .letters-header,
+.letters-page .letters-manual-panel,
+.letters-page .letters-list,
+.letters-page .letter-row,
+.letters-page .letter-sheet,
+.letters-page .letter-link-picker-item{
+  background:#252532!important;
+  background-image:none!important;
+  border-color:rgba(168,139,98,.22)!important;
+  color:var(--veyr-ink)!important;
+  box-shadow:var(--veyr-paper-shadow)!important;
+}
+.letters-page .letter-row:hover,
+.letters-page .letter-row.is-unread{
+  background:#2d2d3a!important;
+  border-color:rgba(168,139,98,.40)!important;
+}
+.letters-page .letter-avatar{
+  background:#706d86!important;
+  color:#e2dde3!important;
+  box-shadow:inset 0 -5px 10px rgba(0,0,0,.16)!important;
+}
+.letters-page input:not([type='checkbox']):not([type='radio']),
+.letters-page textarea,
+.letters-page select{
+  background:#1c1b29!important;
+  color:var(--veyr-ink)!important;
+  border-color:rgba(168,139,98,.30)!important;
+  color-scheme:dark;
+}
+.letters-page .letter-preview,
+.letters-page .letter-sheet-title,
+.letters-page .letter-sheet-content{color:var(--veyr-ink)!important}
+.letters-page .letter-meta,
+.letters-page .letter-sheet-meta,
+.letters-page .letters-state,
+.letters-page .letters-manual-hint,
+.letters-page .letter-link-picker-title,
+.letters-page .letter-link-picker-empty{color:var(--veyr-ink-muted)!important}
+.letters-page .letter-close,
+.letters-page .letter-link,
+.letters-page .letter-delete,
+.letters-page button{
+  background:#383846!important;
+  border-color:rgba(168,139,98,.28)!important;
+  color:var(--veyr-ink)!important;
+  box-shadow:none!important;
+}
+.letters-page .letter-sheet-backdrop{background:rgba(8,7,15,.76)!important}
+
+/* Agent Feed: observatory/status log, not a pink note board. */
+.feed-page .feed-page__header,
+.feed-page .feed-hero,
+.feed-page .feed-overview,
+.feed-page .feed-calendar,
+.feed-page .feed-date-group,
+.feed-page .feed-card,
+.feed-page .feed-empty{
+  background:#252532!important;
+  background-image:none!important;
+  border-color:rgba(168,139,98,.22)!important;
+  color:var(--veyr-ink)!important;
+  box-shadow:var(--veyr-paper-shadow)!important;
+}
+.feed-page .feed-hero__glow,
+.feed-page .feed-calendar__dot{display:none!important}
+.feed-page .feed-page__kicker,
+.feed-page .feed-overview__theme-title,
+.feed-page .feed-date-group__today,
+.feed-page .feed-calendar__weekdays{color:var(--veyr-brass)!important}
+.feed-page .feed-hero__subtitle,
+.feed-page .feed-card__summary,
+.feed-page .feed-card__meta,
+.feed-page .feed-card__time,
+.feed-page .feed-card__source,
+.feed-page .feed-overview__item,
+.feed-page .feed-overview__empty,
+.feed-page .feed-tips{color:var(--veyr-ink-soft)!important}
+.feed-page .feed-calendar__cell,
+.feed-page .feed-chip,
+.feed-page .feed-pill,
+.feed-page .feed-action,
+.feed-page .feed-overview__flag{
+  background:#2d2d3a!important;
+  border-color:rgba(168,139,98,.22)!important;
+  color:var(--veyr-ink-soft)!important;
+  box-shadow:none!important;
+}
+.feed-page .feed-calendar__cell.today,
+.feed-page .feed-calendar__cell.has-entry,
+.feed-page .feed-calendar__cell.selected,
+.feed-page .feed-chip.active,
+.feed-page .feed-action.primary{
+  background:#393642!important;
+  border-color:rgba(168,139,98,.48)!important;
+  color:#ded7d1!important;
+}
+.feed-page .feed-calendar__cell--blank{background:transparent!important;border-color:transparent!important}
+.feed-page .feed-overview__bullet,
+.feed-page .feed-calendar__cell.has-unread::after{
+  background:#706d86!important;
+  box-shadow:0 0 0 2px rgba(168,139,98,.18)!important;
+}
+.feed-page button{
+  border-color:rgba(168,139,98,.28)!important;
+}
