@@ -45,6 +45,7 @@ type OpenRouterPayload = {
   modelId?: string
   conversationId?: string
   branchTipMessageId?: string
+  clientHistoryComplete?: boolean
   temperature?: number
   top_p?: number
   frequency_penalty?: number
@@ -3195,28 +3196,6 @@ const inspectRuntimeContext = async (
     200,
     Math.max(0, Math.trunc(userSettings?.compression_refresh_messages ?? DEFAULT_SUMMARY_REFRESH_MESSAGES)),
   )
-
-  const fullHistory = compressionModule === 'rp'
-    ? await fetchRpConversationMessages(
-        origin,
-        authHeader,
-        apiKeyHeader,
-        conversationId,
-        payload.branchTipMessageId ?? null,
-      )
-    : await fetchConversationMessages(
-        origin,
-        authHeader,
-        apiKeyHeader,
-        conversationId,
-        payload.branchTipMessageId ?? null,
-        userId,
-      )
-  const branchTipMessageId =
-    payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null
-  const fullAsMessages = formatHistoryMessagesForCompression(compressionModule, fullHistory)
-  const fullMessages = [...systemMessages, ...fullAsMessages]
-  const contextEstimate = estimateTotalTokens(fullMessages)
   const fallbackRpContextLimitFromSettings =
     rpSessionCompressionSettings?.settings && typeof rpSessionCompressionSettings.settings.rp_context_token_limit === 'number'
       ? rpSessionCompressionSettings.settings.rp_context_token_limit
@@ -3241,6 +3220,63 @@ const inspectRuntimeContext = async (
     Math.floor(contextLimit * compressionTriggerRatio),
     hardInputLimit,
   )
+
+  // Ordinary Chat can skip a second full-history database reconstruction when the
+  // client explicitly knows it already holds the complete current branch and that
+  // branch is safely below the compression boundary. Long/partial/branched histories
+  // keep using the authoritative database path below.
+  const suppliedHistoryCount = messages.filter((message) => message.role !== 'system').length
+  const suppliedTokenEstimate = estimateTotalTokens(messages)
+  const canUseCompleteClientHistory =
+    compressionModule === 'chat'
+    && payload.clientHistoryComplete === true
+    && (
+      !compressionEnabled
+      || suppliedHistoryCount <= keepRecentMessages
+      || suppliedTokenEstimate < triggerLimit
+    )
+  if (canUseCompleteClientHistory) {
+    return {
+      exact: true,
+      messages,
+      tokenEstimate: suppliedTokenEstimate,
+      historyMessageCount: suppliedHistoryCount,
+      branchTipMessageId: payload.branchTipMessageId?.trim() || null,
+      compression: {
+        module: compressionModule,
+        enabled: compressionEnabled,
+        source: 'full-history',
+        wouldResummarize: false,
+        cachedSummaryUsed: false,
+        keepRecentMessages,
+        contextLimit,
+        triggerLimit,
+        compressedUpToMessageId: null,
+      },
+    }
+  }
+
+  const fullHistory = compressionModule === 'rp'
+    ? await fetchRpConversationMessages(
+        origin,
+        authHeader,
+        apiKeyHeader,
+        conversationId,
+        payload.branchTipMessageId ?? null,
+      )
+    : await fetchConversationMessages(
+        origin,
+        authHeader,
+        apiKeyHeader,
+        conversationId,
+        payload.branchTipMessageId ?? null,
+        userId,
+      )
+  const branchTipMessageId =
+    payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null
+  const fullAsMessages = formatHistoryMessagesForCompression(compressionModule, fullHistory)
+  const fullMessages = [...systemMessages, ...fullAsMessages]
+  const contextEstimate = estimateTotalTokens(fullMessages)
 
   const buildResult = (
     previewMessages: OpenAiMessage[],
