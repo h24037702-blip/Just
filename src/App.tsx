@@ -105,6 +105,7 @@ import {
   selectExternalMcpServerTools,
 } from './lib/externalMcpRouting'
 import {
+  getRuntimeToolDiagnostics,
   isModelToolFused,
   recordChatToolFallback,
   recordChatToolRequest,
@@ -3175,6 +3176,7 @@ const App = () => {
         modelId: effectiveModel,
         conversationId: sessionId,
         branchTipMessageId,
+        clientHistoryComplete: inspectionOptions?.historyComplete === true,
         module: 'chitchat',
         reasoning: reasoningEnabled ? { effort: activeSettings.chatReasoningEffort } : false,
       })
@@ -3287,7 +3289,14 @@ const App = () => {
                 },
               }
             }
-            const listedTools = await listMcpTools({ accessToken, anonKey })
+            const discoverySnapshot = getRuntimeToolDiagnostics().mcpDiscovery
+            const listedTools: McpToolDefinition[] = (discoverySnapshot?.toolNames ?? []).map((name) => ({
+              type: 'function',
+              function: { name, parameters: { type: 'object', properties: {} } },
+            }))
+            toolsNote = discoverySnapshot
+              ? `使用最近一次 MCP 工具目录快照（${discoverySnapshot.at}）；Inspector 不主动重新扫描全部 MCP。`
+              : '尚无最近 MCP 工具目录快照；Inspector 不主动扫描全部 MCP，避免被单个服务的网络超时阻塞。'
             let currentTurnHasTextFileAsset = false
             if (explicitAssetIds.length > 0) {
               const rows = await fetchChatAssets(explicitAssetIds)
