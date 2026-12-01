@@ -169,7 +169,7 @@
   border: 1px solid #75878d;
 }
 
-.memory-washi {
+.memory-archive-mark {
   position: absolute;
   top: -8px;
   left: 50%;
@@ -191,7 +191,7 @@
   border-top: 2px dotted rgba(92, 92, 92, 0.4);
 }
 
-.memory-divider-bow {
+.memory-divider-mark {
   font-size: 15px;
 }
 
@@ -333,7 +333,7 @@
 .memory-memo-pad textarea::placeholder {
   color: var(--text-subtle);
 }
-.memory-washi {
+.memory-archive-mark {
   background: color-mix(in srgb, var(--veyr-feather-secondary) 74%, transparent);
 }
 .memory-divider-line {
