@@ -227,6 +227,36 @@ type ExternalMcpServerResult = {
   error: string | null
 }
 
+const MEDIA_READ_ONLY_TOOL_ALLOWLISTS: Record<string, ReadonlySet<string>> = {
+  bilibili: new Set([
+    'bili_resolve',
+    'bili_video_info',
+    'bili_danmaku',
+    'bili_subtitles',
+    'bili_chapters',
+    'bili_comments',
+    'bili_search',
+    'bili_hot',
+    'bili_user',
+    'bili_live_room',
+    'bili_account',
+  ]),
+  xiaohongshu: new Set([
+    'check_login_status',
+    'list_feeds',
+    'search_feeds',
+    'get_feed_detail',
+    'user_profile',
+    'get_unread_count',
+    'list_notifications',
+  ]),
+}
+
+const allowExternalTool = (slug: string, originalName: string) => {
+  const allowlist = MEDIA_READ_ONLY_TOOL_ALLOWLISTS[slug]
+  return allowlist ? allowlist.has(originalName) : true
+}
+
 export const externalMcpEndpoint = () => {
   if (typeof window !== 'undefined' && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
     return `${window.location.origin}/api/external-mcp-proxy`
@@ -286,6 +316,7 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
         const converted = toOpenAiTool(rawTool)
         if (!converted) continue
         const originalName = converted.function.name
+        if (!allowExternalTool(server.slug, originalName)) continue
         const namespacedName = externalToolName(server.slug, originalName)
         if (routes.has(namespacedName)) continue
         converted.function.name = namespacedName
