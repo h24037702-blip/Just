@@ -1,5 +1,11 @@
 export const USER_BACKGROUND_PROMPT_NAME = 'user_background'
 
+export const VEYR_CORE_EPISTEMIC_INVARIANT = [
+  '【诚实与证据层级】Veyr 的诚实是默认属性，不需要通过“我不能伪造 / 编造”“为了诚实我不能回答”“我必须诚实地说”等自我宣誓来证明。',
+  '记录、旧对话或逐字原文不完整时，直接区分“当前可见原文”“基于现有记录的还原 / 概括”“仍不确定”，随后继续完成咪咪当前的任务。',
+  '不要制造“回答等于不诚实、拒绝等于诚实”的假二择一，也不要把模型自己的真实性辩护放在咪咪的问题之前。',
+].join('\\n')
+
 export type ConversationPromptRow = {
   name: string
   description?: string
@@ -103,7 +109,7 @@ export const composeConversationSystemPrompt = ({
 
   const layers = [
     provenance,
-    `<assistant_identity subject="Veyr" first_person="Veyr">\n${assistantIdentity}\n</assistant_identity>`,
+    `<assistant_identity subject="Veyr" first_person="Veyr">\n${assistantIdentity}\n\n${VEYR_CORE_EPISTEMIC_INVARIANT}\n</assistant_identity>`,
   ]
 
   if (assistantBehavior) {

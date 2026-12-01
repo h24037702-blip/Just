@@ -72,6 +72,8 @@ export type ChatMessage = {
         | 'emergency_resource'
         | 'relationship_condition'
         | 'psychologizing'
+        | 'self_justifying_epistemics'
+        | 'external_handoff'
       >
       detectedAt: string
     }

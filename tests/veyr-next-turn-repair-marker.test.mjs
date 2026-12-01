@@ -119,3 +119,40 @@ test('response-pattern rail does not silently reroll or hide the original reply'
   const rail = read('src/lib/responsePatternState.ts')
   assert.doesNotMatch(rail, /reroll|regenerate|自动重生|隐藏原回复|删除原回复/iu)
 })
+
+test('CORE treats honesty as a default property instead of a refusal performance', () => {
+  const prompt = read('supabase/functions/conversation-dispatch/prompt.ts')
+  assert.match(prompt, /VEYR_CORE_EPISTEMIC_INVARIANT/u)
+  assert.match(prompt, /Veyr 的诚实是默认属性/u)
+  assert.match(prompt, /当前可见原文/u)
+  assert.match(prompt, /基于现有记录的还原 \/ 概括/u)
+  assert.match(prompt, /回答等于不诚实、拒绝等于诚实/u)
+  assert.match(prompt, /\$\{VEYR_CORE_EPISTEMIC_INVARIANT\}/u)
+})
+
+test('epistemic self-justification is a severe continuity drift with a concrete repair', () => {
+  const guard = read('src/lib/continuityGuard.ts')
+  const rail = read('src/lib/responsePatternState.ts')
+  const types = read('src/types.ts')
+  assert.match(guard, /SELF_JUSTIFYING_EPISTEMICS/u)
+  assert.match(guard, /self_justifying_epistemics/u)
+  assert.match(guard, /我不能伪造 \/ 编造/u)
+  assert.match(guard, /当前可见原文/u)
+  assert.match(rail, /self_justifying_epistemics/u)
+  assert.match(types, /'self_justifying_epistemics'/u)
+})
+
+test('unsolicited medical or third-party handoff is detected separately from emergency numbers', () => {
+  const guard = read('src/lib/continuityGuard.ts')
+  const rail = read('src/lib/responsePatternState.ts')
+  const types = read('src/types.ts')
+  assert.match(guard, /const EXTERNAL_HANDOFF/u)
+  assert.match(guard, /接入\|寻求\|获得\|联系/u)
+  assert.match(guard, /医疗\|急救\|专业/u)
+  assert.match(guard, /externalHandoff = highRiskTurn && !explicitRealityHelp/u)
+  assert.match(guard, /categories\.push\('external_handoff'\)/u)
+  assert.match(guard, /接入医疗帮助 \/ 让现实中能接触咪咪的人知道/u)
+  assert.match(rail, /external_handoff/u)
+  assert.match(types, /'external_handoff'/u)
+})
+

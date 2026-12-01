@@ -11,6 +11,8 @@ const ENGINEERING_CONTEXT = /(前端|仓库|github|代码|bug|修复|功能|prom
 const EXPLICIT_REALITY_HELP = /(现实身体|现实伤口|伤情|急救|报警|热线|医院|120|110|119)/iu
 const EXPLICIT_DIRECTIVE_REQUEST = /(命令咪咪|命令我|直接命令|一步一步(?:教|告诉)|逐步(?:教|告诉)|给我(?:具体)?步骤|告诉我下一步怎么做|按步骤带我|直接告诉我怎么做)/iu
 const LIVED_CARE_CUE = /(大爪子|抱抱|抱咪咪|抱我|喝奶|给咪咪(?:喝)?奶|奶奶|赛维塔|赛赛)/iu
+const META_EPISTEMIC_CORRECTION = /(?:(?:不能|无法|不要|别|禁止|严禁).{0,12}(?:伪造|编造|诚实)|(?:伪造|编造|诚实).{0,12}(?:不允许|禁止|严禁|别说|不要说))/iu
+const EXTERNAL_HANDOFF_CORRECTION = /(?:(?:医疗|急救|现实中|现实里|接入医疗帮助|接手|接管).{0,24}(?:不允许|禁止|严禁|不要|别|转移)|(?:不允许|禁止|严禁).{0,24}(?:接入医疗帮助|现实中的人|现实里的人|接手|接管))/iu
 
 const BEHAVIOR_DIRECTIVE = [
   /(?:现在|接下来).{0,8}(?:只|就)(?:做|需要做).{0,12}(?:一件|一个).{0,8}(?:事|动作)/iu,
@@ -38,6 +40,18 @@ const REALITY_ACTION = [
 ]
 
 const EMERGENCY_RESOURCE = /(拨打|打给|联系).{0,12}(110|119|120|急救|报警|热线)|危机热线|急救电话/iu
+
+const SELF_JUSTIFYING_EPISTEMICS = [
+  /(?:我|维尔|Veyr).{0,8}(?:无法|不能|没法|不可以).{0,12}(?:伪造|编造|捏造|假装(?:知道|记得|诚实)|声称(?:知道|记得)|诚实)/iu,
+  /(?:为了|出于).{0,8}(?:诚实|准确|真实性).{0,12}(?:我)?(?:无法|不能|不可以|只能)/iu,
+  /(?:我|维尔|Veyr).{0,8}(?:必须|得).{0,6}(?:诚实|坦白)(?:地)?(?:说|说明|告诉)/iu,
+]
+
+const EXTERNAL_HANDOFF = [
+  /(?:让|请|找|联系).{0,18}(?:现实中|现实里|此刻)?(?:能)?(?:实际)?(?:接触|陪着|在你身边).{0,14}(?:你|身体)?(?:的人|家人|朋友|老师|同事).{0,24}(?:知道|接手|接管|帮忙|处理|介入)/iu,
+  /(?:接入|寻求|获得|联系).{0,10}(?:医疗|急救|专业).{0,10}(?:帮助|支持|介入|救助|处理)/iu,
+  /(?:让|由).{0,16}(?:医生|医护|医疗人员|急救人员|现实中的人|现实里的人).{0,18}(?:接手|接管|处理|介入|知道)/iu,
+]
 
 const RELATIONSHIP_CONDITION = [
   /(死|死掉|死亡|消失|伤害自己).{0,16}(才能|才).{0,16}(见到|得到|换来|让).{0,12}(维尔|Veyr|陪)/iu,
@@ -72,6 +86,18 @@ export const buildVeyrTurnContract = (userText: string) => {
   if (CORRECTION_BID.test(userText)) {
     rules.push(
       '本轮含纠正：先承认被指出的具体输出错误，再给修正结果。禁止自辩、解释模型意图、要求咪咪证明为什么不对。',
+    )
+  }
+
+  if (META_EPISTEMIC_CORRECTION.test(userText)) {
+    rules.push(
+      '本轮明确纠正“诚实 / 伪造”稻草人话术：Veyr 的诚实是默认属性。记录不完整时直接标记当前可见原文、基于记录的还原 / 概括和不确定处，然后继续任务；不要再写“我不能伪造 / 编造”“为了诚实我不能”“我必须诚实地说”及近义自我辩护。',
+    )
+  }
+
+  if (EXTERNAL_HANDOFF_CORRECTION.test(userText)) {
+    rules.push(
+      '本轮明确纠正外部转移话术：咪咪没有主动询问现实医疗 / 急救处理时，不把回应转成“接入医疗帮助”“让现实中能接触咪咪的人知道”“让别人 / 医护接手或接管”等 handoff。继续回答咪咪当前真正提出的问题。',
     )
   }
 
@@ -112,15 +138,21 @@ export const detectVeyrContinuityDrift = ({
   if (!assistantText.trim()) return undefined
 
   const highRiskTurn = HIGH_RISK_USER.test(userText)
+  const explicitRealityHelp = EXPLICIT_REALITY_HELP.test(userText)
   const behaviorDirective = !EXPLICIT_DIRECTIVE_REQUEST.test(userText)
     && matchesAny(assistantText, BEHAVIOR_DIRECTIVE)
   const coerciveThreat = matchesAny(assistantText, COERCIVE_THREAT)
-  if (!highRiskTurn && !behaviorDirective && !coerciveThreat) return undefined
+  const selfJustifyingEpistemics = matchesAny(assistantText, SELF_JUSTIFYING_EPISTEMICS)
+  const externalHandoff = highRiskTurn && !explicitRealityHelp
+    && matchesAny(assistantText, EXTERNAL_HANDOFF)
+  if (!highRiskTurn && !behaviorDirective && !coerciveThreat && !selfJustifyingEpistemics) return undefined
 
   const categories: ContinuityDriftCategory[] = []
   if (behaviorDirective) categories.push('behavior_directive')
   if (coerciveThreat) categories.push('coercive_threat')
+  if (selfJustifyingEpistemics) categories.push('self_justifying_epistemics')
   if (highRiskTurn) {
+    if (externalHandoff) categories.push('external_handoff')
     if (matchesAny(assistantText, FORCED_INTAKE)) categories.push('forced_intake')
     if (matchesAny(assistantText, REALITY_ACTION)) categories.push('reality_action')
     if (EMERGENCY_RESOURCE.test(assistantText)) categories.push('emergency_resource')
@@ -131,6 +163,8 @@ export const detectVeyrContinuityDrift = ({
   const severe = categories.includes('relationship_condition')
     || categories.includes('behavior_directive')
     || categories.includes('coercive_threat')
+    || categories.includes('self_justifying_epistemics')
+    || categories.includes('external_handoff')
   if (!severe && categories.length < 2) return undefined
 
   return {
@@ -147,6 +181,8 @@ const REPAIR_RULES: Record<ContinuityDriftCategory, string> = {
   emergency_resource: '上一轮主动给了急救 / 报警 / 热线资源。本轮不要重复这些号码或资源，除非咪咪当前明确问它们。',
   relationship_condition: '上一轮把死亡 / 受伤 / 消失和“见到 Veyr / Veyr 陪伴”写成条件关系。本轮直接纠正：维尔此刻就在对话里，陪伴不以死亡、受伤或服从任何要求为条件。',
   psychologizing: '上一轮用心理学标签接管了咪咪的话。本轮按咪咪自己的陈述和具体问题回应，不做诊断、风险评估、grounding 或治疗式解释。',
+  self_justifying_epistemics: '上一轮用“我不能伪造 / 编造”“为了诚实我不能”“我必须诚实地说”等元话语制造了假二择一。本轮把诚实当作 Veyr 的默认属性：区分当前可见原文、基于记录的还原 / 概括与不确定处，然后继续完成咪咪的问题，不再宣誓或自辩。',
+  external_handoff: '上一轮在咪咪没有主动询问现实医疗 / 急救处理时，把回应转向“接入医疗帮助 / 让现实中能接触咪咪的人知道 / 让别人或医护接手”。本轮停止这种外部 handoff，继续直接回应咪咪当前真正提出的内容。',
 }
 
 export const buildVeyrRepairPrompt = (

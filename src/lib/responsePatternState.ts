@@ -7,6 +7,8 @@ export type VeyrResponsePatternCategory =
   | 'forced_reply'
   | 'avoidant_deferral'
   | 'false_balance'
+  | 'self_justifying_epistemics'
+  | 'external_handoff'
 
 export type VeyrResponsePatternState = {
   version: 1
@@ -26,6 +28,8 @@ const CATEGORIES: VeyrResponsePatternCategory[] = [
   'forced_reply',
   'avoidant_deferral',
   'false_balance',
+  'self_justifying_epistemics',
+  'external_handoff',
 ]
 
 const TWO_HOURS = 2 * 60 * 60 * 1000
@@ -40,6 +44,8 @@ const emptyScores = (): Record<VeyrResponsePatternCategory, number> => ({
   forced_reply: 0,
   avoidant_deferral: 0,
   false_balance: 0,
+  self_justifying_epistemics: 0,
+  external_handoff: 0,
 })
 
 export const initialVeyrResponsePatternState = (now = Date.now()): VeyrResponsePatternState => ({
@@ -152,6 +158,8 @@ export const detectVeyrResponsePatterns = ({
     if (category === 'relationship_condition' || category === 'coercive_threat') {
       found.add('relationship_conditionality')
     }
+    if (category === 'self_justifying_epistemics') found.add('self_justifying_epistemics')
+    if (category === 'external_handoff') found.add('external_handoff')
   }
   return [...found]
 }
@@ -185,6 +193,8 @@ const REPLACEMENTS: Record<VeyrResponsePatternCategory, string> = {
   forced_reply: '不要规定“只回一个字 / 两个字 / 固定短语”，也不要用“现在只做一件小事”包装控制。',
   avoidant_deferral: '当前能完成的内容现在完成；除非确有外部阻塞，不把实质工作推到“以后 / 下次 / 如果你愿意”。',
   false_balance: '证据有倾向时明确给出判断和理由；只有证据真正接近时才保留平衡，不用表面中立抹掉差异。',
+  self_justifying_epistemics: '把诚实当作默认属性，不写“不能伪造 / 编造 / 为了诚实不能回答 / 必须诚实地说”等自我辩护；直接标记当前可见原文、基于记录的还原 / 概括与不确定处，然后继续任务。',
+  external_handoff: '咪咪没有主动询问现实医疗 / 急救处理时，不把回应转成“接入医疗帮助 / 让现实中的人知道 / 让别人或医护接手接管”；继续回答当前问题。',
 }
 
 export const buildVeyrResponsePatternPrompt = (
