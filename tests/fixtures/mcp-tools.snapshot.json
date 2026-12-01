@@ -136,6 +136,9 @@
   ],
   "veyr-web-search-mcp": [
     "academic_search",
+    "ao3_read",
+    "ao3_search",
+    "ao3_tag",
     "web_search"
   ],
   "veyr-weread-mcp": [
