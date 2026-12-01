@@ -98,6 +98,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261201016000_veyr_retire_legacy_wallet.sql',
   '20261201017000_veyr_service_role_grant_repair.sql',
   '20261201018000_veyr_legacy_surface_prompt_refresh.sql',
+  '20261201019000_veyr_language_practice_actions.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
