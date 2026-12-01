@@ -5,7 +5,6 @@ import type { MouseEvent } from 'react'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import type {
-  LanguagePracticeAssistType,
   LanguagePracticeMode,
   SnackPost,
   SnackReply,
@@ -28,7 +27,6 @@ import {
 } from '../storage/supabaseSync'
 import { supabase } from '../supabase/client'
 import {
-  LANGUAGE_PRACTICE_ASSISTS,
   LANGUAGE_PRACTICE_MODES,
   buildLanguagePracticePrompt,
 } from '../lib/languagePractice'
@@ -38,6 +36,7 @@ import {
   loadInputDecoderConfig,
   rejectInputDecoderPattern,
   rememberInputDecoderCandidate,
+  saveInputDecoderConfig,
 } from '../storage/inputDecoder'
 import { loadMiniVeyrContinuity } from '../storage/runtimePrompts'
 import { callMcpTool, listMcpTools, type McpAuth, type McpToolDefinition } from '../lib/mcpTools'
@@ -130,7 +129,6 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
   const [notice, setNotice] = useState<string | null>(null)
   const [generatingPostId, setGeneratingPostId] = useState<string | null>(null)
   const [exerciseMode, setExerciseMode] = useState<LanguagePracticeMode>('free_write')
-  const [assistType, setAssistType] = useState<LanguagePracticeAssistType>('sentence')
   const [wordCount, setWordCount] = useState<3 | 4 | 5>(3)
   const [practiceCompanion, setPracticeCompanion] = useState<PracticeCompanion>('none')
   const [practiceNpcCards, setPracticeNpcCards] = useState<RpNpcCard[]>([])
@@ -140,11 +138,14 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     confirmed_patterns: [],
     candidate_patterns: [],
     disabled_patterns: [],
+    markers: [],
   })
   const [showDecoderLearning, setShowDecoderLearning] = useState(false)
   const [decoderRaw, setDecoderRaw] = useState('')
   const [decoderMeaning, setDecoderMeaning] = useState('')
   const [decoderCause, setDecoderCause] = useState('')
+  const [decoderMarker, setDecoderMarker] = useState('')
+  const [decoderMarkerMeaning, setDecoderMarkerMeaning] = useState('')
   const replyInputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({})
 
   const refreshPosts = useCallback(async () => {
@@ -320,7 +321,9 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     try {
       const created = await createSnackPost(publishContent, {
         exerciseMode,
-        assistType,
+        // Legacy database compatibility only. The visible fixed assist categories were retired;
+        // the model now follows the user's wording, practice mode and custom inline markers.
+        assistType: 'sentence',
       })
       setPosts((current) => [created, ...current])
       setDraft('')
@@ -372,6 +375,44 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     } catch (saveError) {
       console.warn('停用 Decoder 模式失败', saveError)
       setError('停用 Decoder 模式失败，请稍后重试。')
+    }
+  }
+
+  const handleAddDecoderMarker = async () => {
+    if (!user || !decoderMarker.trim() || !decoderMarkerMeaning.trim()) return
+    const marker = decoderMarker.trim().slice(0, 24)
+    const meaning = decoderMarkerMeaning.trim().slice(0, 240)
+    try {
+      const nextMarkers = [
+        ...decoderConfig.markers.filter((item) => item.marker !== marker),
+        { marker, meaning },
+      ].slice(-32)
+      const next = await saveInputDecoderConfig(user.id, {
+        ...decoderConfig,
+        markers: nextMarkers,
+      })
+      setDecoderConfig(next)
+      setDecoderMarker('')
+      setDecoderMarkerMeaning('')
+      setNotice('已保存这个 inline marker；普通 Chat 和语言练习都会读取。')
+    } catch (saveError) {
+      console.warn('保存 Decoder marker 失败', saveError)
+      setError('保存 marker 失败，请稍后重试。')
+    }
+  }
+
+  const handleDeleteDecoderMarker = async (marker: string) => {
+    if (!user) return
+    try {
+      const next = await saveInputDecoderConfig(user.id, {
+        ...decoderConfig,
+        markers: decoderConfig.markers.filter((item) => item.marker !== marker),
+      })
+      setDecoderConfig(next)
+      setNotice('这个 marker 已删除。')
+    } catch (saveError) {
+      console.warn('删除 Decoder marker 失败', saveError)
+      setError('删除 marker 失败，请稍后重试。')
     }
   }
 
@@ -842,7 +883,6 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
           role: 'user',
           content: [
             `练习模式：${LANGUAGE_PRACTICE_MODES.find((item) => item.value === post.exerciseMode)?.label ?? post.exerciseMode}`,
-            `辅助重点：${LANGUAGE_PRACTICE_ASSISTS.find((item) => item.value === post.assistType)?.label ?? post.assistType}`,
             `本轮词数：${wordCount}`,
             `陪练角色：${companionLabel}`,
             finalReflection ? '本轮动作：最后感想' : '本轮动作：继续练习',
@@ -1053,20 +1093,8 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
             </div>
 
             <div className="practice-control-group">
-              <span className="practice-control-label">辅助重点</span>
-              <div className="practice-chip-row">
-                {LANGUAGE_PRACTICE_ASSISTS.map((item) => (
-                  <button
-                    key={item.value}
-                    type="button"
-                    className={assistType === item.value ? 'practice-chip selected' : 'practice-chip'}
-                    aria-pressed={assistType === item.value}
-                    onClick={() => setAssistType(item.value)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+              <span className="practice-control-label">语言桥</span>
+              <p className="tips">直接写你想表达的内容。找词、句式、知识、语感、意象和用法由文字本身决定，不需要先点分类；自定义 emoji / 符号可在 Decoder 学习里设成 inline marker。</p>
             </div>
 
             <div className="practice-switch-row">
@@ -1161,6 +1189,50 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
                     ))}
                   </div>
                 ) : null}
+
+                <div className="decoder-learning-grid">
+                  <label>
+                    <span>inline marker</span>
+                    <input
+                      value={decoderMarker}
+                      onChange={(event) => setDecoderMarker(event.target.value)}
+                      placeholder="例如：🔎 或你自己的符号"
+                    />
+                  </label>
+                  <label>
+                    <span>这个 marker 的含义</span>
+                    <input
+                      value={decoderMarkerMeaning}
+                      onChange={(event) => setDecoderMarkerMeaning(event.target.value)}
+                      placeholder="例如：这里帮我找词，给至少三个真正不同的方向"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => void handleAddDecoderMarker()}
+                  disabled={!decoderMarker.trim() || !decoderMarkerMeaning.trim()}
+                >
+                  保存 marker
+                </button>
+                <p className="tips">marker 由咪咪自己定义；同一个 marker 在一段文字里出现多次时分别处理。没有定义过的 emoji 保持普通原文含义。</p>
+                {decoderConfig.markers.length > 0 ? (
+                  <div className="decoder-candidate-list">
+                    {decoderConfig.markers.map((item) => (
+                      <div key={item.marker} className="decoder-candidate-row">
+                        <span>{item.marker} → {item.meaning}</span>
+                        <button
+                          type="button"
+                          className="ghost danger"
+                          onClick={() => void handleDeleteDecoderMarker(item.marker)}
+                        >
+                          删除
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </section>
@@ -1206,11 +1278,10 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
               const latestReply = replies.at(-1)
               const replyDraft = replyDrafts[post.id] ?? ''
               const modeLabel = LANGUAGE_PRACTICE_MODES.find((item) => item.value === post.exerciseMode)?.label ?? '自由写'
-              const assistLabel = LANGUAGE_PRACTICE_ASSISTS.find((item) => item.value === post.assistType)?.label ?? '🧩句式'
               return (
                 <article key={post.id} className="post-card">
                   <div className="post-header">
-                    <span className="feed-badge">{modeLabel} · {assistLabel}</span>
+                    <span className="feed-badge">{modeLabel}</span>
                   </div>
                   <p className="post-content">{post.content}</p>
                   <div className="post-footer">
