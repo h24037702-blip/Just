@@ -130,7 +130,22 @@ export type ExtractMessageInput = {
 }
 
 export type LanguagePracticeMode = 'random_word' | 'theme_word' | 'word_finding' | 'free_write'
-export type LanguagePracticeAssistType = 'sentence' | 'word' | 'knowledge' | 'tone' | 'imagery' | 'usage'
+export type LanguagePracticeAssistType =
+  | 'auto'
+  | 'preserve'
+  | 'diverge'
+  | 'expand'
+  | 'compress'
+  | 'contrast'
+  | 'literary'
+  | 'ground'
+  // Legacy values remain readable for older saved practice rows.
+  | 'sentence'
+  | 'word'
+  | 'knowledge'
+  | 'tone'
+  | 'imagery'
+  | 'usage'
 
 export type SnackPost = {
   id: string
