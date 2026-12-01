@@ -495,7 +495,7 @@ const MemoryVaultPage = ({
           {confirmed.length === 0 ? <p className="tips">暂无 confirmed 记忆</p> : null}
           {confirmed.map((entry) => (
             <article key={entry.id} className="memory-card memory-card--archive">
-              <span className="memory-washi" aria-hidden="true" />
+              <span className="memory-archive-mark" aria-hidden="true">◆</span>
               {editingId === entry.id ? (
                 <textarea
                   rows={3}
@@ -546,7 +546,7 @@ const MemoryVaultPage = ({
 
       <div className="memory-divider" aria-hidden="true">
         <span className="memory-divider-line" />
-        <span className="memory-divider-bow">·</span>
+        <span className="memory-divider-mark">·</span>
         <span className="memory-divider-line" />
       </div>
 
@@ -659,7 +659,7 @@ const MemoryVaultPage = ({
                       onClick={() => void handleConfirm(entry)}
                       disabled={saving}
                     >
-                      💗 Keep
+                      确认保留
                     </button>
                     <button
                       type="button"
