@@ -711,11 +711,10 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
       </section>
 
       <section className="export-card export-package-card">
-        <span className="export-washi-tape" aria-hidden="true" />
-        <h2 className="ui-title">我的数据仓库 📦🐹</h2>
+        <h2 className="ui-title">数据归档</h2>
 
         <div className="export-subsection">
-          <h3>格式便签贴</h3>
+          <h3>导出格式</h3>
           <div className="export-format-stickers" role="radiogroup" aria-label="导出格式">
             {formatOptions.map((option) => {
               const isActive = format === option.value
@@ -765,7 +764,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
         </div>
 
         <p className="export-note">可一次性打包多个模块，导出后将自动下载到本地设备。</p>
-        <p className="export-signoff">Your Veyr data is safely packed. 🎀</p>
+        <p className="export-signoff">VEYR · EXPORT ARCHIVE</p>
 
         {warning ? <p className="tips">{warning}</p> : null}
         {error ? <p className="error">{error}</p> : null}
@@ -776,7 +775,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
           disabled={!user || !supabase || selectedCount === 0 || exporting}
           onClick={() => void handleExport()}
         >
-          {exporting ? '打包中…' : '打包我的藏品 / Pack My Hoard 📥✨'}
+          {exporting ? '导出中…' : '导出选中内容'}
         </button>
       </section>
     </div>
