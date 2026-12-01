@@ -32,7 +32,10 @@ test('Web Search adapter supports Brave, Tavily, Exa and keyless DuckDuckGo on f
 
 test('Web Search MCP gates ordinary Web while keeping the academic source independently available', () => {
   const source = read('supabase/functions/veyr-web-search-mcp/index.ts')
-  assert.match(source, /if \(settings\.enabled\) \{/u)
+  const academic = source.indexOf("server.registerTool('academic_search'")
+  const disabledGate = source.indexOf('if (!settings.enabled) return')
+  const web = source.indexOf("server.registerTool('web_search'")
+  assert.ok(academic >= 0 && academic < disabledGate && disabledGate < web)
   assert.match(source, /registerTool\('web_search'/u)
   assert.match(source, /registerTool\('academic_search'/u)
   assert.match(source, /searchOpenAlex/u)
