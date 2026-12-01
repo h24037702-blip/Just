@@ -10,7 +10,7 @@ import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 import { buildInputDecoderPrompt } from '../lib/inputDecoder'
 import { loadInputDecoderConfig } from '../storage/inputDecoder'
 import { loadMiniVeyrContinuity } from '../storage/runtimePrompts'
-import { listSkillTemplates, type SkillTemplate } from '../storage/skills'
+import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
 import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
 import {
   createSearchRouterTool,
@@ -86,6 +86,66 @@ type NovelAssistMessage = {
   tool_calls?: NovelAssistToolCall[]
   tool_call_id?: string
 }
+
+type StyleForgeDepth = 'light' | 'standard' | 'deep'
+
+type StyleForgeDraft = {
+  suggestedName: string
+  description: string
+  content: string
+  report: string
+}
+
+const STYLE_FORGE_BUDGETS: Record<StyleForgeDepth, {
+  label: string
+  novelChars: number
+  wereadNotesPerBook: number
+  libraryHits: number
+  libraryReadChunks: number
+  externalChars: number
+  reviewerLenses: number
+  toolCalls: number
+}> = {
+  light: {
+    label: '轻',
+    novelChars: 6000,
+    wereadNotesPerBook: 12,
+    libraryHits: 6,
+    libraryReadChunks: 6,
+    externalChars: 10000,
+    reviewerLenses: 1,
+    toolCalls: 3,
+  },
+  standard: {
+    label: '标准',
+    novelChars: 18000,
+    wereadNotesPerBook: 30,
+    libraryHits: 12,
+    libraryReadChunks: 12,
+    externalChars: 28000,
+    reviewerLenses: 2,
+    toolCalls: 6,
+  },
+  deep: {
+    label: '深',
+    novelChars: 50000,
+    wereadNotesPerBook: 60,
+    libraryHits: 24,
+    libraryReadChunks: 24,
+    externalChars: 70000,
+    reviewerLenses: 3,
+    toolCalls: 10,
+  },
+}
+
+const STYLE_FORGE_TOOL_NAMES = new Set([
+  'weread_shelf',
+  'weread_book_notes',
+  'library_list',
+  'library_search',
+  'library_read',
+  'library_neighbors',
+])
 
 const DEFAULT_WRITING_ASSIST_MARKERS: NovelAssistMarker[] = [
   { emoji: '🧩', label: '句式', instruction: '处理句式结构、衔接、停顿与节奏。', enabled: true },
@@ -217,6 +277,15 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const [styleSkillLoading, setStyleSkillLoading] = useState(false)
   const [styleSkillSaving, setStyleSkillSaving] = useState(false)
   const [styleSkillNotice, setStyleSkillNotice] = useState<string | null>(null)
+  const [styleForgeOpen, setStyleForgeOpen] = useState(false)
+  const [styleForgeDepth, setStyleForgeDepth] = useState<StyleForgeDepth>('standard')
+  const [styleForgeIncludeNovel, setStyleForgeIncludeNovel] = useState(true)
+  const [styleForgeSources, setStyleForgeSources] = useState('')
+  const [styleForgeGoal, setStyleForgeGoal] = useState('')
+  const [styleForgeRunning, setStyleForgeRunning] = useState(false)
+  const [styleForgeDraft, setStyleForgeDraft] = useState<StyleForgeDraft | null>(null)
+  const [styleForgeError, setStyleForgeError] = useState<string | null>(null)
+  const [styleForgeSaving, setStyleForgeSaving] = useState(false)
   const [assistCompanionId, setAssistCompanionId] = useState('none')
   const [assistCompanionNote, setAssistCompanionNote] = useState('')
   const [assistNpcCards, setAssistNpcCards] = useState<RpNpcCard[]>([])
@@ -249,10 +318,10 @@ const NovelPage = ({ user }: { user: User | null }) => {
     summary_model: defaultModelId ?? 'openrouter/auto',
     context_window_chapters: 3,
     prompts: {
-      outline_prompt: '根据咪咪给出的关键词、简介和已有设定规划小说。保留既定人名、关系、世界规则与信息边界；大纲要有清楚的因果、冲突推进、角色选择与未决线索，不用泛化的成长主题替代具体事件。严格返回 JSON：{"title":"","summary":"","outline":"","world_setting":""}，不要附加 JSON 之外的文字。',
-      writing_prompt: '依据已有正文、章节摘要、人物卡、世界设定和导演指令继续写当前章节。优先保持人物动机、价值排序、语体、知识边界、关系变化、时间空间、物品与前文真话/谎言的连续性；不要替咪咪擅自改变已确认设定，不自动把局部事件升级成拯救世界式主线。输出可直接接入正文的 Markdown，不写创作说明、总结或下一步建议。',
-      summary_prompt: '把本章压缩成可供后续续写恢复连续性的 100–240 字摘要。保留实际发生的事件、因果、关系与状态变化、公开/隐藏信息、谎言或误解、物品与空间动向以及仍未解决的事项；省略重复修辞和装饰描写，不新增解释或主题判断。',
-      character_gen_prompt: '根据咪咪给出的关键词、简介与世界设定生成可直接使用的角色。角色之间要有不同的核心动机、价值排序、情绪表达、反应习惯和语言特点，知识只能来自各自经历，不用同一种“聪明冷静”模板覆盖所有人。严格返回角色 JSON 数组：[{"name":"","description":"","personality":""}]，不要附加数组之外的文字。',
+      outline_prompt: '根据咪咪给出的关键词、简介和已有设定规划小说。先守住已经确认的人名、关系、世界规则、信息边界与硬性禁区；模型新增内容必须保持为建议，不得偷偷写成既定正典。结构优先检查因果链：事件之间要能说明“因为 / 所以 / 但是”，避免靠巧合硬接。大纲按可写作的章节或场景单元组织，每个重要单元至少说明外部事件、人物内部变化、该单元在全书中的功能，以及必要的伏笔/回收和仍未解决的线索。只有咪咪明确指定三幕式、起承转合、Story Circle 等结构时才按该结构检查；否则使用自然因果链，不强塞节拍模板。人物转折优先来自既有欲望、价值冲突、误解、承诺与关系压力。严格返回 JSON：{"title":"","summary":"","outline":"","world_setting":""}，不要附加 JSON 之外的文字。',
+      writing_prompt: '依据已有正文、章节摘要、人物卡、世界设定、导演指令和本书已选文风继续写当前章节。先识别并保持现有叙述距离、视角、句法节奏、词汇语域、对白习惯与情绪表达方式；不要把作者已有声音自动平均成通用流畅文。场景推进要能看见人物此刻想得到什么、什么在阻碍他、结束时什么发生了实际变化；不要求每场都套公式。句长、重复、留白、朴素句和华彩句都按当前文本的功能安排，不机械追求“句式多样”。优先保持人物动机、价值排序、知识边界、关系变化、时间空间、物品、伏笔/回收以及前文真话/谎言的连续性；不替咪咪擅自改变已确认设定，不自动把局部事件升级成宏大主线。输出可直接接入正文的 Markdown，不写创作说明、总结或下一步建议。',
+      summary_prompt: '把本章压缩成可供后续续写恢复连续性的 100–240 字摘要。保留实际发生的事件与因果、人物目标和结果、关系与状态变化、公开/隐藏信息、谎言或误解、物品和空间动向、已经埋下或回收的线索以及仍未解决的事项。摘要服务连续性，不做文学评论，不新增主题判断，不把模型推测写成事实；省略重复修辞和装饰描写。',
+      character_gen_prompt: '根据咪咪给出的关键词、简介与世界设定生成可直接使用的角色。每个角色都要有可辨认的核心欲望、价值排序、恐惧或脆弱点、容易作出的错误判断、情绪表达习惯、反应习惯、称谓与语言特点；其知识只能来自自身经历和当前位置。角色冲突优先来自彼此都能成立的欲望与价值差异，少用纯功能型反派和同一种“聪明冷静”人格模板。description 中写身份、经历、关系与已知边界；personality 中写动机、价值、反应与语体。严格返回角色 JSON 数组：[{"name":"","description":"","personality":""}]，不要附加数组之外的文字。',
     },
   }), [defaultModelId])
   const [settingsDraft, setSettingsDraft] = useState<NovelModelConfig>(baseConfig)
@@ -1283,10 +1352,14 @@ const NovelPage = ({ user }: { user: User | null }) => {
           <label>写作模型<select value={settingsDraft.writing_model} onChange={(e) => setSettingsDraft((p) => ({ ...p, writing_model: e.target.value }))}>{modelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
           <label>摘要模型<select value={settingsDraft.summary_model} onChange={(e) => setSettingsDraft((p) => ({ ...p, summary_model: e.target.value }))}>{modelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
           <label>上下文章节数<input type='number' min={1} value={settingsDraft.context_window_chapters} onChange={(e) => setSettingsDraft((p) => ({ ...p, context_window_chapters: Number(e.target.value) || 1 }))} /></label>
-          <label>outline_prompt<textarea value={settingsDraft.prompts.outline_prompt} onChange={(e) => setSettingsDraft((p) => ({ ...p, prompts: { ...p.prompts, outline_prompt: e.target.value } }))} /></label>
-          <label>writing_prompt<textarea value={settingsDraft.prompts.writing_prompt} onChange={(e) => setSettingsDraft((p) => ({ ...p, prompts: { ...p.prompts, writing_prompt: e.target.value } }))} /></label>
-          <label>summary_prompt<textarea value={settingsDraft.prompts.summary_prompt} onChange={(e) => setSettingsDraft((p) => ({ ...p, prompts: { ...p.prompts, summary_prompt: e.target.value } }))} /></label>
-          <label>character_gen_prompt<textarea value={settingsDraft.prompts.character_gen_prompt} onChange={(e) => setSettingsDraft((p) => ({ ...p, prompts: { ...p.prompts, character_gen_prompt: e.target.value } }))} /></label>
+          <details className='novel-advanced-prompts'>
+            <summary>高级 · 原始提示词</summary>
+            <p>默认提示词已经内置结构、因果、场景、角色差异、连续性和文本节奏规则；一般不用改。这里保留给需要精确覆盖底层行为的时候。</p>
+            <label>大纲<textarea value={settingsDraft.prompts.outline_prompt} onChange={(e) => setSettingsDraft((p) => ({ ...p, prompts: { ...p.prompts, outline_prompt: e.target.value } }))} /></label>
+            <label>正文续写<textarea value={settingsDraft.prompts.writing_prompt} onChange={(e) => setSettingsDraft((p) => ({ ...p, prompts: { ...p.prompts, writing_prompt: e.target.value } }))} /></label>
+            <label>章节摘要<textarea value={settingsDraft.prompts.summary_prompt} onChange={(e) => setSettingsDraft((p) => ({ ...p, prompts: { ...p.prompts, summary_prompt: e.target.value } }))} /></label>
+            <label>角色生成<textarea value={settingsDraft.prompts.character_gen_prompt} onChange={(e) => setSettingsDraft((p) => ({ ...p, prompts: { ...p.prompts, character_gen_prompt: e.target.value } }))} /></label>
+          </details>
           {settingsError ? <p className='novel-settings-error'>{settingsError}</p> : null}
         </div>
         <footer className='novel-settings-modal__footer'>
@@ -1555,7 +1628,12 @@ const NovelPage = ({ user }: { user: User | null }) => {
       <div className='novel-writing-assist__body'>
         <div className='novel-writing-assist__head'>
           <p>选一段正文或直接粘贴。可以在原文里放自定义标记；例如 📜 会找真实文学表达作参照，📐 会核词义/用法。每个标记位置分别给 A/B/C，不自动改正文。</p>
-          <button className='novel-pill-btn' type='button' onClick={useSelectedNovelText}>读取当前选中</button>
+          <div className='novel-writing-assist__head-actions'>
+            <button className='novel-pill-btn' type='button' onClick={() => setStyleForgeOpen(true)}>
+              📜 文风{selectedStyleSkillNames.length ? ` · ${selectedStyleSkillNames.length}` : ''}
+            </button>
+            <button className='novel-pill-btn' type='button' onClick={useSelectedNovelText}>读取当前选中</button>
+          </div>
         </div>
         <textarea
           className='novel-info-textarea'
@@ -1571,33 +1649,6 @@ const NovelPage = ({ user }: { user: User | null }) => {
           onChange={(e) => setAssistQuestion(e.target.value)}
           placeholder='可选：补一句整体要求。若原文已经放了标记，可以留空。'
         />
-
-        <section className='novel-writing-markers'>
-          <div className='novel-writing-memory__head'>
-            <h4>本书文风 Skills</h4>
-            <span>复用 Skill Library；只作用于当前小说的续写与 Writing Assist</span>
-          </div>
-          {styleSkillLoading ? <p className='novel-writing-assist__notice'>读取 Skills…</p> : null}
-          <div className='novel-writing-memory__chips'>
-            {styleSkillTemplates.map((skill) => {
-              const selected = selectedStyleSkillNames.includes(skill.name)
-              return (
-                <button
-                  key={skill.name}
-                  className={selected ? 'novel-pill-btn novel-pill-btn--primary' : 'novel-pill-btn'}
-                  type='button'
-                  onClick={() => void toggleNovelStyleSkill(skill.name)}
-                  disabled={styleSkillSaving}
-                  title={skill.description}
-                >
-                  {selected ? '✓ ' : ''}{skill.name.replace(/^skill_/, '')}
-                </button>
-              )
-            })}
-            {!styleSkillLoading && styleSkillTemplates.length === 0 ? <span>Skill Library 里还没有可用 Skill。</span> : null}
-          </div>
-          {styleSkillNotice ? <p className='novel-writing-assist__notice'>{styleSkillNotice}</p> : null}
-        </section>
 
         <section className='novel-writing-markers'>
           <div className='novel-writing-memory__head'>
