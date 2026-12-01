@@ -132,7 +132,8 @@ export const searchAo3Works = async (options: Ao3WorkSearchOptions): Promise<{
       params.set('work_search[sort_column]', SORT_COLUMN[options.sort])
       params.set('work_search[sort_direction]', 'desc')
     }
-    const html = await fetchAo3Html(`/tags/${encodeURIComponent(options.tag.trim())}/works`, params)
+    params.set('tag_id', options.tag.trim())
+    const html = await fetchAo3Html('/works', params)
     return { query: options.tag.trim(), page, results: parseWorkResults(html, count) }
   }
 
@@ -167,8 +168,16 @@ export const searchAo3Tags = async (
   if (!clean) return []
   const params = new URLSearchParams()
   params.set('tag_search[name]', clean)
-  if (type !== 'all') params.set('tag_search[type]', type)
-  params.set('tag_search[canonical]', 'T')
+  const typeMap = {
+    fandom: 'Fandom',
+    character: 'Character',
+    relationship: 'Relationship',
+    freeform: 'Freeform',
+  } as const
+  if (type !== 'all') params.set('tag_search[type]', typeMap[type])
+  params.set('tag_search[wrangling_status]', 'canonical')
+  params.set('tag_search[sort_column]', 'name')
+  params.set('tag_search[sort_direction]', 'asc')
   const html = await fetchAo3Html('/tags/search', params)
   const $ = cheerio.load(html)
   const results: Ao3TagResult[] = []
@@ -180,12 +189,12 @@ export const searchAo3Tags = async (
     const href = link.attr('href') ?? ''
     if (!name || !href.includes('/tags/')) return
     const fullText = normalizeText(root.text())
-    const categoryMatch = fullText.match(/\((Fandom|Character|Relationship|Additional Tag|Freeform)\)/iu)
-    const usesMatch = fullText.match(/(\d[\d,]*)\s+(?:works?|uses?)/iu)
+    const categoryMatch = fullText.match(/^([^:]+):/u)
+    const usesMatch = fullText.match(/\((\d[\d,]*)\)\s*$/u)
     results.push({
       sourceId: `T${results.length + 1}`,
       name,
-      category: categoryMatch?.[1] ?? null,
+      category: categoryMatch?.[1]?.trim() ?? null,
       canonical: true,
       uses: usesMatch?.[1] ?? null,
       url: new URL(href, AO3_ORIGIN).toString(),
