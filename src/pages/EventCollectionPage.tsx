@@ -232,7 +232,7 @@ const EventCollectionPage = () => {
           ← 返回
         </button>
         <div className="event-title-wrap">
-          <p className="event-kicker">Event Chronicle</p>
+          <p className="event-kicker">VEYR · EVENT CHRONICLE</p>
           <h1 className="ui-title">事件集</h1>
         </div>
         <button type="button" className="event-create-btn" onClick={() => setEditor(buildEditorState())}>
