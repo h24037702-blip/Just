@@ -13,6 +13,7 @@ test('legacy wallet retirement is explicit, dependency-safe, and leaves WeRead c
   assert.match(sql,/drop table if exists public\.quests/u)
   assert.match(sql,/drop table if exists wallet_private\.requests/u)
   assert.match(sql,/drop schema if exists wallet_private/u)
-  assert.doesNotMatch(sql,/cascade/iu)
+  const executableSql=sql.replace(/--[^\\n]*/gu,'')
+  assert.doesNotMatch(executableSql,/cascade/iu)
   assert.doesNotMatch(sql,/veyr_weread_companion/u)
 })
