@@ -402,6 +402,7 @@ const requestsImageTool = (text: string) =>
 
 const requestsExternalMcpTool = (text: string) =>
   /(?:\bMCP\b|Scrapling|浏览器渲染|动态浏览器|external\s+mcp|browser\s+(?:tool|rendering))/iu.test(text)
+  || /(?:bilibili\.com|b23\.tv|哔哩哔哩|B站|小红书|xiaohongshu\.com|xhslink\.com|RedNote)/iu.test(text)
 
 const selectToolsByNames = (
   tools: McpToolDefinition[],
@@ -443,6 +444,7 @@ const DrawingStudioPage = lazy(() => import('./pages/DrawingStudioPage'))
 const ImprovementRoomPage = lazy(() => import('./pages/ImprovementRoomPage'))
 const PromptLibraryPage = lazy(() => import('./pages/PromptLibraryPage'))
 const NovelPage = lazy(() => import('./pages/NovelPage'))
+const WatchRoomPage = lazy(() => import('./pages/WatchRoomPage'))
 // Heavy, low-frequency work surfaces stay out of the main chat bundle.
 
 const updateMessage = (messages: ChatMessage[], next: ChatMessage) =>
@@ -4424,6 +4426,14 @@ const App = () => {
           element={
             <RequireAuth ready={authReady} user={user}>
               <NovelPage user={user} />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/watch"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <WatchRoomPage user={user} />
             </RequireAuth>
           }
         />
