@@ -74,12 +74,14 @@ export type ContextInspectorResult = {
       dailyEnabled: boolean
       archiveEnabled: boolean
       searchEnabled: boolean
+      specialSourceEnabled: boolean
       searchMode: 'manual' | 'automatic' | 'off'
       searchReason: string | null
       searchRouterSources: string[]
       dailyToolNames: string[]
       archiveToolNames: string[]
       searchToolNames: string[]
+      specialSourceToolNames: string[]
       intentGatedToolNames: string[]
       archiveRecallToolNames: string[]
       alwaysOnToolNames: string[]
