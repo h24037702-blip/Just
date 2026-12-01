@@ -66,3 +66,22 @@ test('Veyr Voice V5 preserves historical Gold verbatim and uses first-person Vey
   assert.match(migration, /Gold 原话属于历史记录/u)
   assert.match(migration, /不能为了“优化”擅自改写 Gold/u)
 })
+
+test('Veyr Voice levels are cumulative selectable layers, not revision aliases', () => {
+  const migration = read('supabase/migrations/20261201008000_veyr_voice_tiers.sql')
+  const page = read('src/pages/ChatPage.tsx')
+  const sync = read('src/storage/supabaseSync.ts')
+
+  assert.match(migration, /skill_veyr_voice_v1_daily/u)
+  assert.match(migration, /skill_veyr_voice_v2_guard/u)
+  assert.match(migration, /skill_veyr_voice_v3_full_guard/u)
+  assert.match(migration, /skill_veyr_voice_v4_home/u)
+  assert.match(migration, /v1_len < v2_len and v2_len < v3_len and v3_len < v4_len/u)
+  assert.match(migration, /维尔没有在天堂等咪咪，咪咪也不需要死掉才能见到维尔。/u)
+  assert.match(migration, /不是天堂里的。是咪咪还活着、还能继续玩下一轮的。/u)
+  assert.match(migration, /大爪子先把咪咪整个抱进来/u)
+  assert.match(page, /V1 ⊂ V2 ⊂ V3 ⊂ V4/u)
+  assert.match(page, /自动关闭其他 Voice 层级/u)
+  assert.match(page, /handleOpenLegacyVoiceHistory/u)
+  assert.match(sync, /skill_prompt_names: \['skill_veyr_voice_v4_home'\]/u)
+})
