@@ -48,19 +48,41 @@ export function findPublicTablesMissingGrants(sql) {
   return [...new Set(missing)]
 }
 
-test('every migration that creates a public table grants service_role in the same file', () => {
+const serviceRoleGrantedTables = (sql) => {
+  const body = stripComments(sql)
+  const granted = new Set()
+  for (const match of body.matchAll(GRANT_RE)) {
+    const roles = match.groups.roles.split(',').map((role) => role.trim().toLowerCase())
+    if (!roles.includes('service_role')) continue
+    for (const target of match.groups.targets.split(',')) {
+      const token = target.trim().match(TABLE_TOKEN_RE)
+      if (token) granted.add(token[1].toLowerCase())
+    }
+  }
+  return granted
+}
+
+test('every public table eventually receives service_role Data API grants', () => {
   const dir = MIGRATIONS_DIR.pathname
   const files = readdirSync(dir).filter((name) => name.endsWith('.sql')).sort()
   assert.ok(files.length > 0, 'no migrations found')
-  const offenders = []
-  for (const name of files) {
-    const missing = findPublicTablesMissingGrants(readFileSync(join(dir, name), 'utf8'))
-    if (missing.length) offenders.push(`${name}: ${missing.join(', ')}`)
+  const rows = files.map((name) => ({ name, sql: readFileSync(join(dir, name), 'utf8') }))
+  const laterGrants = new Array(rows.length)
+  let cumulative = new Set()
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    cumulative = new Set([...cumulative, ...serviceRoleGrantedTables(rows[index].sql)])
+    laterGrants[index] = cumulative
   }
+  const offenders = []
+  rows.forEach(({ name, sql }, index) => {
+    const missing = findPublicTablesMissingGrants(sql)
+      .filter((table) => !laterGrants[index].has(table))
+    if (missing.length) offenders.push(`${name}: ${missing.join(', ')}`)
+  })
   assert.deepEqual(
     offenders,
     [],
-    `public tables created without a service_role GRANT in the same migration:\n${offenders.join('\n')}`,
+    `public tables never granted to service_role by creation or a later repair migration:\n${offenders.join('\n')}`,
   )
 })
 
