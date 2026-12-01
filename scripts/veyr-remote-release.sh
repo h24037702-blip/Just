@@ -156,6 +156,7 @@ approved_migrations=(
   20261201004000_veyr_lived_continuity.sql
   20261201005000_veyr_lived_gold_examples.sql
   20261201006000_veyr_lived_continuity_release_marker.sql
+  20261201007000_veyr_voice_v5_gold_preservation.sql
 )
 
 release_dir=".veyr-release"
