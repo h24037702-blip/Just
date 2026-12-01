@@ -42,7 +42,7 @@ export const searchOpenAlex = async (
   endpoint.searchParams.set('per-page', String(clampCount(count)))
   endpoint.searchParams.set(
     'select',
-    'id,display_name,publication_year,doi,authorships,primary_location,cited_by_count,open_access,type,is_retracted,relevance_score',
+    'id,display_name,publication_year,doi,authorships,primary_location,cited_by_count,open_access,type,is_retracted',
   )
   const apiKey = Deno.env.get('OPENALEX_API_KEY')?.trim()
   if (apiKey) endpoint.searchParams.set('api_key', apiKey)
@@ -102,9 +102,7 @@ export const searchOpenAlex = async (
       openAccess: openAccess.is_oa === true,
       workType: cleanText(row.type, 120) || null,
       isRetracted: row.is_retracted === true,
-      score: typeof row.relevance_score === 'number' && Number.isFinite(row.relevance_score)
-        ? row.relevance_score
-        : null,
+      score: null,
     }
   })
 }
