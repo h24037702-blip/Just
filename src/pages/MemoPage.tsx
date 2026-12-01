@@ -250,7 +250,7 @@ const MemoPage = () => {
           ← 返回
         </button>
         <div className="memo-title-wrap">
-          <p className="memo-kicker">Cozy Notes</p>
+          <p className="memo-kicker">VEYR · MEMO ATLAS</p>
           <h1 className="ui-title">备忘录</h1>
         </div>
         <button type="button" className="memo-create-btn" onClick={() => setEditor(buildEditorState())}>
