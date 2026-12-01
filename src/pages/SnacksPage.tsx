@@ -868,7 +868,6 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
         : selectedNpc?.systemPrompt ?? ''
       const practicePrompt = buildLanguagePracticePrompt({
         mode: post.exerciseMode,
-        assistType: post.assistType,
         miniVeyrIdentity: continuity.identity,
         userBackground: continuity.userBackground,
         decoderPrompt,
