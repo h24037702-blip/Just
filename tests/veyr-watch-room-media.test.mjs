@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(path, 'utf8')
+
+test('Watch Room is a first-class Veyr surface and survives Home migration', () => {
+  const app = read('src/App.tsx')
+  const home = read('src/pages/HomePage.tsx')
+  const layout = read('src/storage/homeLayout.ts')
+  const page = read('src/pages/WatchRoomPage.tsx')
+
+  assert.match(app, /path="\/watch"/u)
+  assert.match(home, /id: "watch", defaultEmoji: "◉", label: "共看", route: "\/watch"/u)
+  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 6/u)
+  assert.match(layout, /'chat', 'rp', 'watch', 'draw'/u)
+  assert.match(layout, /hasWatchRoom/u)
+  assert.match(page, /VEYR · WATCH ROOM/u)
+  assert.match(page, /先看评论区/u)
+  assert.match(page, /读字幕/u)
+  assert.match(page, /读正文/u)
+  assert.match(page, /xsec_token/u)
+})
+
+test('media MCP presets stay read-only inside Veyr', () => {
+  const panel = read('src/components/ExternalMcpSettingsPanel.tsx')
+  const mcp = read('src/lib/mcpTools.ts')
+  const app = read('src/App.tsx')
+
+  assert.match(panel, /Bilibili MCP/u)
+  assert.match(panel, /Xiaohongshu MCP/u)
+  assert.match(mcp, /MEDIA_READ_ONLY_TOOL_ALLOWLISTS/u)
+  assert.match(mcp, /bili_comments/u)
+  assert.match(mcp, /bili_subtitles/u)
+  assert.match(mcp, /get_feed_detail/u)
+
+  const allowlist = mcp.slice(
+    mcp.indexOf('const MEDIA_READ_ONLY_TOOL_ALLOWLISTS'),
+    mcp.indexOf('const allowExternalTool'),
+  )
+  assert.doesNotMatch(allowlist, /bili_watch_later_edit|bili_reply|publish_content|post_comment_to_feed|like_feed|favorite_feed/u)
+
+  assert.match(app, /bilibili\\.com/u)
+  assert.match(app, /b23\\.tv/u)
+  assert.match(app, /xiaohongshu\\.com/u)
+  assert.match(app, /xhslink\\.com/u)
+})
+
+test('2GB media bootstrap is read-oriented and does not install ffmpeg', () => {
+  const script = read('scripts/veyr-media-vps-bootstrap.sh')
+  const doc = read('docs/VEYR_MEDIA_COMPANION.md')
+
+  assert.match(script, /BILIBILI_ALLOW_WRITE=false/u)
+  assert.match(script, /MemoryMax=480M/u)
+  assert.match(script, /Xiaohongshu is intentionally ON-DEMAND/u)
+  assert.doesNotMatch(script, /apt-get[^\n]*ffmpeg|apt[^\n]*install[^\n]*ffmpeg/u)
+
+  assert.match(doc, /手机直接/u)
+  assert.match(doc, /评论/u)
+  assert.match(doc, /字幕/u)
+  assert.match(doc, /不安装 ffmpeg/u)
+  assert.match(doc, /Xiaohongshu.*按需/u)
+})
