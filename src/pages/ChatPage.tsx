@@ -39,6 +39,7 @@ export type ChatInspectionOptions = {
   attachmentIds?: string[]
   referenceAssetIds?: string[]
   draftText?: string
+  historyComplete?: boolean
 }
 
 export type ChatPageProps = {
@@ -1233,6 +1234,7 @@ const ChatPage = ({
         attachmentIds: pendingAssets.map((asset) => asset.id),
         referenceAssetIds: referenceAssets.map((asset) => asset.id),
         draftText: draft,
+        historyComplete: !hasOlderMessages,
       })
       setContextInspectorResult(result)
     } catch (error) {
@@ -2399,7 +2401,7 @@ const ChatPage = ({
                     </div>
                     <div className="context-inspector-messages">
                       {contextInspectorResult.messages.map((message) => (
-                        <details key={`${message.index}-${message.role}`} open={message.role === 'system'}>
+                        <details key={`${message.index}-${message.role}`}>
                           <summary>
                             <span>{message.index + 1}. {message.role}</span>
                             <span>{message.content.length.toLocaleString()} 字符</span>
