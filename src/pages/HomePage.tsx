@@ -49,6 +49,11 @@ type AppIcon = {
 type WidgetSize = "1x1" | "2x1";
 type AppIconState = Record<string, AppIconConfig>;
 
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+};
+
 type RenderedWidgetItem = {
   id: string;
   size: WidgetSize;
@@ -199,6 +204,12 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
     "settings",
   );
   const [notice, setNotice] = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(display-mode: standalone)").matches
+      : false,
+  );
 
   const [activePage, setActivePage] = useState<HomeLayoutPageId>("page1");
   const [pageLayouts, setPageLayouts] = useState<Record<
@@ -784,6 +795,49 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
     });
   }, [appIconConfigs]);
 
+  useEffect(() => {
+    const standaloneQuery = window.matchMedia("(display-mode: standalone)");
+    const syncStandalone = () => setIsStandalone(standaloneQuery.matches);
+    const captureInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as BeforeInstallPromptEvent);
+    };
+    const installed = () => {
+      setInstallPrompt(null);
+      setIsStandalone(true);
+      setNotice("Veyr 已经放到桌面了");
+    };
+
+    syncStandalone();
+    window.addEventListener("beforeinstallprompt", captureInstallPrompt);
+    window.addEventListener("appinstalled", installed);
+    standaloneQuery.addEventListener?.("change", syncStandalone);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", captureInstallPrompt);
+      window.removeEventListener("appinstalled", installed);
+      standaloneQuery.removeEventListener?.("change", syncStandalone);
+    };
+  }, []);
+
+  const handleInstallVeyr = async () => {
+    if (isStandalone) {
+      setNotice("Veyr 已经以桌面应用方式打开");
+      return;
+    }
+    if (!installPrompt) {
+      setNotice("浏览器暂未开放一键安装：点右上角 ⋮，选择「安装应用」或「添加到主屏幕」");
+      return;
+    }
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === "accepted") {
+      setInstallPrompt(null);
+      setNotice("正在把 Veyr 放到桌面");
+    } else {
+      setNotice("这次先不安装，入口会继续留在这里");
+    }
+  };
+
   const checkinCacheKey = user ? `veyr.checkin-summary.${user.id}.v1` : null;
 
   useEffect(() => {
@@ -1259,6 +1313,15 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
                 </>
               ) : (
                 <>
+                  {!isStandalone ? (
+                    <button
+                      type="button"
+                      className="edit-button edit-button-back home-install-button"
+                      onClick={() => void handleInstallVeyr()}
+                    >
+                      安装
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="edit-button"
