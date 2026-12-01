@@ -32,7 +32,7 @@ test('Scrapling pre-filter is optional, chunk-selecting, and wired after Externa
   assert.match(migration, /enable row level security/u)
 
   assert.match(settings, /ScraplingPrefilterSettingsPanel/u)
-  assert.match(panel, /至少两个不同的候选模型/u)
+  assert.match(panel, /至少需要两个不同的候选模型/u)
   assert.match(panel, /过滤层出错默认绕过/u)
   assert.match(panel, /32000/u)
 
