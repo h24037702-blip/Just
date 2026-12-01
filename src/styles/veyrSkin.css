@@ -354,3 +354,181 @@ body.settings-page-active .settings-page .section-title p {
   background-color: var(--veyr-surface-2) !important;
   color: var(--veyr-text) !important;
 }
+
+
+/* Veyr creative-light exception
+   veyrSkin previously forced every recovered surface and every form control dark.
+   Reading/creation rooms now use the light paper/mist side of the same canon. */
+.novel-page,
+.wiki-page,
+.rp-rooms-page{
+  color-scheme:light;
+}
+.novel-page input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.novel-page textarea,
+.novel-page select,
+.wiki-page input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.wiki-page textarea,
+.wiki-page select,
+.rp-rooms-page input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.rp-rooms-page textarea,
+.rp-rooms-page select{
+  background:var(--veyr-paper-soft) !important;
+  color:var(--veyr-ink) !important;
+  border-color:var(--veyr-line-strong) !important;
+  box-shadow:none !important;
+  color-scheme:light;
+}
+.novel-page input::placeholder,
+.novel-page textarea::placeholder,
+.wiki-page input::placeholder,
+.wiki-page textarea::placeholder,
+.rp-rooms-page input::placeholder,
+.rp-rooms-page textarea::placeholder{
+  color:var(--veyr-ink-muted) !important;
+}
+.novel-page select option,
+.wiki-page select option,
+.rp-rooms-page select option{
+  background-color:var(--veyr-paper-soft) !important;
+  color:var(--veyr-ink) !important;
+}
+
+/* Wiki becomes the archival sibling of Story Atlas. */
+.wiki-page{
+  background:var(--veyr-paper-bg) !important;
+  color:var(--veyr-ink) !important;
+}
+.wiki-page::before{
+  background:
+    radial-gradient(circle at 82% 6%, transparent 0 64px, rgba(155,125,88,.15) 65px 66px, transparent 67px),
+    radial-gradient(circle at 1px 1px, rgba(155,125,88,.18) .8px, transparent 1px) !important;
+  background-size:auto,40px 40px !important;
+  opacity:.56 !important;
+}
+.wiki-nav,
+.wiki-main,
+.wiki-filter-card,
+.wiki-reader,
+.wiki-editor,
+.wiki-person-card,
+.wiki-person-editor,
+.wiki-tag-suggest,
+.wiki-candidates,
+.wiki-candidate,
+.wiki-visual-picker,
+.wiki-visual-slots > div{
+  background:rgba(236,232,226,.90) !important;
+  border-color:var(--veyr-line) !important;
+  color:var(--veyr-ink) !important;
+  box-shadow:var(--veyr-paper-shadow) !important;
+}
+.wiki-page h1,
+.wiki-page h2,
+.wiki-page h3,
+.wiki-reader-title,
+.wiki-editor-heading,
+.wiki-group-title,
+.wiki-item,
+.wiki-person-card h3{
+  color:var(--veyr-ink) !important;
+}
+.wiki-kicker,
+.wiki-meta,
+.wiki-linked,
+.wiki-empty,
+.wiki-group-count,
+.wiki-candidates-heading span,
+.wiki-candidate span,
+.wiki-page .tips{
+  color:var(--veyr-ink-muted) !important;
+}
+.wiki-kicker{color:var(--veyr-brass) !important}
+.wiki-back,
+.wiki-create,
+.wiki-page .pill,
+.wiki-group-title,
+.wiki-item,
+.wiki-tags-toggle{
+  background:rgba(227,223,216,.92) !important;
+  border-color:var(--veyr-line-strong) !important;
+  color:var(--veyr-ink-soft) !important;
+}
+.wiki-page .pill.active{
+  background:rgba(155,125,88,.18) !important;
+  border-color:rgba(155,125,88,.42) !important;
+  color:var(--veyr-ink) !important;
+}
+.wiki-content-body code,
+.wiki-content-body pre,
+.wiki-textarea,
+.wiki-editor-actions{
+  background:rgba(227,223,216,.92) !important;
+  border-color:var(--veyr-line) !important;
+  color:var(--veyr-ink) !important;
+}
+
+/* RP room browser becomes a misty observatory rather than another black panel. */
+.rp-rooms-page{
+  background:var(--veyr-paper-bg) !important;
+  color:var(--veyr-ink) !important;
+}
+.rp-rooms-page::before{
+  background:
+    radial-gradient(circle at 14% 8%, transparent 0 72px, rgba(116,114,138,.11) 73px 74px, transparent 75px),
+    radial-gradient(circle at 86% 10%, transparent 0 52px, rgba(155,125,88,.16) 53px 54px, transparent 55px) !important;
+  opacity:1 !important;
+}
+.rp-rooms-page::after{
+  background-image:radial-gradient(circle at 1px 1px, rgba(155,125,88,.18) .8px, transparent 1px) !important;
+  background-size:38px 38px !important;
+  opacity:.48 !important;
+}
+.rp-rooms-top{
+  background:transparent !important;
+  border-color:transparent !important;
+}
+.rp-rooms-header,
+.rp-create-card,
+.rp-list-card,
+.rp-room-card,
+.rp-room-create-card,
+.rp-context-section,
+.rp-model-empty-hint{
+  background:rgba(236,232,226,.90) !important;
+  border-color:var(--veyr-line) !important;
+  color:var(--veyr-ink) !important;
+  box-shadow:var(--veyr-paper-shadow) !important;
+}
+.rp-create-card::after{
+  background-image:radial-gradient(circle at 1px 1px, rgba(155,125,88,.15) .8px, transparent 1px) !important;
+  background-size:34px 34px !important;
+  opacity:.42 !important;
+}
+.rp-rooms-page h1,
+.rp-rooms-page h2,
+.rp-rooms-page h3{
+  color:var(--veyr-ink) !important;
+}
+.rp-kicker,
+.rp-create-kicker,
+.rp-room-subtitle,
+.rp-room-meta{
+  color:var(--veyr-brass) !important;
+}
+.rp-rooms-page .rp-tabs,
+.rp-rooms-page .rp-back-btn,
+.rp-rooms-page .rp-create-btn,
+.rp-rooms-page .ghost,
+.rp-actions-popover{
+  background:rgba(227,223,216,.94) !important;
+  background-image:none !important;
+  border-color:var(--veyr-line-strong) !important;
+  color:var(--veyr-ink-soft) !important;
+  box-shadow:none !important;
+}
+.rp-rooms-page .rp-tabs button{color:var(--veyr-ink-soft) !important}
+.rp-rooms-page .rp-tabs button.active{
+  background:rgba(155,125,88,.18) !important;
+  color:var(--veyr-ink) !important;
+}
