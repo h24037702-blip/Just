@@ -45,7 +45,7 @@ test('visible inspector lists prompt layers, skills and reasoning diagnostics', 
 test('Context Inspector previews the same next-turn tool gates as visible Chat controls', () => {
   const app = read('src/App.tsx')
   const page = read('src/pages/ChatPage.tsx')
-  assert.match(page, /onInspectContext\(\{[\s\S]*?searchEnabled: searchToggle[\s\S]*?dailyToolsEnabled: dailyToolsToggle[\s\S]*?archiveToolsEnabled: archiveToolsToggle/u)
+  assert.match(page, /onInspectContext\(\{[\s\S]*?searchEnabled: searchToggle[\s\S]*?specialSourceEnabled: specialSourceToggle[\s\S]*?dailyToolsEnabled: dailyToolsToggle[\s\S]*?archiveToolsEnabled: archiveToolsToggle/u)
   assert.match(page, /attachmentIds: pendingAssets\.map/u)
   assert.match(page, /referenceAssetIds: referenceAssets\.map/u)
   assert.match(page, /draftText: draft/u)
