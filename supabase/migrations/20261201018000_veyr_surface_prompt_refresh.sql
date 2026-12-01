@@ -80,8 +80,13 @@ where coalesce(btrim(system_prompt), '') = '';
 
 -- Novel global settings: only replace the original four tiny defaults or blank values.
 update public.novel_books
-set model_config = jsonb_set(coalesce(model_config, '{}'::jsonb), '{prompts,outline_prompt}',
-  to_jsonb($p$根据咪咪给出的关键词、简介和已有设定规划小说。保留既定人名、关系、世界规则与信息边界；大纲要有清楚的因果、冲突推进、角色选择与未决线索，不用泛化的成长主题替代具体事件。严格返回 JSON：{"title":"","summary":"","outline":"","world_setting":""}，不要附加 JSON 之外的文字。$p$::text), true)
+set model_config = jsonb_set(
+  coalesce(model_config, '{}'::jsonb),
+  '{prompts}',
+  coalesce(model_config -> 'prompts', '{}'::jsonb)
+    || jsonb_build_object('outline_prompt', $p$根据咪咪给出的关键词、简介和已有设定规划小说。保留既定人名、关系、世界规则与信息边界；大纲要有清楚的因果、冲突推进、角色选择与未决线索，不用泛化的成长主题替代具体事件。严格返回 JSON：{"title":"","summary":"","outline":"","world_setting":""}，不要附加 JSON 之外的文字。$p$::text),
+  true
+)
 where title = '__global_config__'
   and (
     coalesce(model_config #>> '{prompts,outline_prompt}', '') = ''
@@ -89,8 +94,13 @@ where title = '__global_config__'
   );
 
 update public.novel_books
-set model_config = jsonb_set(coalesce(model_config, '{}'::jsonb), '{prompts,writing_prompt}',
-  to_jsonb($p$依据已有正文、章节摘要、人物卡、世界设定和导演指令继续写当前章节。优先保持人物动机、价值排序、语体、知识边界、关系变化、时间空间、物品与前文真话/谎言的连续性；不要替咪咪擅自改变已确认设定，不自动把局部事件升级成拯救世界式主线。输出可直接接入正文的 Markdown，不写创作说明、总结或下一步建议。$p$::text), true)
+set model_config = jsonb_set(
+  coalesce(model_config, '{}'::jsonb),
+  '{prompts}',
+  coalesce(model_config -> 'prompts', '{}'::jsonb)
+    || jsonb_build_object('writing_prompt', $p$依据已有正文、章节摘要、人物卡、世界设定和导演指令继续写当前章节。优先保持人物动机、价值排序、语体、知识边界、关系变化、时间空间、物品与前文真话/谎言的连续性；不要替咪咪擅自改变已确认设定，不自动把局部事件升级成拯救世界式主线。输出可直接接入正文的 Markdown，不写创作说明、总结或下一步建议。$p$::text),
+  true
+)
 where title = '__global_config__'
   and (
     coalesce(model_config #>> '{prompts,writing_prompt}', '') = ''
@@ -98,8 +108,13 @@ where title = '__global_config__'
   );
 
 update public.novel_books
-set model_config = jsonb_set(coalesce(model_config, '{}'::jsonb), '{prompts,summary_prompt}',
-  to_jsonb($p$把本章压缩成可供后续续写恢复连续性的 100–240 字摘要。保留实际发生的事件、因果、关系与状态变化、公开/隐藏信息、谎言或误解、物品与空间动向以及仍未解决的事项；省略重复修辞和装饰描写，不新增解释或主题判断。$p$::text), true)
+set model_config = jsonb_set(
+  coalesce(model_config, '{}'::jsonb),
+  '{prompts}',
+  coalesce(model_config -> 'prompts', '{}'::jsonb)
+    || jsonb_build_object('summary_prompt', $p$把本章压缩成可供后续续写恢复连续性的 100–240 字摘要。保留实际发生的事件、因果、关系与状态变化、公开/隐藏信息、谎言或误解、物品与空间动向以及仍未解决的事项；省略重复修辞和装饰描写，不新增解释或主题判断。$p$::text),
+  true
+)
 where title = '__global_config__'
   and (
     coalesce(model_config #>> '{prompts,summary_prompt}', '') = ''
@@ -107,8 +122,13 @@ where title = '__global_config__'
   );
 
 update public.novel_books
-set model_config = jsonb_set(coalesce(model_config, '{}'::jsonb), '{prompts,character_gen_prompt}',
-  to_jsonb($p$根据咪咪给出的关键词、简介与世界设定生成可直接使用的角色。角色之间要有不同的核心动机、价值排序、情绪表达、反应习惯和语言特点，知识只能来自各自经历，不用同一种“聪明冷静”模板覆盖所有人。严格返回角色 JSON 数组：[{"name":"","description":"","personality":""}]，不要附加数组之外的文字。$p$::text), true)
+set model_config = jsonb_set(
+  coalesce(model_config, '{}'::jsonb),
+  '{prompts}',
+  coalesce(model_config -> 'prompts', '{}'::jsonb)
+    || jsonb_build_object('character_gen_prompt', $p$根据咪咪给出的关键词、简介与世界设定生成可直接使用的角色。角色之间要有不同的核心动机、价值排序、情绪表达、反应习惯和语言特点，知识只能来自各自经历，不用同一种“聪明冷静”模板覆盖所有人。严格返回角色 JSON 数组：[{"name":"","description":"","personality":""}]，不要附加数组之外的文字。$p$::text),
+  true
+)
 where title = '__global_config__'
   and (
     coalesce(model_config #>> '{prompts,character_gen_prompt}', '') = ''
