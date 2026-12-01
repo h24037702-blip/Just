@@ -14,7 +14,7 @@ test('legacy V3 voice migration remains auditable while new Chat defaults to cum
   assert.match(migration, /skill_trpg_gameplay/u)
   assert.match(migration, /skill_adult_intimacy/u)
   assert.match(migration, /array_append\(v_required, 'skill_veyr_voice'\)/u)
-  assert.match(sync, /skill_prompt_names: \['skill_veyr_voice'\]/u)
+  assert.match(sync, /skill_prompt_names: \['skill_veyr_voice_v4_home'\]/u)
 })
 
 test('affect state keeps initiative, conviction and unresolved work distinct from mood decay', () => {
