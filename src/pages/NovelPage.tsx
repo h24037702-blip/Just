@@ -240,6 +240,73 @@ const normalizeContinuationDividers = (offsets: number[], contentLength: number)
   return uniqueSorted.filter((offset) => offset > 0 && offset < contentLength)
 }
 
+const sampleNovelForStyleForge = (chapters: NovelChapter[], charBudget: number) => {
+  const usable = [...chapters]
+    .filter((item) => item.content.trim())
+    .sort((a, b) => a.chapterNumber - b.chapterNumber)
+  if (usable.length === 0 || charBudget <= 0) return ''
+  const full = usable.map((item) => `【第${item.chapterNumber}章 ${item.title}】\n${item.content.trim()}`).join('\n\n')
+  if (full.length <= charBudget) return full
+
+  const perChapter = Math.max(700, Math.floor(charBudget / usable.length))
+  const sampled = usable.map((item) => {
+    const text = item.content.trim()
+    const header = `【第${item.chapterNumber}章 ${item.title}】\n`
+    const allowance = Math.max(300, perChapter - header.length)
+    if (text.length <= allowance) return header + text
+    const head = Math.max(180, Math.floor(allowance * 0.65))
+    const tail = Math.max(120, allowance - head)
+    return `${header}${text.slice(0, head)}\n[…中段按取样预算省略…]\n${text.slice(-tail)}`
+  }).join('\n\n')
+  return sampled.slice(0, charBudget)
+}
+
+const parseJsonObjectArguments = (raw: string) => {
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+const clampStyleForgeToolArgs = (
+  name: string,
+  raw: string,
+  budget: (typeof STYLE_FORGE_BUDGETS)[StyleForgeDepth],
+) => {
+  const args = parseJsonObjectArguments(raw)
+  if (name === 'weread_book_notes') {
+    args.count = Math.min(
+      budget.wereadNotesPerBook,
+      typeof args.count === 'number' ? Math.max(1, Math.floor(args.count)) : budget.wereadNotesPerBook,
+    )
+  }
+  if (name === 'weread_shelf') {
+    args.count = Math.min(40, typeof args.count === 'number' ? Math.max(1, Math.floor(args.count)) : 24)
+  }
+  if (name === 'library_search') {
+    args.limit = Math.min(
+      budget.libraryHits,
+      typeof args.limit === 'number' ? Math.max(1, Math.floor(args.limit)) : budget.libraryHits,
+    )
+    args.neighbors = Math.min(1, typeof args.neighbors === 'number' ? Math.max(0, Math.floor(args.neighbors)) : 0)
+  }
+  if (name === 'library_read') {
+    args.limit = Math.min(
+      budget.libraryReadChunks,
+      typeof args.limit === 'number' ? Math.max(1, Math.floor(args.limit)) : budget.libraryReadChunks,
+    )
+  }
+  if (name === 'library_neighbors') {
+    args.before = Math.min(2, typeof args.before === 'number' ? Math.max(0, Math.floor(args.before)) : 1)
+    args.after = Math.min(2, typeof args.after === 'number' ? Math.max(0, Math.floor(args.after)) : 1)
+  }
+  return JSON.stringify(args)
+}
+
 const NovelPage = ({ user }: { user: User | null }) => {
   const navigate = useNavigate()
   const { enabledModelIds, defaultModelId } = useEnabledModels(user)
@@ -946,6 +1013,182 @@ const NovelPage = ({ user }: { user: User | null }) => {
       { ...writingAssistMemory, corrections: [...writingAssistMemory.corrections, correction] },
       '已记住这次纠正，只作用于当前这本书。',
     )
+  }
+
+  const runStyleForge = async () => {
+    if (!book || !user) return
+    const sourceRequest = styleForgeSources.trim()
+    if (!styleForgeIncludeNovel && !sourceRequest) {
+      setStyleForgeError('至少选择当前小说，或写明要从微信读书 / Library 读取什么。')
+      return
+    }
+
+    const budget = STYLE_FORGE_BUDGETS[styleForgeDepth]
+    setStyleForgeRunning(true)
+    setStyleForgeError(null)
+    setStyleForgeDraft(null)
+    try {
+      const { data } = await supabase!.auth.getSession()
+      const accessToken = data.session?.access_token
+      const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+      if (!accessToken || !anonKey) throw new Error('登录状态异常，暂时无法读取外部材料。')
+      const auth = { accessToken, anonKey }
+      const allTools = sourceRequest ? await listMcpTools(auth) : []
+      const allowedTools = allTools.filter((tool) => STYLE_FORGE_TOOL_NAMES.has(tool.function.name))
+      const novelSample = styleForgeIncludeNovel
+        ? sampleNovelForStyleForge(chapters, budget.novelChars)
+        : ''
+
+      const model = activeBookConfig.writing_model || defaultModelId || 'openrouter/auto'
+      const messages: NovelAssistMessage[] = [
+        {
+          role: 'system',
+          content: [
+            '[STYLE FORGE]',
+            'You are a literary style analyst and skill distiller. The goal is to derive a reusable style profile from evidence, not to imitate a named author by slogan and not to write new fiction in this step.',
+            `Sampling depth: ${budget.label}. Hard limits are enforced outside the model: current-novel sample <= ${budget.novelChars} chars; WeRead notes <= ${budget.wereadNotesPerBook} items per book; Library search <= ${budget.libraryHits} hits and reads <= ${budget.libraryReadChunks} chunks; external tool text <= ${budget.externalChars} chars total; at most ${budget.reviewerLenses} specialist reviewer lens(es).`,
+            'Reviewer routing: first inspect the actual material, then choose only the smallest useful set from: line/rhythm; psychic distance; diction/register; imagery/sensory handling; dialogue; scene architecture; Gardner-style developmental reading. Do not select overlapping lenses merely to repeat the same observation.',
+            'Merge overlapping findings into shared evidence axes before extraction. A second lens may only contribute a finding when it adds evidence or a genuinely different axis.',
+            'WeRead highlights/thoughts are taste signals and may overrepresent striking lines. Library/full-text and current-novel prose are distribution evidence showing how ordinary paragraphs, transitions and quiet sentences behave. Keep these evidentiary roles distinct.',
+            'When the current novel is included, treat its established voice as the strongest continuity anchor unless the user explicitly asks to replace it. External references inform possibilities; they do not erase the novel’s existing voice.',
+            'Do not reproduce long source passages. Record only short evidence cues needed to justify a style rule. Never invent an attribution.',
+            'The final style skill must describe transferable craft features: narrative distance, syntax, rhythm, diction/register, imagery/sensory behavior, dialogue, emotional handling, scene movement, recurring strengths, anti-patterns, and things that must not transfer from references.',
+            '[/STYLE FORGE]',
+          ].join('\n'),
+        },
+        {
+          role: 'user',
+          content: [
+            `【当前小说】${book.title}`,
+            novelSample ? `【当前小说取样】\n${novelSample}` : '【当前小说取样】未启用',
+            sourceRequest ? `【其他来源要求】\n${sourceRequest}` : '【其他来源要求】无',
+            styleForgeGoal.trim() ? `【熔炼目标】\n${styleForgeGoal.trim()}` : '【熔炼目标】提炼能长期复用的文风 Skill，保持材料之间的差异和来源角色。',
+            '如果需要其他来源，使用已开放的微信读书或 Library 工具。读够证据就停止，不要为了耗满预算继续读。',
+          ].join('\n\n'),
+        },
+      ]
+
+      let usedCalls = 0
+      let usedExternalChars = 0
+      let finalDraftText = ''
+
+      for (let round = 0; round < 4; round += 1) {
+        const result = await invokeNovelRequest(
+          model,
+          'novel-assist',
+          messages,
+          allowedTools.length > 0 && usedCalls < budget.toolCalls ? allowedTools : undefined,
+        )
+        const remainingCalls = Math.max(0, budget.toolCalls - usedCalls)
+        const acceptedCalls = result.toolCalls
+          .filter((call) => STYLE_FORGE_TOOL_NAMES.has(call.function.name))
+          .slice(0, remainingCalls)
+
+        if (acceptedCalls.length === 0) {
+          finalDraftText = result.content.trim()
+          break
+        }
+
+        const assistantMessage: NovelAssistMessage = {
+          role: 'assistant',
+          content: result.content,
+          tool_calls: acceptedCalls,
+        }
+        messages.push(assistantMessage)
+
+        for (const call of acceptedCalls) {
+          const clampedArgs = clampStyleForgeToolArgs(call.function.name, call.function.arguments, budget)
+          const toolResult = await callMcpTool(auth, call.function.name, clampedArgs)
+          const remainingChars = Math.max(0, budget.externalChars - usedExternalChars)
+          const rawText = toolResult.text || ''
+          const clipped = rawText.length > remainingChars
+            ? `${rawText.slice(0, remainingChars)}\n[STYLE FORGE: source text clipped at sampling budget]`
+            : rawText
+          usedExternalChars += Math.min(rawText.length, remainingChars)
+          messages.push({
+            role: 'tool',
+            tool_call_id: call.id,
+            content: toolResult.ok ? clipped : `工具未成功：${clipped}`,
+          })
+          usedCalls += 1
+        }
+        if (usedCalls >= budget.toolCalls || usedExternalChars >= budget.externalChars) break
+      }
+
+      if (!finalDraftText) {
+        messages.push({
+          role: 'system',
+          content: 'Source collection is finished. Do not call more tools. Produce the final Style Forge JSON now.',
+        })
+        const final = await invokeNovelRequest(model, 'novel-assist', messages)
+        finalDraftText = final.content.trim()
+      }
+
+      const finalInstruction = [
+        'Return strict JSON only:',
+        '{"suggested_name":"skill_...","description":"one concise sentence","content":"complete reusable style skill","report":"short explanation of evidence, selected reviewer lenses, source balance and uncertainties"}',
+        'suggested_name must use only lowercase ASCII letters, digits and underscores and start with skill_.',
+        'content must be operational instructions for future writing/revision, not a report about this analysis.',
+        'report must name which reviewer lenses were actually used and why the others were skipped.',
+      ].join('\n')
+      const finalJsonText = finalDraftText.includes('"suggested_name"')
+        ? finalDraftText
+        : (await invokeNovelRequest(model, 'novel-assist', [
+            ...messages,
+            { role: 'assistant', content: finalDraftText },
+            { role: 'system', content: finalInstruction },
+          ])).content
+
+      const { objectText } = extractJson(finalJsonText)
+      const parsed = parseJsonSafely<Record<string, unknown>>(objectText, {}, 'Style Forge', finalJsonText)
+      const suggestedName = typeof parsed.suggested_name === 'string' ? parsed.suggested_name.trim() : ''
+      const description = typeof parsed.description === 'string' ? parsed.description.trim() : ''
+      const content = typeof parsed.content === 'string' ? parsed.content.trim() : ''
+      const report = typeof parsed.report === 'string' ? parsed.report.trim() : ''
+      if (!suggestedName || !content) throw new Error('文风熔炉没有返回完整的 Skill 草稿。')
+      setStyleForgeDraft({ suggestedName, description, content, report })
+    } catch (error) {
+      setStyleForgeError(error instanceof Error ? error.message : '文风熔炼失败')
+    } finally {
+      setStyleForgeRunning(false)
+    }
+  }
+
+  const saveStyleForgeDraft = async (applyToBook: boolean) => {
+    if (!styleForgeDraft || !book) return
+    setStyleForgeSaving(true)
+    setStyleForgeError(null)
+    try {
+      const current = styleSkillTemplates.find((item) => item.name === styleForgeDraft.suggestedName)
+      const saved = await publishSkillTemplate({
+        name: styleForgeDraft.suggestedName,
+        description: styleForgeDraft.description,
+        content: styleForgeDraft.content,
+        expectedActiveVersion: current?.version ?? null,
+      })
+      setStyleSkillTemplates((items) => [
+        ...items.filter((item) => item.name !== saved.name),
+        saved,
+      ].sort((a, b) => a.name.localeCompare(b.name)))
+      if (applyToBook) {
+        const nextNames = selectedStyleSkillNames.includes(saved.name)
+          ? selectedStyleSkillNames
+          : [...selectedStyleSkillNames, saved.name]
+        const nextModelConfig: Record<string, unknown> = {
+          ...(book.modelConfig ?? {}),
+          novel_style_skill_names: nextNames,
+        }
+        await updateNovelBookModelConfig(book.id, nextModelConfig)
+        const updatedBook = { ...book, modelConfig: nextModelConfig, updatedAt: new Date().toISOString() }
+        setBook(updatedBook)
+        setBooks((items) => items.map((item) => item.id === book.id ? updatedBook : item))
+      }
+      setStyleSkillNotice(applyToBook ? '文风 Skill 已保存并用于本书。' : '文风 Skill 已保存到 Skill Library。')
+    } catch (error) {
+      setStyleForgeError(error instanceof Error ? error.message : '保存文风 Skill 失败')
+    } finally {
+      setStyleForgeSaving(false)
+    }
   }
 
   const toggleNovelStyleSkill = async (skillName: string) => {
@@ -1844,6 +2087,130 @@ const NovelPage = ({ user }: { user: User | null }) => {
         </div>
         {summaryEditing ? <textarea className='novel-info-textarea' value={summaryDraft} onChange={(e) => setSummaryDraft(e.target.value)} rows={5} /> : <p className='novel-info-text'>{chapter.summary}</p>}
       </section>
+    ) : null}
+
+    {styleForgeOpen ? (
+      <div className='novel-style-forge-mask' onClick={() => setStyleForgeOpen(false)}>
+        <aside className='novel-style-forge' onClick={(event) => event.stopPropagation()}>
+          <header className='novel-style-forge__header'>
+            <div>
+              <strong>📜 文风</strong>
+              <small>本书文风 + 文学熔炉</small>
+            </div>
+            <button className='novel-pill-btn' type='button' onClick={() => setStyleForgeOpen(false)}>关闭</button>
+          </header>
+
+          <section className='novel-style-forge__section'>
+            <div className='novel-writing-memory__head'>
+              <h4>本书启用</h4>
+              <span>{selectedStyleSkillNames.length} 个</span>
+            </div>
+            {styleSkillLoading ? <p className='novel-writing-assist__notice'>读取 Skills…</p> : null}
+            <div className='novel-writing-memory__chips'>
+              {styleSkillTemplates.map((skill) => {
+                const selected = selectedStyleSkillNames.includes(skill.name)
+                return (
+                  <button
+                    key={skill.name}
+                    className={selected ? 'novel-pill-btn novel-pill-btn--primary' : 'novel-pill-btn'}
+                    type='button'
+                    onClick={() => void toggleNovelStyleSkill(skill.name)}
+                    disabled={styleSkillSaving}
+                    title={skill.description}
+                  >
+                    {selected ? '✓ ' : ''}{skill.name.replace(/^skill_/, '')}
+                  </button>
+                )
+              })}
+              {!styleSkillLoading && styleSkillTemplates.length === 0 ? <span className='novel-style-forge__muted'>Skill Library 里还没有文风 Skill。</span> : null}
+            </div>
+            {styleSkillNotice ? <p className='novel-writing-assist__notice'>{styleSkillNotice}</p> : null}
+          </section>
+
+          <section className='novel-style-forge__section'>
+            <div className='novel-writing-memory__head'>
+              <h4>文学熔炉</h4>
+              <span>材料 → 证据 → Style Skill</span>
+            </div>
+            <label className='novel-style-forge__check'>
+              <input
+                type='checkbox'
+                checked={styleForgeIncludeNovel}
+                onChange={(event) => setStyleForgeIncludeNovel(event.target.checked)}
+              />
+              <span>把当前小说作为声音锚点</span>
+            </label>
+            <textarea
+              className='novel-info-textarea'
+              rows={3}
+              value={styleForgeSources}
+              onChange={(event) => setStyleForgeSources(event.target.value)}
+              placeholder='其他来源，例如：微信读书《某书》的划线和想法；Library 里的《某书》；只参考其中关于月光和室内描写的段落。留空也可以，只分析当前小说。'
+            />
+            <textarea
+              className='novel-info-textarea'
+              rows={2}
+              value={styleForgeGoal}
+              onChange={(event) => setStyleForgeGoal(event.target.value)}
+              placeholder='可选：想保留、融合或避免什么。'
+            />
+
+            <div className='novel-style-forge__depth'>
+              <span>取样深度</span>
+              <div className='novel-style-forge__depth-buttons'>
+                {(Object.keys(STYLE_FORGE_BUDGETS) as StyleForgeDepth[]).map((depth) => (
+                  <button
+                    key={depth}
+                    type='button'
+                    className={styleForgeDepth === depth ? 'novel-pill-btn novel-pill-btn--primary' : 'novel-pill-btn'}
+                    onClick={() => setStyleForgeDepth(depth)}
+                  >
+                    {STYLE_FORGE_BUDGETS[depth].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className='novel-style-forge__budget'>
+              {(() => {
+                const budget = STYLE_FORGE_BUDGETS[styleForgeDepth]
+                return `当前小说 ≤ ${budget.novelChars.toLocaleString()} 字符 · 微信读书 ≤ ${budget.wereadNotesPerBook} 条/书 · Library ≤ ${budget.libraryHits} 个命中 · 评论镜头最多 ${budget.reviewerLenses} 个`
+              })()}
+            </p>
+            <p className='novel-style-forge__muted'>熔炉先看材料再挑评论镜头；重复维度会合并，预算是上限，不要求读满。</p>
+
+            <button
+              className='novel-pill-btn novel-pill-btn--primary'
+              type='button'
+              onClick={() => void runStyleForge()}
+              disabled={styleForgeRunning}
+            >
+              {styleForgeRunning ? '熔炼中…' : '开始熔炼'}
+            </button>
+            {styleForgeError ? <p className='novel-settings-error'>{styleForgeError}</p> : null}
+
+            {styleForgeDraft ? (
+              <div className='novel-style-forge__result'>
+                <strong>{styleForgeDraft.suggestedName.replace(/^skill_/, '')}</strong>
+                {styleForgeDraft.description ? <p>{styleForgeDraft.description}</p> : null}
+                {styleForgeDraft.report ? (
+                  <details>
+                    <summary>这次怎么熔的</summary>
+                    <p>{styleForgeDraft.report}</p>
+                  </details>
+                ) : null}
+                <details>
+                  <summary>预览 Skill</summary>
+                  <pre>{styleForgeDraft.content}</pre>
+                </details>
+                <div className='novel-style-forge__result-actions'>
+                  <button className='novel-pill-btn' type='button' onClick={() => void saveStyleForgeDraft(false)} disabled={styleForgeSaving}>保存到 Skills</button>
+                  <button className='novel-pill-btn novel-pill-btn--primary' type='button' onClick={() => void saveStyleForgeDraft(true)} disabled={styleForgeSaving}>保存并用于本书</button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        </aside>
+      </div>
     ) : null}
 
     <section className='novel-director-input-card'>
