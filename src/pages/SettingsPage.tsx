@@ -3987,9 +3987,9 @@ const SettingsPage = ({
           aria-expanded={snackSectionExpanded}
         >
           <span className="section-title">
-            <span className="section-icon" aria-hidden="true">🍪</span>
-            <h2 className="ui-title">留言板</h2>
-            <p>仅用于留言板；基础系统提示词保持不变。</p>
+            <span className="section-icon" aria-hidden="true">✎</span>
+            <h2 className="ui-title">轻量评论</h2>
+            <p>控制轻量动态/评论界面的短回复；基础系统提示词保持不变。</p>
           </span>
           <span className="collapse-indicator" aria-hidden="true">›</span>
         </button>
@@ -4028,17 +4028,17 @@ const SettingsPage = ({
           aria-expanded={syzygySectionExpanded}
         >
           <span className="section-title">
-            <span className="section-icon" aria-hidden="true">📓</span>
-            <h2 className="ui-title">观察日志</h2>
-            <p>控制发帖与回复时的提示词行为。</p>
+            <span className="section-icon" aria-hidden="true">◆</span>
+            <h2 className="ui-title">Veyr 动态</h2>
+            <p>控制短观察生成与评论回复的提示词。</p>
           </span>
           <span className="collapse-indicator" aria-hidden="true">›</span>
         </button>
         {syzygySectionExpanded ? (
           <div className="accordion-content">
             <div className="section-title">
-              <h2 className="ui-title">发帖风格（Veyr Post Prompt）</h2>
-              <p>控制 🤖 发帖按钮的文风与输出约束。</p>
+              <h2 className="ui-title">短观察生成</h2>
+              <p>决定 Veyr 主动写短观察时的语气、长度与事实边界。</p>
             </div>
             <textarea
               className="system-prompt"
@@ -4061,8 +4061,8 @@ const SettingsPage = ({
             </div>
 
             <div className="section-title nested-prompt-title">
-              <h2 className="ui-title">回复风格（Veyr Reply Prompt）</h2>
-              <p>控制 🤖 AI 回复的语气与长度。</p>
+              <h2 className="ui-title">评论回复</h2>
+              <p>决定 Veyr 回复咪咪留言时的语气、长度与连续性。</p>
             </div>
             <textarea
               className="system-prompt"
@@ -4135,7 +4135,7 @@ const SettingsPage = ({
           aria-expanded={bubbleChatSectionExpanded}
         >
           <span className="section-title">
-            <span className="section-icon" aria-hidden="true">💬</span>
+            <span className="section-icon" aria-hidden="true">◌</span>
             <h2 className="ui-title">气泡聊天（Game Mode）</h2>
             <p>配置游戏模式中气泡聊天的模型、提示词与生成参数。</p>
           </span>
