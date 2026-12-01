@@ -149,7 +149,10 @@ const isNonEmptyValue = (value: unknown) => {
   return Boolean(value)
 }
 
-const compactShelfResult = (value: unknown) => {
+const compactShelfResult = (
+  value: unknown,
+  options: { offset?: number; count?: number; keyword?: string } = {},
+) => {
   const source = asRecord(value)
   const sourceBooks = Array.isArray(source.books) ? source.books : []
   const sourceAlbums = Array.isArray(source.albums) ? source.albums : []
@@ -202,6 +205,30 @@ const compactShelfResult = (value: unknown) => {
   const publicBooks = books.filter((book) => Number(book.secret) !== 1).length
   const publicAlbums = albums.filter((album) => Number(album.albumInfoExtra.secret) !== 1).length
 
+  const keyword = String(options.keyword ?? '').trim()
+  const foldedKeyword = keyword.toLocaleLowerCase()
+  const entries = [
+    ...books.map((book) => ({
+      kind: 'book' as const,
+      book,
+      searchText: `${String(book.title ?? '')}\n${String(book.author ?? '')}`.toLocaleLowerCase(),
+    })),
+    ...albums.map((album) => ({
+      kind: 'album' as const,
+      album,
+      searchText: `${String(album.albumInfo.name ?? '')}\n${String(album.albumInfo.authorName ?? '')}`.toLocaleLowerCase(),
+    })),
+  ]
+  const filtered = foldedKeyword
+    ? entries.filter((entry) => entry.searchText.includes(foldedKeyword))
+    : entries
+  const offset = Math.min(Math.max(Math.floor(options.offset ?? 0), 0), filtered.length)
+  const count = Math.min(Math.max(Math.floor(options.count ?? 40), 1), 100)
+  const page = filtered.slice(offset, offset + count)
+  const nextOffset = offset + page.length < filtered.length ? offset + page.length : null
+  const pageBooks = page.filter((entry) => entry.kind === 'book').map((entry) => entry.book)
+  const pageAlbums = page.filter((entry) => entry.kind === 'album').map((entry) => entry.album)
+
   return {
     visibleCount: books.length + albums.length + (mpPresent ? 1 : 0),
     electronicBookCount: books.length,
@@ -209,8 +236,14 @@ const compactShelfResult = (value: unknown) => {
     mpPresent,
     publicCount: publicBooks + publicAlbums,
     privateCount: privateBooks + privateAlbums + (mpPresent ? 1 : 0),
-    books,
-    albums,
+    keyword: keyword || null,
+    matchedCount: filtered.length,
+    offset,
+    pageCount: page.length,
+    nextOffset,
+    hasMore: nextOffset !== null,
+    books: pageBooks,
+    albums: pageAlbums,
     archive: sourceArchives.map((item) => {
       const archive = asRecord(item)
       const bookIds = Array.isArray(archive.bookIds) ? archive.bookIds : []
@@ -242,8 +275,16 @@ const TOOLS = [
   },
   {
     name: 'weread_shelf',
-    description: '读取当前用户微信读书书架。书架总条目应按 books + albums + 非空 mp 计算。',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: '读取当前用户微信读书个人书架。默认分页返回，不把大书架整份塞给模型；keyword 可只搜个人书架中的书名/作者。nextOffset 非空时可继续下一页。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        offset: { type: 'integer', minimum: 0, default: 0, description: '书架分页起点；继续翻页时使用上一页 nextOffset' },
+        count: { type: 'integer', minimum: 1, maximum: 100, default: 40, description: '本页最多返回条目数' },
+        keyword: { type: 'string', description: '可选，只在当前用户个人书架中按书名/作者包含匹配；不会退化成全站目录搜索' },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: 'weread_notebooks',
@@ -314,7 +355,14 @@ const executeTool = async (
       }))
     }
     case 'weread_shelf':
-      return toolResult(compactShelfResult(await callGateway(apiKey, '/shelf/sync')))
+      return toolResult(compactShelfResult(
+        await callGateway(apiKey, '/shelf/sync'),
+        {
+          offset: Number.isInteger(args.offset) ? Number(args.offset) : 0,
+          count: Number.isInteger(args.count) ? Number(args.count) : 40,
+          keyword: typeof args.keyword === 'string' ? args.keyword : '',
+        },
+      ))
     case 'weread_notebooks':
       return toolResult(await callGateway(apiKey, '/user/notebooks', {
         count: Number.isInteger(args.count) ? args.count : 20,

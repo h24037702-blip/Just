@@ -34,3 +34,16 @@ test('Chat prefers official WeChat Reading tools and blocks the public-web detou
   assert.match(app, /!minimalConversationProfile && !wereadIntentRequested/u)
   assert.match(app, /selectToolsByNames\(eligibleTools, intentGatedToolNames\)/u)
 })
+
+
+test('large personal shelf is paged and searchable without dumping the whole shelf into model context', () => {
+  const edge = read('supabase/functions/veyr-weread-mcp/index.ts')
+  assert.match(edge, /name: 'weread_shelf'/u)
+  assert.match(edge, /keyword: \{ type: 'string'.*个人书架/su)
+  assert.match(edge, /nextOffset/u)
+  assert.match(edge, /hasMore/u)
+  assert.match(edge, /filtered\.slice\(offset, offset \+ count\)/u)
+  assert.match(edge, /options\.count \?\? 40/u)
+  assert.match(edge, /maximum: 100/u)
+  assert.match(edge, /不会退化成全站目录搜索/u)
+})
