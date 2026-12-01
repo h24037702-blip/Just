@@ -30,13 +30,33 @@ test('Web Search adapter supports Brave, Tavily, Exa and keyless DuckDuckGo on f
   assert.doesNotMatch(source, /baseUrl/u)
 })
 
-test('Web Search MCP registers the tool only when the owner enabled search', () => {
+test('Web Search MCP gates ordinary Web while keeping the academic source independently available', () => {
   const source = read('supabase/functions/veyr-web-search-mcp/index.ts')
-  assert.match(source, /if \(!settings\.enabled\) return/u)
+  assert.match(source, /if \(settings\.enabled\) \{/u)
   assert.match(source, /registerTool\('web_search'/u)
+  assert.match(source, /registerTool\('academic_search'/u)
+  assert.match(source, /searchOpenAlex/u)
+  assert.match(source, /prepareWebSearchResults/u)
   assert.match(source, /untrusted_external_content/u)
   const config = read('supabase/config.toml')
   assert.match(config, /\[functions\.veyr-web-search-mcp\]/u)
+})
+
+test('Web Search quality cleanup is deterministic and does not add another provider call', () => {
+  const source = read('supabase/functions/_shared/web-search-quality.ts')
+  assert.match(source, /utm_/u)
+  assert.match(source, /fbclid/u)
+  assert.match(source, /sourceId/u)
+  assert.match(source, /domains/u)
+  assert.doesNotMatch(source, /fetch\(/u)
+})
+
+test('Academic selected source uses one fixed OpenAlex endpoint without ordinary Web provider fan-out', () => {
+  const source = read('supabase/functions/_shared/academic-source.ts')
+  assert.match(source, /https:\/\/api\.openalex\.org\/works/u)
+  assert.match(source, /search\.title_abstract_keywords/u)
+  assert.match(source, /per-page/u)
+  assert.doesNotMatch(source, /searchWeb|Brave|Tavily|Exa|DuckDuckGo/u)
 })
 
 test('Chat MCP client aggregates and routes optional Web Search without replacing existing servers', () => {
@@ -44,7 +64,7 @@ test('Chat MCP client aggregates and routes optional Web Search without replacin
   assert.match(source, /functionName:\s*'hamster-mcp'/u)
   assert.match(source, /functionName:\s*'veyr-library-mcp'/u)
   assert.match(source, /functionName:\s*'veyr-web-search-mcp'/u)
-  assert.match(source, /name === 'web_search'/u)
+  assert.match(source, /name === 'web_search' \|\| name === 'academic_search'/u)
   assert.match(source, /Promise\.allSettled/u)
 })
 
