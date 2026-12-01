@@ -40,9 +40,8 @@ const WEB_SEARCH_INSTRUCTIONS = [
 serveMcp('veyr-web-search-mcp', async (server) => {
   const settings = await loadSettings()
 
-  if (!settings.enabled) return
-
-  server.registerTool('web_search', {
+  if (settings.enabled) {
+    server.registerTool('web_search', {
       title: 'Search the Web',
       description: '搜索公开互联网，返回去重后的 S1/S2… 来源、标题、URL、摘要、域名与可用发布时间。',
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -71,7 +70,8 @@ serveMcp('veyr-web-search-mcp', async (server) => {
       } catch (error) {
         return errorResult(error)
       }
-  })
+    })
+  }
 
   server.registerTool('academic_search', {
     title: 'Search Academic Literature',
