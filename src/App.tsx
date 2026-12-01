@@ -1837,6 +1837,15 @@ const App = () => {
             })
           }
           const archiveRecallRequested = requestsChatArchiveRecall(content)
+          const recentIntentMessages = currentSessionMessages.slice(-4).map((message) => ({
+            content: message.content,
+            toolNames: message.meta?.toolCalls?.map((call) => call.name) ?? [],
+          }))
+          const intentGatedToolNames = resolveIntentGatedToolNames(content, {
+            recentMessages: recentIntentMessages,
+          })
+          const wereadIntentRequested = [...WEREAD_TOOL_NAMES]
+            .some((name) => intentGatedToolNames.has(name))
           const previousUserMessage = [...currentSessionMessages].reverse().find((message) => message.role === 'user')
           const previousAssistantMessage = [...currentSessionMessages].reverse().find((message) => message.role === 'assistant')
           const repeatedUnresolvedSearchIntent = detectRepeatedUnresolvedSearchIntent({
@@ -1844,7 +1853,7 @@ const App = () => {
             previousUserText: previousUserMessage?.content,
             previousAssistantText: previousAssistantMessage?.content,
           })
-          const automaticSearchIntent = archiveRecallRequested || minimalConversationProfile
+          const automaticSearchIntent = archiveRecallRequested || minimalConversationProfile || wereadIntentRequested
             ? null
             : detectAutomaticSearchIntent(content) ?? repeatedUnresolvedSearchIntent
           const automaticSearchSuppressed = automaticSearchIntent
@@ -1865,16 +1874,15 @@ const App = () => {
               ? automaticSearchIntent?.reason ?? null
               : automaticSearchSuppressed
                 ? '相同搜索意图仍在冷却时间内，本轮不重复自动触发。'
-                : null
+                : wereadIntentRequested
+                  ? '当前处于微信读书连续话题，优先账户工具，不自动转去 Web Search。'
+                  : null
           if (searchMode === 'automatic' && automaticSearchIntent) {
             automaticSearchStateRef.current[sessionId] = {
               fingerprint: automaticSearchIntent.fingerprint,
               at: Date.now(),
             }
           }
-          const intentGatedToolNames = resolveIntentGatedToolNames(content)
-          const wereadIntentRequested = [...WEREAD_TOOL_NAMES]
-            .some((name) => intentGatedToolNames.has(name))
           const resolveSocialWikiReminder = async () => {
             if (minimalConversationProfile) return null
             const socialWikiReminder = await noteWikiPersonMentions(content)
@@ -3187,7 +3195,15 @@ const App = () => {
       const previewReadSkillTool = createReadSkillTool(previewSkillCatalog)
       const previewSearchRouterTool = createSearchRouterTool()
       const previewSpecialSourceRouterTool = createSpecialSourceRouterTool()
-      const previewIntentToolNames = resolveIntentGatedToolNames(inspectionOptions?.draftText ?? '')
+      const previewIntentToolNames = resolveIntentGatedToolNames(
+        inspectionOptions?.draftText ?? '',
+        {
+          recentMessages: selectedBranchMessages.slice(-4).map((message) => ({
+            content: message.content,
+            toolNames: message.meta?.toolCalls?.map((call) => call.name) ?? [],
+          })),
+        },
+      )
       const previewArchiveRecall = requestsChatArchiveRecall(inspectionOptions?.draftText ?? '')
       const previewPreviousUser = [...selectedBranchMessages].reverse().find((message) => message.role === 'user')
       const previewPreviousAssistant = [...selectedBranchMessages].reverse().find((message) => message.role === 'assistant')
