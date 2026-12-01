@@ -744,3 +744,192 @@ body.settings-page-active .settings-page .section-title p {
   background: #555361;
   border-radius: 999px;
 }
+
+
+/* Veyr Nightmist sweep · planner / diary / archive / council / feed / settings / home editor */
+.todo-page,.diary-page,.event-page,.archive-page,.council-page,.snacks-page{
+  color-scheme:dark;color:var(--veyr-ink)!important;
+}
+.todo-page::before,.diary-page::before,.event-page::before,.archive-page::before,.council-page::before,.snacks-page{
+  background:
+    radial-gradient(circle at 12% 4%,rgba(68,69,87,.28),transparent 34%),
+    radial-gradient(circle at 88% 8%,rgba(168,139,98,.07),transparent 28%),
+    linear-gradient(180deg,#171722 0%,#20202c 52%,#191923 100%)!important;
+}
+
+/* Shared surfaces */
+.todo-page .timeline-header,.todo-page .timeline-calendar,.todo-page .timeline-detail,.todo-page .todo-view-switch,
+.todo-page .todo-category-card,.todo-page .todo-item,.todo-page .todo-editor,
+.diary-header,.diary-intro-card,.diary-calendar,.diary-entry-card,.diary-day-card,.diary-editor,
+.event-header,.event-intro-card,.event-thread-card,.event-summary-card,.event-entry-list,.event-entry-card,.event-editor,
+.archive-header,.archive-scope-switch,.archive-panel,.archive-card,.archive-modal,
+.council-header,.council-panel,.topic-item,.proposal-item,.detail-proposal,.decision-box,.legacy-topic,
+.snacks-page .profile-header-card,.snacks-page .snacks-composer,.snacks-page .snacks-feed,.snacks-page .post-card,
+.snacks-page .snack-card,.snacks-page .reply-toggle,.snacks-page .reply-list,.snacks-page .reply-bubble{
+  background:var(--veyr-paper)!important;background-image:none!important;
+  border-color:var(--veyr-line)!important;color:var(--veyr-ink)!important;
+  box-shadow:var(--veyr-paper-shadow)!important;
+}
+
+/* Secondary / selected surfaces */
+.todo-page .timeline-calendar__cell,.todo-page .todo-soft-btn,.todo-page .todo-inline-form,
+.diary-filter-chip,.diary-calendar__cell,.diary-lock-badge,
+.event-chip,.event-archive-toggle,.event-order-toggle,.event-order-toggle button,.event-inline-btn,.event-status-badge,
+.archive-scope-switch button,.archive-tree__row,.archive-mini-btn,.archive-card__chip,
+.council-page .filter-chip,.council-page .status-tag,.council-page .vote-tag,.council-page .meta-chip,
+.council-page .category-tag,.council-page .executor-tag,.council-page .category-manager,
+.snacks-page .reply-composer,.snacks-page .post-actions,.snacks-page .tts-button{
+  background:var(--veyr-paper-soft)!important;background-image:none!important;
+  border-color:var(--veyr-line)!important;color:var(--veyr-ink-soft)!important;box-shadow:none!important;
+}
+
+/* Inputs */
+.todo-page input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.todo-page textarea,.todo-page select,
+.diary-page input:not([type='checkbox']):not([type='radio']),.diary-page textarea,.diary-page select,
+.event-page input:not([type='checkbox']):not([type='radio']),.event-page textarea,.event-page select,
+.archive-page input:not([type='checkbox']):not([type='radio']),.archive-page textarea,.archive-page select,
+.council-page input:not([type='checkbox']):not([type='radio']),.council-page textarea,.council-page select,
+.snacks-page input:not([type='checkbox']):not([type='radio']),.snacks-page textarea,.snacks-page select,
+.settings-page input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.settings-page textarea,.settings-page select,
+.home-page--settings input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.home-page--settings textarea,.home-page--settings select{
+  background:#1c1b29!important;color:var(--veyr-ink)!important;
+  border-color:rgba(168,139,98,.34)!important;box-shadow:none!important;color-scheme:dark;
+}
+.todo-page input::placeholder,.todo-page textarea::placeholder,
+.diary-page input::placeholder,.diary-page textarea::placeholder,
+.event-page input::placeholder,.event-page textarea::placeholder,
+.archive-page input::placeholder,.archive-page textarea::placeholder,
+.council-page input::placeholder,.council-page textarea::placeholder,
+.snacks-page input::placeholder,.snacks-page textarea::placeholder,
+.settings-page input::placeholder,.settings-page textarea::placeholder,
+.home-page--settings input::placeholder,.home-page--settings textarea::placeholder{
+  color:var(--veyr-ink-muted)!important;
+}
+
+/* Planner calendar: dark functional grid */
+.todo-page .timeline-calendar__cell{
+  color:var(--veyr-ink)!important;border-color:rgba(168,139,98,.16)!important;
+}
+.todo-page .timeline-calendar__cell.selected,
+.todo-page .timeline-calendar__cell.today{
+  background:linear-gradient(180deg,#3d3944,#302e3a)!important;
+  border-color:rgba(168,139,98,.58)!important;color:#e0d8ce!important;
+  box-shadow:0 0 0 2px rgba(168,139,98,.08)!important;
+}
+.todo-page .timeline-calendar__weekdays,.todo-page .timeline-kicker{color:var(--veyr-brass)!important}
+.todo-page .timeline-calendar__dot{opacity:.18!important;filter:saturate(.15)}
+.todo-page .todo-view-switch__btn.active{background:#3a3745!important;color:#ded7d8!important;border-color:rgba(168,139,98,.45)!important}
+
+/* Diary has Veyr's private-logbook ornament: sparse stars + brass bookmark, no stationery. */
+.diary-page::after{
+  content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.34;
+  background:
+    radial-gradient(circle at 1px 1px,rgba(168,139,98,.15) .75px,transparent 1px);
+  background-size:44px 44px;
+}
+.diary-header{overflow:hidden}
+.diary-header::after{
+  content:'🪶';position:absolute;right:18px;bottom:-9px;font-size:36px;
+  opacity:.10;filter:grayscale(.5) sepia(.25);
+}
+.diary-intro-card::before,.diary-calendar::before{
+  content:'';position:absolute;right:-58px;top:-62px;width:150px;height:150px;border-radius:50%;
+  border:1px solid rgba(168,139,98,.10);box-shadow:0 0 0 22px rgba(112,109,134,.025);pointer-events:none;
+}
+.diary-intro-dot,.diary-calendar__dot{display:none!important}
+.diary-kicker,.diary-calendar__weekdays{color:var(--veyr-brass)!important}
+.diary-calendar__cell.selected,.diary-calendar__cell.today{
+  background:#393642!important;color:#ded7d2!important;border-color:rgba(168,139,98,.55)!important;box-shadow:none!important;
+}
+.diary-calendar__cell.has-entry{background:#312f3b!important;border-color:rgba(112,109,134,.68)!important}
+
+/* Event Chronicle */
+.event-intro-dot{display:none!important}
+.event-kicker,.event-section-title,.event-thread-card__status-label{color:var(--veyr-brass)!important}
+.event-thread-card:hover,.event-thread-card:focus-visible{background:#2d2d3a!important;border-color:rgba(168,139,98,.38)!important}
+.event-status-badge,.event-chip.selected,.event-order-toggle button.active{
+  background:#3a3744!important;border-color:rgba(168,139,98,.44)!important;color:#ded7d3!important;
+}
+.event-summary-card{border-left-color:#706d86!important}
+.event-rail__item::before{background:rgba(168,139,98,.22)!important}
+
+/* Two-sided archive */
+.archive-kicker{color:var(--veyr-brass)!important}
+.archive-scope-switch button.active{
+  background:linear-gradient(180deg,#3b3845,#302e39)!important;
+  color:#e0d8ce!important;border-color:rgba(168,139,98,.52)!important;
+}
+.archive-page--syzygy .archive-scope-switch button.active{box-shadow:inset 3px 0 0 #706d86!important}
+.archive-empty{background:#211f2b!important;border-color:rgba(168,139,98,.18)!important;color:var(--veyr-ink-muted)!important}
+.archive-card__toggle,.archive-tree__name,.archive-tree__caret{color:var(--veyr-ink)!important}
+.archive-tree__row.active{background:rgba(112,109,134,.14)!important}
+.archive-panel__head h2{color:var(--veyr-ink)!important}
+
+/* Council = deliberation table, not pink stationery. */
+.council-page::after{
+  content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.26;
+  background:
+    linear-gradient(90deg,transparent 0 8%,rgba(168,139,98,.05) 8% 8.15%,transparent 8.15% 91.85%,rgba(168,139,98,.05) 91.85% 92%,transparent 92%),
+    radial-gradient(circle at 1px 1px,rgba(112,109,134,.10) .7px,transparent 1px);
+  background-size:auto,46px 46px;
+}
+.council-kicker{color:var(--veyr-brass)!important}
+.council-page .topic-item.active,.council-page .proposal-item.active,.council-page .filter-chip.active{
+  background:#373442!important;border-color:rgba(168,139,98,.46)!important;color:var(--veyr-ink)!important;
+}
+.council-markdown__body,.detail-proposal__body,.proposal-item__summary{color:var(--veyr-ink-soft)!important}
+.council-markdown__body code,.council-markdown__body pre,.council-markdown__body blockquote{
+  background:#1f1e2a!important;border-color:var(--veyr-line)!important;color:var(--veyr-ink-soft)!important;
+}
+
+/* Feed / lightweight comment surface */
+.snacks-page .profile-cover-banner{background:linear-gradient(135deg,#272735,#1c1c27)!important;background-image:none!important}
+.snacks-page .reply-bubble.user{background:#2a2936!important}
+.snacks-page .reply-composer textarea{background:#1c1b29!important;background-image:none!important}
+.snacks-page .tts-button--playing{background:#383542!important;border-color:rgba(168,139,98,.38)!important;color:#cbb998!important;animation:none!important}
+
+/* Settings: technical Nightmist + brass, no generic gray-white framing. */
+.settings-page .settings-group,.settings-page .model-select-card,.settings-page .catalog-result-item,
+.settings-page .catalog-dropdown,.settings-page .empty-state,.settings-page .accordion-content{
+  background:#252532!important;border-color:rgba(168,139,98,.20)!important;color:var(--veyr-ink)!important;box-shadow:none!important;
+}
+.settings-header{background:#14141d!important;border-color:rgba(168,139,98,.20)!important}
+.settings-page .settings-section + .settings-section .collapse-header{border-color:rgba(168,139,98,.18)!important}
+.settings-page .section-icon{
+  background:rgba(112,109,134,.18)!important;color:#c7c0cd!important;
+  border:1px solid rgba(168,139,98,.18)!important;
+}
+.settings-page .collapse-indicator,.settings-page .collapse-summary{color:var(--veyr-ink-muted)!important}
+.settings-ribbon-line{border-color:rgba(168,139,98,.30)!important}
+.settings-ribbon-icon{color:var(--veyr-brass)!important}
+.settings-page button.ghost{background:#2d2d3a!important;border-color:rgba(168,139,98,.28)!important}
+.settings-page button:not(.danger):not(.ghost){background:#383846!important;border-color:rgba(168,139,98,.22)!important}
+
+/* Home edit mode = Veyr charting desk. Preserve actual home custom colors outside edit controls. */
+.home-page--settings .home-page__header,
+.home-page--settings .appearance-toolbar,
+.home-page--settings .icon-editor-toolbar,
+.home-page--settings .widget-toolbar{
+  background:#252532!important;border:1px solid rgba(168,139,98,.24)!important;
+  color:var(--veyr-ink)!important;box-shadow:var(--veyr-paper-shadow)!important;
+}
+.home-page--settings .appearance-toolbar h2,.home-page--settings .icon-editor-toolbar h2,
+.home-page--settings .appearance-toolbar label,.home-page--settings .icon-editor-toolbar label,
+.home-page--settings .background-controls span,.home-page--settings .widget-controls label{
+  color:var(--veyr-ink-soft)!important;
+}
+.home-page--settings .home-page-switch,.home-page--settings .home-mode-toggle{
+  background:#24232f!important;border-color:rgba(168,139,98,.24)!important;
+}
+.home-page--settings .home-page-switch button,.home-page--settings .home-mode-toggle button{color:var(--veyr-ink-soft)!important}
+.home-page--settings .home-page-switch button.active,.home-page--settings .home-mode-toggle button.active{
+  background:#3a3745!important;color:#e0d8d2!important;box-shadow:inset 0 0 0 1px rgba(168,139,98,.24)!important;
+}
+.home-page--settings .glass-card{background:#2a2936!important;border-color:rgba(168,139,98,.22)!important;box-shadow:none!important}
+.home-page--settings .icon-emoji{border-color:rgba(168,139,98,.24)!important}
+.home-page--settings .primary,.home-page--settings .ghost{
+  background:#383846!important;border-color:rgba(168,139,98,.28)!important;color:var(--veyr-ink)!important;
+}
