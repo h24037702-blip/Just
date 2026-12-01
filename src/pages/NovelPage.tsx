@@ -93,7 +93,8 @@ const DEFAULT_WRITING_ASSIST_MARKERS: NovelAssistMarker[] = [
   { emoji: '📚', label: '知识', instruction: '补足表达需要的背景知识；需要真实事实时再查证。', enabled: true },
   { emoji: '🎚️', label: '语感', instruction: '比较语气、语域、力度、节奏和隐含态度。', enabled: true },
   { emoji: '🪶', label: '意象', instruction: '提供意象、感官细节或观察角度，避免装饰性堆砌。', enabled: true },
-  { emoji: '📖', label: '用法/典故', instruction: '判断用法、搭配、固定译名或典故；不确定时可查证。', enabled: true },
+  { emoji: '📜', label: '文学参考', instruction: '寻找真实作家或译者已经写出的短表达、修辞动作、意象组织或流畅句法作为参照；标明作者/作品/来源，不杜撰引文，最终候选重新组织而不复制原句。', enabled: true },
+  { emoji: '📐', label: '落准', instruction: '核词义、搭配、典故、专名、固定译名、事实与真实用法；需要时检索证据。', enabled: true },
 ]
 
 const cloneDefaultWritingAssistMarkers = () =>
@@ -1029,11 +1030,19 @@ const NovelPage = ({ user }: { user: User | null }) => {
         `【这次的问题】\n${question}`,
       ].filter(Boolean).join('\n\n')
 
-      const sourcePurpose = assistVerificationEnabled && assistLiteraryEnabled
+      const literaryMarkerRequested = enabledMarkers.some((marker) =>
+        /文学|好句|作家|译者|引文|引用/u.test(`${marker.label} ${marker.instruction}`),
+      )
+      const verificationMarkerRequested = enabledMarkers.some((marker) =>
+        /落准|查证|核对|词义|搭配|典故|专名|译名|事实|真实用法/u.test(`${marker.label} ${marker.instruction}`),
+      )
+      const literaryRequested = assistLiteraryEnabled || literaryMarkerRequested
+      const verificationRequested = assistVerificationEnabled || verificationMarkerRequested
+      const sourcePurpose = verificationRequested && literaryRequested
         ? 'both'
-        : assistLiteraryEnabled
+        : literaryRequested
           ? 'literary'
-          : assistVerificationEnabled
+          : verificationRequested
             ? 'verification'
             : null
       const raw = sourcePurpose
@@ -1545,7 +1554,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
       </summary>
       <div className='novel-writing-assist__body'>
         <div className='novel-writing-assist__head'>
-          <p>选一段正文或直接粘贴。可以直接在原文里放 🧩、🔎 等自定义标记；每个标记位置分别给 A/B/C，不自动改正文。</p>
+          <p>选一段正文或直接粘贴。可以在原文里放自定义标记；例如 📜 会找真实文学表达作参照，📐 会核词义/用法。每个标记位置分别给 A/B/C，不自动改正文。</p>
           <button className='novel-pill-btn' type='button' onClick={useSelectedNovelText}>读取当前选中</button>
         </div>
         <textarea
