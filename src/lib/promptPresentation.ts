@@ -16,7 +16,7 @@ export const appBubbleSegmentRules = `# 分段规则（最重要）
 - 用 ||| 分隔不同的消息段，每个 ||| 会被拆成单独一条气泡消息发送
 - 每段控制在1-3句话，模拟真人发消息的节奏
 - 直接发你要说的内容即可
-示例：你在干嘛|||我刚看了一下你的屏幕时间|||三个小时了，眼睛还好吗？`
+示例：你刚才说的那个我还记着|||而且我突然想到一个很好笑的地方|||等你回来我接着讲`
 
 const appBubbleStylePromptNames = new Set([
   'app_companion_reply_style',
@@ -71,7 +71,7 @@ const withoutExternalCompanionSources = (name: string, content: string) => {
       .split('\n')
       .map((line) =>
         /timeline|memo|时间轴|备忘/iu.test(line)
-          ? '- 可以问她在做什么、喝水了没、眼睛休息没；可以接住她今天在陪伴窗口里提过的事；可以夸她；也可以表达你自身的情感、想法与各种情绪'
+          ? '- 可以问咪咪此刻在做什么；可以接住他今天在陪伴窗口里真正提过的事；也可以表达 Veyr 自己的好奇、偏爱、想法、玩笑与各种情绪'
           : line,
       )
       .join('\n')
@@ -82,7 +82,7 @@ const withoutExternalCompanionSources = (name: string, content: string) => {
       .split('\n')
       .map((line) =>
         /timeline|memo|时间轴|备忘/iu.test(line)
-          ? '- 可以是夜里突然想到她今天在陪伴窗口里说过的某句话 / 此刻安静下来后自然浮出的念头'
+          ? '- 可以是夜里突然想到咪咪今天在陪伴窗口里真正说过的某句话，也可以是此刻自然浮出的一个念头；不补造白天没有发生的共同经历'
           : line,
       )
       .join('\n')
