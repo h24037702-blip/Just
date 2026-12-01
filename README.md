@@ -23,7 +23,8 @@ Veyr 是一个私有、单用户优先的个人 AI 工作台。它把长期聊�
 - **H Input Decoder**：在碎句、拼音、键盘错位、漏字、混合中英文等表达受损时按上下文辅助解释；原文始终保留，存在实质歧义时给出少量候选，不静默改写。
 - **Language Practice**：复用旧 Snacks 路由与数据，提供随机词、主题词、找词与自由写作练习；可按句式、找词、知识、语感、意象与用法提供轻量辅助。
 - **Novel Assist**：每本书独立保存锁定术语、偏好与纠错记忆，不读取普通 Chat 的全局 Memory；支持差异明确的 A/B/C 写作候选与显式检索核对。
-- **Web Search**：Brave / Tavily 固定 adapter；密钥只存在 Edge 环境，普通 Chat 在搜索不可用时正常降级；搜索页可分别开关聊天原话 / Library / Web 三路来源。
+- **Web Search**：Brave / Tavily / Exa / DuckDuckGo 复用同一薄 adapter；结果先做轻量 URL 规范化与去重，再以 S1/S2… 来源编号交给模型。普通 Chat 在搜索不可用时正常降级；搜索页可分别开关聊天原话 / Library / Web 三路来源。
+- **来源精选**：聊天页单独的一回合开关；默认只注入一个延迟 router，当前学术来源使用 OpenAlex，选中后下一轮才开放 `academic_search`，不并行调用普通 Web Provider。
 
 ## 首页结构
 
@@ -97,6 +98,8 @@ SUPABASE_SECRET_KEYS
 <LLM provider secret name>
 BRAVE_SEARCH_API_KEY        # 可选
 TAVILY_API_KEY              # 可选
+EXA_API_KEY                 # 可选
+OPENALEX_API_KEY            # 可选；不配置也可使用基础学术检索
 HAMSTER_MCP_KEY             # legacy MCP protocol compatibility
 ```
 
@@ -132,7 +135,7 @@ GitHub Actions 中只有在 `SUPABASE_PROJECT_REF` 与 `SUPABASE_ACCESS_TOKEN` �
 
 ## MCP
 
-当前静态快照：**9 MCP servers / 124 tools**。inventory 由 `npm run mcp:inventory` 生成并由测试约束；主干包含 Veyr Library、Web Search 与微信读书只读 MCP。历史 `hamster-*-mcp` 名称属于兼容 endpoint，暂不物理改名。
+当前静态快照：**9 MCP servers / 130 tools**。inventory 由 `npm run mcp:inventory` 生成并由测试约束；主干包含 Veyr Library、Web Search 与微信读书只读 MCP。历史 `hamster-*-mcp` 名称属于兼容 endpoint，暂不物理改名。
 
 ## Legacy compatibility
 

@@ -162,6 +162,12 @@ import {
   shouldSuppressAutomaticSearch,
   type SearchActivationMode,
 } from './lib/searchRouting'
+import {
+  createSpecialSourceRouterTool,
+  parseSpecialSourceRouterArguments,
+  SPECIAL_SOURCE_ROUTER_TOOL_NAME,
+  selectSpecialSourceTools,
+} from './lib/specialSourceRouting'
 
 const sortSessions = (sessions: ChatSession[]) =>
   [...sessions].sort(
@@ -1232,6 +1238,7 @@ const App = () => {
         memoEnabled: Boolean(turnInjectionOptions.memoEnabled),
         timelineEnabled: Boolean(turnInjectionOptions.timelineEnabled),
         searchEnabled: Boolean(turnInjectionOptions.searchEnabled),
+        specialSourceEnabled: Boolean(turnInjectionOptions.specialSourceEnabled),
         dailyToolsEnabled: Boolean(turnInjectionOptions.dailyToolsEnabled),
         archiveToolsEnabled: Boolean(turnInjectionOptions.archiveToolsEnabled),
       }
@@ -1897,6 +1904,17 @@ const App = () => {
               ].join('\n'),
             })
           }
+          if (turnInjectionOptions.specialSourceEnabled) {
+            messagesPayload.unshift({
+              role: 'system',
+              content: [
+                '【来源精选】',
+                '用户显式开启了精选来源。先调用 special_source_router；当前 academic=OpenAlex 学术论文与引用元数据。',
+                '精选来源与普通 Web Search 分开：只有确实需要论文/研究证据时使用 academic，不要顺手并行调用普通 Web Provider。',
+                'router 只负责开放下一轮工具，本身不是证据。',
+              ].join('\n'),
+            })
+          }
           if (socialWikiReminder) {
             const lastUserIndex = messagesPayload.map((message) => message.role).lastIndexOf('user')
             messagesPayload.splice(Math.max(0, lastUserIndex), 0, {
@@ -1999,11 +2017,14 @@ const App = () => {
           // narrow current-message intent gates.
           const readSkillTool = createReadSkillTool(skillCatalog)
           const searchRouterTool = createSearchRouterTool()
+          const specialSourceRouterTool = createSpecialSourceRouterTool()
           let mcpTools: McpToolDefinition[] | null = [
             ...(readSkillTool ? [readSkillTool] : []),
             ...(searchMode !== 'off' ? [searchRouterTool] : []),
+            ...(turnInjectionOptions.specialSourceEnabled ? [specialSourceRouterTool] : []),
           ]
           let availableSearchTools: McpToolDefinition[] = []
+          let availableSpecialSourceTools: McpToolDefinition[] = []
           let availableExternalMcpTools: McpToolDefinition[] = []
           let wikiRelationshipVoteTool: McpToolDefinition | null = null
           const openedWikiRelationshipIds = new Set<string>()
@@ -2032,6 +2053,7 @@ const App = () => {
           const externalMcpRequested = requestsExternalMcpTool(content)
           const shouldDiscoverMcpTools = !minimalConversationProfile
             || searchMode !== 'off'
+            || Boolean(turnInjectionOptions.specialSourceEnabled)
             || Boolean(turnInjectionOptions.dailyToolsEnabled)
             || Boolean(turnInjectionOptions.archiveToolsEnabled)
             || intentGatedToolNames.size > 0
@@ -2083,6 +2105,7 @@ const App = () => {
                 && !GENERIC_CHAT_EXCLUDED_TOOL_NAMES.has(tool.function.name),
               )
               availableSearchTools = selectToolsByNames(eligibleTools, SEARCH_TOOL_NAMES)
+              availableSpecialSourceTools = eligibleTools.filter((tool) => tool.function.name === 'academic_search')
               availableExternalMcpTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
               const externalMcpRouterTool = (
                 externalMcpRequested
@@ -2094,6 +2117,9 @@ const App = () => {
               const selectedTools = new Map<string, McpToolDefinition>()
               if (readSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, readSkillTool)
               if (searchMode !== 'off') selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
+              if (turnInjectionOptions.specialSourceEnabled) {
+                selectedTools.set(SPECIAL_SOURCE_ROUTER_TOOL_NAME, specialSourceRouterTool)
+              }
               if (externalMcpRouterTool) {
                 selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, externalMcpRouterTool)
               }
@@ -2139,6 +2165,7 @@ const App = () => {
                 intentGatedToolNames: intentTools.map((tool) => tool.function.name),
                 automaticToolNames: [
                   ...(searchMode !== 'off' ? [SEARCH_ROUTER_TOOL_NAME] : []),
+                  ...(turnInjectionOptions.specialSourceEnabled ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
                   ...(externalMcpRouterTool ? [EXTERNAL_MCP_ROUTER_TOOL_NAME] : []),
                   ...(readSkillTool ? [READ_SKILL_TOOL_NAME] : []),
                   ...archiveRecallTools.map((tool) => tool.function.name),
@@ -2169,6 +2196,7 @@ const App = () => {
                 intentGatedToolNames: [],
                 automaticToolNames: [
                   ...(searchMode !== 'off' ? [SEARCH_ROUTER_TOOL_NAME] : []),
+                  ...(turnInjectionOptions.specialSourceEnabled ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
                   ...(readSkillTool ? [READ_SKILL_TOOL_NAME] : []),
                 ],
                 fused: false,
@@ -2618,6 +2646,37 @@ const App = () => {
                         available_next_round: serverTools.map((tool) => tool.function.name),
                         instruction: '下一轮调用这个 External MCP server 的真实工具；不要把 router 结果当作外部数据。',
                       }),
+                    }
+                  }
+                } else if (call.name === SPECIAL_SOURCE_ROUTER_TOOL_NAME) {
+                  const request = parseSpecialSourceRouterArguments(effectiveArgumentsText)
+                  if (!request.source) {
+                    result = {
+                      ok: false,
+                      text: 'special_source_router 需要有效的 source：academic。',
+                    }
+                  } else {
+                    const sourceTools = selectSpecialSourceTools(availableSpecialSourceTools, request.source)
+                    if (sourceTools.length === 0) {
+                      result = {
+                        ok: false,
+                        text: `精选来源 ${request.source} 当前不可用；直接说明该来源暂时无法读取即可。`,
+                      }
+                    } else {
+                      const nextTools = new Map(
+                        (mcpTools ?? []).map((tool) => [tool.function.name, tool] as const),
+                      )
+                      for (const tool of sourceTools) nextTools.set(tool.function.name, tool)
+                      mcpTools = Array.from(nextTools.values())
+                      result = {
+                        ok: true,
+                        text: JSON.stringify({
+                          source: request.source,
+                          reason: request.reason || null,
+                          available_next_round: sourceTools.map((tool) => tool.function.name),
+                          instruction: '下一轮使用开放的精选来源工具取得证据；不要把 special_source_router 本身当成检索结果。',
+                        }),
+                      }
                     }
                   }
                 } else if (call.name === SEARCH_ROUTER_TOOL_NAME) {
@@ -3125,6 +3184,7 @@ const App = () => {
       const previewSkillCatalog = runtimePrompt?.skillCatalog ?? []
       const previewReadSkillTool = createReadSkillTool(previewSkillCatalog)
       const previewSearchRouterTool = createSearchRouterTool()
+      const previewSpecialSourceRouterTool = createSpecialSourceRouterTool()
       const previewIntentToolNames = resolveIntentGatedToolNames(inspectionOptions?.draftText ?? '')
       const previewArchiveRecall = requestsChatArchiveRecall(inspectionOptions?.draftText ?? '')
       const previewPreviousUser = [...selectedBranchMessages].reverse().find((message) => message.role === 'user')
@@ -3146,6 +3206,7 @@ const App = () => {
         dailyEnabled: Boolean(inspectionOptions?.dailyToolsEnabled),
         archiveEnabled: Boolean(inspectionOptions?.archiveToolsEnabled),
         searchEnabled: Boolean(inspectionOptions?.searchEnabled),
+        specialSourceEnabled: Boolean(inspectionOptions?.specialSourceEnabled),
         searchMode: previewSearchMode,
         searchReason: previewSearchMode === 'manual'
           ? '用户为当前回合手动打开了搜索。'
@@ -3154,6 +3215,7 @@ const App = () => {
         dailyToolNames: [] as string[],
         archiveToolNames: [] as string[],
         searchToolNames: [] as string[],
+        specialSourceToolNames: [] as string[],
         intentGatedToolNames: [] as string[],
         archiveRecallToolNames: [] as string[],
         alwaysOnToolNames: [] as string[],
@@ -3163,6 +3225,7 @@ const App = () => {
         toolNames = [
           ...(previewReadSkillTool ? [READ_SKILL_TOOL_NAME] : []),
           ...(previewSearchMode !== 'off' ? [SEARCH_ROUTER_TOOL_NAME] : []),
+          ...(inspectionOptions?.specialSourceEnabled ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
         ]
         toolSelection.finalToolNames = [...toolNames]
       }
@@ -3188,6 +3251,7 @@ const App = () => {
             const previewExternalMcpRequested = requestsExternalMcpTool(previewDraftText)
             const shouldDiscoverPreviewTools = !minimalConversationProfile
               || previewSearchMode !== 'off'
+              || Boolean(inspectionOptions?.specialSourceEnabled)
               || Boolean(inspectionOptions?.dailyToolsEnabled)
               || Boolean(inspectionOptions?.archiveToolsEnabled)
               || previewIntentToolNames.size > 0
@@ -3266,6 +3330,9 @@ const App = () => {
             if (previewSearchMode !== 'off') {
               selectedTools.set(SEARCH_ROUTER_TOOL_NAME, previewSearchRouterTool)
             }
+            if (inspectionOptions?.specialSourceEnabled) {
+              selectedTools.set(SPECIAL_SOURCE_ROUTER_TOOL_NAME, previewSpecialSourceRouterTool)
+            }
             const previewExternalTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
             const previewExternalRouter = (!minimalConversationProfile || previewExternalMcpRequested)
               ? createExternalMcpRouterTool(previewExternalTools)
@@ -3280,6 +3347,7 @@ const App = () => {
               ? selectToolsByNames(eligibleTools, ARCHIVE_TOOL_NAMES)
               : []
             const searchTools: McpToolDefinition[] = []
+            const specialSourceTools: McpToolDefinition[] = []
             const intentTools = selectToolsByNames(eligibleTools, previewIntentToolNames)
             const archiveRecallTools = previewArchiveRecall
               ? selectToolsByNames(eligibleTools, CHAT_ARCHIVE_TOOL_NAMES)
@@ -3290,12 +3358,14 @@ const App = () => {
             for (const tool of dailyTools) selectedTools.set(tool.function.name, tool)
             for (const tool of archiveTools) selectedTools.set(tool.function.name, tool)
             for (const tool of searchTools) selectedTools.set(tool.function.name, tool)
+            for (const tool of specialSourceTools) selectedTools.set(tool.function.name, tool)
             for (const tool of intentTools) selectedTools.set(tool.function.name, tool)
             for (const tool of archiveRecallTools) selectedTools.set(tool.function.name, tool)
             toolNames = Array.from(selectedTools.keys())
             toolSelection.dailyToolNames = dailyTools.map((tool) => tool.function.name)
             toolSelection.archiveToolNames = archiveTools.map((tool) => tool.function.name)
             toolSelection.searchToolNames = searchTools.map((tool) => tool.function.name)
+            toolSelection.specialSourceToolNames = specialSourceTools.map((tool) => tool.function.name)
             toolSelection.intentGatedToolNames = intentTools.map((tool) => tool.function.name)
             toolSelection.archiveRecallToolNames = archiveRecallTools.map((tool) => tool.function.name)
             toolSelection.alwaysOnToolNames = eligibleTools

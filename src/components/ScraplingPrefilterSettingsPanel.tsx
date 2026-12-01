@@ -25,12 +25,21 @@ const ScraplingPrefilterSettingsPanel = ({ userId, providers }: Props) => {
   const [message, setMessage] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!userId) {
-      setDraft(cloneDefault())
-      return
-    }
     let active = true
-    setStatus('loading')
+    if (!userId) {
+      queueMicrotask(() => {
+        if (!active) return
+        setDraft(cloneDefault())
+        setStatus('idle')
+        setMessage(null)
+      })
+      return () => { active = false }
+    }
+    queueMicrotask(() => {
+      if (!active) return
+      setStatus('loading')
+      setMessage(null)
+    })
     void fetchScraplingPrefilterSettings(userId)
       .then((value) => {
         if (!active) return

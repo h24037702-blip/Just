@@ -166,6 +166,7 @@ approved_migrations=(
   20261201014000_veyr_scrapling_prefilter.sql
   20261201015000_veyr_weread_companion_state.sql
   20261201016000_veyr_retire_legacy_wallet.sql
+  20261201017000_veyr_service_role_grant_repair.sql
 )
 
 release_dir=".veyr-release"

@@ -349,7 +349,7 @@ serveMcp('veyr-library-mcp', (server) => {
     let wroteStorage = false
     try {
       original = await readEditableText(file_id)
-      const { file, text, bytes, contentType } = original
+      const { file, text, contentType } = original
       if (expected_version && expected_version !== file.updated_at) {
         throw new Error('Library file changed after the snippet was read; locate the target again before patching')
       }

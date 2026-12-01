@@ -135,6 +135,7 @@
     "library_tags"
   ],
   "veyr-web-search-mcp": [
+    "academic_search",
     "web_search"
   ],
   "veyr-weread-mcp": [

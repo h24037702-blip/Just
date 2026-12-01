@@ -52,6 +52,7 @@ test('Search and action tools remain separate in daily chat', () => {
 
   assert.match(chat, /searchEnabled\?: boolean/u)
   assert.match(chat, /label: '搜索'/u)
+  assert.match(chat, /label: '来源精选'/u)
   assert.match(chat, /label: '日用'/u)
   assert.match(chat, /label: '记档'/u)
   assert.doesNotMatch(chat, /label: '工具'/u)
@@ -65,7 +66,9 @@ test('Search and action tools remain separate in daily chat', () => {
   assert.match(selection, /const ARCHIVE_TOOL_NAMES = new Set/u)
   assert.match(app, /selectToolsByNames\(eligibleTools, SEARCH_TOOL_NAMES\)/u)
   assert.match(app, /turnInjectionOptions\.searchEnabled/u)
+  assert.match(app, /turnInjectionOptions\.specialSourceEnabled/u)
   assert.match(app, /selectedTools\.set\(SEARCH_ROUTER_TOOL_NAME, searchRouterTool\)/u)
+  assert.match(app, /selectedTools\.set\(SPECIAL_SOURCE_ROUTER_TOOL_NAME, specialSourceRouterTool\)/u)
   assert.match(app, /【本轮搜索】/u)
 
   assert.match(mcp, /key: 'knowledge', functionName: 'hamster-knowledge-mcp'/u)

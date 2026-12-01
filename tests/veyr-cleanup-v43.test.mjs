@@ -31,8 +31,8 @@ test('retired surfaces and Settings panels no longer read eagerly', () => {
   assert.doesNotMatch(home, /SyzygyFeedEntryCard/u)
   assert.match(settings, /if \(!autoLetterSectionExpanded\)/u)
   assert.match(settings, /if \(\(!syzygySectionExpanded && !letterSectionExpanded\)/u)
-  assert.match(settings, /if \(\(!modelSectionExpanded && !memorySectionExpanded\)/u)
-  assert.match(settings, /if \(!modelSectionExpanded \|\| !user\)/u)
+  assert.match(settings, /if \(\(!modelSectionExpanded && !functionModelSectionExpanded\) \|\| !user\)/u)
+  assert.match(settings, /if \(!functionModelSectionExpanded \|\| !user\)/u)
   assert.match(settings, /\.upsert\(\{[\s\S]*?user_id: user\.id/u)
 })
 
