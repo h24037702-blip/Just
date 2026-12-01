@@ -149,18 +149,32 @@ const filterBatch = async ({
 
   for (const candidate of candidates) {
     const started = Date.now()
-    const result = await callProviderChat({
-      provider: candidate.provider,
-      modelId: candidate.modelId,
-      temperature: 0.1,
-      maxTokens: MAX_OUTPUT_TOKENS,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-    })
-    const latencyMs = Date.now() - started
     const key = candidate.providerId + ':' + candidate.modelId
+    let result: Awaited<ReturnType<typeof callProviderChat>>
+    try {
+      result = await callProviderChat({
+        provider: candidate.provider,
+        modelId: candidate.modelId,
+        temperature: 0.1,
+        maxTokens: MAX_OUTPUT_TOKENS,
+        signal: AbortSignal.timeout(25_000),
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      })
+    } catch (error) {
+      const latencyMs = Date.now() - started
+      attempts.push({
+        key,
+        ok: false,
+        status: 0,
+        latencyMs,
+        error: error instanceof Error ? error.message.slice(0, 180) : String(error).slice(0, 180),
+      })
+      continue
+    }
+    const latencyMs = Date.now() - started
     if (result.error) {
       attempts.push({
         key,

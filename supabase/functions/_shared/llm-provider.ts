@@ -233,6 +233,7 @@ export const callProviderChat = async ({
   temperature,
   topP,
   maxTokens,
+  signal,
 }: {
   provider: RuntimeLlmProvider
   modelId: string
@@ -240,6 +241,7 @@ export const callProviderChat = async ({
   temperature?: number
   topP?: number
   maxTokens?: number
+  signal?: AbortSignal
 }): Promise<{ content: string; status: number; error: string | null }> => {
   if (!provider.apiKey) {
     return {
@@ -309,6 +311,7 @@ export const callProviderChat = async ({
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      signal,
       // Provider endpoints are credential-bearing requests. Never forward an
       // Authorization header across an upstream redirect.
       redirect: 'error',
