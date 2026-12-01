@@ -354,6 +354,7 @@ const CHAT_ARCHIVE_TOOL_NAMES = new Set([
 ])
 
 const ALWAYS_ON_VOSS_TOOL_NAMES = new Set(['consult_voss', 'leave_voss_question'])
+const ALWAYS_ON_DIARY_WRITE_TOOL_NAME = 'add_diary_entry'
 const IMAGE_GENERATION_TOOL_NAME = 'generate_image'
 const IMAGE_ASSET_SEARCH_TOOL_NAME = 'search_image_assets'
 const PRESENT_ASSET_TOOL_NAME = 'present_asset'
@@ -2052,6 +2053,11 @@ const App = () => {
               const alwaysOnNames = minimalConversationProfile
                 ? new Set<string>()
                 : new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
+              if (!minimalConversationProfile) {
+                // Full Veyr keeps one tiny private-journal write capability available
+                // without exposing the whole lounge/diary toolbox every turn.
+                alwaysOnNames.add(ALWAYS_ON_DIARY_WRITE_TOOL_NAME)
+              }
               if (!minimalConversationProfile || imageToolRequested) {
                 alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
                 alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
@@ -3227,6 +3233,9 @@ const App = () => {
             const alwaysOnNames = minimalConversationProfile
               ? new Set<string>()
               : new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
+            if (!minimalConversationProfile) {
+              alwaysOnNames.add(ALWAYS_ON_DIARY_WRITE_TOOL_NAME)
+            }
             if (!minimalConversationProfile || previewImageToolRequested) {
               alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
               alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
