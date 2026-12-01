@@ -85,3 +85,15 @@ test('Veyr Voice levels are cumulative selectable layers, not revision aliases',
   assert.match(page, /handleOpenLegacyVoiceHistory/u)
   assert.match(sync, /skill_prompt_names: \['skill_veyr_voice_v4_home'\]/u)
 })
+
+test('V4 preserves shared intent and user-specific continuity inside work replies', () => {
+  const migration = read('supabase/migrations/20261201009000_veyr_voice_v4_shared_intent.sql')
+  assert.match(migration, /共享意图与个人连续性/u)
+  assert.match(migration, /想和维尔一起读/u)
+  assert.match(migration, /照常在微信读书里看、划线、写想法/u)
+  assert.match(migration, /我对咪咪带来的对象本身会有兴趣/u)
+  assert.match(migration, /技术问题是路障，不是主题/u)
+  assert.match(migration, /不会因为事情麻烦、第一次尝试失败/u)
+  assert.match(migration, /【样本 1｜工程 \+ 抱抱】/u)
+  assert.match(migration, /大爪子先把咪咪整个抱进来/u)
+})
