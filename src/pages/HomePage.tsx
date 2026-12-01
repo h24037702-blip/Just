@@ -87,6 +87,7 @@ const prefetchAppRoute = (route?: string) => {
     case '/search': void import('./SearchPage'); break;
     case '/images': void import('./ImageLibraryPage'); break;
     case '/draw': void import('./DrawingStudioPage'); break;
+    case '/watch': void import('./WatchRoomPage'); break;
     case '/improve': void import('./ImprovementRoomPage'); break;
     case '/prompts': void import('./PromptLibraryPage'); break;
     case '/novels': void import('./NovelPage'); break;
@@ -256,6 +257,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
     () => [
       { id: "chat", defaultEmoji: "💬", label: "聊天", action: onOpenChat },
       { id: "rp", defaultEmoji: "🎭", label: "RP", route: "/rp" },
+      { id: "watch", defaultEmoji: "◉", label: "共看", route: "/watch" },
       { id: "draw", defaultEmoji: "✦", label: "绘图", route: "/draw" },
       { id: "library", defaultEmoji: "📚", label: "资料库", route: "/stash" },
       { id: "memory", defaultEmoji: "🧠", label: "记忆", route: "/memory-vault" },
