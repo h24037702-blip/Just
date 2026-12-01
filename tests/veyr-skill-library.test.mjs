@@ -48,7 +48,7 @@ test('Skill Library exposes all historical versions and can load an old version 
   const storage = read('src/storage/skills.ts')
   assert.match(storage, /listSkillTemplateVersions/u)
   assert.match(storage, /\.order\('version', \{ ascending: false \}\)/u)
-  assert.doesNotMatch(storage.match(/listSkillTemplateVersions[\s\S]*?\n}\n/u)?.[0] ?? '', /\.eq\('active', true\)/u)
+  assert.doesNotMatch(storage.match(/listSkillTemplateVersions[\s\S]*?\n\}\n/u)?.[0] ?? '', /\.eq\('active', true\)/u)
   assert.match(page, />历史版本<\/button>/u)
   assert.match(page, /当前 active/u)
   assert.match(page, /载入此版到编辑器/u)
