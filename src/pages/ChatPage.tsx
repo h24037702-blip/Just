@@ -1234,7 +1234,7 @@ const ChatPage = ({
         attachmentIds: pendingAssets.map((asset) => asset.id),
         referenceAssetIds: referenceAssets.map((asset) => asset.id),
         draftText: draft,
-        historyComplete: !hasOlderMessages,
+        historyComplete: hasOlderMessages === false,
       })
       setContextInspectorResult(result)
     } catch (error) {
