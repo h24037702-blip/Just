@@ -4,30 +4,28 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(path, 'utf8')
 
-test('creative surfaces keep Veyr light paper/mist canon instead of pink or forced dark', () => {
+test('creative and utility surfaces keep Veyr medium-dark Nightmist / brass canon', () => {
   const ui = read('src/styles/ui.css')
   const skin = read('src/styles/veyrSkin.css')
-  const novelCss = read('src/pages/NovelPage.css')
   const novel = read('src/pages/NovelPage.tsx')
   const wiki = read('src/pages/WikiPage.tsx')
   const rp = read('src/pages/RpRoomsPage.tsx')
 
-  assert.match(ui, /--veyr-paper:/u)
-  assert.match(ui, /--veyr-paper-bg:/u)
-  assert.match(ui, /--veyr-brass:/u)
-  assert.match(ui, /--veyr-star:/u)
+  assert.match(ui, /Veyr creative canon: Nightmist \/ brass/u)
+  assert.match(ui, /--veyr-paper: #252532/u)
+  assert.match(ui, /--veyr-paper-soft: #2d2d3a/u)
+  assert.match(ui, /--veyr-brass: #a88b62/u)
+  assert.match(ui, /linear-gradient\(180deg, #171722 0%, #20202c 46%, #191923 100%\)/u)
 
-  const legacyWikiGuard = skin.indexOf('/* Wiki hard guard */')
-  const creativeLight = skin.indexOf('/* Veyr creative-light exception')
-  assert.ok(legacyWikiGuard >= 0)
-  assert.ok(creativeLight > legacyWikiGuard)
-  assert.match(skin.slice(creativeLight), /\.novel-page,[\s\S]*\.wiki-page,[\s\S]*\.rp-rooms-page[\s\S]*color-scheme:light/u)
-  assert.match(skin.slice(creativeLight), /background:var\(--veyr-paper-bg\) !important/u)
-
-  assert.match(novelCss, /Veyr Story Atlas light skin/u)
-  assert.match(novelCss, /\.novel-reader-paper::after/u)
-  assert.match(novelCss, /Writing Assist becomes a mist-paper tool/u)
-  assert.match(novelCss, /--veyr-paper-bg/u)
+  const canon = skin.indexOf('/* Veyr creative / utility surface canon')
+  assert.ok(canon >= 0)
+  const tail = skin.slice(canon)
+  assert.match(tail, /color-scheme: dark/u)
+  assert.match(tail, /background: #1c1b29 !important/u)
+  assert.match(tail, /\.rp-room-page,[\s\S]*width: 100% !important/u)
+  assert.match(tail, /overflow: hidden !important/u)
+  assert.match(tail, /scrollbar-color: #555361 transparent/u)
+  assert.doesNotMatch(tail, /color-scheme: light/u)
 
   assert.match(novel, /VEYR · STORY ATLAS/u)
   assert.match(novel, /VEYR · NOVEL/u)
