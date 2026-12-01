@@ -247,7 +247,7 @@ const AgentFeedPage = ({ user }: AgentFeedPageProps) => {
 
       <section className="feed-hero" aria-label="Veyr 动态概览">
         <div className="feed-hero__glow" aria-hidden="true" />
-        <p className="feed-hero__subtitle">晨间分享、状态卡、小纸条和周回顾都会放在这里。</p>
+        <p className="feed-hero__subtitle">短观察、状态卡与阶段回顾会汇到这里。</p>
         <div className="feed-hero__stats">
           <span className="feed-hero__stat">
             <em>{stats.unread}</em>
@@ -336,12 +336,12 @@ const AgentFeedPage = ({ user }: AgentFeedPageProps) => {
       </section>
 
       <section className="feed-list" aria-label="当日记录">
-        {loading ? <p className="feed-tips">正在读取 Veyr 里的纸条…</p> : null}
+        {loading ? <p className="feed-tips">正在读取 Veyr 动态…</p> : null}
         {!loading && items.length === 0 && !error ? (
-          <p className="feed-empty">Veyr 里还没有新纸条。</p>
+          <p className="feed-empty">Veyr 动态里还没有新条目。</p>
         ) : null}
         {!loading && items.length > 0 && !selectedDate ? (
-          <p className="feed-empty">点一个日期，看看那天的纸条。</p>
+          <p className="feed-empty">点一个日期，看看那天留下了什么。</p>
         ) : null}
         {!loading && selectedDate ? (
           <article className="feed-date-group">
@@ -350,7 +350,7 @@ const AgentFeedPage = ({ user }: AgentFeedPageProps) => {
               {selectedDate === today ? <span className="feed-date-group__today">今天</span> : null}
             </h2>
             {selectedItems.length === 0 ? (
-              <p className="feed-empty">这一天{typeFilter === 'all' ? '' : '的这一类'}还没有纸条。</p>
+              <p className="feed-empty">这一天{typeFilter === 'all' ? '' : '的这一类'}还没有条目。</p>
             ) : (
               <div className="feed-date-group__items">
                 {selectedItems.map((item) => {
