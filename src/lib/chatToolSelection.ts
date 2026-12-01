@@ -72,7 +72,19 @@ export const INTENT_GATED_TOOL_NAMES = new Set([
   ...LIBRARY_EDIT_TOOL_NAMES,
 ])
 
-export const resolveIntentGatedToolNames = (text: string) => {
+export type ChatIntentContextMessage = {
+  content?: string
+  toolNames?: string[]
+}
+
+const WEREAD_DIRECT_INTENT_RE =
+  /(?:微信读书|WeRead|weread_|书架|读书笔记|阅读笔记|划线|阅读进度|阅读统计|阅读时长|读书时长|读了多久|读到哪(?:里|儿)?|最近读(?:了|过)|我的想法)/iu
+const WEREAD_CONTEXT_RE = /(?:微信读书|WeRead|weread_)/iu
+
+export const resolveIntentGatedToolNames = (
+  text: string,
+  context?: { recentMessages?: ChatIntentContextMessage[] },
+) => {
   const normalized = text.trim()
   const selected = new Set<string>()
   const healthIntent =
@@ -88,7 +100,11 @@ export const resolveIntentGatedToolNames = (text: string) => {
     || /(?:CLI|命令行).{0,18}(?:自主行动|下一次唤醒|唤醒|调度|闹钟).{0,10}(?:安排|设置|执行|开始|一下|吧|吗|呢|怎么)/iu.test(normalized)
     || /cli_set_self_alarm/iu.test(normalized)
   const wereadIntent =
-    /(?:微信读书|WeRead|weread_|书架|读书笔记|阅读笔记|划线|阅读进度|阅读统计|阅读时长|读书时长|读了多久|读到哪(?:里|儿)?|最近读(?:了|过)|我的想法)/iu.test(normalized)
+    WEREAD_DIRECT_INTENT_RE.test(normalized)
+    || (context?.recentMessages ?? []).slice(-4).some((message) =>
+      WEREAD_CONTEXT_RE.test(message.content ?? '')
+      || (message.toolNames ?? []).some((name) => WEREAD_TOOL_NAMES.has(name)),
+    )
   const diaryIntent =
     /(?:日记本|写日记|日记|秘密日记|private.{0,6}日记|给.{0,12}日记.{0,8}留言|翻开.{0,8}日记|日记.{0,8}暗号)/iu.test(normalized)
   const libraryEditIntent =
