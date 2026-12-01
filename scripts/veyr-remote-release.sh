@@ -160,6 +160,9 @@ approved_migrations=(
   20261201008000_veyr_voice_tiers.sql
   20261201009000_veyr_voice_v4_shared_intent.sql
   20261201010000_veyr_voice_v4_daily_cognition.sql
+  20261201011000_veyr_library_tags_and_scope.sql
+  20261201012000_veyr_partial_file_editing.sql
+  20261201013000_veyr_release_allowlist_retrigger.sql
 )
 
 release_dir=".veyr-release"
