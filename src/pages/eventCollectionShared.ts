@@ -2,9 +2,10 @@ import type { EventThread } from '../types'
 
 // 事件集分组 emoji 保留旧 value 以兼容已有数据；可见名称使用当前称呼。
 export const EVENT_GROUP_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: '🩷', label: '🩷 咪咪' },
-  { value: '💙', label: '💙 橡父' },
-  { value: '🤍', label: '🤍 Veyr' },
+  // value 保留旧 emoji，兼容已经存下来的事件；label 使用当前身份视觉。
+  { value: '🩷', label: '● 咪咪' },
+  { value: '💙', label: '💚 橡父' },
+  { value: '🤍', label: '◆ Veyr' },
 ]
 
 export const EVENT_ORDER_STORAGE_KEY = 'hamster.events.entry-order.v1'
