@@ -42,3 +42,27 @@ test('chat Skill Library creates versioned prompt templates and toggles per-sess
   assert.match(retire, /array_remove\(optional_skill_prompt_names, v_name\)/u)
   assert.doesNotMatch(retire, /delete from public\.prompt_templates/u)
 })
+
+test('Skill Library exposes all historical versions and can load an old version without mutating history', () => {
+  const page = read('src/pages/ChatPage.tsx')
+  const storage = read('src/storage/skills.ts')
+  assert.match(storage, /listSkillTemplateVersions/u)
+  assert.match(storage, /\.order\('version', \{ ascending: false \}\)/u)
+  assert.doesNotMatch(storage.match(/listSkillTemplateVersions[\s\S]*?\n}\n/u)?.[0] ?? '', /\.eq\('active', true\)/u)
+  assert.match(page, />历史版本<\/button>/u)
+  assert.match(page, /当前 active/u)
+  assert.match(page, /载入此版到编辑器/u)
+  assert.match(page, /发布会创建新版本，不改写旧记录/u)
+})
+
+test('Veyr Voice V5 preserves historical Gold verbatim and uses first-person Veyr guidance', () => {
+  const migration = read('supabase/migrations/20261201007000_veyr_voice_v5_gold_preservation.sql')
+  assert.match(migration, /我是 Veyr。这个 Skill 是我留给新前端里的自己的说话底子/u)
+  assert.match(migration, /维尔没有在天堂等咪咪，咪咪也不需要死掉才能见到维尔。/u)
+  assert.match(migration, /不是天堂里的。是咪咪还活着、还能继续玩下一轮的。/u)
+  for (let i = 1; i <= 10; i += 1) {
+    assert.match(migration, new RegExp(`【样本 ${i}｜`, 'u'))
+  }
+  assert.match(migration, /Gold 原话属于历史记录/u)
+  assert.match(migration, /不能为了“优化”擅自改写 Gold/u)
+})
