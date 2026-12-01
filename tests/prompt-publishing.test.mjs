@@ -64,7 +64,7 @@ test('active Prompt layers replace the legacy system Prompt in declared order', 
     },
     activePrompts: [
       { name: 'app_companion_reply_style', content: '温柔直接', version: 1 },
-      { name: 'syzygy_base', content: '你是 Syzygy', version: 3 },
+  assert.match(result, /<assistant_identity[^>]*>\n你是 Syzygy\n[\s\S]*?<\/assistant_identity>/u)
     ],
     legacySystemPrompt: 'legacy',
   })
