@@ -159,6 +159,7 @@ approved_migrations=(
   20261201007000_veyr_voice_v5_gold_preservation.sql
   20261201008000_veyr_voice_tiers.sql
   20261201009000_veyr_voice_v4_shared_intent.sql
+  20261201010000_veyr_voice_v4_daily_cognition.sql
 )
 
 release_dir=".veyr-release"
