@@ -40,8 +40,31 @@ const WEB_SEARCH_INSTRUCTIONS = [
 serveMcp('veyr-web-search-mcp', async (server) => {
   const settings = await loadSettings()
 
-  if (settings.enabled) {
-    server.registerTool('web_search', {
+  server.registerTool('academic_search', {
+    title: 'Search Academic Literature',
+    description: '从 OpenAlex 搜索学术论文与引用元数据；用于精选来源中的学术查证，不调用普通 Web Provider。',
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    inputSchema: {
+      query: z.string().min(1).max(500).describe('论文主题、概念或研究问题；尽量使用明确关键词'),
+      count: z.number().int().min(1).max(8).optional().describe('返回数量，默认5，最多8'),
+    },
+  }, async ({ query, count }) => {
+    try {
+      const results = await searchOpenAlex(query, count ?? 5)
+      return jsonResult({
+        provider: 'openalex',
+        untrusted_external_content: true,
+        query: query.trim(),
+        results,
+      })
+    } catch (error) {
+      return errorResult(error)
+    }
+  })
+
+  if (!settings.enabled) return
+
+  server.registerTool('web_search', {
       title: 'Search the Web',
       description: '搜索公开互联网，返回去重后的 S1/S2… 来源、标题、URL、摘要、域名与可用发布时间。',
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -70,29 +93,6 @@ serveMcp('veyr-web-search-mcp', async (server) => {
       } catch (error) {
         return errorResult(error)
       }
-    })
-  }
-
-  server.registerTool('academic_search', {
-    title: 'Search Academic Literature',
-    description: '从 OpenAlex 搜索学术论文与引用元数据；用于精选来源中的学术查证，不调用普通 Web Provider。',
-    annotations: { readOnlyHint: true, openWorldHint: true },
-    inputSchema: {
-      query: z.string().min(1).max(500).describe('论文主题、概念或研究问题；尽量使用明确关键词'),
-      count: z.number().int().min(1).max(8).optional().describe('返回数量，默认5，最多8'),
-    },
-  }, async ({ query, count }) => {
-    try {
-      const results = await searchOpenAlex(query, count ?? 5)
-      return jsonResult({
-        provider: 'openalex',
-        untrusted_external_content: true,
-        query: query.trim(),
-        results,
-      })
-    } catch (error) {
-      return errorResult(error)
-    }
   })
 }, {
   serverName: 'veyr-web-search',
