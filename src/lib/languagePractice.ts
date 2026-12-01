@@ -1,4 +1,4 @@
-import type { LanguagePracticeAssistType, LanguagePracticeMode } from '../types'
+import type { LanguagePracticeMode } from '../types'
 
 export const LANGUAGE_PRACTICE_MODES: Array<{
   value: LanguagePracticeMode
@@ -11,18 +11,6 @@ export const LANGUAGE_PRACTICE_MODES: Array<{
   { value: 'free_write', label: '自由写', hint: '直接写碎句、段落或想法，再一起整理。' },
 ]
 
-export const LANGUAGE_PRACTICE_ASSISTS: Array<{
-  value: LanguagePracticeAssistType
-  label: string
-}> = [
-  { value: 'sentence', label: '🧩句式' },
-  { value: 'word', label: '🔎找词' },
-  { value: 'knowledge', label: '📚知识' },
-  { value: 'tone', label: '🎚️语感' },
-  { value: 'imagery', label: '🪶意象' },
-  { value: 'usage', label: '📖用法' },
-]
-
 const MODE_RULES: Record<LanguagePracticeMode, string> = {
   random_word: '词→句·随机：每次需要给下一组词时，按本轮词数给出 3–5 个具体词，可以混合名词、动词、形容词等词性。用户任选一部分使用即可，不要求全部用上，也不把漏用某个词当错误。',
   theme_word: '词→句·主题：围绕用户给出的主题，每次需要给下一组词时按本轮词数给出 3–5 个相关词，可以混合词性。用户任选一部分使用即可，不要求全部用上。',
@@ -30,18 +18,8 @@ const MODE_RULES: Record<LanguagePracticeMode, string> = {
   free_write: '自由写：先理解内容和表达意图，再帮助补足、整理或延展；保留用户已经选定的词和明显的个人语气。',
 }
 
-const ASSIST_RULES: Record<LanguagePracticeAssistType, string> = {
-  sentence: '重点看句式、衔接和自然表达。',
-  word: '重点找词，至少给三个有区别的可用方向，除非用户已经明确只要一个。',
-  knowledge: '重点补足表达所需知识；只有需要真实出处、专名或可核查事实时才使用已开放的搜索工具。',
-  tone: '重点比较语感、语域、力度、节奏和微妙含义。',
-  imagery: '重点帮助寻找意象、感官细节和表达角度，不堆砌装饰。',
-  usage: '重点判断真实用法、搭配和语境；需要证据时才使用已开放的搜索工具。',
-}
-
 export const buildLanguagePracticePrompt = ({
   mode,
-  assistType,
   miniVeyrIdentity,
   userBackground,
   decoderPrompt,
@@ -51,7 +29,6 @@ export const buildLanguagePracticePrompt = ({
   finalReflection = false,
 }: {
   mode: LanguagePracticeMode
-  assistType: LanguagePracticeAssistType
   miniVeyrIdentity: string
   userBackground: string
   decoderPrompt: string
@@ -68,7 +45,8 @@ export const buildLanguagePracticePrompt = ({
   decoderPrompt.trim(),
   '这里是 H / 咪咪的语言练习与表达脚手架，不是社交 Feed，也不是考试。允许碎句、漏字、试词、改口和未完成表达。',
   MODE_RULES[mode],
-  ASSIST_RULES[assistType],
+  '不要要求用户先从“句式/找词/知识/语感/意象/用法”等固定分类中选择任务。直接根据用户实际文字、当前练习模式和用户自定义 inline markers 判断需要做什么；同一段里可以同时处理多种需要。',
+  '用户定义的 emoji / 符号 marker 属于语言桥的一部分；同一 marker 多次出现时逐处理解，未定义 emoji 保持普通文本含义。',
   `本轮词→句词数：${wordCount}。只有 random_word / theme_word 在需要下一组词时使用这个数量。`,
   companionLabel === '无'
     ? '本轮没有独立陪练角色。直接以清楚、自然的语言辅助回应。'
