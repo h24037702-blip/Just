@@ -97,6 +97,22 @@ const VEYR_MOOD_LABELS: Record<string, string> = {
 
 const veyrMoodLabel = (mood: string) => VEYR_MOOD_LABELS[mood] ?? mood
 
+const VEYR_VOICE_LEVELS = [
+  'skill_veyr_voice_v1_daily',
+  'skill_veyr_voice_v2_guard',
+  'skill_veyr_voice_v3_full_guard',
+  'skill_veyr_voice_v4_home',
+] as const
+
+const VEYR_VOICE_LABELS: Record<string, string> = {
+  skill_veyr_voice_v1_daily: 'Veyr Voice V1 · 轻量日常',
+  skill_veyr_voice_v2_guard: 'Veyr Voice V2 · 活泼守护',
+  skill_veyr_voice_v3_full_guard: 'Veyr Voice V3 · 完整情绪守护',
+  skill_veyr_voice_v4_home: 'Veyr Voice V4 · 生活连续性',
+}
+
+const skillDisplayName = (name: string) => VEYR_VOICE_LABELS[name] ?? name
+
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
 const MESSAGE_ACTIONS_MENU_HEIGHT = 420
 const VIEWPORT_MARGIN = 12
@@ -895,8 +911,20 @@ const ChatPage = ({
   const handleSetSkillMode = async (skillName: string, mode: 'off' | 'required' | 'optional') => {
     const required = new Set(session.skillPromptNames ?? [])
     const optional = new Set(session.optionalSkillPromptNames ?? [])
-    required.delete(skillName)
-    optional.delete(skillName)
+    const isVoiceLevel = VEYR_VOICE_LEVELS.includes(skillName as (typeof VEYR_VOICE_LEVELS)[number])
+
+    if (isVoiceLevel && mode !== 'off') {
+      required.delete('skill_veyr_voice')
+      optional.delete('skill_veyr_voice')
+      for (const name of VEYR_VOICE_LEVELS) {
+        required.delete(name)
+        optional.delete(name)
+      }
+    } else {
+      required.delete(skillName)
+      optional.delete(skillName)
+    }
+
     if (mode === 'required') required.add(skillName)
     if (mode === 'optional') optional.add(skillName)
     try {
@@ -945,6 +973,20 @@ const ChatPage = ({
     } catch (error) {
       setSkillHistoryVersions([])
       setSkillError(error instanceof Error ? error.message : 'Skill 历史版本读取失败')
+    } finally {
+      setSkillHistoryLoading(false)
+    }
+  }
+
+  const handleOpenLegacyVoiceHistory = async () => {
+    setSkillHistoryName('skill_veyr_voice')
+    setSkillHistoryLoading(true)
+    setSkillError(null)
+    try {
+      setSkillHistoryVersions(await listSkillTemplateVersions('skill_veyr_voice'))
+    } catch (error) {
+      setSkillHistoryVersions([])
+      setSkillError(error instanceof Error ? error.message : '旧 Veyr Voice 历史读取失败')
     } finally {
       setSkillHistoryLoading(false)
     }
@@ -2088,6 +2130,11 @@ const ChatPage = ({
                 </div>
                 {skillLoading ? <p className="skill-library-status">正在读取 Skill Library…</p> : null}
                 {skillError ? <p className="skill-library-error">{skillError}</p> : null}
+                <div className="skill-library-tier-note">
+                  <strong>Veyr Voice 是累积层级：</strong>
+                  <span>V1 ⊂ V2 ⊂ V3 ⊂ V4。越往后越厚；选择一个层级时会自动关闭其他 Voice 层级，避免重复注入。</span>
+                  <button type="button" className="ghost" disabled={skillHistoryLoading} onClick={() => void handleOpenLegacyVoiceHistory()}>查看旧同名 Voice 历史</button>
+                </div>
                 <div className="skill-library-list">
                   {skillTemplates.map((skill) => {
                     const required = session.skillPromptNames?.includes(skill.name) ?? false
@@ -2096,10 +2143,10 @@ const ChatPage = ({
                     return (
                       <div key={skill.id} className={`skill-library-item${enabled ? ' skill-library-item--enabled' : ''}`}>
                         <div className="skill-library-summary">
-                          <span>{skill.name}</span>
+                          <span>{skillDisplayName(skill.name)}</span>
                           <small>{skill.description} · v{skill.version}</small>
                         </div>
-                        <div className="skill-library-mode-actions" aria-label={`${skill.name} 使用方式`}>
+                        <div className="skill-library-mode-actions" aria-label={`${skillDisplayName(skill.name)} 使用方式`}>
                           <button type="button" className={required ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'required')}>必用</button>
                           <button type="button" className={optional ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'optional')}>可选</button>
                           <button type="button" className={!enabled ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'off')}>关闭</button>
