@@ -169,6 +169,7 @@ approved_migrations=(
   20261201017000_veyr_service_role_grant_repair.sql
   20261201018000_veyr_legacy_surface_prompt_refresh.sql
   20261201019000_veyr_language_practice_actions.sql
+  20261201020000_veyr_novel_craft_prompt_refresh.sql
 )
 
 release_dir=".veyr-release"
