@@ -94,6 +94,7 @@ type StyleForgeDraft = {
   description: string
   content: string
   report: string
+  interviewQuestions: string[]
 }
 
 const STYLE_FORGE_BUDGETS: Record<StyleForgeDepth, {
@@ -351,6 +352,8 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const [styleForgeGoal, setStyleForgeGoal] = useState('')
   const [styleForgeRunning, setStyleForgeRunning] = useState(false)
   const [styleForgeDraft, setStyleForgeDraft] = useState<StyleForgeDraft | null>(null)
+  const [styleForgeInterviewAnswer, setStyleForgeInterviewAnswer] = useState('')
+  const [styleForgeInterviewing, setStyleForgeInterviewing] = useState(false)
   const [styleForgeError, setStyleForgeError] = useState<string | null>(null)
   const [styleForgeSaving, setStyleForgeSaving] = useState(false)
   const [assistCompanionId, setAssistCompanionId] = useState('none')
@@ -1052,7 +1055,9 @@ const NovelPage = ({ user }: { user: User | null }) => {
             'WeRead highlights/thoughts are taste signals and may overrepresent striking lines. Library/full-text and current-novel prose are distribution evidence showing how ordinary paragraphs, transitions and quiet sentences behave. Keep these evidentiary roles distinct.',
             'When the current novel is included, treat its established voice as the strongest continuity anchor unless the user explicitly asks to replace it. External references inform possibilities; they do not erase the novel’s existing voice.',
             'Do not reproduce long source passages. Record only short evidence cues needed to justify a style rule. Never invent an attribution.',
+            'Do not treat a familiar image, trope, or ordinary phrase as automatically bad. Judge whether it performs new structural work through context, focal ownership, metaphor chains, action, irony, character desire, or later consequences. A familiar image can be effective when the surrounding relation makes it newly functional.',
             'The final style skill must describe transferable craft features: narrative distance, syntax, rhythm, diction/register, imagery/sensory behavior, dialogue, emotional handling, scene movement, recurring strengths, anti-patterns, and things that must not transfer from references.',
+            'Before the final profile is considered stable, identify up to three high-risk misreadings of the author style. Turn them into short author-interview questions. Each question should ask for a concrete acceptable or unacceptable example so the author can draw a boundary.',
             '[/STYLE FORGE]',
           ].join('\n'),
         },
@@ -1126,10 +1131,11 @@ const NovelPage = ({ user }: { user: User | null }) => {
 
       const finalInstruction = [
         'Return strict JSON only:',
-        '{"suggested_name":"skill_...","description":"one concise sentence","content":"complete reusable style skill","report":"short explanation of evidence, selected reviewer lenses, source balance and uncertainties"}',
+        '{"suggested_name":"skill_...","description":"one concise sentence","content":"complete reusable style skill","report":"short explanation of evidence, selected reviewer lenses, source balance and uncertainties","interview_questions":["question 1","question 2"]}',
         'suggested_name must use only lowercase ASCII letters, digits and underscores and start with skill_.',
         'content must be operational instructions for future writing/revision, not a report about this analysis.',
         'report must name which reviewer lenses were actually used and why the others were skipped.',
+        'interview_questions must contain 1-3 targeted questions about the most dangerous plausible misreadings of this particular style. Ask for a concrete good/bad example or boundary case. Do not ask generic biography questions.',
       ].join('\n')
       const finalJsonText = finalDraftText.includes('"suggested_name"')
         ? finalDraftText
@@ -1145,12 +1151,66 @@ const NovelPage = ({ user }: { user: User | null }) => {
       const description = typeof parsed.description === 'string' ? parsed.description.trim() : ''
       const content = typeof parsed.content === 'string' ? parsed.content.trim() : ''
       const report = typeof parsed.report === 'string' ? parsed.report.trim() : ''
+      const interviewQuestions = Array.isArray(parsed.interview_questions)
+        ? parsed.interview_questions.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())).map((item) => item.trim()).slice(0, 3)
+        : []
       if (!suggestedName || !content) throw new Error('文风熔炉没有返回完整的 Skill 草稿。')
-      setStyleForgeDraft({ suggestedName, description, content, report })
+      setStyleForgeInterviewAnswer('')
+      setStyleForgeDraft({ suggestedName, description, content, report, interviewQuestions })
     } catch (error) {
       setStyleForgeError(error instanceof Error ? error.message : '文风熔炼失败')
     } finally {
       setStyleForgeRunning(false)
+    }
+  }
+
+  const refineStyleForgeWithInterview = async () => {
+    if (!styleForgeDraft || !styleForgeInterviewAnswer.trim()) return
+    setStyleForgeInterviewing(true)
+    setStyleForgeError(null)
+    try {
+      const model = activeBookConfig.writing_model || defaultModelId || 'openrouter/auto'
+      const prompt = [
+        '[STYLE FORGE AUTHOR INTERVIEW REVISION]',
+        'You already produced a style Skill from textual evidence. The author has now answered targeted questions about likely misreadings.',
+        'Author interview evidence outranks model inference for boundaries and negative constraints. Do not discard textual evidence that the interview did not address.',
+        'Important: do not ban a familiar metaphor, trope, or ordinary phrase merely because it is familiar. The author may use familiar material when context, relational structure, character ownership, irony, metaphor chaining, or later consequences make it function differently.',
+        'Convert the author answers into explicit high-priority constraints in the reusable Skill. Preserve distinctions such as "allowed under condition X, unwanted when used as empty decoration."',
+        'Do not turn one author example into a universal mandatory motif.',
+        '',
+        '【Current Skill】',
+        styleForgeDraft.content,
+        '',
+        '【Previous analysis report】',
+        styleForgeDraft.report,
+        '',
+        '【Targeted interview questions】',
+        ...styleForgeDraft.interviewQuestions.map((question, index) => `${index + 1}. ${question}`),
+        '',
+        '【Author answers】',
+        styleForgeInterviewAnswer.trim(),
+        '',
+        'Return strict JSON only:',
+        '{"description":"revised concise description","content":"revised complete reusable style skill","report":"brief note describing exactly which constraints changed and why"}',
+      ].join('\n')
+      const raw = await invokeModel(model, prompt, 'novel-assist')
+      const { objectText } = extractJson(raw)
+      const parsed = parseJsonSafely<Record<string, unknown>>(objectText, {}, 'Style Forge author interview', raw)
+      const description = typeof parsed.description === 'string' ? parsed.description.trim() : styleForgeDraft.description
+      const content = typeof parsed.content === 'string' ? parsed.content.trim() : ''
+      const report = typeof parsed.report === 'string' ? parsed.report.trim() : styleForgeDraft.report
+      if (!content) throw new Error('作者采访修订没有返回完整 Skill。')
+      setStyleForgeDraft({
+        ...styleForgeDraft,
+        description,
+        content,
+        report,
+      })
+      setStyleSkillNotice('作者采访约束已经写进这版文风 Skill。')
+    } catch (error) {
+      setStyleForgeError(error instanceof Error ? error.message : '作者采访修订失败')
+    } finally {
+      setStyleForgeInterviewing(false)
     }
   }
 
@@ -2196,6 +2256,31 @@ const NovelPage = ({ user }: { user: User | null }) => {
                   <details>
                     <summary>这次怎么熔的</summary>
                     <p>{styleForgeDraft.report}</p>
+                  </details>
+                ) : null}
+                {styleForgeDraft.interviewQuestions.length > 0 ? (
+                  <details open className='novel-style-forge__interview'>
+                    <summary>作者采访 · 防止把文风理解歪</summary>
+                    <ol>
+                      {styleForgeDraft.interviewQuestions.map((question, index) => (
+                        <li key={`${index}-${question}`}>{question}</li>
+                      ))}
+                    </ol>
+                    <textarea
+                      className='novel-info-textarea'
+                      rows={4}
+                      value={styleForgeInterviewAnswer}
+                      onChange={(event) => setStyleForgeInterviewAnswer(event.target.value)}
+                      placeholder='直接答就行。最好给一个“这样可以”和/或“这样就错了”的小例子；不用逐题写长答案。'
+                    />
+                    <button
+                      className='novel-pill-btn'
+                      type='button'
+                      onClick={() => void refineStyleForgeWithInterview()}
+                      disabled={styleForgeInterviewing || !styleForgeInterviewAnswer.trim()}
+                    >
+                      {styleForgeInterviewing ? '写入约束中…' : '把采访写进 Skill'}
+                    </button>
                   </details>
                 ) : null}
                 <details>
