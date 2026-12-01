@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(path, 'utf8')
+
+test('Veyr home keeps an inhabited dark texture and a PWA install door', () => {
+  const home = read('src/pages/HomePage.tsx')
+  const skin = read('src/styles/veyrSkin.css')
+  const manifest = read('public/manifest.webmanifest')
+  const sw = read('public/sw.js')
+
+  assert.match(home, /beforeinstallprompt/u)
+  assert.match(home, /appinstalled/u)
+  assert.match(home, />\s*安装\s*<\/button>/u)
+  assert.match(home, /安装应用/u)
+  assert.match(skin, /Veyr console \+ home final surface guard 2026-12-02/u)
+  assert.match(skin, /radial-gradient\(circle at 1px 1px/u)
+  assert.match(skin, /repeating-radial-gradient\(ellipse at 88% 10%/u)
+  assert.match(skin, /\.home-page \.icon-emoji[\s\S]*?rgba\(168,139,98,.30\)/u)
+  assert.match(manifest, /"display": "standalone"/u)
+  assert.match(sw, /veyr-app-shell-v9/u)
+  assert.match(sw, /veyr-runtime-v9/u)
+})
+
+test('Veyr console final guard covers legacy status cards and controls', () => {
+  const skin = read('src/styles/veyrSkin.css')
+
+  assert.match(skin, /\.veyr-console-page \.veyr-status-card,/u)
+  assert.match(skin, /\.veyr-console-page \.veyr-status-card--agent/u)
+  assert.match(skin, /\.veyr-console-page \.veyr-status-card__icon/u)
+  assert.match(skin, /\.veyr-console-page \.veyr-cli-runtime__btn/u)
+  assert.match(skin, /\.veyr-console-page \.veyr-toggle\.enabled/u)
+  assert.match(skin, /\.veyr-console-page \.veyr-template-item\.active/u)
+  assert.match(skin, /\.veyr-console-page \.veyr-command-status\.failed/u)
+})
