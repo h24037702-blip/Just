@@ -296,9 +296,9 @@ const SettingsPage = ({
   const [draftSummarizerModel, setDraftSummarizerModel] = useState<string | null>(null)
   const [displayModeSectionExpanded, setDisplayModeSectionExpanded] = useState(false)
   const [modelSectionExpanded, setModelSectionExpanded] = useState(false)
+  const [functionModelSectionExpanded, setFunctionModelSectionExpanded] = useState(false)
   const [generationSectionExpanded, setGenerationSectionExpanded] = useState(false)
   const [reasoningSectionExpanded, setReasoningSectionExpanded] = useState(false)
-  const [memorySectionExpanded, setMemorySectionExpanded] = useState(false)
   const [compressionSectionExpanded, setCompressionSectionExpanded] = useState(false)
   const [systemPromptSectionExpanded, setSystemPromptSectionExpanded] = useState(false)
   const [draftEnabledModels, setDraftEnabledModels] = useState<string[]>([])
@@ -649,7 +649,7 @@ const SettingsPage = ({
   }, [letterSectionExpanded, syzygySectionExpanded, user])
 
   useEffect(() => {
-    if ((!modelSectionExpanded && !memorySectionExpanded) || !user) {
+    if ((!modelSectionExpanded && !functionModelSectionExpanded) || !user) {
       return
     }
     let active = true
@@ -680,7 +680,7 @@ const SettingsPage = ({
     return () => {
       active = false
     }
-  }, [memorySectionExpanded, modelSectionExpanded, user])
+  }, [functionModelSectionExpanded, modelSectionExpanded, user])
 
   useEffect(() => {
     if (!modelSectionExpanded || !user) {
@@ -731,7 +731,7 @@ const SettingsPage = ({
   }, [pendingProviderSafetyId])
 
   useEffect(() => {
-    if ((!modelSectionExpanded && !memorySectionExpanded) || !user) return
+    if ((!modelSectionExpanded && !functionModelSectionExpanded) || !user) return
     let active = true
     const loadRoleModels = async () => {
       try {
@@ -760,10 +760,10 @@ const SettingsPage = ({
     }
     void loadRoleModels()
     return () => { active = false }
-  }, [memorySectionExpanded, modelSectionExpanded, user])
+  }, [functionModelSectionExpanded, modelSectionExpanded, user])
 
   useEffect(() => {
-    if (!modelSectionExpanded || !user) {
+    if (!functionModelSectionExpanded || !user) {
       setImageSettingsLoaded(false)
       return
     }
@@ -793,11 +793,11 @@ const SettingsPage = ({
     }
     void loadImageSettings()
     return () => { active = false }
-  }, [modelSectionExpanded, user])
+  }, [functionModelSectionExpanded, user])
 
   useEffect(() => {
     const client = supabase
-    if ((!modelSectionExpanded && !memorySectionExpanded) || !user || !client) {
+    if ((!modelSectionExpanded && !functionModelSectionExpanded) || !user || !client) {
       setRoleProviderCatalogs({})
       return
     }
@@ -849,7 +849,7 @@ const SettingsPage = ({
     })
 
     return () => { active = false }
-  }, [imageProviderId, memoryExtractProviderId, memorySectionExpanded, modelSectionExpanded, summarizerProviderId, user, visionProviderId])
+  }, [functionModelSectionExpanded, imageProviderId, memoryExtractProviderId, modelSectionExpanded, summarizerProviderId, user, visionProviderId])
 
   const activeProvider = useMemo(
     () => providers.find((item) => item.active) ?? null,
@@ -2898,9 +2898,9 @@ const SettingsPage = ({
           aria-expanded={modelSectionExpanded}
         >
           <span className="section-title">
-            <span className="section-icon" aria-hidden="true">⚙️</span>
-            <h2 className="ui-title">模型库</h2>
-            <p>管理已启用模型并设置默认模型。</p>
+            <span className="section-icon" aria-hidden="true">🧠</span>
+            <h2 className="ui-title">文字与记忆模型</h2>
+            <p>聊天、摘要、记忆提取与向量索引集中在这里。</p>
           </span>
           <span className="collapse-indicator" aria-hidden="true">›</span>
         </button>
@@ -3055,10 +3055,7 @@ const SettingsPage = ({
             </details>
 
             <div className="model-role-card">
-              <div className="section-title nested-prompt-title">
-                <h2 className="ui-title">识图 / Vision</h2>
-                <p>识图模型只负责看图并产生隐藏观察，最终仍由聊天模型回复。可单独使用另一家中转。</p>
-              </div>
+              
               <RoleProviderQuickAdd
                 userId={user?.id ?? null}
                 roleLabel="识图"
@@ -3126,10 +3123,7 @@ const SettingsPage = ({
 
 
             <div className="model-role-card">
-              <div className="section-title nested-prompt-title">
-                <h2 className="ui-title">生图 / Image</h2>
-                <p>这个模型只负责生成图片；最终文字仍由当前聊天模型回复。Provider Key 直接复用上面的可见 Key。</p>
-              </div>
+              
               <div className="field-group">
                 <label className="toggle-control" htmlFor="imageGenerationEnabledQuick">
                   <input
@@ -3251,11 +3245,81 @@ const SettingsPage = ({
               ) : null}
             </div>
 
+<div className="model-role-card">
+              <RoleProviderQuickAdd
+                userId={user?.id ?? null}
+                roleLabel="记忆抽取"
+                onCreated={(provider) => { setProviders((current) => [...current, provider]); setMemoryExtractProviderId(provider.id); setDraftMemoryExtractModel(null) }}
+              />
+              <div className="field-group">
+                <label htmlFor="memoryExtractProvider">Memory Extract Provider</label>
+                <select id="memoryExtractProvider" value={memoryExtractProviderId} onChange={(event) => { setMemoryExtractProviderId(event.target.value); setDraftMemoryExtractModel(null); setExtractModelStatus('idle') }}>
+                  <option value="">选择 Provider</option>
+                  {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
+                </select>
+              </div>
+              <div className="field-group">
+                <label htmlFor="memoryExtractModel">Memory Extract Model</label>
+                <select
+                  id="memoryExtractModel"
+                  value={memoryExtractProviderModels.some((model) => model.modelId === (draftMemoryExtractModel ?? '')) ? (draftMemoryExtractModel ?? '') : ''}
+                  onChange={(event) => { setDraftMemoryExtractModel(event.target.value || null); setExtractModelStatus('idle') }}
+                >
+                  <option value="">从所选 Provider 模型目录选择（可选）</option>
+                  {memoryExtractProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
+                </select>
+                <input
+                  value={draftMemoryExtractModel ?? ''}
+                  onChange={(event) => { setDraftMemoryExtractModel(event.target.value || null); setExtractModelStatus('idle') }}
+                  placeholder="或直接手动填写 Memory Extract 模型 ID"
+                />
+                <p className="field-hint">自动模型目录失败也能直接手填；保存时会把这个模型绑定到当前 Provider。</p>
+              </div>
+              <div className="system-prompt-actions">
+                <button type="button" className="primary" onClick={() => void handleSaveExtractModel()} disabled={extractModelStatus === 'saving'}>
+                  {extractModelStatus === 'saving' ? '保存中…' : '保存记忆抽取模型'}
+                </button>
+                {extractModelStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}
+                {extractModelStatus === 'error' ? <span className="field-error">{extractModelError}</span> : null}
+              </div>
+            </div>
+
+<div className="model-role-card">
+              <RoleProviderQuickAdd
+                userId={user?.id ?? null}
+                roleLabel="摘要"
+                onCreated={(provider) => { setProviders((current) => [...current, provider]); setSummarizerProviderId(provider.id); setDraftSummarizerModel(null) }}
+              />
+              <label htmlFor="summarizerProvider">Summarizer Provider</label>
+              <select id="summarizerProvider" value={summarizerProviderId} onChange={(event) => { setSummarizerProviderId(event.target.value); setDraftSummarizerModel(null); setGenerationStatus('idle') }}>
+                <option value="">选择 Provider</option>
+                {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
+              </select>
+              <label htmlFor="summarizerModel">Summarizer Model</label>
+              <select
+                id="summarizerModel"
+                value={summarizerProviderModels.some((model) => model.modelId === (draftSummarizerModel ?? '')) ? (draftSummarizerModel ?? '') : ''}
+                onChange={(event) => { setDraftSummarizerModel(event.target.value || null); setGenerationStatus('idle') }}
+              >
+                <option value="">从所选 Provider 模型目录选择（可选）</option>
+                {summarizerProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
+              </select>
+              <input
+                value={draftSummarizerModel ?? ''}
+                onChange={(event) => { setDraftSummarizerModel(event.target.value || null); setGenerationStatus('idle') }}
+                placeholder="或直接手动填写 Summarizer 模型 ID"
+              />
+              <p className="field-hint">自动读取只是快捷方式。中转没有 /models 接口时，直接填写模型 ID 也能保存和使用。</p>
+              <button type="button" className="ghost small" onClick={() => void handleSaveSummarizerModel()} disabled={generationStatus === 'saving'}>
+                保存摘要模型
+              </button>
+            </div>
+
             <EmbeddingSettingsPanel userId={user?.id ?? null} providers={providers} onProviderCreated={(provider) => setProviders((current) => [...current, provider])} />
-            <WebSearchSettingsPanel userId={user?.id ?? null} />
-            <WeReadSettingsPanel userId={user?.id ?? null} />
-            <ExternalMcpSettingsPanel userId={user?.id ?? null} />
-            <TtsSettingsPanel userId={user?.id ?? null} />
+
+
+
+
 
             {draftEnabledModels.length === 0 ? (
               <div className="empty-state">暂无启用模型，请从下方模型库启用。</div>
@@ -3414,6 +3478,38 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
+      <section className="settings-section" role="listitem">
+        <button
+          type="button"
+          className="collapse-header"
+          onClick={() => setFunctionModelSectionExpanded((current) => !current)}
+          aria-expanded={functionModelSectionExpanded}
+        >
+          <span className="section-title">
+            <span className="section-icon" aria-hidden="true">🧰</span>
+            <h2 className="ui-title">功能与媒体</h2>
+            <p>识图、生图、搜索、微信读书、External MCP 与 TTS 集中在这里。</p>
+          </span>
+          <span className="collapse-indicator" aria-hidden="true">›</span>
+        </button>
+        {functionModelSectionExpanded ? (
+          <div className="accordion-content">
+<div className="section-title nested-prompt-title">
+                <h2 className="ui-title">识图 / Vision</h2>
+                <p>识图模型只负责看图并产生隐藏观察，最终仍由聊天模型回复。可单独使用另一家中转。</p>
+              </div>
+<div className="section-title nested-prompt-title">
+                <h2 className="ui-title">生图 / Image</h2>
+                <p>这个模型只负责生成图片；最终文字仍由当前聊天模型回复。Provider Key 直接复用上面的可见 Key。</p>
+              </div>
+            <WebSearchSettingsPanel userId={user?.id ?? null} />
+            <WeReadSettingsPanel userId={user?.id ?? null} />
+            <ExternalMcpSettingsPanel userId={user?.id ?? null} />
+            <TtsSettingsPanel userId={user?.id ?? null} />
+          </div>
+        ) : null}
+      </section>
+
 
       <section className="settings-section" role="listitem">
         <button
@@ -3726,63 +3822,7 @@ const SettingsPage = ({
         ) : null}
       </section>
 
-      <section className="settings-section" role="listitem">
-        <button
-          type="button"
-          className="collapse-header"
-          onClick={() => setMemorySectionExpanded((current) => !current)}
-          aria-expanded={memorySectionExpanded}
-        >
-          <span className="section-title">
-            <span className="section-icon" aria-hidden="true">🗂️</span>
-            <h2 className="ui-title">记忆相关</h2>
-            <p>配置记忆抽取模型；自动提取与归并可在记忆库中设置。</p>
-          </span>
-          <span className="collapse-indicator" aria-hidden="true">›</span>
-        </button>
-        {memorySectionExpanded ? (
-          <div className="accordion-content">
-            <div className="model-role-card">
-              <RoleProviderQuickAdd
-                userId={user?.id ?? null}
-                roleLabel="记忆抽取"
-                onCreated={(provider) => { setProviders((current) => [...current, provider]); setMemoryExtractProviderId(provider.id); setDraftMemoryExtractModel(null) }}
-              />
-              <div className="field-group">
-                <label htmlFor="memoryExtractProvider">Memory Extract Provider</label>
-                <select id="memoryExtractProvider" value={memoryExtractProviderId} onChange={(event) => { setMemoryExtractProviderId(event.target.value); setDraftMemoryExtractModel(null); setExtractModelStatus('idle') }}>
-                  <option value="">选择 Provider</option>
-                  {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
-                </select>
-              </div>
-              <div className="field-group">
-                <label htmlFor="memoryExtractModel">Memory Extract Model</label>
-                <select
-                  id="memoryExtractModel"
-                  value={memoryExtractProviderModels.some((model) => model.modelId === (draftMemoryExtractModel ?? '')) ? (draftMemoryExtractModel ?? '') : ''}
-                  onChange={(event) => { setDraftMemoryExtractModel(event.target.value || null); setExtractModelStatus('idle') }}
-                >
-                  <option value="">从所选 Provider 模型目录选择（可选）</option>
-                  {memoryExtractProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
-                </select>
-                <input
-                  value={draftMemoryExtractModel ?? ''}
-                  onChange={(event) => { setDraftMemoryExtractModel(event.target.value || null); setExtractModelStatus('idle') }}
-                  placeholder="或直接手动填写 Memory Extract 模型 ID"
-                />
-                <p className="field-hint">自动模型目录失败也能直接手填；保存时会把这个模型绑定到当前 Provider。</p>
-              </div>
-              <div className="system-prompt-actions">
-                <button type="button" className="primary" onClick={() => void handleSaveExtractModel()} disabled={extractModelStatus === 'saving'}>
-                  {extractModelStatus === 'saving' ? '保存中…' : '保存记忆抽取模型'}
-                </button>
-                {extractModelStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}
-                {extractModelStatus === 'error' ? <span className="field-error">{extractModelError}</span> : null}
-              </div>
-            </div>
-          </div>
-        ) : null}
-      </section>
+      
 
       <section className="settings-section" role="listitem">
         <button
@@ -3794,7 +3834,7 @@ const SettingsPage = ({
           <span className="section-title">
             <span className="section-icon" aria-hidden="true">🧩</span>
             <h2 className="ui-title">上下文压缩</h2>
-            <p>配置压缩触发阈值、保留条数与摘要模型。</p>
+            <p>配置压缩触发阈值、保留条数与摘要预算；摘要模型在「文字与记忆模型」中选择。</p>
           </span>
           <span className="collapse-indicator" aria-hidden="true">›</span>
         </button>
@@ -3876,36 +3916,7 @@ const SettingsPage = ({
             {errors.rpSummaryMaxTokens ? <span className="field-error">{errors.rpSummaryMaxTokens}</span> : null}
             <p className="field-hint">这两个值是真正传给 Summarizer 的输出预算；可按摘要模型、费用和连续性需求调整，不再由后台固定。</p>
 
-            <div className="model-role-card">
-              <RoleProviderQuickAdd
-                userId={user?.id ?? null}
-                roleLabel="摘要"
-                onCreated={(provider) => { setProviders((current) => [...current, provider]); setSummarizerProviderId(provider.id); setDraftSummarizerModel(null) }}
-              />
-              <label htmlFor="summarizerProvider">Summarizer Provider</label>
-              <select id="summarizerProvider" value={summarizerProviderId} onChange={(event) => { setSummarizerProviderId(event.target.value); setDraftSummarizerModel(null); setGenerationStatus('idle') }}>
-                <option value="">选择 Provider</option>
-                {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
-              </select>
-              <label htmlFor="summarizerModel">Summarizer Model</label>
-              <select
-                id="summarizerModel"
-                value={summarizerProviderModels.some((model) => model.modelId === (draftSummarizerModel ?? '')) ? (draftSummarizerModel ?? '') : ''}
-                onChange={(event) => { setDraftSummarizerModel(event.target.value || null); setGenerationStatus('idle') }}
-              >
-                <option value="">从所选 Provider 模型目录选择（可选）</option>
-                {summarizerProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
-              </select>
-              <input
-                value={draftSummarizerModel ?? ''}
-                onChange={(event) => { setDraftSummarizerModel(event.target.value || null); setGenerationStatus('idle') }}
-                placeholder="或直接手动填写 Summarizer 模型 ID"
-              />
-              <p className="field-hint">自动读取只是快捷方式。中转没有 /models 接口时，直接填写模型 ID 也能保存和使用。</p>
-              <button type="button" className="ghost small" onClick={() => void handleSaveSummarizerModel()} disabled={generationStatus === 'saving'}>
-                保存摘要模型
-              </button>
-            </div>
+            
             </div>
             <div className="system-prompt-actions">
               <button
