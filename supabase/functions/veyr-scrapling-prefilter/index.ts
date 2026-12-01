@@ -205,8 +205,16 @@ const filterBatch = async ({
   return { keep: [] as string[], candidate: null as Candidate | null, attempts }
 }
 
+type RuntimeStateClient = {
+  from: (relation: string) => {
+    update: (values: Record<string, unknown>) => {
+      eq: (column: string, value: string) => unknown
+    }
+  }
+}
+
 const updateRuntimeState = async (
-  supabase: ReturnType<typeof createClient>,
+  supabase: RuntimeStateClient,
   userId: string,
   settings: SettingsRow,
   attempts: AttemptRecord[],
