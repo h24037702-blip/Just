@@ -1,0 +1,170 @@
+.watch-room-page {
+  min-height: 100%;
+  padding: 18px clamp(14px, 4vw, 28px) calc(28px + env(safe-area-inset-bottom));
+  color: var(--veyr-ink, #d4d0d3);
+  background:
+    radial-gradient(circle at 1px 1px, rgba(199,196,214,.07) .7px, transparent .9px) 0 0 / 38px 38px,
+    radial-gradient(circle at 88% 8%, rgba(168,139,98,.07), transparent 24%),
+    linear-gradient(180deg,#15151f 0%,#1d1d29 52%,#171721 100%);
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+.watch-room-header,
+.watch-room-panel,
+.watch-room-result {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  border: 1px solid rgba(168,139,98,.24);
+  border-radius: 22px;
+  background: rgba(37,37,50,.94);
+  box-shadow: 0 12px 28px rgba(0,0,0,.16);
+}
+.watch-room-header {
+  position: relative;
+  padding: 22px clamp(18px, 7vw, 84px);
+  text-align: center;
+}
+.watch-room-header h1,
+.watch-room-result h2 {
+  margin: 2px 0;
+  color: #d7d2d6;
+}
+.watch-room-header p:not(.watch-room-kicker) {
+  margin: 8px 0 0;
+  color: #aaa4ad;
+  line-height: 1.6;
+}
+.watch-room-kicker {
+  margin: 0;
+  color: #a88b62;
+  letter-spacing: .16em;
+  font-size: 11px;
+}
+.watch-room-back,
+.watch-room-refresh,
+.watch-room-result__actions button,
+.watch-room-result__actions a,
+.watch-room-actions button {
+  border: 1px solid rgba(168,139,98,.32);
+  border-radius: 999px;
+  background: #383846;
+  color: #d4d0d3;
+  text-decoration: none;
+  box-shadow: none;
+}
+.watch-room-back {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  padding: 7px 12px;
+}
+.watch-room-refresh {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  padding: 7px 12px;
+}
+.watch-room-panel {
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+}
+.watch-room-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: #8f8992;
+}
+.watch-room-status span {
+  border: 1px solid rgba(112,109,134,.34);
+  border-radius: 999px;
+  padding: 5px 9px;
+  background: #2d2d3a;
+}
+.watch-room-status span.is-ready {
+  border-color: rgba(168,139,98,.45);
+  color: #c8b79b;
+}
+.watch-room-status small { margin-left: auto; color: #8f8992; }
+.watch-room-url {
+  display: grid;
+  gap: 7px;
+  color: #b7b1b7;
+}
+.watch-room-url textarea {
+  width: 100%;
+  resize: vertical;
+  background: #1c1b29 !important;
+  border: 1px solid rgba(168,139,98,.30) !important;
+  color: #d4d0d3 !important;
+  border-radius: 16px;
+  padding: 12px 14px;
+  line-height: 1.55;
+}
+.watch-room-source,
+.watch-room-policy {
+  border: 1px solid rgba(168,139,98,.18);
+  border-radius: 15px;
+  background: #2d2d3a;
+  padding: 10px 12px;
+}
+.watch-room-source {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #97909a;
+}
+.watch-room-source strong { color: #c8b79b; }
+.watch-room-actions {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 8px;
+}
+.watch-room-actions button { min-height: 44px; padding: 8px 10px; }
+.watch-room-actions button:disabled,
+.watch-room-refresh:disabled { opacity: .55; }
+.watch-room-policy strong { color: #c8b79b; }
+.watch-room-policy p { margin: 6px 0 0; color: #aaa4ad; line-height: 1.55; }
+.watch-room-error {
+  margin: 0;
+  border: 1px solid #6f4a51;
+  background: #3b2d31;
+  color: #d0a9ae;
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.watch-room-result { padding: 18px; }
+.watch-room-result__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.watch-room-result__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.watch-room-result__actions button,
+.watch-room-result__actions a { padding: 7px 11px; }
+.watch-room-result pre {
+  max-height: min(52vh, 620px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 14px 0 0;
+  padding: 14px;
+  border: 1px solid rgba(168,139,98,.18);
+  border-radius: 15px;
+  background: #1c1b29;
+  color: #c9c5ca;
+  line-height: 1.55;
+  font: inherit;
+  font-size: 13px;
+}
+.watch-room-empty { color: #8f8992; margin: 14px 0 2px; }
+
+@media (max-width: 560px) {
+  .watch-room-header { padding: 64px 16px 20px; }
+  .watch-room-actions { grid-template-columns: 1fr; }
+  .watch-room-status small { width: 100%; margin-left: 0; }
+  .watch-room-result__head { align-items: flex-start; flex-direction: column; }
+}
