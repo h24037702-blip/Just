@@ -38,10 +38,20 @@ export const ARCHIVE_TOOL_NAMES = new Set([
   'stash_comment',
 ])
 
+export const WEREAD_TOOL_NAMES = new Set([
+  'weread_search',
+  'weread_shelf',
+  'weread_notebooks',
+  'weread_book_notes',
+  'weread_book_progress',
+  'weread_reading_stats',
+])
+
 export const INTENT_GATED_TOOL_NAMES = new Set([
   'read_health_steps',
   'read_device_snapshot',
   'cli_set_self_alarm',
+  ...WEREAD_TOOL_NAMES,
 ])
 
 export const resolveIntentGatedToolNames = (text: string) => {
@@ -59,8 +69,13 @@ export const resolveIntentGatedToolNames = (text: string) => {
     /(?:请|帮我?|让|安排|设置|计划|预约).{0,18}(?:CLI|命令行)?.{0,12}(?:自主行动|下一次唤醒|唤醒|调度|闹钟)/iu.test(normalized)
     || /(?:CLI|命令行).{0,18}(?:自主行动|下一次唤醒|唤醒|调度|闹钟).{0,10}(?:安排|设置|执行|开始|一下|吧|吗|呢|怎么)/iu.test(normalized)
     || /cli_set_self_alarm/iu.test(normalized)
+  const wereadIntent =
+    /(?:微信读书|WeRead|weread_|书架|读书笔记|阅读笔记|划线|阅读进度|阅读统计|阅读时长|读书时长|读了多久|最近读(?:了|过)|我的想法)/iu.test(normalized)
   if (healthIntent) selected.add('read_health_steps')
   if (deviceIntent) selected.add('read_device_snapshot')
   if (cliAlarmIntent) selected.add('cli_set_self_alarm')
+  if (wereadIntent) {
+    for (const name of WEREAD_TOOL_NAMES) selected.add(name)
+  }
   return new Set([...selected].filter((name) => INTENT_GATED_TOOL_NAMES.has(name)))
 }
