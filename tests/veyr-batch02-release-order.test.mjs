@@ -101,6 +101,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261201019000_veyr_language_practice_actions.sql',
   '20261201020000_veyr_novel_craft_prompt_refresh.sql',
   '20261202001000_veyr_adult_intimacy_style_polish.sql',
+  '20261202002000_veyr_prompt_canon_v4.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
