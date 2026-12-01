@@ -62,10 +62,13 @@ test('special tools use narrow message intent gates', () => {
 })
 
 test('chat controls reset both one-turn group toggles after send', () => {
+  assert.match(chat, /label: '来源精选'/u)
   assert.match(chat, /label: '日用'/u)
   assert.match(chat, /label: '记档'/u)
+  assert.match(chat, /specialSourceEnabled: specialSourceToggle/u)
   assert.match(chat, /dailyToolsEnabled: dailyToolsToggle/u)
   assert.match(chat, /archiveToolsEnabled: archiveToolsToggle/u)
+  assert.match(chat, /setSpecialSourceToggle\(false\)/u)
   assert.match(chat, /setDailyToolsToggle\(false\)/u)
   assert.match(chat, /setArchiveToolsToggle\(false\)/u)
   assert.doesNotMatch(chat, /toolsEnabled\?: boolean/u)
@@ -73,8 +76,8 @@ test('chat controls reset both one-turn group toggles after send', () => {
 
 test('Context Inspector and runtime diagnostics expose exact group selections', () => {
   for (const field of [
-    'dailyEnabled', 'archiveEnabled', 'searchEnabled', 'searchMode', 'searchReason', 'dailyToolNames',
-    'archiveToolNames', 'searchToolNames', 'intentGatedToolNames',
+    'dailyEnabled', 'archiveEnabled', 'searchEnabled', 'specialSourceEnabled', 'searchMode', 'searchReason', 'dailyToolNames',
+    'archiveToolNames', 'searchToolNames', 'specialSourceToolNames', 'intentGatedToolNames',
     'archiveRecallToolNames', 'alwaysOnToolNames', 'finalToolNames',
   ]) assert.match(inspector, new RegExp(field))
   assert.match(chat, /意图门控：/u)
