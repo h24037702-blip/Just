@@ -216,28 +216,28 @@
 }
 
 
-/* Veyr light creative canon
-   A low-stimulation paper/mist counterpart to the dark feather palette.
-   Creative/reading surfaces can use these tokens without becoming pink or pure white. */
+/* Veyr creative canon: Nightmist / brass
+   Medium-dark surfaces for long reading and creation. Avoid pure white, pink wash,
+   and hard black while keeping Veyr's feather / antique-metal identity. */
 :root {
-  --veyr-paper: #e3dfd8;
-  --veyr-paper-soft: #ece8e2;
-  --veyr-paper-deep: #d5d3d0;
-  --veyr-mist: #c9cad0;
-  --veyr-mist-blue: #b9bdc7;
-  --veyr-ink: #3a3843;
-  --veyr-ink-soft: #5f5b68;
-  --veyr-ink-muted: #797480;
-  --veyr-line: rgba(82, 78, 101, 0.24);
-  --veyr-line-strong: rgba(82, 78, 101, 0.42);
-  --veyr-brass: #9b7d58;
-  --veyr-brass-soft: rgba(155, 125, 88, 0.18);
-  --veyr-dusk: #74728a;
-  --veyr-dusk-soft: rgba(116, 114, 138, 0.14);
-  --veyr-star: rgba(155, 125, 88, 0.28);
-  --veyr-paper-shadow: 0 10px 24px rgba(46, 44, 55, 0.10);
+  --veyr-paper: #252532;
+  --veyr-paper-soft: #2d2d3a;
+  --veyr-paper-deep: #1d1d28;
+  --veyr-mist: #383846;
+  --veyr-mist-blue: #444557;
+  --veyr-ink: #d4d0d3;
+  --veyr-ink-soft: #b7b1b7;
+  --veyr-ink-muted: #918b94;
+  --veyr-line: rgba(168, 139, 98, 0.22);
+  --veyr-line-strong: rgba(168, 139, 98, 0.42);
+  --veyr-brass: #a88b62;
+  --veyr-brass-soft: rgba(168, 139, 98, 0.14);
+  --veyr-dusk: #706d86;
+  --veyr-dusk-soft: rgba(112, 109, 134, 0.16);
+  --veyr-star: rgba(168, 139, 98, 0.24);
+  --veyr-paper-shadow: 0 12px 26px rgba(0, 0, 0, 0.16);
   --veyr-paper-bg:
-    radial-gradient(circle at 12% 4%, rgba(185, 189, 199, 0.46), transparent 34%),
-    radial-gradient(circle at 88% 10%, rgba(155, 125, 88, 0.10), transparent 28%),
-    linear-gradient(180deg, #d1d1d4 0%, #dedbd6 38%, #d7d5d1 100%);
+    radial-gradient(circle at 12% 4%, rgba(68, 69, 87, 0.34), transparent 36%),
+    radial-gradient(circle at 88% 10%, rgba(168, 139, 98, 0.08), transparent 30%),
+    linear-gradient(180deg, #171722 0%, #20202c 46%, #191923 100%);
 }
