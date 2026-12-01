@@ -1909,9 +1909,9 @@ const App = () => {
               role: 'system',
               content: [
                 '【来源精选】',
-                '用户显式开启了精选来源。先调用 special_source_router；当前 academic=OpenAlex 学术论文与引用元数据。',
-                '精选来源与普通 Web Search 分开：只有确实需要论文/研究证据时使用 academic，不要顺手并行调用普通 Web Provider。',
-                'router 只负责开放下一轮工具，本身不是证据。',
+                '用户显式开启了精选来源。先调用 special_source_router；当前 academic=OpenAlex 学术论文与引用元数据，ao3=Archive of Our Own 公开同人作品与标签。',
+                '精选来源与普通 Web Search 分开：论文/研究证据优先 academic；同人作品、Fandom/角色/关系/Additional Tags 与作品正文优先 ao3。一次只选最相关的一类，不要顺手并行调用普通 Web Provider。',
+                'AO3 先用 ao3_tag / ao3_search 找准标签或作品，再按需 ao3_read 单篇；不要为了浏览而批量翻页或一次搬运长正文。router 只负责开放下一轮工具，本身不是证据。',
               ].join('\n'),
             })
           }
@@ -2105,7 +2105,7 @@ const App = () => {
                 && !GENERIC_CHAT_EXCLUDED_TOOL_NAMES.has(tool.function.name),
               )
               availableSearchTools = selectToolsByNames(eligibleTools, SEARCH_TOOL_NAMES)
-              availableSpecialSourceTools = eligibleTools.filter((tool) => tool.function.name === 'academic_search')
+              availableSpecialSourceTools = eligibleTools.filter((tool) => tool.function.name === 'academic_search' || tool.function.name.startsWith('ao3_'))
               availableExternalMcpTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
               const externalMcpRouterTool = (
                 externalMcpRequested
