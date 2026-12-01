@@ -88,6 +88,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261201006000_veyr_lived_continuity_release_marker.sql',
   '20261201007000_veyr_voice_v5_gold_preservation.sql',
   '20261201008000_veyr_voice_tiers.sql',
+  '20261201009000_veyr_voice_v4_shared_intent.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
