@@ -31,6 +31,8 @@ test('new Search/Image/Draw/Prompt routes are real pages, while the retired Lear
   assert.match(app, /path="\/images"/u)
   assert.match(app, /path="\/draw"/u)
   assert.match(app, /path="\/prompts"/u)
+  assert.match(app, /path="\/watch"/u)
+  assert.match(home, /id: "watch"[^\n]+route: "\/watch"/u)
   assert.match(home, /id: "search"[^\n]+route: "\/search"/u)
   assert.match(home, /id: "images"[^\n]+route: "\/images"/u)
   assert.match(home, /id: "draw"[^\n]+route: "\/draw"/u)
