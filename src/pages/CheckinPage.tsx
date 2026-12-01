@@ -188,7 +188,7 @@ const CheckinPage = ({ user, entryMode = 'phone' }: CheckinPageProps) => {
             onClick={() => void handleCheckin()}
             disabled={!user || checkinSubmitting || checkedToday}
           >
-            {checkedToday ? '今日已陪伴 💖' : checkinSubmitting ? '盖章中…' : '点我打卡 / Check in'}
+            {checkedToday ? '今日已陪伴 ◆' : checkinSubmitting ? '盖章中…' : '点我打卡 / Check in'}
           </button>
         </div>
 
@@ -214,7 +214,7 @@ const CheckinPage = ({ user, entryMode = 'phone' }: CheckinPageProps) => {
                   aria-label={`${cell.dateKey} ${isChecked ? '已打卡' : '未打卡'}`}
                 >
                   <span className="day-number">{cell.dayNumber}</span>
-                  <span className="day-stamp">{isChecked ? '💗' : ''}</span>
+                  <span className="day-stamp">{isChecked ? '◆' : ''}</span>
                 </div>
               )
             })}
