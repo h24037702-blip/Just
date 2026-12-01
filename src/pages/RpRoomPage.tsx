@@ -1061,10 +1061,11 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     modelMessages.push({
       role: 'system',
       content: [
-        '你将收到格式为“【名字】内容”的对话记录。',
-        '这些标签是唯一且真实的说话者归属依据。',
+        '你将收到格式为“【名字】内容”的对话记录；这些标签是唯一且真实的说话者归属依据。',
         `你必须且只能以【${activeNpcCard.displayName}】身份回复。`,
-        '不要为其他角色补写、改写或伪造带标签台词。',
+        '严格沿用角色卡、世界书、当前正典和此前已发生剧情。角色只知道其经历与现场能够知道的事，不获得作者视角。',
+        '保留前文已经成立的真话、谎言、误解、秘密、关系、伤势、物品、空间位置与时间顺序；新信息确实改变旧状态时才更新。',
+        '不要替其他角色补写、改写或伪造带标签台词，也不要替玩家决定行动、思想或感受。让角色以自己的性格和语体作出反应，不把角色变成旁白或规则讲解员。',
       ].join(''),
     })
     modelMessages.push({ role: 'system', content: activeNpcCard.systemPrompt?.trim() ?? '' })
