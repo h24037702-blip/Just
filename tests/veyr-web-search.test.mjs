@@ -30,9 +30,9 @@ test('Web Search adapter supports Brave, Tavily, Exa and keyless DuckDuckGo on f
   assert.doesNotMatch(source, /baseUrl/u)
 })
 
-test('Web Search MCP gates ordinary Web while keeping the academic source independently available', () => {
+test('Web Search MCP keeps a fixed reviewed inventory behind owner enablement', () => {
   const source = read('supabase/functions/veyr-web-search-mcp/index.ts')
-  assert.match(source, /if \(settings\.enabled\) \{/u)
+  assert.match(source, /if \(!settings\.enabled\) return/u)
   assert.match(source, /registerTool\('web_search'/u)
   assert.match(source, /registerTool\('academic_search'/u)
   assert.match(source, /searchOpenAlex/u)
