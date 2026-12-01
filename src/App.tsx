@@ -91,6 +91,7 @@ import { resolveModelId } from './utils/modelResolver'
 import { extractLlmUsage, logLlmUsage } from './utils/llmUsage'
 import { buildMemoInjectionBlock, buildMemoInjectionFromToggle } from './utils/memoRetrieval'
 import { resolveTimelineFromToggle } from './utils/timelineManualRetrieval'
+import { maybePrefilterScraplingToolResult } from './lib/scraplingPrefilter'
 import {
   callMcpTool,
   listMcpTools,
@@ -2715,6 +2716,17 @@ const App = () => {
                     effectiveArgumentsText,
                     controller.signal,
                   )
+                }
+
+                if (result.ok) {
+                  result = await maybePrefilterScraplingToolResult({
+                    accessToken,
+                    anonKey,
+                    query: content,
+                    toolName: call.name,
+                    sourceText: result.text,
+                    signal: controller.signal,
+                  })
                 }
               } catch (error) {
                 // 用户主动中止：先把状态标为失败再抛出，避免持久化的状态条停留在"执行中"。

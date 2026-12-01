@@ -163,6 +163,7 @@ approved_migrations=(
   20261201011000_veyr_library_tags_and_scope.sql
   20261201012000_veyr_partial_file_editing.sql
   20261201013000_veyr_release_allowlist_retrigger.sql
+  20261201014000_veyr_scrapling_prefilter.sql
 )
 
 release_dir=".veyr-release"
