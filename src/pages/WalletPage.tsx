@@ -1,526 +1,141 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { WalletBalance, WalletQuest, WalletQuestCreator, WalletTransaction } from '../types'
+import ConfirmDialog from '../components/ConfirmDialog'
 import {
-  completeWalletQuest,
-  createWalletQuest,
-  exchangeWalletPointsToCoins,
-  fetchWalletBalance,
-  listWalletQuests,
-  listWalletTransactions,
-  updateWalletQuest,
-} from '../storage/supabaseSync'
+  clearWeReadCompanionBooks,
+  deleteWeReadCompanionBooks,
+  listWeReadCompanionBooks,
+  mergeWeReadCompanionBooks,
+  syncWeReadCompanionShelf,
+  type WeReadCompanionBook,
+} from '../storage/weReadCompanion'
 import './WalletPage.css'
 
-type WishEditorState = {
-  mode: 'create' | 'edit'
-  questId?: string
-  title: string
-  description: string
-  rewardPoints: string
-  createdBy: WalletQuestCreator
-}
-
-const CREATOR_META: Record<WalletQuestCreator, { emoji: string; label: string }> = {
-  chuanchuan: { emoji: '●', label: '你' },
-  syzygy: { emoji: '✦', label: 'Veyr' },
-}
-
-const buildWishEditor = (quest?: WalletQuest): WishEditorState => ({
-  mode: quest ? 'edit' : 'create',
-  questId: quest?.id,
-  title: quest?.title ?? '',
-  description: quest?.description ?? '',
-  rewardPoints: quest ? `${quest.rewardPoints}` : '',
-  createdBy: quest?.createdBy ?? 'chuanchuan',
-})
-
-const beijingDateTime = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-
-const beijingHistoryTime = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'Asia/Shanghai',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-
-const formatBeijingDateTime = (value: string | null) => {
-  if (!value) {
-    return '--'
-  }
+const formatTime = (value: string | null) => {
+  if (!value) return '—'
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
-    return '--'
-  }
-  return beijingDateTime.format(date)
-}
-
-const formatHistoryTime = (value: string) => {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
-    return '--'
-  }
-  return beijingHistoryTime.format(date)
-}
-
-const TRANSACTION_META: Record<WalletTransaction['type'], { icon: string; label: string }> = {
-  earn: { icon: '⭐', label: 'Earn' },
-  exchange: { icon: '🔄', label: 'Exchange' },
-  spend: { icon: '💸', label: 'Spend' },
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN', { hour12: false })
 }
 
 const WalletPage = () => {
   const navigate = useNavigate()
-  const [activeTab, setActiveTab] = useState<'open' | 'completed'>('open')
-  const [balance, setBalance] = useState<WalletBalance>({ points: 0, coins: 0 })
-  const [openQuests, setOpenQuests] = useState<WalletQuest[]>([])
-  const [completedQuests, setCompletedQuests] = useState<WalletQuest[]>([])
-  const [transactions, setTransactions] = useState<WalletTransaction[]>([])
-  const [historyExpanded, setHistoryExpanded] = useState(false)
+  const [books, setBooks] = useState<WeReadCompanionBook[]>([])
+  const [selected, setSelected] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
+  const [working, setWorking] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<'delete'|'clear'|'merge'|null>(null)
 
-  const [exchangeModalOpen, setExchangeModalOpen] = useState(false)
-  const [exchangePoints, setExchangePoints] = useState('')
-
-  const [editor, setEditor] = useState<WishEditorState | null>(null)
-  const [completionTarget, setCompletionTarget] = useState<WalletQuest | null>(null)
-  const [completionNote, setCompletionNote] = useState('')
-
-  const refreshAll = useCallback(async () => {
-    const [nextBalance, nextOpenQuests, nextCompletedQuests, nextTransactions] = await Promise.all([
-      fetchWalletBalance(),
-      listWalletQuests('open'),
-      listWalletQuests('completed'),
-      listWalletTransactions(),
-    ])
-    setBalance(nextBalance)
-    setOpenQuests(nextOpenQuests)
-    setCompletedQuests(nextCompletedQuests)
-    setTransactions(nextTransactions)
+  const refresh = useCallback(async () => {
+    setLoading(true)
+    try {
+      setBooks(await listWeReadCompanionBooks())
+      setError(null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '读取陪读记录失败')
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
-  useEffect(() => {
-    let active = true
-    const load = async () => {
-      setLoading(true)
-      try {
-        await refreshAll()
-        if (!active) {
-          return
-        }
-        setError(null)
-      } catch (loadError) {
-        console.warn('加载钱包失败', loadError)
-        if (!active) {
-          return
-        }
-        setError('加载钱包失败，请稍后重试')
-      } finally {
-        if (active) {
-          setLoading(false)
-        }
-      }
-    }
-    void load()
-    return () => {
-      active = false
-    }
-  }, [refreshAll])
+  useEffect(() => { void refresh() }, [refresh])
 
-  const openCount = openQuests.length
-  const completedCount = completedQuests.length
+  const selectedBooks = useMemo(
+    () => selected.map((id) => books.find((book) => book.bookId === id)).filter((book): book is WeReadCompanionBook => Boolean(book)),
+    [books, selected],
+  )
 
-  const activeList = useMemo(() => (activeTab === 'open' ? openQuests : completedQuests), [
-    activeTab,
-    completedQuests,
-    openQuests,
-  ])
+  const toggle = (bookId: string) => setSelected((current) =>
+    current.includes(bookId) ? current.filter((id) => id !== bookId) : [...current, bookId],
+  )
 
-  const handleExchangeSubmit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (saving) {
-      return
-    }
-    const points = Number(exchangePoints)
-    if (!Number.isInteger(points) || points <= 0) {
-      setError('请输入有效积分（正整数）')
-      return
-    }
-    setSaving(true)
+  const syncShelf = async () => {
+    setWorking(true); setNotice(null); setError(null)
     try {
-      await exchangeWalletPointsToCoins(points)
-      await refreshAll()
-      setNotice('兑换成功')
-      setError(null)
-      setExchangePoints('')
-      setExchangeModalOpen(false)
-    } catch (exchangeError) {
-      console.warn('积分兑换失败', exchangeError)
-      setError('兑换失败，请稍后重试')
-    } finally {
-      setSaving(false)
-    }
+      const result = await syncWeReadCompanionShelf()
+      setNotice(`已同步 ${result.synced} 条书架索引；没有复制划线、想法或书评正文。`)
+      await refresh()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '同步失败')
+    } finally { setWorking(false) }
   }
 
-  const handleSaveWish = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!editor || saving) {
-      return
-    }
-    const title = editor.title.trim()
-    const points = Number(editor.rewardPoints)
-
-    if (!title) {
-      setError('标题不能为空')
-      return
-    }
-    if (!Number.isFinite(points) || points < 0) {
-      setError('积分需要是大于等于 0 的数字')
-      return
-    }
-
-    setSaving(true)
+  const runConfirmed = async () => {
+    if (!confirm) return
+    setWorking(true); setError(null)
     try {
-      if (editor.mode === 'create') {
-        await createWalletQuest({
-          title,
-          description: editor.description,
-          rewardPoints: points,
-          createdBy: editor.createdBy,
-        })
-        setNotice('已创建新心愿')
-      } else if (editor.questId) {
-        await updateWalletQuest(editor.questId, {
-          title,
-          description: editor.description,
-          rewardPoints: points,
-        })
-        setNotice('已更新心愿')
+      if (confirm === 'delete') await deleteWeReadCompanionBooks(selected)
+      if (confirm === 'clear') await clearWeReadCompanionBooks()
+      if (confirm === 'merge' && selectedBooks.length === 2) {
+        await mergeWeReadCompanionBooks(selectedBooks[0].bookId, selectedBooks[1].bookId)
       }
-      await refreshAll()
-      setError(null)
-      setEditor(null)
-    } catch (saveError) {
-      console.warn('保存心愿失败', saveError)
-      setError('保存失败，请稍后重试')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const handleCompleteWish = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!completionTarget || saving) {
-      return
-    }
-
-    setSaving(true)
-    try {
-      await completeWalletQuest(completionTarget.id, completionNote)
-      await refreshAll()
-      setNotice('心愿已完成，积分已入账')
-      setError(null)
-      setCompletionTarget(null)
-      setCompletionNote('')
-      setActiveTab('completed')
-    } catch (completeError) {
-      console.warn('完成心愿失败', completeError)
-      setError('完成失败，请稍后重试')
-    } finally {
-      setSaving(false)
-    }
+      setSelected([])
+      setNotice(confirm === 'merge' ? '两条本地陪读记录已合并；微信读书原始内容没有改动。' : '本地陪读记录已清理；微信读书原始内容没有改动。')
+      setConfirm(null)
+      await refresh()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '操作失败')
+    } finally { setWorking(false) }
   }
 
   return (
-    <div className="wallet-page">
+    <main className="wallet-page reading-companion-page">
       <header className="wallet-header">
-        <button type="button" className="ghost wallet-back-btn" onClick={() => navigate(-1)}>
-          ← 返回
-        </button>
+        <button type="button" className="ghost wallet-back-btn" onClick={() => navigate(-1)}>← 返回</button>
         <div className="wallet-title-wrap">
-          <p className="wallet-kicker">VEYR WALLET</p>
-          <h1 className="ui-title">钱包</h1>
+          <p className="wallet-kicker">VEYR · WEREAD</p>
+          <h1 className="ui-title">📚 陪读</h1>
+          <p className="field-hint">这里只保存轻量书籍索引和 Veyr 陪读状态。划线、想法、书评正文仍留在微信读书，需要时再读。</p>
         </div>
       </header>
 
-      <section className="wallet-balance" aria-label="钱包余额">
-        <article className="wallet-balance-card">
-          <p>积分</p>
-          <strong>{balance.points}</strong>
-        </article>
-        <article className="wallet-balance-card">
-          <p>金币</p>
-          <strong>¥{balance.coins.toFixed(2)}</strong>
-        </article>
-        <div className="wallet-balance-actions">
-          <button type="button" className="wallet-primary-btn" onClick={() => setExchangeModalOpen(true)}>
-            🔄 兑换（100 积分 = ¥1）
-          </button>
-        </div>
+      <section className="wallet-balance reading-companion-summary">
+        <article className="wallet-balance-card"><p>本地记录</p><strong>{books.length}</strong></article>
+        <article className="wallet-balance-card"><p>有共同讨论</p><strong>{books.filter((book) => book.discussionCount > 0).length}</strong></article>
+        <article className="wallet-balance-card"><p>本地正文</p><strong>0</strong></article>
       </section>
+
+      <div className="reading-companion-actions">
+        <button type="button" className="primary" disabled={working} onClick={() => void syncShelf()}>{working ? '处理中…' : '同步书架索引'}</button>
+        <button type="button" className="ghost" disabled={selected.length === 0 || working} onClick={() => setConfirm('delete')}>删除所选</button>
+        <button type="button" className="ghost" disabled={selected.length !== 2 || working} onClick={() => setConfirm('merge')}>合并两条</button>
+        <button type="button" className="ghost" disabled={books.length === 0 || working} onClick={() => setConfirm('clear')}>清空本地陪读记录</button>
+      </div>
 
       {notice ? <p className="wallet-notice">{notice}</p> : null}
       {error ? <p className="wallet-error">{error}</p> : null}
+      {loading ? <p className="wallet-empty">读取中…</p> : null}
 
-      <section className="wallet-wish-list" aria-label="心愿清单">
-        <div className="wallet-wish-list__header">
-          <h2>心愿清单</h2>
-          <div className="wallet-tabs" role="tablist" aria-label="心愿状态筛选">
-            <button
-              type="button"
-              className={activeTab === 'open' ? 'active' : ''}
-              onClick={() => setActiveTab('open')}
-              role="tab"
-              aria-selected={activeTab === 'open'}
-            >
-              In Progress ({openCount})
-            </button>
-            <button
-              type="button"
-              className={activeTab === 'completed' ? 'active' : ''}
-              onClick={() => setActiveTab('completed')}
-              role="tab"
-              aria-selected={activeTab === 'completed'}
-            >
-              Completed ({completedCount})
-            </button>
-          </div>
-        </div>
-
-        {loading ? <p className="wallet-empty">加载中...</p> : null}
-
-        {!loading && activeList.length === 0 ? (
-          <p className="wallet-empty">还没有心愿，快新增一条吧。</p>
-        ) : (
-          <div className="wallet-wish-list__cards">
-            {activeList.map((quest) => {
-              const creatorMeta = CREATOR_META[quest.createdBy]
-              return (
-                <article
-                  key={quest.id}
-                  className="wallet-wish-card"
-                  onClick={
-                    activeTab === 'open'
-                      ? () => {
-                          setEditor(buildWishEditor(quest))
-                          setError(null)
-                        }
-                      : undefined
-                  }
-                  role={activeTab === 'open' ? 'button' : undefined}
-                  tabIndex={activeTab === 'open' ? 0 : undefined}
-                >
-                  <header>
-                    <span className="wallet-creator-badge" title={creatorMeta.label}>
-                      {creatorMeta.emoji}
-                    </span>
-                    <div>
-                      <h3>{quest.title}</h3>
-                      <p className="wallet-points-tag">⭐ {quest.rewardPoints}</p>
-                    </div>
-                    {activeTab === 'open' ? (
-                      <button
-                        type="button"
-                        className="wallet-complete-btn"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          setCompletionTarget(quest)
-                          setCompletionNote('')
-                        }}
-                      >
-                        Complete ✓
-                      </button>
-                    ) : null}
-                  </header>
-
-                  {quest.description ? <p className="wallet-wish-desc">{quest.description}</p> : null}
-
-                  {activeTab === 'completed' ? (
-                    <div className="wallet-completed-meta">
-                      <p>完成时间：{formatBeijingDateTime(quest.completedAt)}</p>
-                      {quest.completedNote ? <p>备注：{quest.completedNote}</p> : null}
-                    </div>
-                  ) : null}
-                </article>
-              )
-            })}
-          </div>
-        )}
-
-        <button type="button" className="wallet-create-btn" onClick={() => setEditor(buildWishEditor())}>
-          + New Wish
-        </button>
-      </section>
-
-      <section className="wallet-transactions" aria-label="交易历史">
-        <button
-          type="button"
-          className="wallet-transactions__toggle"
-          onClick={() => setHistoryExpanded((current) => !current)}
-          aria-expanded={historyExpanded}
-        >
-          <span>📒 Transaction History</span>
-          <span>{historyExpanded ? '收起' : '展开'}</span>
-        </button>
-
-        {historyExpanded ? (
-          transactions.length === 0 ? (
-            <p className="wallet-empty wallet-empty--compact">暂无交易记录</p>
-          ) : (
-            <div className="wallet-transactions__list">
-              {transactions.map((item) => {
-                const meta = TRANSACTION_META[item.type]
-                const pointsText =
-                  item.pointsDelta === 0 ? null : `${item.pointsDelta > 0 ? '+' : ''}${item.pointsDelta}`
-                const coinsText =
-                  item.coinsDelta === 0 ? null : `¥${item.coinsDelta > 0 ? '+' : ''}${item.coinsDelta.toFixed(2)}`
-
-                return (
-                  <div key={item.id} className="wallet-transaction-row">
-                    <p>{formatHistoryTime(item.createdAt)}</p>
-                    <p>
-                      <span aria-hidden="true">{meta.icon}</span> {item.description || meta.label}
-                    </p>
-                    <div className="wallet-transaction-row__amounts">
-                      {pointsText ? <span className="points">{pointsText}</span> : null}
-                      {coinsText ? <span className="coins">{coinsText}</span> : null}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )
-        ) : null}
-      </section>
-
-      {exchangeModalOpen ? (
-        <div className="wallet-modal-backdrop" role="presentation" onClick={() => setExchangeModalOpen(false)}>
-          <form className="wallet-modal" onSubmit={handleExchangeSubmit} onClick={(event) => event.stopPropagation()}>
-            <h3>兑换积分</h3>
-            <p>100 积分 = 1 金币 = ¥1</p>
-            <input
-              type="number"
-              min={1}
-              step={1}
-              inputMode="numeric"
-              placeholder="输入积分数量"
-              value={exchangePoints}
-              onChange={(event) => setExchangePoints(event.target.value)}
-            />
-            <div className="wallet-modal__actions">
-              <button type="button" className="ghost" onClick={() => setExchangeModalOpen(false)}>
-                取消
-              </button>
-              <button type="submit" className="wallet-primary-btn" disabled={saving}>
-                兑换
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
-
-      {editor ? (
-        <div className="wallet-modal-backdrop" role="presentation" onClick={() => setEditor(null)}>
-          <form className="wallet-modal" onSubmit={handleSaveWish} onClick={(event) => event.stopPropagation()}>
-            <h3>{editor.mode === 'create' ? '创建心愿' : '编辑心愿'}</h3>
-            <label>
-              标题（必填）
-              <input
-                type="text"
-                value={editor.title}
-                onChange={(event) => setEditor((current) => (current ? { ...current, title: event.target.value } : current))}
-                required
-              />
-            </label>
-            <label>
-              描述（可选）
-              <textarea
-                rows={3}
-                value={editor.description}
-                onChange={(event) =>
-                  setEditor((current) => (current ? { ...current, description: event.target.value } : current))
-                }
-              />
-            </label>
-            <label>
-              积分（必填）
-              <input
-                type="number"
-                min={0}
-                step={1}
-                value={editor.rewardPoints}
-                onChange={(event) =>
-                  setEditor((current) => (current ? { ...current, rewardPoints: event.target.value } : current))
-                }
-                required
-              />
-            </label>
-            <fieldset>
-              <legend>Created by</legend>
-              <div className="wallet-creator-switch">
-                {(Object.keys(CREATOR_META) as WalletQuestCreator[]).map((creator) => (
-                  <button
-                    key={creator}
-                    type="button"
-                    className={editor.createdBy === creator ? 'active' : ''}
-                    onClick={() => setEditor((current) => (current ? { ...current, createdBy: creator } : current))}
-                  >
-                    {CREATOR_META[creator].emoji} {CREATOR_META[creator].label}
-                  </button>
-                ))}
+      {!loading && books.length === 0 ? (
+        <section className="wallet-wish-list"><p className="wallet-empty">还没有本地陪读记录。同步一次书架索引即可建立轻量目录。</p></section>
+      ) : (
+        <section className="reading-companion-list" aria-label="微信读书陪读记录">
+          {books.map((book) => (
+            <label key={book.bookId} className="reading-companion-row">
+              <input type="checkbox" checked={selected.includes(book.bookId)} onChange={() => toggle(book.bookId)} />
+              <div className="reading-companion-main">
+                <strong>{book.title || book.bookId}</strong>
+                <span>{book.author || '作者未知'} · {book.kind === 'album' ? '有声' : '电子书'}</span>
+                <small>最近检查：{formatTime(book.lastCheckedAt)} · 进度：{book.lastProgress == null ? '—' : `${book.lastProgress}%`} · 讨论索引：{book.discussionCount}</small>
               </div>
-            </fieldset>
-            <div className="wallet-modal__actions">
-              <button type="button" className="ghost" onClick={() => setEditor(null)}>
-                取消
-              </button>
-              <button type="submit" className="wallet-primary-btn" disabled={saving}>
-                {editor.mode === 'create' ? '创建' : '保存'}
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
-
-      {completionTarget ? (
-        <div className="wallet-modal-backdrop" role="presentation" onClick={() => setCompletionTarget(null)}>
-          <form className="wallet-modal" onSubmit={handleCompleteWish} onClick={(event) => event.stopPropagation()}>
-            <h3>完成心愿</h3>
-            <p>{completionTarget.title}</p>
-            <label>
-              完成备注（可选）
-              <textarea
-                rows={3}
-                value={completionNote}
-                onChange={(event) => setCompletionNote(event.target.value)}
-                placeholder="一起完成了什么？"
-              />
             </label>
-            <div className="wallet-modal__actions">
-              <button type="button" className="ghost" onClick={() => setCompletionTarget(null)}>
-                取消
-              </button>
-              <button type="submit" className="wallet-primary-btn" disabled={saving}>
-                Complete ✓
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
-    </div>
+          ))}
+        </section>
+      )}
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirm === 'merge' ? '合并这两条陪读记录？' : confirm === 'clear' ? '清空全部本地陪读记录？' : '删除所选陪读记录？'}
+        description={confirm === 'merge'
+          ? '第一条会并入第二条；较新的进度/检查状态和讨论索引会保留。微信读书里的书、划线、想法、书评都不会改变。'
+          : '只删除 Veyr 本地的陪读状态。微信读书里的书、划线、想法、书评都不会改变。'}
+        confirmLabel={working ? '处理中…' : confirm === 'merge' ? '合并' : '删除'}
+        cancelLabel="取消"
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => { if (!working) void runConfirmed() }}
+      />
+    </main>
   )
 }
 

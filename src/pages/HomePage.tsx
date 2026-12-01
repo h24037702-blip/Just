@@ -266,7 +266,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
       { id: "novels", defaultEmoji: "📖", label: "小说", route: "/novels" },
       { id: "council", defaultEmoji: "🏛️", label: "议事厅", route: "/council" },
       { id: "lounge", defaultEmoji: "🛋️", label: "客厅", route: "/lounge" },
-      { id: "wallet", defaultEmoji: "💰", label: "钱包", route: "/wallet" },
+      { id: "wallet", defaultEmoji: "📚", label: "陪读", route: "/wallet" },
       { id: "console", defaultEmoji: "🎛️", label: "运行台", route: "/console" },
       { id: "syzygy-feed", defaultEmoji: "📮", label: "动态", route: "/feed" },
       { id: "archive", defaultEmoji: "🗂️", label: "系统档案", route: "/archive" },

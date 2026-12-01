@@ -323,6 +323,22 @@ const TOOLS = [
     },
   },
   {
+    name: 'weread_companion_mark',
+    description: '记录 Veyr 对某本微信读书内容的陪读状态。只保存 bookId/状态/可选条目ID，不复制划线、想法或书评正文；旧内容仍可从微信读书重新读取。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        bookId: { type: 'string' },
+        state: { type: 'string', enum: ['seen', 'discussed'] },
+        itemType: { type: 'string', description: '可选，如 highlight/thought/review/book' },
+        itemId: { type: 'string', description: '可选，微信读书原条目ID；不存正文' },
+        progress: { type: 'integer', minimum: 0, maximum: 100 },
+      },
+      required: ['bookId', 'state'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'weread_reading_stats',
     description: '读取个人微信读书统计。时长字段按官方定义均以秒为主；mode 可为 weekly/monthly/annually/overall。',
     inputSchema: {
@@ -340,6 +356,8 @@ const executeTool = async (
   apiKey: string,
   name: string,
   args: Record<string, unknown>,
+  admin?: SupabaseClient,
+  userId?: string,
 ) => {
   switch (name) {
     case 'weread_search': {
@@ -392,6 +410,36 @@ const executeTool = async (
       if (!bookId) return toolError('weread_book_progress 需要 bookId')
       return toolResult(await callGateway(apiKey, '/book/getprogress', { bookId }))
     }
+    case 'weread_companion_mark': {
+      const bookId = typeof args.bookId === 'string' ? args.bookId.trim() : ''
+      const state = args.state === 'discussed' ? 'discussed' : 'seen'
+      if (!bookId) return toolError('weread_companion_mark 需要 bookId')
+      if (!admin || !userId) return toolError('陪读状态存储不可用')
+      const now = new Date().toISOString()
+      const progress = Number.isInteger(args.progress) ? Math.min(100, Math.max(0, Number(args.progress))) : null
+      const { data: companion, error: upsertError } = await admin.from('veyr_weread_companion_books').upsert({
+        user_id: userId,
+        book_id: bookId,
+        last_checked_at: now,
+        ...(progress !== null ? { last_progress: progress } : {}),
+        ...(state === 'discussed' ? { last_discussed_at: now } : {}),
+        updated_at: now,
+      }, { onConflict: 'user_id,book_id' }).select('id').single()
+      if (upsertError) return toolError(upsertError.message)
+      if (state === 'discussed') {
+        const itemType = typeof args.itemType === 'string' && args.itemType.trim() ? args.itemType.trim().slice(0, 40) : 'book'
+        const itemId = typeof args.itemId === 'string' ? args.itemId.trim().slice(0, 300) : ''
+        const { error } = await admin.from('veyr_weread_discussions').upsert({
+          user_id: userId,
+          companion_id: companion.id,
+          item_type: itemType,
+          item_id: itemId,
+          discussed_at: now,
+        }, { onConflict: 'user_id,companion_id,item_type,item_id' })
+        if (error) return toolError(error.message)
+      }
+      return toolResult({ bookId, state, storedBody: false })
+    }
     case 'weread_reading_stats':
       return toolResult(await callGateway(apiKey, '/readdata/detail', {
         mode: typeof args.mode === 'string' ? args.mode : 'monthly',
@@ -438,6 +486,90 @@ Deno.serve(async (request) => {
     if (!body) return jsonResponse({ error: '请求体无效' }, 400, corsHeaders)
 
     if (typeof body.action === 'string') {
+      if (body.action === 'companion_list') {
+        const { data, error } = await admin
+          .from('veyr_weread_companion_books')
+          .select('id,book_id,kind,title,author,read_update_time,finish_reading,last_checked_at,last_progress,last_discussed_at,updated_at,veyr_weread_discussions(count)')
+          .eq('user_id', userId)
+          .order('read_update_time', { ascending: false, nullsFirst: false })
+          .order('updated_at', { ascending: false })
+        if (error) throw error
+        return jsonResponse({
+          books: (data ?? []).map((row: Record<string, unknown>) => ({
+            ...row,
+            discussion_count: Array.isArray(row.veyr_weread_discussions)
+              ? Number((row.veyr_weread_discussions[0] as Record<string, unknown> | undefined)?.count ?? 0)
+              : 0,
+            veyr_weread_discussions: undefined,
+          })),
+        }, 200, corsHeaders)
+      }
+
+      if (body.action === 'companion_sync_shelf') {
+        const row = await getSettings(admin, userId)
+        if (!row?.api_key) return jsonResponse({ error: '还没有保存微信读书 API Key' }, 400, corsHeaders)
+        const shelf = asRecord(await callGateway(row.api_key, '/shelf/sync'))
+        const books = Array.isArray(shelf.books) ? shelf.books.map(asRecord) : []
+        const albums = Array.isArray(shelf.albums) ? shelf.albums.map(asRecord) : []
+        const records = [
+          ...books.map((book) => ({
+            user_id: userId,
+            book_id: String(book.bookId ?? ''),
+            kind: 'book',
+            title: typeof book.title === 'string' ? book.title : null,
+            author: typeof book.author === 'string' ? book.author : null,
+            read_update_time: Number.isFinite(Number(book.readUpdateTime)) ? Number(book.readUpdateTime) : null,
+            finish_reading: typeof book.finishReading === 'boolean' ? book.finishReading : Number(book.finishReading) === 1,
+            updated_at: new Date().toISOString(),
+          })),
+          ...albums.map((album) => {
+            const info = asRecord(album.albumInfo)
+            const extra = asRecord(album.albumInfoExtra)
+            return {
+              user_id: userId,
+              book_id: String(info.albumId ?? ''),
+              kind: 'album',
+              title: typeof info.name === 'string' ? info.name : null,
+              author: typeof info.authorName === 'string' ? info.authorName : null,
+              read_update_time: Number.isFinite(Number(extra.lectureReadUpdateTime)) ? Number(extra.lectureReadUpdateTime) : null,
+              finish_reading: Boolean(info.finish),
+              updated_at: new Date().toISOString(),
+            }
+          }),
+        ].filter((item) => item.book_id)
+        if (records.length > 0) {
+          const { error } = await admin.from('veyr_weread_companion_books').upsert(records, { onConflict: 'user_id,book_id' })
+          if (error) throw error
+        }
+        return jsonResponse({ synced: records.length }, 200, corsHeaders)
+      }
+
+      if (body.action === 'companion_delete') {
+        const ids = Array.isArray((body as Record<string, unknown>).book_ids)
+          ? ((body as Record<string, unknown>).book_ids as unknown[]).filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(0, 500)
+          : []
+        if (ids.length > 0) {
+          const { error } = await admin.from('veyr_weread_companion_books').delete().eq('user_id', userId).in('book_id', ids)
+          if (error) throw error
+        }
+        return jsonResponse({ deleted: ids.length }, 200, corsHeaders)
+      }
+
+      if (body.action === 'companion_clear') {
+        const { error } = await admin.from('veyr_weread_companion_books').delete().eq('user_id', userId)
+        if (error) throw error
+        return jsonResponse({ cleared: true }, 200, corsHeaders)
+      }
+
+      if (body.action === 'companion_merge') {
+        const sourceBookId = typeof (body as Record<string, unknown>).source_book_id === 'string' ? String((body as Record<string, unknown>).source_book_id) : ''
+        const targetBookId = typeof (body as Record<string, unknown>).target_book_id === 'string' ? String((body as Record<string, unknown>).target_book_id) : ''
+        const userClient = createClient(supabaseUrl, apiKey, { global: { headers: { Authorization: authorization, apikey: apiKey } } })
+        const { data, error } = await userClient.rpc('veyr_merge_weread_companion_books', { p_source_book_id: sourceBookId, p_target_book_id: targetBookId })
+        if (error) throw error
+        return jsonResponse({ result: data }, 200, corsHeaders)
+      }
+
       if (body.action === 'settings_get') {
         const row = await getSettings(admin, userId)
         return jsonResponse({
@@ -522,7 +654,7 @@ Deno.serve(async (request) => {
       const args = params.arguments && typeof params.arguments === 'object'
         ? params.arguments as Record<string, unknown>
         : {}
-      const result = await executeTool(settings.api_key, name, args)
+      const result = await executeTool(settings.api_key, name, args, admin, userId)
       return jsonResponse({ jsonrpc: '2.0', id, result }, 200, corsHeaders)
     }
 
