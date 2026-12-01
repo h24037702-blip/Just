@@ -130,7 +130,7 @@ serveMcp('veyr-web-search-mcp', async (server) => {
     description: '按 work ID 读取一篇公开 AO3 作品的元数据、标签与有限正文摘取。默认只取少量正文，避免把整篇长文塞进上下文。',
     annotations: { readOnlyHint: true, openWorldHint: true },
     inputSchema: {
-      work_id: z.string().regex(/^\\d+$/u).describe('AO3 作品 URL 中 /works/ 后面的数字 ID'),
+      work_id: z.string().regex(/^\d+$/u).describe('AO3 作品 URL 中 /works/ 后面的数字 ID'),
       max_chars: z.number().int().min(1000).max(16000).optional().describe('正文最多返回字符数，默认8000，最大16000'),
     },
   }, async ({ work_id, max_chars }) => {
