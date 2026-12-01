@@ -54,3 +54,14 @@ test('Chat exposes selected sources separately and never folds academic search i
   assert.match(app, /【来源精选】/u)
   assert.doesNotMatch(search, /academic_search|ao3_search|ao3_tag|ao3_read/u)
 })
+
+
+test('AO3 tag search uses the current canonical wrangling form contract', () => {
+  const ao3 = read('supabase/functions/_shared/ao3-source.ts')
+  assert.match(ao3, /tag_search\[wrangling_status\].*canonical/u)
+  assert.match(ao3, /fandom: 'Fandom'/u)
+  assert.match(ao3, /character: 'Character'/u)
+  assert.match(ao3, /relationship: 'Relationship'/u)
+  assert.match(ao3, /freeform: 'Freeform'/u)
+  assert.doesNotMatch(ao3, /tag_search\[canonical\]/u)
+})
