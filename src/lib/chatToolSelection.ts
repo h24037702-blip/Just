@@ -54,6 +54,7 @@ export const DIARY_TOOL_NAMES = new Set([
   'add_diary_comment',
   'share_diary_entry',
   'set_diary_lock',
+  'revise_own_diary',
 ])
 
 export const LIBRARY_EDIT_TOOL_NAMES = new Set([

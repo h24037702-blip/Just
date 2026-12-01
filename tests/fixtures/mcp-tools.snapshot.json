@@ -54,6 +54,7 @@
     "mailbox_list",
     "mailbox_read",
     "read_diary",
+    "revise_own_diary",
     "set_diary_lock",
     "share_diary_entry"
   ],
