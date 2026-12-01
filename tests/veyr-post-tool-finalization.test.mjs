@@ -20,7 +20,7 @@ test('WeChat Reading shelf results are compact but preserve the official countin
   assert.match(edge, /privateCount: privateBooks \+ privateAlbums \+ \(mpPresent \? 1 : 0\)/u)
   assert.match(edge, /electronicBookCount: books\.length/u)
   assert.match(edge, /albumCount: albums\.length/u)
-  assert.match(edge, /return toolResult\(compactShelfResult\(await callGateway\(apiKey, '\/shelf\/sync'\)\)\)/u)
+  assert.match(edge, /case 'weread_shelf':[\s\S]*?compactShelfResult\([\s\S]*?callGateway\(apiKey, '\/shelf\/sync'\)[\s\S]*?offset:[\s\S]*?count:[\s\S]*?keyword:/u)
   const compactStart = edge.indexOf('const compactShelfResult')
   const compactEnd = edge.indexOf('const TOOLS', compactStart)
   const compactBlock = edge.slice(compactStart, compactEnd)
