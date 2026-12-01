@@ -70,7 +70,7 @@ export const resolveIntentGatedToolNames = (text: string) => {
     || /(?:CLI|命令行).{0,18}(?:自主行动|下一次唤醒|唤醒|调度|闹钟).{0,10}(?:安排|设置|执行|开始|一下|吧|吗|呢|怎么)/iu.test(normalized)
     || /cli_set_self_alarm/iu.test(normalized)
   const wereadIntent =
-    /(?:微信读书|WeRead|weread_|书架|读书笔记|阅读笔记|划线|阅读进度|阅读统计|阅读时长|读书时长|读了多久|最近读(?:了|过)|我的想法)/iu.test(normalized)
+    /(?:微信读书|WeRead|weread_|书架|读书笔记|阅读笔记|划线|阅读进度|阅读统计|阅读时长|读书时长|读了多久|读到哪(?:里|儿)?|最近读(?:了|过)|我的想法)/iu.test(normalized)
   if (healthIntent) selected.add('read_health_steps')
   if (deviceIntent) selected.add('read_device_snapshot')
   if (cliAlarmIntent) selected.add('cli_set_self_alarm')
