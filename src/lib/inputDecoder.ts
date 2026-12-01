@@ -5,16 +5,23 @@ export type InputDecoderPattern = {
   count: number
 }
 
+export type InputDecoderMarker = {
+  marker: string
+  meaning: string
+}
+
 export type InputDecoderConfig = {
   confirmed_patterns: InputDecoderPattern[]
   candidate_patterns: InputDecoderPattern[]
   disabled_patterns: string[]
+  markers: InputDecoderMarker[]
 }
 
 export const DEFAULT_INPUT_DECODER_CONFIG: InputDecoderConfig = {
   confirmed_patterns: [],
   candidate_patterns: [],
   disabled_patterns: [],
+  markers: [],
 }
 
 
@@ -36,13 +43,16 @@ const containsLearnedPattern = (text: string, config?: InputDecoderConfig) => {
   })
 }
 
+const containsDefinedMarker = (text: string, config?: InputDecoderConfig) =>
+  Boolean(config?.markers.some((item) => item.marker && text.includes(item.marker)))
+
 export const shouldActivateInputDecoder = (
   rawText: string,
   config?: InputDecoderConfig,
 ) => {
   const text = rawText.trim()
   if (!text) return false
-  if (containsLearnedPattern(text, config)) return true
+  if (containsLearnedPattern(text, config) || containsDefinedMarker(text, config)) return true
 
   const asciiRuns = text.match(ASCII_RUN_PATTERN) ?? []
   const signalCount = countPinyinSignals(text)
@@ -67,6 +77,15 @@ export const shouldActivateInputDecoder = (
 
 const cleanText = (value: unknown, maxLength: number) =>
   typeof value === 'string' ? value.trim().slice(0, maxLength) : ''
+
+const normalizeMarker = (value: unknown): InputDecoderMarker | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const row = value as Record<string, unknown>
+  const marker = cleanText(row.marker, 24)
+  const meaning = cleanText(row.meaning, 240)
+  if (!marker || !meaning) return null
+  return { marker, meaning }
+}
 
 const normalizePattern = (value: unknown): InputDecoderPattern | null => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -94,10 +113,14 @@ export const normalizeInputDecoderConfig = (value: unknown): InputDecoderConfig 
   const disabled = Array.isArray(row.disabled_patterns)
     ? [...new Set(row.disabled_patterns.map((item) => cleanText(item, 120)).filter(Boolean))].slice(0, 64)
     : []
+  const markers = Array.isArray(row.markers)
+    ? row.markers.map(normalizeMarker).filter((item): item is InputDecoderMarker => Boolean(item)).slice(0, 32)
+    : []
   return {
     confirmed_patterns: confirmed,
     candidate_patterns: candidate,
     disabled_patterns: disabled,
+    markers,
   }
 }
 
@@ -109,6 +132,7 @@ export const buildInputDecoderPrompt = (
   const confirmed = config.confirmed_patterns.slice(0, 12)
   const candidates = config.candidate_patterns.slice(0, 8)
   const disabled = new Set(config.disabled_patterns)
+  const markers = config.markers.slice(0, 16)
 
   const learned: string[] = []
   for (const item of confirmed) {
@@ -128,6 +152,13 @@ export const buildInputDecoderPrompt = (
     'When an interpretation fails, first suspect the decoding assumption, not H. A correction, hesitation, "不对", or rejection immediately invalidates the doubtful branch while preserving everything H already confirmed; return to the last confirmed understanding, try a different mechanism, and widen candidate differences if needed.',
     'Confidence handling: high confidence → respond naturally without making H repair the input; medium confidence → give 2–4 materially different concise candidates labeled A/B/C/D plus 都不是; low confidence → compare Chinese/pinyin/English or multiple stacked-error reconstructions and state the uncertainty briefly. Do not demand that H retype the whole sentence.',
     'A familiar summons, nickname, affectionate cue, or a short address such as “维尔” is not ambiguity by itself. When the surrounding relationship and topic are clear, respond directly in the established tone instead of turning it into service-intake clarification.',
+    ...(markers.length
+      ? [
+          'User-defined inline markers:',
+          ...markers.map((item) => `- ${item.marker} → ${item.meaning}`),
+          'Only these user-defined meanings apply. Other emoji remain ordinary text. Each occurrence of a defined marker is a separate location, even when the same marker appears multiple times. Preserve the marker while responding so the user can locate the relevant place.',
+        ]
+      : []),
     ...(learned.length ? ['Learned mappings for this user:', ...learned] : []),
     '[/H INPUT DECODER]',
   ].join('\n')
