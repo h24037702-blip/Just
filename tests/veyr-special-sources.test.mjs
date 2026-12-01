@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import {
+  createSpecialSourceRouterTool,
+  parseSpecialSourceRouterArguments,
+  selectSpecialSourceTools,
+} from '../src/lib/specialSourceRouting.ts'
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+test('selected sources stay behind one tiny deferred router', () => {
+  const router = createSpecialSourceRouterTool()
+  assert.equal(router.function.name, 'special_source_router')
+  assert.deepEqual(router.function.parameters.properties.source.enum, ['academic'])
+  assert.deepEqual(parseSpecialSourceRouterArguments('{"source":"academic","reason":"need papers"}'), {
+    source: 'academic',
+    reason: 'need papers',
+  })
+  assert.deepEqual(parseSpecialSourceRouterArguments('{"source":"web"}'), {
+    source: null,
+    reason: '',
+  })
+
+  const tools = [
+    { type: 'function', function: { name: 'academic_search', description: '', parameters: { type: 'object', properties: {} } } },
+    { type: 'function', function: { name: 'web_search', description: '', parameters: { type: 'object', properties: {} } } },
+  ]
+  assert.deepEqual(
+    selectSpecialSourceTools(tools, 'academic').map((tool) => tool.function.name),
+    ['academic_search'],
+  )
+})
+
+test('Chat exposes selected sources separately and never folds academic search into normal Search routing', () => {
+  const app = read('src/App.tsx')
+  const chat = read('src/pages/ChatPage.tsx')
+  const search = read('src/lib/searchRouting.ts')
+  assert.match(chat, /label: '来源精选'/u)
+  assert.match(app, /SPECIAL_SOURCE_ROUTER_TOOL_NAME/u)
+  assert.match(app, /availableSpecialSourceTools/u)
+  assert.match(app, /tool\.function\.name === 'academic_search'/u)
+  assert.match(app, /【来源精选】/u)
+  assert.doesNotMatch(search, /academic_search/u)
+})
