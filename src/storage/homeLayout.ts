@@ -72,7 +72,7 @@ const IMAGE_FALLBACK_STORAGE_KEY = 'veyr.home.assets.fallback.v1'
 const LEGACY_IMAGE_FALLBACK_STORAGE_KEY = 'hamster_home_assets_fallback_v1'
 const DATA_URL_PREFIX = 'data:image/'
 
-export const VEYR_HOME_LAYOUT_VERSION = 5
+export const VEYR_HOME_LAYOUT_VERSION = 6
 
 const LEGACY_PAGE1_ORDERS = [
   ['chat', 'checkin', 'memory', 'snacks', 'syzygy', 'rp', 'settings', 'export'],
@@ -89,7 +89,7 @@ const LEGACY_PAGE3_ORDERS = [
 
 export const createDefaultHomePageLayouts = (): Record<HomeLayoutPageId, HomePageLayoutState> => ({
   page1: {
-    iconOrder: ['chat', 'rp', 'draw', 'library', 'memory', 'cottage', 'improve', 'settings'],
+    iconOrder: ['chat', 'rp', 'watch', 'draw', 'library', 'memory', 'cottage', 'improve', 'settings'],
     widgetOrder: [],
     widgets: [],
     checkinSize: '1x1',
@@ -154,7 +154,7 @@ const migrateLegacyPageOrders = (
   pages: Record<HomeLayoutPageId, HomePageLayoutState>,
 ): Record<HomeLayoutPageId, HomePageLayoutState> => {
   const defaults = createDefaultHomePageLayouts()
-  return {
+  const migrated: Record<HomeLayoutPageId, HomePageLayoutState> = {
     page1: matchesAnyOrder(pages.page1.iconOrder, LEGACY_PAGE1_ORDERS)
       ? { ...pages.page1, iconOrder: [...defaults.page1.iconOrder] }
       : normalizeLegacyIconIds(pages.page1),
@@ -167,6 +167,14 @@ const migrateLegacyPageOrders = (
         : normalizeLegacyIconIds(pages.page3),
     ),
   }
+  const hasWatchRoom = Object.values(migrated).some((page) => page.iconOrder.includes('watch'))
+  if (!hasWatchRoom) {
+    const index = migrated.page1.iconOrder.indexOf('rp')
+    const next = [...migrated.page1.iconOrder]
+    next.splice(index >= 0 ? index + 1 : 0, 0, 'watch')
+    migrated.page1 = { ...migrated.page1, iconOrder: next }
+  }
+  return migrated
 }
 
 
