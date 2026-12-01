@@ -469,7 +469,7 @@ const mapSnackPostRow = (row: SnackPostRow): SnackPost => ({
   userId: row.user_id,
   content: row.content,
   exerciseMode: row.exercise_mode ?? 'free_write',
-  assistType: row.assist_type ?? 'sentence',
+  assistType: row.assist_type ?? 'auto',
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   isDeleted: row.is_deleted,
@@ -2279,7 +2279,7 @@ export const createSnackPost = async (
     .insert({
       content,
       exercise_mode: options?.exerciseMode ?? 'free_write',
-      assist_type: options?.assistType ?? 'sentence',
+      assist_type: options?.assistType ?? 'auto',
     })
     .select('id,user_id,content,exercise_mode,assist_type,created_at,updated_at,is_deleted')
     .single()
