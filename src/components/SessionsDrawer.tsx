@@ -99,7 +99,7 @@ const SessionRow = memo(
         {!isEditing ? (
           <div className="session-actions">
             <button type="button" className="ghost" onClick={handleArchiveToggle}>
-              {archiveView === 'active' ? '收纳' : '移出抽屉'}
+              {archiveView === 'active' ? '收纳' : '移出归档'}
             </button>
             <button type="button" className="ghost" onClick={handleRename}>
               重命名
@@ -224,7 +224,7 @@ const SessionsDrawer = ({
       <aside className={`sessions-drawer sessions-drawer--${theme} ${open ? 'open' : ''}`}>
         <div className="sessions-drawer-content">
           <div className="drawer-header">
-            <h2 className="ui-title">会话</h2>
+            <h2 className="ui-title">会话 · VEYR</h2>
             <div className="drawer-header-actions">
               {syncing ? <span className="syncing">同步中...</span> : null}
               <button type="button" className="ghost" onClick={onClose}>
