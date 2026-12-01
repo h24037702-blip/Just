@@ -514,3 +514,38 @@
   .session-row{background:#282735}
   .drawer-tabs button.active,.sessions-drawer button.ghost,.sessions-drawer .inline-actions button{background:#343240}
 }
+
+
+/* Final pixel-variant canon: keep the tactile frame, replace generic gray with Veyr brass/dusk. */
+.sessions-drawer--pixel{
+  border-right-color:rgba(168,139,98,.42);
+  box-shadow:
+    inset 0 0 0 2px rgba(112,109,134,.34),
+    inset 0 0 0 6px #171722,
+    inset -5px 0 0 rgba(168,139,98,.05),
+    0 18px 34px rgba(0,0,0,.38);
+}
+.sessions-drawer--pixel::before{
+  background:
+    radial-gradient(circle at 1px 1px,rgba(168,139,98,.14) .75px,transparent 1px);
+  background-size:42px 42px;
+  opacity:.32;
+}
+.sessions-drawer--pixel .drawer-header,
+.sessions-drawer--pixel .drawer-tabs button,
+.sessions-drawer--pixel button.primary,
+.sessions-drawer--pixel button.ghost,
+.sessions-drawer--pixel button.danger,
+.sessions-drawer--pixel .inline-actions button,
+.sessions-drawer--pixel .search-input,
+.sessions-drawer--pixel .rename-row input,
+.sessions-drawer--pixel .session-row{
+  border-color:rgba(168,139,98,.30);
+  box-shadow:inset 0 0 0 1px rgba(112,109,134,.14);
+}
+.sessions-drawer--pixel .drawer-tabs button.active,
+.sessions-drawer--pixel button.primary,
+.sessions-drawer--pixel .session-row.active{
+  border-color:rgba(168,139,98,.50);
+  background:#373442;
+}
