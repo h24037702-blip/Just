@@ -70,7 +70,7 @@ test('Prompt runtime preserves subject provenance across Veyr and H first-person
       { name: 'constraints', content: '回应保持准确。', version: 1 },
       { name: 'user_background', content: '我学习学前教育。', version: 1 },
       { name: 'behavior', content: '保持主体归属。', version: 1 },
-      { name: 'core', content: '我是 Veyr，我参与维护前端。', version: 1 },
+  assert.match(result, /<assistant_identity[^>]*>\n我是 Veyr，我参与维护前端。\n[\s\S]*?<\/assistant_identity>/u)
     ],
     legacySystemPrompt: 'legacy',
   })
