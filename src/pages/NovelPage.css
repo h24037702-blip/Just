@@ -506,3 +506,14 @@
   }
   .novel-style-forge__header{top:-14px}
 }
+
+
+.novel-style-forge__interview ol{
+  margin:8px 0 10px;
+  padding-left:20px;
+  color:#b8b4c8;
+  font-size:12px;
+  line-height:1.65;
+}
+.novel-style-forge__interview li+li{margin-top:6px}
+.novel-style-forge__interview textarea{margin-top:8px}
