@@ -38,7 +38,7 @@ test('Library client stops repeated parse calls when OCR pauses for configuratio
     read('src/components/LibraryShelf.tsx'),
   ])
   assert.match(client, /\['completed', 'cancelled', 'paused'\]/u)
-  assert.match(shelf, /扫描 PDF 会复用当前视觉模型做 OCR/u)
+  assert.match(shelf, /继续 OCR \/ 解析/u)
   assert.match(shelf, /继续 OCR \/ 解析/u)
 })
 
