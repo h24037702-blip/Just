@@ -14,7 +14,7 @@ import { chatTranscriptMarkdown } from '../lib/fileArtifacts'
 import { fetchLettersByConversation, fetchRpSessions, updateRpSessionDashboard } from '../storage/supabaseSync'
 import { useTtsPlayback } from '../hooks/useTtsPlayback'
 import type { ContextInspectorResult } from '../storage/contextInspector'
-import { listSkillTemplates, publishSkillTemplate, retireSkillTemplate, type SkillTemplate } from '../storage/skills'
+import { listSkillTemplates, listSkillTemplateVersions, publishSkillTemplate, retireSkillTemplate, type SkillTemplate, type SkillTemplateVersion } from '../storage/skills'
 import { readSkillImportFile, readVeyrSkillBundleFile } from '../lib/skillImport'
 import { fetchSessionCheckpoints, type SessionCheckpoint } from '../storage/sessionCheckpoints'
 import { fetchChatSummaryStatus, restoreChatSummary, saveChatSummaryText, setChatSummaryPaused, summarizeChatNow, type ChatSummaryStatus } from '../storage/chatSummary'
@@ -330,6 +330,9 @@ const ChatPage = ({
   const [checkpointError, setCheckpointError] = useState<string | null>(null)
   const [skillLibraryOpen, setSkillLibraryOpen] = useState(false)
   const [skillTemplates, setSkillTemplates] = useState<SkillTemplate[]>([])
+  const [skillHistoryName, setSkillHistoryName] = useState<string | null>(null)
+  const [skillHistoryVersions, setSkillHistoryVersions] = useState<SkillTemplateVersion[]>([])
+  const [skillHistoryLoading, setSkillHistoryLoading] = useState(false)
   const [skillLoading, setSkillLoading] = useState(false)
   const [skillSaving, setSkillSaving] = useState(false)
   const [skillError, setSkillError] = useState<string | null>(null)
@@ -931,6 +934,29 @@ const ChatPage = ({
     setSkillDraftContent(skill.content)
     setSkillEditingVersion(skill.version)
     setSkillImportNote(null)
+  }
+
+  const handleOpenSkillHistory = async (skill: SkillTemplate) => {
+    setSkillHistoryName(skill.name)
+    setSkillHistoryLoading(true)
+    setSkillError(null)
+    try {
+      setSkillHistoryVersions(await listSkillTemplateVersions(skill.name))
+    } catch (error) {
+      setSkillHistoryVersions([])
+      setSkillError(error instanceof Error ? error.message : 'Skill 历史版本读取失败')
+    } finally {
+      setSkillHistoryLoading(false)
+    }
+  }
+
+  const handleLoadSkillHistoryVersion = (version: SkillTemplateVersion) => {
+    const active = skillTemplates.find((item) => item.name === version.name)
+    setSkillDraftName(version.name)
+    setSkillDraftDescription(version.description)
+    setSkillDraftContent(version.content)
+    setSkillEditingVersion(active?.version ?? null)
+    setSkillImportNote(`已载入 ${version.name} v${version.version} 的历史全文；发布会创建新版本，不改写旧记录。`)
   }
 
   const handleImportSkillFile = async (file: File | null) => {
@@ -2079,6 +2105,7 @@ const ChatPage = ({
                           <button type="button" className={!enabled ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'off')}>关闭</button>
                         </div>
                         <div className="skill-library-item-actions">
+                          <button type="button" className="ghost" disabled={skillSaving || skillHistoryLoading} onClick={() => void handleOpenSkillHistory(skill)}>历史版本</button>
                           <button type="button" className="ghost" disabled={skillSaving} onClick={() => handleEditSkill(skill)}>编辑</button>
                           <button type="button" className="ghost danger-text" disabled={skillSaving} onClick={() => void handleDeleteSkill(skill)}>删除</button>
                         </div>
@@ -2087,6 +2114,34 @@ const ChatPage = ({
                   })}
                   {!skillLoading && skillTemplates.length === 0 ? <p className="skill-library-empty">还没有 Skill，可以直接在下面创建。</p> : null}
                 </div>
+                {skillHistoryName ? (
+                  <section className="skill-history-panel">
+                    <div className="skill-history-heading">
+                      <div>
+                        <h4>{skillHistoryName} · 历史版本</h4>
+                        <p>这里显示数据库里保留的全部版本。active 只表示当前模型实际读取哪一版，旧版全文仍可查看和载入。</p>
+                      </div>
+                      <button type="button" className="ghost" onClick={() => { setSkillHistoryName(null); setSkillHistoryVersions([]) }}>收起</button>
+                    </div>
+                    {skillHistoryLoading ? <p className="skill-library-status">正在读取历史版本…</p> : null}
+                    {!skillHistoryLoading ? (
+                      <div className="skill-history-list">
+                        {skillHistoryVersions.map((version) => (
+                          <details className="skill-history-version" key={version.id}>
+                            <summary>
+                              <span>v{version.version}{version.active ? ' · 当前 active' : ''}</span>
+                              <span>{version.content.length.toLocaleString()} 字符</span>
+                            </summary>
+                            <pre>{version.content}</pre>
+                            <div className="skill-library-item-actions">
+                              <button type="button" className="ghost" disabled={skillSaving} onClick={() => handleLoadSkillHistoryVersion(version)}>载入此版到编辑器</button>
+                            </div>
+                          </details>
+                        ))}
+                      </div>
+                    ) : null}
+                  </section>
+                ) : null}
                 <div className="skill-library-editor">
                   <div className="skill-library-editor-heading">
                     <h4>{skillEditingVersion ? `发布新版本 · v${skillEditingVersion + 1}` : '新建 Skill'}</h4>
