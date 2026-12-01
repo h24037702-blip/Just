@@ -72,7 +72,7 @@ const IMAGE_FALLBACK_STORAGE_KEY = 'veyr.home.assets.fallback.v1'
 const LEGACY_IMAGE_FALLBACK_STORAGE_KEY = 'hamster_home_assets_fallback_v1'
 const DATA_URL_PREFIX = 'data:image/'
 
-export const VEYR_HOME_LAYOUT_VERSION = 4
+export const VEYR_HOME_LAYOUT_VERSION = 5
 
 const LEGACY_PAGE1_ORDERS = [
   ['chat', 'checkin', 'memory', 'snacks', 'syzygy', 'rp', 'settings', 'export'],
@@ -141,6 +141,15 @@ const normalizeLegacyIconIds = (page: HomePageLayoutState): HomePageLayoutState 
   }
 }
 
+const migrateLegacyVeyrIcons = (page: HomePageLayoutState): HomePageLayoutState => {
+  const appIconConfigs = { ...(page.appIconConfigs ?? {}) }
+  const stash = appIconConfigs.stash
+  if (stash?.type === 'emoji' && stash.emoji === '🌰') {
+    appIconConfigs.stash = { type: 'emoji', emoji: '🪶' }
+  }
+  return { ...page, appIconConfigs }
+}
+
 const migrateLegacyPageOrders = (
   pages: Record<HomeLayoutPageId, HomePageLayoutState>,
 ): Record<HomeLayoutPageId, HomePageLayoutState> => {
@@ -152,9 +161,11 @@ const migrateLegacyPageOrders = (
     page2: matchesAnyOrder(pages.page2.iconOrder, LEGACY_PAGE2_ORDERS)
       ? { ...pages.page2, iconOrder: [...defaults.page2.iconOrder] }
       : normalizeLegacyIconIds(pages.page2),
-    page3: matchesAnyOrder(pages.page3.iconOrder, LEGACY_PAGE3_ORDERS)
-      ? { ...pages.page3, iconOrder: [...defaults.page3.iconOrder] }
-      : normalizeLegacyIconIds(pages.page3),
+    page3: migrateLegacyVeyrIcons(
+      matchesAnyOrder(pages.page3.iconOrder, LEGACY_PAGE3_ORDERS)
+        ? { ...pages.page3, iconOrder: [...defaults.page3.iconOrder] }
+        : normalizeLegacyIconIds(pages.page3),
+    ),
   }
 }
 
