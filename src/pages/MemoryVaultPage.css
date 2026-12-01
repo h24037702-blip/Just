@@ -418,3 +418,21 @@
   background: var(--surface-2);
   color: var(--text-main);
 }
+
+
+/* Veyr archive mark: retire the old stationery-tape geometry. */
+.memory-archive-mark{
+  left:auto;
+  right:12px;
+  top:8px;
+  transform:none;
+  width:auto;
+  height:auto;
+  border-radius:0;
+  background:transparent;
+  color:#a88b62;
+  font-size:10px;
+  line-height:1;
+  opacity:.72;
+}
+.memory-divider-mark{color:#706d86}
