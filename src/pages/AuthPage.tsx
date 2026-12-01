@@ -100,11 +100,12 @@ const AuthPage = ({ user = null }: AuthPageProps) => {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <div className="hamster-logo" aria-hidden="true">
+        <div className="veyr-gate-mark" aria-hidden="true">
           <span className="auth-logo-icon" />
         </div>
-        <h1 className="ui-title">Welcome to Veyr Nest</h1>
-        <p className="subtitle">用自己的邮箱和密码进入 Veyr</p>
+        <p className="auth-kicker">VEYR · NIGHT GATE</p>
+        <h1 className="ui-title">欢迎回来</h1>
+        <p className="subtitle">这里是 Veyr 的入口。用你的邮箱和密码回来。</p>
 
         <form className="auth-form" onSubmit={handleLogin}>
           <label className="field">
@@ -143,7 +144,7 @@ const AuthPage = ({ user = null }: AuthPageProps) => {
           </label>
 
           <button type="submit" className="primary" disabled={loggingIn}>
-            {loggingIn ? '正在开门...' : '进入 Veyr ✨'}
+            {loggingIn ? '正在开门…' : '进入 Veyr'}
           </button>
         </form>
 
@@ -165,7 +166,7 @@ const AuthPage = ({ user = null }: AuthPageProps) => {
             </div>
           </div>
         ) : (
-          <p className="hint">登录一次后，浏览器会保存登录状态。不发送验证码，不发送 Magic Link。</p>
+          <p className="hint">登录状态会保存在这个浏览器里。使用邮箱与密码，不发送验证码或 Magic Link。</p>
         )}
       </div>
     </div>
