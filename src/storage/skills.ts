@@ -9,6 +9,10 @@ export type SkillTemplate = {
   version: number
 }
 
+export type SkillTemplateVersion = SkillTemplate & {
+  active: boolean
+}
+
 const normalizeSkillName = (raw: string) => {
   const normalized = raw.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '')
   const name = normalized.startsWith('skill_') ? normalized : `skill_${normalized}`
@@ -32,6 +36,25 @@ export const listSkillTemplates = async (): Promise<SkillTemplate[]> => {
     description: row.description.trim() || deriveSkillDescription(row.name, row.content),
     content: row.content,
     version: row.version,
+  }))
+}
+
+export const listSkillTemplateVersions = async (name: string): Promise<SkillTemplateVersion[]> => {
+  if (!supabase || !/^skill_[a-z0-9_]+$/u.test(name)) return []
+  const { data, error } = await supabase
+    .from('prompt_templates')
+    .select('id,name,description,content,version,active')
+    .eq('name', name)
+    .eq('category', 'scenario')
+    .order('version', { ascending: false })
+  if (error) throw error
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description.trim() || deriveSkillDescription(row.name, row.content),
+    content: row.content,
+    version: row.version,
+    active: row.active === true,
   }))
 }
 
