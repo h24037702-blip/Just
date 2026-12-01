@@ -54,6 +54,7 @@ export type ChatMessage = {
       memoEnabled: boolean
       timelineEnabled: boolean
       searchEnabled: boolean
+      specialSourceEnabled: boolean
       dailyToolsEnabled: boolean
       archiveToolsEnabled: boolean
     }
