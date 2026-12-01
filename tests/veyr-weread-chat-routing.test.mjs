@@ -8,7 +8,7 @@ import {
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('WeChat Reading intent exposes the six official account tools', () => {
+test('WeChat Reading intent exposes the official account tools plus lightweight companion state', () => {
   for (const text of [
     '维尔帮咪咪看看微信读书',
     '看看我的书架',

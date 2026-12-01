@@ -139,6 +139,7 @@
   "veyr-weread-mcp": [
     "weread_book_notes",
     "weread_book_progress",
+    "weread_companion_mark",
     "weread_notebooks",
     "weread_reading_stats",
     "weread_search",

@@ -24,7 +24,7 @@ type JsonRpcResponse = {
   error?: { code: number; message: string }
 }
 
-type McpServerKey = 'main' | 'library' | 'knowledge' | 'web' | 'weread'
+type McpServerKey = 'main' | 'library' | 'knowledge' | 'lounge' | 'web' | 'weread'
 
 type McpToolRoute =
   | { kind: 'internal'; serverKey: McpServerKey }
@@ -39,6 +39,7 @@ const MCP_SERVERS: readonly McpServerDefinition[] = [
   { key: 'main', functionName: 'hamster-mcp' },
   { key: 'library', functionName: 'veyr-library-mcp' },
   { key: 'knowledge', functionName: 'hamster-knowledge-mcp' },
+  { key: 'lounge', functionName: 'hamster-lounge-mcp' },
   { key: 'web', functionName: 'veyr-web-search-mcp' },
   { key: 'weread', functionName: 'veyr-weread-mcp' },
 ] as const
@@ -85,6 +86,12 @@ const serverDefinition = (key: McpServerKey) => {
 const fallbackServerForTool = (name: string): McpServerKey => {
   if (name.startsWith('library_')) return 'library'
   if (name === 'web_search') return 'web'
+  if (
+    name.includes('diary') ||
+    name.startsWith('lounge_') ||
+    name.startsWith('council_') ||
+    name.startsWith('mailbox_')
+  ) return 'lounge'
   if (
     name.includes('wiki') ||
     name.includes('archive') ||

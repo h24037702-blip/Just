@@ -37,6 +37,10 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
   const [toolStatus, setToolStatus] = useState<'idle'|'loading'|'ready'|'error'>('idle')
   const [diagnostics, setDiagnostics] = useState<RuntimeToolDiagnostics>(() => getRuntimeToolDiagnostics())
   const [notes, setNotes] = useState('')
+  const [webResearchEnabled, setWebResearchEnabled] = useState(() => {
+    if (typeof window === 'undefined') return true
+    return window.localStorage.getItem('veyr.improvement.web-research.v1') !== 'off'
+  })
   const [fileTask, setFileTask] = useState('')
   const [fileName, setFileName] = useState('Veyr-产物')
   const [fileFormat, setFileFormat] = useState<ArtifactFormat>('md')
@@ -242,11 +246,31 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
   }
 
   const openDiscussion = () => {
+    const researchInstruction = webResearchEnabled
+      ? [
+          '外部网络：开启。请主动联网搜索，不要等我再次要求。',
+          '检索优先级：①论文、研究、标准、官方技术/设计文档；②成熟开源实现，重点拆数据结构、状态流转、缓存、降级、权限、错误恢复、移动端交互和长期维护；③Prompt / Agent / Tool routing / Memory / Retrieval / Guardrails / Output rails / Dialog state / Evaluation / Observability 等可借架构；④其他学科中能转化成设计原则的机制，例如认知科学、信息检索、档案学、HCI、人因、纵向研究、事件采样、故障诊断与事故调查。',
+          '搜索目标是找到可吸收的结构与证据，不是堆链接。说明哪些能直接借、哪些只能提供灵感；开源实现涉及许可证或维护风险时一并指出。',
+        ].join('\n')
+      : '外部网络：关闭。本次仅使用当前上下文、内部资料、运行时诊断与本地可用来源。'
     const prompt = [
-      '这是 Veyr 的改进讨论。请把下面的软件状态当作当前工作上下文，先分析问题，再和我讨论改进；需要查资料时可使用当前会话可用的搜索/资料库工具。',
+      '这是 Veyr 改进室生成的一次调查任务。改进室本身保持轻量；请在当前 Chat 完成调查和第一轮结论，再和咪咪继续讨论。',
       '',
+      '【调查规则】',
+      '1. 先取证，再判断。尽量检查当前可用的 confirmed Memory、pending Memory、engineering / skill_prompt / user_setting 资料、旧聊天原话、相关代码/文件，以及安全的工具调用元数据（工具名、时间、状态、轮次、参数摘要、错误、usage；不得暴露密钥或认证头）。',
+      '2. 每个重要判断都写清引用源：文件路径 / 函数 / 表 / 工具 / Memory 状态 / 资料名 / 聊天来源 / 网络来源，并列出实际看到的关键字段、数值或原文片段。查不到就明确写“未确认”，不要用推测补齐。',
+      '3. 按“已确认事实 → 来源与数据 → 逐步推导 → 尚未确认 → 改进建议”展开。建议必须能追溯到前面的证据。',
+      '4. 若存在成熟可借结构，单列“可直接借鉴”：来源、借什么、为什么适合 Veyr、需要改哪部分、风险。若从其他学科得到启发，单列“跨领域启发”：原概念、来源学科、如何映射到当前问题、验证状态。',
+      '5. 不要为了完整感制造无关方案。优先找低风险、可降级、适合手机端和当前 Supabase / Provider / MCP 架构的实现。',
+      '',
+      researchInstruction,
+      '',
+      '【当前软件状态】',
       capabilitySummary,
-      notes.trim() ? `\n我这次想讨论：\n${notes.trim()}` : '',
+      '',
+      '【运行时诊断】',
+      diagnosticsSummary,
+      notes.trim() ? `\n【咪咪这次想讨论】\n${notes.trim()}` : '\n【咪咪这次想讨论】\n请从当前状态里挑一个最值得改进、且证据最充分的问题开始调查。',
     ].join('\n')
     sessionStorage.setItem('veyr.chat.pending-draft.v1', prompt)
     navigate('/chat')
@@ -332,6 +356,19 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
         <article className="improvement-card">
           <h2>这次想改什么</h2>
           <textarea rows={8} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="例如：首页入口、RP 工作流、某个错误、想比较的开源方案……" />
+          <label className="toggle-control">
+            <input
+              type="checkbox"
+              checked={webResearchEnabled}
+              onChange={(event) => {
+                const next = event.target.checked
+                setWebResearchEnabled(next)
+                window.localStorage.setItem('veyr.improvement.web-research.v1', next ? 'on' : 'off')
+              }}
+            />
+            <span>{webResearchEnabled ? '🌐 外部研究默认开启' : '🌐 外部研究已关闭'}</span>
+          </label>
+          <p className="improvement-helper">开启时优先查研究/官方资料、成熟开源结构、Prompt/Agent 架构，再主动去其他学科找可转化的设计原则；调查结果会逐项说明来源和数据。</p>
           <button type="button" className="primary" onClick={openDiscussion}>带着当前状态去聊天讨论</button>
         </article>
         <article className="improvement-card improvement-file-workshop">

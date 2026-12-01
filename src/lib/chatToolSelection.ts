@@ -45,6 +45,15 @@ export const WEREAD_TOOL_NAMES = new Set([
   'weread_book_notes',
   'weread_book_progress',
   'weread_reading_stats',
+  'weread_companion_mark',
+])
+
+export const DIARY_TOOL_NAMES = new Set([
+  'read_diary',
+  'add_diary_entry',
+  'add_diary_comment',
+  'share_diary_entry',
+  'set_diary_lock',
 ])
 
 export const LIBRARY_EDIT_TOOL_NAMES = new Set([
@@ -58,6 +67,7 @@ export const INTENT_GATED_TOOL_NAMES = new Set([
   'read_device_snapshot',
   'cli_set_self_alarm',
   ...WEREAD_TOOL_NAMES,
+  ...DIARY_TOOL_NAMES,
   ...LIBRARY_EDIT_TOOL_NAMES,
 ])
 
@@ -78,6 +88,8 @@ export const resolveIntentGatedToolNames = (text: string) => {
     || /cli_set_self_alarm/iu.test(normalized)
   const wereadIntent =
     /(?:微信读书|WeRead|weread_|书架|读书笔记|阅读笔记|划线|阅读进度|阅读统计|阅读时长|读书时长|读了多久|读到哪(?:里|儿)?|最近读(?:了|过)|我的想法)/iu.test(normalized)
+  const diaryIntent =
+    /(?:日记本|写日记|日记|秘密日记|private.{0,6}日记|给.{0,12}日记.{0,8}留言|翻开.{0,8}日记|日记.{0,8}暗号)/iu.test(normalized)
   const libraryEditIntent =
     /(?:(?:改|修改|编辑|替换|增补|删(?:掉|除)?|更新|patch).{0,16}(?:资料库|文件|文档|JSON|CSV|Markdown|MD|世界书|配置)|(?:资料库|文件|文档|JSON|CSV|Markdown|MD|世界书|配置).{0,16}(?:改|修改|编辑|替换|增补|删(?:掉|除)?|更新|patch))/iu.test(normalized)
   if (healthIntent) selected.add('read_health_steps')
@@ -85,6 +97,9 @@ export const resolveIntentGatedToolNames = (text: string) => {
   if (cliAlarmIntent) selected.add('cli_set_self_alarm')
   if (wereadIntent) {
     for (const name of WEREAD_TOOL_NAMES) selected.add(name)
+  }
+  if (diaryIntent) {
+    for (const name of DIARY_TOOL_NAMES) selected.add(name)
   }
   if (libraryEditIntent) {
     for (const name of LIBRARY_EDIT_TOOL_NAMES) selected.add(name)
