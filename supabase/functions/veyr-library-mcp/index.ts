@@ -28,12 +28,15 @@ type HybridSearchRow = {
   vector_score: number
   hybrid_score: number
   retrieval_mode: string
+  file_tags: string[]
+  file_source_type: string
 }
 
 const LIBRARY_MCP_INSTRUCTIONS = [
   '资料库负责文件解析与正文检索，与 Stash 的人工收纳用途分开。',
   '搜索时先用 library_search；需要连续上下文时用 library_neighbors 或 library_read 扩展。',
   'PDF 的 source_locator / page_start / page_end 与 EPUB href 可用于说明出处。',
+  '能确定标签或来源类型时，把它们传给 library_search 先缩小候选范围；需要逐字原文时优先 original_chat，避免摘要 / Skill 抢排名。',
 ].join('\n')
 
 const activeEmbeddingProfile = async (): Promise<ActiveProfileRow | null> => {
@@ -70,18 +73,53 @@ serveMcp('veyr-library-mcp', (server) => {
     inputSchema: {
       limit: z.number().optional().describe('返回数量，默认30，最多100'),
       parse_status: z.enum(['pending', 'parsing', 'ready', 'partial', 'failed', 'unsupported']).optional().describe('可选解析状态过滤'),
+      tags: z.array(z.string().min(1)).max(12).optional().describe('可选标签过滤，默认要求同时包含全部标签'),
+      source_type: z.string().min(1).optional().describe('可选来源类型过滤，例如 original_chat / user_setting / book'),
     },
-  }, async ({ limit, parse_status }) => {
+  }, async ({ limit, parse_status, tags, source_type }) => {
     try {
       let query = supabase.from('veyr_library_files')
-        .select('id,stash_item_id,file_name,mime_type,size_bytes,parse_status,parser,parser_version,page_count,metadata,updated_at')
+        .select('id,stash_item_id,file_name,mime_type,size_bytes,parse_status,parser,parser_version,page_count,metadata,tags,source_type,updated_at')
         .eq('user_id', USER_ID)
         .order('updated_at', { ascending: false })
         .limit(clampLimit(limit, 30, 100))
       if (parse_status) query = query.eq('parse_status', parse_status)
+      if (source_type) query = query.eq('source_type', source_type)
+      if (tags?.length) query = query.contains('tags', tags.map((tag) => tag.trim()).filter(Boolean))
       const { data, error } = await query
       if (error) return errorResult(error)
       return jsonResult(data ?? [])
+    } catch (error) {
+      return errorResult(error)
+    }
+  })
+
+  server.registerTool('library_tags', {
+    title: 'List Veyr Library Tags',
+    description: '返回资料库标签与来源类型计数；需要先缩小检索范围时优先调用，避免把整库候选都送进搜索。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {},
+  }, async () => {
+    try {
+      const { data, error } = await supabase.from('veyr_library_files')
+        .select('tags,source_type')
+        .eq('user_id', USER_ID)
+        .limit(1000)
+      if (error) return errorResult(error)
+      const tagCounts = new Map<string, number>()
+      const sourceCounts = new Map<string, number>()
+      for (const row of data ?? []) {
+        for (const tag of Array.isArray(row.tags) ? row.tags : []) {
+          if (typeof tag === 'string' && tag.trim()) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
+        }
+        if (typeof row.source_type === 'string' && row.source_type) {
+          sourceCounts.set(row.source_type, (sourceCounts.get(row.source_type) ?? 0) + 1)
+        }
+      }
+      return jsonResult({
+        tags: [...tagCounts.entries()].sort((a, b) => b[1] - a[1]).map(([tag, count]) => ({ tag, count })),
+        source_types: [...sourceCounts.entries()].sort((a, b) => b[1] - a[1]).map(([source_type, count]) => ({ source_type, count })),
+      })
     } catch (error) {
       return errorResult(error)
     }
@@ -97,8 +135,11 @@ serveMcp('veyr-library-mcp', (server) => {
       limit: z.number().optional().describe('命中数量，默认8，最多30'),
       neighbors: z.number().min(0).max(4).optional().describe('每个命中附带前后 chunk 数，默认1；0 表示不扩展'),
       semantic: z.boolean().optional().describe('是否尝试向量检索，默认 true'),
+      tags: z.array(z.string().min(1)).max(12).optional().describe('可选标签范围；多个标签默认全部命中'),
+      tag_match: z.enum(['all', 'any']).optional().describe('多标签匹配方式，默认 all'),
+      source_type: z.string().min(1).optional().describe('可选来源类型，例如 original_chat / user_setting / memory_summary / skill_prompt / engineering / book / roleplay'),
     },
-  }, async ({ query, file_id, limit, neighbors, semantic }) => {
+  }, async ({ query, file_id, limit, neighbors, semantic, tags, tag_match, source_type }) => {
     try {
       const cleanQuery = query.trim()
       if (!cleanQuery) return jsonResult({ results: [] })
@@ -106,11 +147,15 @@ serveMcp('veyr-library-mcp', (server) => {
       const embedded = semantic === false
         ? { vector: null as number[] | null, error: null as string | null }
         : await createQueryEmbedding(cleanQuery, profile)
-      const { data, error } = await supabase.rpc('veyr_library_search_hybrid', {
+      const cleanTags = (tags ?? []).map((tag) => tag.trim()).filter(Boolean)
+      const { data, error } = await supabase.rpc('veyr_library_search_hybrid_scoped', {
         p_query: cleanQuery,
         p_query_embedding: embedded.vector,
         p_profile_id: profile?.id ?? null,
         p_file_id: file_id ?? null,
+        p_tags: cleanTags.length ? cleanTags : null,
+        p_match_all_tags: tag_match !== 'any',
+        p_source_type: source_type ?? null,
         p_limit: clampLimit(limit, 8, 30),
         p_user_id: USER_ID,
       })
@@ -156,7 +201,7 @@ serveMcp('veyr-library-mcp', (server) => {
       const take = clampLimit(limit, 12, 50)
       const [{ data: file, error: fileError }, { data: chunks, error: chunksError }] = await Promise.all([
         supabase.from('veyr_library_files')
-          .select('id,file_name,mime_type,parse_status,parser,parser_version,page_count,metadata')
+          .select('id,file_name,mime_type,parse_status,parser,parser_version,page_count,metadata,tags,source_type')
           .eq('user_id', USER_ID).eq('id', file_id).maybeSingle(),
         supabase.from('veyr_library_chunks')
           .select('id,chunk_index,content,heading,chapter,page_start,page_end,start_offset,end_offset,source_locator')

@@ -18,7 +18,7 @@ import {
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import LibraryShelf from '../components/LibraryShelf'
 import ConfirmDialog from '../components/ConfirmDialog'
-import { continueLibraryParse, deleteLibraryFile, deleteLibraryFileVectors, listLibraryFileStatuses, promoteStashItemToLibrary, uploadLibraryFile, type LibraryFileStatus } from '../storage/libraryFiles'
+import { continueLibraryParse, deleteLibraryFile, deleteLibraryFileVectors, listLibraryFileStatuses, promoteStashItemToLibrary, updateLibraryFileOrganization, uploadLibraryFile, type LibraryFileStatus, type LibraryOrganizationUpdate } from '../storage/libraryFiles'
 import { continueEmbeddingJob, enqueueEmbeddingJob } from '../storage/embeddingIndex'
 import { formatLocalTimestamp } from '../utils/time'
 import {
@@ -380,6 +380,23 @@ const StashPage = () => {
       console.warn('清空资料库向量失败', vectorError)
       setError(vectorError instanceof Error ? vectorError.message : '清空资料库向量失败')
       await refreshLibrary()
+    } finally {
+      setLibraryBusy(false)
+    }
+  }
+
+  const handleSaveLibraryOrganization = async (file: LibraryFileStatus, update: LibraryOrganizationUpdate) => {
+    if (libraryBusy) return
+    setLibraryBusy(true)
+    try {
+      await updateLibraryFileOrganization(file.id, update)
+      setNotice(`「${file.fileName}」的标签已保存`)
+      setError(null)
+      await refreshLibrary()
+    } catch (organizationError) {
+      console.warn('保存资料库标签失败', organizationError)
+      setError(organizationError instanceof Error ? organizationError.message : '保存资料库标签失败')
+      throw organizationError
     } finally {
       setLibraryBusy(false)
     }
@@ -826,6 +843,7 @@ const StashPage = () => {
           onBuildVector={(file) => void handleBuildLibraryVector(file)}
           onRebuildVector={(file) => void handleRebuildLibraryVector(file)}
           onClearVector={(file) => void handleClearLibraryVector(file)}
+          onSaveOrganization={(file, update) => handleSaveLibraryOrganization(file, update)}
           onDelete={(file) => void handleDeleteLibraryFile(file)}
         />
       ) : null}

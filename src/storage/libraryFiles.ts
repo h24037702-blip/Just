@@ -3,6 +3,45 @@ import { supabase, supabasePublicConfig } from '../supabase/client'
 
 export type LibraryParseStatus = 'pending' | 'parsing' | 'ready' | 'partial' | 'failed' | 'unsupported'
 
+export type LibrarySourceType =
+  | 'document'
+  | 'original_chat'
+  | 'user_setting'
+  | 'memory_summary'
+  | 'skill_prompt'
+  | 'engineering'
+  | 'book'
+  | 'roleplay'
+  | 'stash'
+  | 'chat_attachment'
+  | 'other'
+
+export const LIBRARY_SOURCE_TYPE_LABELS: Record<LibrarySourceType, string> = {
+  document: '普通文档',
+  original_chat: '原始聊天',
+  user_setting: '用户设定',
+  memory_summary: '摘要 / 记忆',
+  skill_prompt: 'Skill / 提示词',
+  engineering: '工程资料',
+  book: '书籍',
+  roleplay: 'RP / 角色',
+  stash: 'Stash 收藏',
+  chat_attachment: '聊天附件',
+  other: '其他',
+}
+
+export type LibraryOrganizationUpdate = {
+  tags: string[]
+  sourceType: LibrarySourceType
+}
+
+export const normalizeLibraryTags = (values: string[] | string) => {
+  const raw = Array.isArray(values) ? values : values.split(/[,，\n]+/u)
+  return [...new Set(raw.map((value) => value.replace(/\s+/gu, ' ').trim()).filter(Boolean))]
+    .slice(0, 32)
+    .map((value) => value.slice(0, 48))
+}
+
 export type LibraryFileStatus = {
   id: string
   stashItemId: string | null
@@ -13,6 +52,8 @@ export type LibraryFileStatus = {
   parseStatus: LibraryParseStatus
   parser: string | null
   parserVersion: string | null
+  tags: string[]
+  sourceType: LibrarySourceType
   updatedAt: string
   chunkCount: number
   activeProfileId: string | null
@@ -36,6 +77,8 @@ type LibraryFileRow = {
   parse_status: LibraryParseStatus
   parser: string | null
   parser_version: string | null
+  tags: string[] | null
+  source_type: LibrarySourceType | null
   updated_at: string
 }
 
@@ -96,7 +139,7 @@ export const listLibraryFileStatuses = async (): Promise<LibraryFileStatus[]> =>
   const db = client as any
   const [{ data: filesData, error: filesError }, { data: jobsData, error: jobsError }, { data: profileData, error: profileError }] = await Promise.all([
     db.from('veyr_library_files')
-      .select('id,stash_item_id,source_chat_asset_id,file_name,mime_type,size_bytes,parse_status,parser,parser_version,updated_at')
+      .select('id,stash_item_id,source_chat_asset_id,file_name,mime_type,size_bytes,parse_status,parser,parser_version,tags,source_type,updated_at')
       .order('updated_at', { ascending: false }),
     db.from('veyr_parse_jobs')
       .select('id,file_id,status,completed_units,total_units,last_error,created_at')
@@ -140,6 +183,8 @@ export const listLibraryFileStatuses = async (): Promise<LibraryFileStatus[]> =>
       parseStatus: row.parse_status,
       parser: row.parser,
       parserVersion: row.parser_version,
+      tags: normalizeLibraryTags(row.tags ?? []),
+      sourceType: row.source_type ?? 'document',
       updatedAt: row.updated_at,
       chunkCount,
       activeProfileId,
@@ -270,7 +315,11 @@ export const promoteStashItemToLibrary = async (item: StashItem) => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (client as any)
     .from('veyr_library_files')
-    .update({ stash_item_id: item.id })
+    .update({
+      stash_item_id: item.id,
+      source_type: 'stash',
+      tags: normalizeLibraryTags(item.tags),
+    })
     .eq('id', result.fileId)
   if (error) throw error
   return result
@@ -300,7 +349,25 @@ export const promoteChatAssetToLibrary = async (chatAssetId: string) => {
   if (!response.ok) throw new Error(await parseJsonError(response, `保存到资料库失败（${response.status}）`))
   const payload = await response.json() as IngestResult & { existing?: boolean }
   if (!payload.file_id) throw new Error('资料库提升没有返回 file id')
+  const client = requireClient()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error: sourceTypeError } = await (client as any)
+    .from('veyr_library_files')
+    .update({ source_type: 'chat_attachment' })
+    .eq('id', payload.file_id)
+  if (sourceTypeError) throw sourceTypeError
   return { fileId: payload.file_id, parseJobId: payload.parse_job_id ?? null, existing: payload.existing === true }
+}
+
+export const updateLibraryFileOrganization = async (fileId: string, update: LibraryOrganizationUpdate) => {
+  const client = requireClient()
+  const tags = normalizeLibraryTags(update.tags)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (client as any)
+    .from('veyr_library_files')
+    .update({ tags, source_type: update.sourceType })
+    .eq('id', fileId)
+  if (error) throw error
 }
 
 export const deleteLibraryFile = async (fileId: string) => {

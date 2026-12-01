@@ -986,6 +986,93 @@ a.stash-item__title:hover {
   color: #b42318;
 }
 
+
+.stash-library-filterbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.stash-library-tagstrip,
+.stash-library-file__tags,
+.stash-library-suggestions {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+  padding: 1px 0 3px;
+}
+.stash-library-tag {
+  flex: 0 0 auto;
+  min-height: 30px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-subtle);
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.stash-library-tag small { opacity: .72; }
+.stash-library-tag.is-active {
+  border-color: var(--veyr-feather-secondary);
+  color: var(--text-main);
+  background: color-mix(in srgb, var(--veyr-feather-secondary) 42%, var(--surface-2));
+}
+.stash-library-filterbar > select,
+.stash-library-meta-editor select,
+.stash-library-meta-editor input {
+  min-height: 34px;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: var(--surface-deep);
+  color: var(--text-main);
+  padding: 6px 9px;
+}
+.stash-library-filterbar > select {
+  flex: 0 0 auto;
+  max-width: 124px;
+}
+.stash-library-file__untagged {
+  color: var(--text-subtle);
+  font-size: 11px;
+}
+.stash-library-meta-editor {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-deep) 78%, transparent);
+  padding: 10px;
+}
+.stash-library-meta-editor label {
+  display: grid;
+  gap: 5px;
+  color: var(--text-subtle);
+  font-size: 11px;
+}
+.stash-library-meta-editor__actions,
+.stash-library-file__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+@media (max-width: 560px) {
+  .stash-library-filterbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .stash-library-filterbar > select {
+    max-width: none;
+    width: 100%;
+  }
+  .stash-library-tag {
+    min-height: 34px;
+  }
+}
+
 /* Veyr Nightmist Stash and Library repair: preserve typography, replace legacy paper/pink surfaces. */
 .stash-page {
   background: var(--page-bg);

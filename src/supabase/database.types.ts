@@ -5163,6 +5163,8 @@ export type Database = {
           storage_locator: Json
           storage_path: string
           storage_provider: string
+          source_type: string
+          tags: string[]
           updated_at: string
           user_id: string
         }
@@ -5186,6 +5188,8 @@ export type Database = {
           storage_locator?: Json
           storage_path: string
           storage_provider?: string
+          source_type?: string
+          tags?: string[]
           updated_at?: string
           user_id: string
         }
@@ -5209,6 +5213,8 @@ export type Database = {
           storage_locator?: Json
           storage_path?: string
           storage_provider?: string
+          source_type?: string
+          tags?: string[]
           updated_at?: string
           user_id?: string
         }
