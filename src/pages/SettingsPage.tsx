@@ -2900,7 +2900,7 @@ const SettingsPage = ({
           <span className="section-title">
             <span className="section-icon" aria-hidden="true">🧠</span>
             <h2 className="ui-title">文字与记忆模型</h2>
-            <p>聊天、摘要、记忆提取与向量索引集中在这里。</p>
+            <p>聊天、摘要、记忆提取与向量索引。</p>
           </span>
           <span className="collapse-indicator" aria-hidden="true">›</span>
         </button>
@@ -3054,196 +3054,10 @@ const SettingsPage = ({
               </ul>
             </details>
 
-            <div className="model-role-card">
-              
-              <RoleProviderQuickAdd
-                userId={user?.id ?? null}
-                roleLabel="识图"
-                onCreated={(provider) => { setProviders((current) => [...current, provider]); setVisionProviderId(provider.id); setVisionModelId(''); }}
-              />
-              <div className="field-group">
-                <label>Vision Provider</label>
-                <select value={visionProviderId} onChange={(event) => { setVisionProviderId(event.target.value); setVisionModelId(''); setVisionStatus('idle') }}>
-                  <option value="">选择 Provider</option>
-                  {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
-                </select>
-              </div>
-              <div className="field-group">
-                <label>Vision Model</label>
-                <select value={visionProviderModels.some((m) => m.modelId === visionModelId) ? visionModelId : ''} onChange={(event) => { setVisionModelId(event.target.value); setVisionStatus('idle') }}>
-                  <option value="">从所选 Provider 模型目录选择（可选）</option>
-                  {visionProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
-                </select>
-                <input value={visionModelId} onChange={(event) => { setVisionModelId(event.target.value); setVisionStatus('idle') }} placeholder="或直接手动填写 Vision 模型 ID，例如 gemini-2.5-flash-lite" />
-                <p className="field-hint">模型列表读取失败也能用：只要 Provider 的 URL、Key 与模型 ID 正确即可。</p>
-              </div>
-              <div className="system-prompt-actions">
-                <button type="button" className="primary" onClick={() => void handleSaveVisionModel()} disabled={visionStatus === 'saving'}>
-                  {visionStatus === 'saving' ? '保存中…' : '保存识图模型'}
-                </button>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => void handleTestVisionConnection()}
-                  disabled={visionDiagnosticStatus === 'testing'}
-                >
-                  {visionDiagnosticStatus === 'testing' ? '测试中…' : '测试识图连接'}
-                </button>
-                {visionStatus === 'saved' ? <span className="system-prompt-status">识图模型已更新</span> : null}
-                {visionStatus === 'error' && visionError ? <span className="field-error">{visionError}</span> : null}
-              </div>
-              {visionDiagnostic ? (
-                <div className="field-group">
-                  <p className="field-hint"><strong>识图诊断：{visionDiagnostic.ok ? '通过' : '未通过'}</strong></p>
-                  <p className="field-hint">
-                    角色：{visionDiagnostic.role?.configured ? '已保存' : '未保存'}
-                    {' · '}Provider：{visionDiagnostic.provider?.loaded ? (visionDiagnostic.provider.name || '已读取') : '未读取'}
-                    {' · '}模型：{visionDiagnostic.role?.modelId || '未配置'}
-                  </p>
-                  <p className="field-hint">
-                    enabled_models：{visionDiagnostic.model?.enabled ? '已登记' : '未登记'}
-                    {' · '}Vision capability：{visionDiagnostic.model?.visionCapable ? '可用' : '缺失'}
-                    {' · '}图像字节：{visionDiagnostic.asset?.signedAndAttached ? '已内联' : '未附加'}
-                  </p>
-                  <p className="field-hint">
-                    上游：{visionDiagnostic.upstream?.attempted
-                      ? `HTTP ${visionDiagnostic.upstream.status ?? '—'} · ${visionDiagnostic.upstream.protocol || '未知协议'}`
-                      : '未发起'}
-                  </p>
-                  {visionDiagnostic.upstream?.url ? <p className="field-hint">请求端点：{visionDiagnostic.upstream.url}</p> : null}
-                  {visionDiagnostic.asset?.filename ? <p className="field-hint">测试图片：{visionDiagnostic.asset.filename}</p> : null}
-                  {visionDiagnostic.upstream?.observationPreview ? <p className="field-hint">识图返回：{visionDiagnostic.upstream.observationPreview}</p> : null}
-                  {visionDiagnostic.provider?.error ? <p className="field-error">{visionDiagnostic.provider.error}</p> : null}
-                  {visionDiagnostic.asset?.error ? <p className="field-error">{visionDiagnostic.asset.error}</p> : null}
-                  {visionDiagnostic.upstream?.error ? <p className="field-error">{visionDiagnostic.upstream.error}</p> : null}
-                  {visionDiagnostic.error ? <p className="field-error">{visionDiagnostic.error}</p> : null}
-                </div>
-              ) : null}
-            </div>
+            
 
 
-            <div className="model-role-card">
-              
-              <div className="field-group">
-                <label className="toggle-control" htmlFor="imageGenerationEnabledQuick">
-                  <input
-                    id="imageGenerationEnabledQuick"
-                    type="checkbox"
-                    checked={imageEnabled}
-                    disabled={!imageSettingsLoaded}
-                    onChange={(event) => { setImageEnabled(event.target.checked); setImageSettingsStatus('idle') }}
-                  />
-                  <span>{imageEnabled ? '生图已开启' : '生图已关闭'}</span>
-                </label>
-              </div>
-              <RoleProviderQuickAdd
-                userId={user?.id ?? null}
-                roleLabel="生图"
-                onCreated={(provider) => { setProviders((current) => [...current, provider]); setImageProviderId(provider.id); setImageModelId(''); }}
-              />
-              <div className="field-group">
-                <label htmlFor="imageProtocolQuick">Image Protocol</label>
-                <select
-                  id="imageProtocolQuick"
-                  value={imageProtocol}
-                  onChange={(event) => { setImageProtocol(event.target.value as ImageProtocolPreference); setImageSettingsStatus('idle'); setImageDiagnostic(null) }}
-                >
-                  <option value="auto">自动</option>
-                  <option value="openai">OpenAI Compatible</option>
-                  <option value="openrouter">OpenRouter</option>
-                  <option value="task">Task</option>
-                  <option value="gemini">Gemini Native Image</option>
-                  <option value="generic">Generic HTTP / Async</option>
-                </select>
-                <p className="field-hint">Task 会把以 /tasks 结尾的 Provider 地址当作任务创建入口；Gemini 使用原生 generateContent；Generic 可接 JSON 或 multipart 请求，以及 JSON、图片二进制或 SSE 响应。</p>
-              </div>
-              {(imageProtocol === 'task' || imageProtocol === 'generic') ? (
-                <div className="field-group">
-                  <label htmlFor="imageProtocolOptionsQuick">高级协议选项（JSON）</label>
-                  <textarea
-                    id="imageProtocolOptionsQuick"
-                    className="system-prompt"
-                    value={imageProtocolOptionsText}
-                    onChange={(event) => { setImageProtocolOptionsText(event.target.value); setImageSettingsStatus('idle'); setImageDiagnostic(null) }}
-                    placeholder={'{\n  "createPath": "/v1/tasks",\n  "requestTemplate": {\n    "model": "{{model}}",\n    "input": { "prompt": "{{prompt}}", "aspect_ratio": "{{aspect_ratio}}" }\n  },\n  "pollPathTemplate": "/v1/tasks/{task_id}",\n  "resultPaths": ["result.images"]\n}'}
-                    rows={12}
-                  />
-                  <p className="field-hint">{'Generic / Task 可声明请求模板、异步状态和结果位置。请求模板变量支持 {{model}}、{{prompt}}、{{aspect_ratio}}、{{size}}、{{width}}、{{height}}、{{reference_urls}}、{{reference_objects}}、{{reference_data_urls}}、{{reference_base64}}；createPath / pollPathTemplate / resultPathTemplate 还支持 {model}、{model_encoded}、{model_path} 和 {task_id}。'}</p>
-                  <p className="field-hint">可选字段：createPath、editPath、pollPathTemplate、resultPathTemplate、authMode、authHeaderName、authPrefix、promptField、modelField、aspectRatioField、aspectRatioFormat、widthField、heightField、referenceField、referenceFieldTemplate、referenceShape、requestMode、responseMode、binaryMediaType、pollMethod、pollTaskIdField、resultMethod、taskIdPaths、statusPaths、pollUrlPaths、resultUrlPaths、resultPaths、successStates、failureStates、requestTemplate、staticBody、staticHeaders。凭据仍只保存在 Provider。</p>
-                </div>
-              ) : null}
-              <div className="field-group">
-                <label htmlFor="imageProviderQuick">Image Provider</label>
-                <select
-                  id="imageProviderQuick"
-                  value={imageProviderId}
-                  onChange={(event) => { setImageProviderId(event.target.value); setImageModelId(''); setImageSettingsStatus('idle') }}
-                >
-                  <option value="">选择 Provider</option>
-                  {imageProviders.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
-                </select>
-              </div>
-              <div className="field-group">
-                <label htmlFor="imageModelQuick">Image Model</label>
-                <select
-                  id="imageModelQuick"
-                  value={imageModelId}
-                  onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
-                >
-                  <option value="">从所选 Provider 模型目录选择（可选）</option>
-                  {imageProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
-                  {imageModelId && !imageProviderModels.some((model) => model.modelId === imageModelId) ? (
-                    <option value={imageModelId}>{imageModelId}（旧配置 / 手动）</option>
-                  ) : null}
-                </select>
-                <input
-                  value={imageModelId}
-                  placeholder="或直接手动填写 Image 模型 ID"
-                  onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
-                />
-                <p className="field-hint">生图站没有模型列表接口也能使用，手动填写模型 ID 即可。</p>
-              </div>
-              <div className="system-prompt-actions">
-                <button type="button" className="primary" onClick={() => void handleSaveImageSettings()} disabled={imageSettingsStatus === 'saving'}>
-                  {imageSettingsStatus === 'saving' ? '保存中…' : '保存生图模型'}
-                </button>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => void handleTestImageConnection()}
-                  disabled={imageDiagnosticStatus === 'testing' || !imageProviderId || !imageModelId.trim()}
-                >
-                  {imageDiagnosticStatus === 'testing' ? '测试中…' : '测试生图连接'}
-                </button>
-                {imageSettingsStatus === 'saved' ? <span className="system-prompt-status">生图模型已更新</span> : null}
-                {imageSettingsStatus === 'error' && imageSettingsError ? <span className="field-error">{imageSettingsError}</span> : null}
-              </div>
-              <p className="field-hint">OpenAI/OpenRouter 连接测试会发送一个故意缺少 prompt 的验证请求；Task、Gemini、Generic 只做路由/配置检查，不创建可能计费的图片任务。测试不会写入图库或聊天。</p>
-              {imageDiagnostic ? (
-                <div className="field-group">
-                  <p className="field-hint"><strong>生图诊断：{imageDiagnostic.ok ? '通过' : '未通过'}</strong></p>
-                  <p className="field-hint">
-                    Provider：{imageDiagnostic.provider?.loaded ? (imageDiagnostic.provider.name || '已读取') : '未读取'}
-                    {' · '}模型：{imageDiagnostic.settings?.modelId || imageModelId || '未配置'}
-                    {' · '}设置协议：{imageDiagnostic.settings?.protocol || imageProtocol}
-                    {' · '}画幅：{imageDiagnostic.settings?.aspectRatio || imageAspectRatio}
-                  </p>
-                  <p className="field-hint">
-                    上游：{imageDiagnostic.upstream?.attempted
-                      ? `HTTP ${imageDiagnostic.upstream.status ?? '—'} · ${imageDiagnostic.upstream.protocol || '未知协议'}`
-                      : '未发起'}
-                    {' · '}响应：{imageDiagnostic.upstream?.parseKind || (imageDiagnostic.upstream?.parsed ? 'json' : '未解析')}
-                    {' · '}图库写入：{imageDiagnostic.upstream?.savedAsset ? '有' : '无'}
-                  </p>
-                  {imageDiagnostic.upstream?.endpoint ? <p className="field-hint">请求端点：{imageDiagnostic.upstream.endpoint}</p> : null}
-                  {imageDiagnostic.upstream?.contentType ? <p className="field-hint">响应类型：{imageDiagnostic.upstream.contentType}</p> : null}
-                  {imageDiagnostic.upstream?.bodyPreview ? <p className="field-hint">验证响应：{imageDiagnostic.upstream.bodyPreview}</p> : null}
-                  {imageDiagnostic.provider?.error ? <p className="field-error">{imageDiagnostic.provider.error}</p> : null}
-                  {imageDiagnostic.upstream?.error ? <p className="field-error">{imageDiagnostic.upstream.error}</p> : null}
-                  {imageDiagnostic.error ? <p className="field-error">{imageDiagnostic.error}</p> : null}
-                </div>
-              ) : null}
-            </div>
+            
 
 <div className="model-role-card">
               <RoleProviderQuickAdd
@@ -3488,20 +3302,206 @@ const SettingsPage = ({
           <span className="section-title">
             <span className="section-icon" aria-hidden="true">🧰</span>
             <h2 className="ui-title">功能与媒体</h2>
-            <p>识图、生图、搜索、微信读书、External MCP 与 TTS 集中在这里。</p>
+            <p>识图、生图、搜索、微信读书、External MCP 与 TTS。</p>
           </span>
           <span className="collapse-indicator" aria-hidden="true">›</span>
         </button>
         {functionModelSectionExpanded ? (
           <div className="accordion-content">
-<div className="section-title nested-prompt-title">
+<div className="model-role-card">
+              <div className="section-title nested-prompt-title">
                 <h2 className="ui-title">识图 / Vision</h2>
                 <p>识图模型只负责看图并产生隐藏观察，最终仍由聊天模型回复。可单独使用另一家中转。</p>
               </div>
-<div className="section-title nested-prompt-title">
+              <RoleProviderQuickAdd
+                userId={user?.id ?? null}
+                roleLabel="识图"
+                onCreated={(provider) => { setProviders((current) => [...current, provider]); setVisionProviderId(provider.id); setVisionModelId(''); }}
+              />
+              <div className="field-group">
+                <label>Vision Provider</label>
+                <select value={visionProviderId} onChange={(event) => { setVisionProviderId(event.target.value); setVisionModelId(''); setVisionStatus('idle') }}>
+                  <option value="">选择 Provider</option>
+                  {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
+                </select>
+              </div>
+              <div className="field-group">
+                <label>Vision Model</label>
+                <select value={visionProviderModels.some((m) => m.modelId === visionModelId) ? visionModelId : ''} onChange={(event) => { setVisionModelId(event.target.value); setVisionStatus('idle') }}>
+                  <option value="">从所选 Provider 模型目录选择（可选）</option>
+                  {visionProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
+                </select>
+                <input value={visionModelId} onChange={(event) => { setVisionModelId(event.target.value); setVisionStatus('idle') }} placeholder="或直接手动填写 Vision 模型 ID，例如 gemini-2.5-flash-lite" />
+                <p className="field-hint">模型列表读取失败也能用：只要 Provider 的 URL、Key 与模型 ID 正确即可。</p>
+              </div>
+              <div className="system-prompt-actions">
+                <button type="button" className="primary" onClick={() => void handleSaveVisionModel()} disabled={visionStatus === 'saving'}>
+                  {visionStatus === 'saving' ? '保存中…' : '保存识图模型'}
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => void handleTestVisionConnection()}
+                  disabled={visionDiagnosticStatus === 'testing'}
+                >
+                  {visionDiagnosticStatus === 'testing' ? '测试中…' : '测试识图连接'}
+                </button>
+                {visionStatus === 'saved' ? <span className="system-prompt-status">识图模型已更新</span> : null}
+                {visionStatus === 'error' && visionError ? <span className="field-error">{visionError}</span> : null}
+              </div>
+              {visionDiagnostic ? (
+                <div className="field-group">
+                  <p className="field-hint"><strong>识图诊断：{visionDiagnostic.ok ? '通过' : '未通过'}</strong></p>
+                  <p className="field-hint">
+                    角色：{visionDiagnostic.role?.configured ? '已保存' : '未保存'}
+                    {' · '}Provider：{visionDiagnostic.provider?.loaded ? (visionDiagnostic.provider.name || '已读取') : '未读取'}
+                    {' · '}模型：{visionDiagnostic.role?.modelId || '未配置'}
+                  </p>
+                  <p className="field-hint">
+                    enabled_models：{visionDiagnostic.model?.enabled ? '已登记' : '未登记'}
+                    {' · '}Vision capability：{visionDiagnostic.model?.visionCapable ? '可用' : '缺失'}
+                    {' · '}图像字节：{visionDiagnostic.asset?.signedAndAttached ? '已内联' : '未附加'}
+                  </p>
+                  <p className="field-hint">
+                    上游：{visionDiagnostic.upstream?.attempted
+                      ? `HTTP ${visionDiagnostic.upstream.status ?? '—'} · ${visionDiagnostic.upstream.protocol || '未知协议'}`
+                      : '未发起'}
+                  </p>
+                  {visionDiagnostic.upstream?.url ? <p className="field-hint">请求端点：{visionDiagnostic.upstream.url}</p> : null}
+                  {visionDiagnostic.asset?.filename ? <p className="field-hint">测试图片：{visionDiagnostic.asset.filename}</p> : null}
+                  {visionDiagnostic.upstream?.observationPreview ? <p className="field-hint">识图返回：{visionDiagnostic.upstream.observationPreview}</p> : null}
+                  {visionDiagnostic.provider?.error ? <p className="field-error">{visionDiagnostic.provider.error}</p> : null}
+                  {visionDiagnostic.asset?.error ? <p className="field-error">{visionDiagnostic.asset.error}</p> : null}
+                  {visionDiagnostic.upstream?.error ? <p className="field-error">{visionDiagnostic.upstream.error}</p> : null}
+                  {visionDiagnostic.error ? <p className="field-error">{visionDiagnostic.error}</p> : null}
+                </div>
+              ) : null}
+            </div>
+<div className="model-role-card">
+              <div className="section-title nested-prompt-title">
                 <h2 className="ui-title">生图 / Image</h2>
                 <p>这个模型只负责生成图片；最终文字仍由当前聊天模型回复。Provider Key 直接复用上面的可见 Key。</p>
               </div>
+              <div className="field-group">
+                <label className="toggle-control" htmlFor="imageGenerationEnabledQuick">
+                  <input
+                    id="imageGenerationEnabledQuick"
+                    type="checkbox"
+                    checked={imageEnabled}
+                    disabled={!imageSettingsLoaded}
+                    onChange={(event) => { setImageEnabled(event.target.checked); setImageSettingsStatus('idle') }}
+                  />
+                  <span>{imageEnabled ? '生图已开启' : '生图已关闭'}</span>
+                </label>
+              </div>
+              <RoleProviderQuickAdd
+                userId={user?.id ?? null}
+                roleLabel="生图"
+                onCreated={(provider) => { setProviders((current) => [...current, provider]); setImageProviderId(provider.id); setImageModelId(''); }}
+              />
+              <div className="field-group">
+                <label htmlFor="imageProtocolQuick">Image Protocol</label>
+                <select
+                  id="imageProtocolQuick"
+                  value={imageProtocol}
+                  onChange={(event) => { setImageProtocol(event.target.value as ImageProtocolPreference); setImageSettingsStatus('idle'); setImageDiagnostic(null) }}
+                >
+                  <option value="auto">自动</option>
+                  <option value="openai">OpenAI Compatible</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="task">Task</option>
+                  <option value="gemini">Gemini Native Image</option>
+                  <option value="generic">Generic HTTP / Async</option>
+                </select>
+                <p className="field-hint">Task 会把以 /tasks 结尾的 Provider 地址当作任务创建入口；Gemini 使用原生 generateContent；Generic 可接 JSON 或 multipart 请求，以及 JSON、图片二进制或 SSE 响应。</p>
+              </div>
+              {(imageProtocol === 'task' || imageProtocol === 'generic') ? (
+                <div className="field-group">
+                  <label htmlFor="imageProtocolOptionsQuick">高级协议选项（JSON）</label>
+                  <textarea
+                    id="imageProtocolOptionsQuick"
+                    className="system-prompt"
+                    value={imageProtocolOptionsText}
+                    onChange={(event) => { setImageProtocolOptionsText(event.target.value); setImageSettingsStatus('idle'); setImageDiagnostic(null) }}
+                    placeholder={'{\n  "createPath": "/v1/tasks",\n  "requestTemplate": {\n    "model": "{{model}}",\n    "input": { "prompt": "{{prompt}}", "aspect_ratio": "{{aspect_ratio}}" }\n  },\n  "pollPathTemplate": "/v1/tasks/{task_id}",\n  "resultPaths": ["result.images"]\n}'}
+                    rows={12}
+                  />
+                  <p className="field-hint">{'Generic / Task 可声明请求模板、异步状态和结果位置。请求模板变量支持 {{model}}、{{prompt}}、{{aspect_ratio}}、{{size}}、{{width}}、{{height}}、{{reference_urls}}、{{reference_objects}}、{{reference_data_urls}}、{{reference_base64}}；createPath / pollPathTemplate / resultPathTemplate 还支持 {model}、{model_encoded}、{model_path} 和 {task_id}。'}</p>
+                  <p className="field-hint">可选字段：createPath、editPath、pollPathTemplate、resultPathTemplate、authMode、authHeaderName、authPrefix、promptField、modelField、aspectRatioField、aspectRatioFormat、widthField、heightField、referenceField、referenceFieldTemplate、referenceShape、requestMode、responseMode、binaryMediaType、pollMethod、pollTaskIdField、resultMethod、taskIdPaths、statusPaths、pollUrlPaths、resultUrlPaths、resultPaths、successStates、failureStates、requestTemplate、staticBody、staticHeaders。凭据仍只保存在 Provider。</p>
+                </div>
+              ) : null}
+              <div className="field-group">
+                <label htmlFor="imageProviderQuick">Image Provider</label>
+                <select
+                  id="imageProviderQuick"
+                  value={imageProviderId}
+                  onChange={(event) => { setImageProviderId(event.target.value); setImageModelId(''); setImageSettingsStatus('idle') }}
+                >
+                  <option value="">选择 Provider</option>
+                  {imageProviders.map((provider) => <option key={provider.id} value={provider.id}>{provider.displayName}</option>)}
+                </select>
+              </div>
+              <div className="field-group">
+                <label htmlFor="imageModelQuick">Image Model</label>
+                <select
+                  id="imageModelQuick"
+                  value={imageModelId}
+                  onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
+                >
+                  <option value="">从所选 Provider 模型目录选择（可选）</option>
+                  {imageProviderModels.map((model) => <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>)}
+                  {imageModelId && !imageProviderModels.some((model) => model.modelId === imageModelId) ? (
+                    <option value={imageModelId}>{imageModelId}（旧配置 / 手动）</option>
+                  ) : null}
+                </select>
+                <input
+                  value={imageModelId}
+                  placeholder="或直接手动填写 Image 模型 ID"
+                  onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
+                />
+                <p className="field-hint">生图站没有模型列表接口也能使用，手动填写模型 ID 即可。</p>
+              </div>
+              <div className="system-prompt-actions">
+                <button type="button" className="primary" onClick={() => void handleSaveImageSettings()} disabled={imageSettingsStatus === 'saving'}>
+                  {imageSettingsStatus === 'saving' ? '保存中…' : '保存生图模型'}
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => void handleTestImageConnection()}
+                  disabled={imageDiagnosticStatus === 'testing' || !imageProviderId || !imageModelId.trim()}
+                >
+                  {imageDiagnosticStatus === 'testing' ? '测试中…' : '测试生图连接'}
+                </button>
+                {imageSettingsStatus === 'saved' ? <span className="system-prompt-status">生图模型已更新</span> : null}
+                {imageSettingsStatus === 'error' && imageSettingsError ? <span className="field-error">{imageSettingsError}</span> : null}
+              </div>
+              <p className="field-hint">OpenAI/OpenRouter 连接测试会发送一个故意缺少 prompt 的验证请求；Task、Gemini、Generic 只做路由/配置检查，不创建可能计费的图片任务。测试不会写入图库或聊天。</p>
+              {imageDiagnostic ? (
+                <div className="field-group">
+                  <p className="field-hint"><strong>生图诊断：{imageDiagnostic.ok ? '通过' : '未通过'}</strong></p>
+                  <p className="field-hint">
+                    Provider：{imageDiagnostic.provider?.loaded ? (imageDiagnostic.provider.name || '已读取') : '未读取'}
+                    {' · '}模型：{imageDiagnostic.settings?.modelId || imageModelId || '未配置'}
+                    {' · '}设置协议：{imageDiagnostic.settings?.protocol || imageProtocol}
+                    {' · '}画幅：{imageDiagnostic.settings?.aspectRatio || imageAspectRatio}
+                  </p>
+                  <p className="field-hint">
+                    上游：{imageDiagnostic.upstream?.attempted
+                      ? `HTTP ${imageDiagnostic.upstream.status ?? '—'} · ${imageDiagnostic.upstream.protocol || '未知协议'}`
+                      : '未发起'}
+                    {' · '}响应：{imageDiagnostic.upstream?.parseKind || (imageDiagnostic.upstream?.parsed ? 'json' : '未解析')}
+                    {' · '}图库写入：{imageDiagnostic.upstream?.savedAsset ? '有' : '无'}
+                  </p>
+                  {imageDiagnostic.upstream?.endpoint ? <p className="field-hint">请求端点：{imageDiagnostic.upstream.endpoint}</p> : null}
+                  {imageDiagnostic.upstream?.contentType ? <p className="field-hint">响应类型：{imageDiagnostic.upstream.contentType}</p> : null}
+                  {imageDiagnostic.upstream?.bodyPreview ? <p className="field-hint">验证响应：{imageDiagnostic.upstream.bodyPreview}</p> : null}
+                  {imageDiagnostic.provider?.error ? <p className="field-error">{imageDiagnostic.provider.error}</p> : null}
+                  {imageDiagnostic.upstream?.error ? <p className="field-error">{imageDiagnostic.upstream.error}</p> : null}
+                  {imageDiagnostic.error ? <p className="field-error">{imageDiagnostic.error}</p> : null}
+                </div>
+              ) : null}
+            </div>
             <WebSearchSettingsPanel userId={user?.id ?? null} />
             <WeReadSettingsPanel userId={user?.id ?? null} />
             <ExternalMcpSettingsPanel userId={user?.id ?? null} />
