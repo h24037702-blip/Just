@@ -27,7 +27,7 @@ const GameSettingsOverlay = ({ onClose, onSwitchToPhoneMode, onOpenSharedSetting
     <div className="game-system-modal__content-shell game-settings-layout">
       <section className="game-settings-section" aria-label="小屋显示说明">
         <p className="game-settings-section__title">小屋界面</p>
-        <p className="game-shared-settings-entry__text">当前使用 Veyr 深灰绿 / 钢蓝色板；Veyr 与橡父的像素角色保留在场景中。</p>
+        <p className="game-shared-settings-entry__text">当前使用 Veyr Nightmist / 暮羽紫 / 黄铜色板；Veyr 与橡父的像素角色保留在场景中。</p>
       </section>
 
       <section className="game-settings-section game-settings-section--shared" aria-label="模型与通用设置">
