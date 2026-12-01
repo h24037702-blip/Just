@@ -4,7 +4,7 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('V3 voice/safety skill is published and required for ordinary Chat continuity', () => {
+test('legacy V3 voice migration remains auditable while new Chat defaults to cumulative V4', () => {
   const migration = read('supabase/migrations/20261201002000_veyr_voice_v3_prompt_v3.sql')
   const sync = read('src/storage/supabaseSync.ts')
   assert.match(migration, /skill_veyr_voice/u)
