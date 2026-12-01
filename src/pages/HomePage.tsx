@@ -272,7 +272,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
       { id: "archive", defaultEmoji: "🗂️", label: "系统档案", route: "/archive" },
       { id: "events", defaultEmoji: "🧵", label: "事件集", route: "/events" },
       { id: "diary", defaultEmoji: "📔", label: "日记本", route: "/diary" },
-      { id: "stash", defaultEmoji: "📥", label: "资料收藏", route: "/stash" },
+      { id: "stash", defaultEmoji: "🪶", label: "资料收藏", route: "/stash" },
       {
         id: "voss-advice",
         defaultEmoji: "🌳",
