@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import {
+  resolveIntentGatedToolNames,
+  WEREAD_TOOL_NAMES,
+} from '../src/lib/chatToolSelection.ts'
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+test('WeChat Reading intent exposes the six official account tools', () => {
+  for (const text of [
+    '维尔帮咪咪看看微信读书',
+    '看看我的书架',
+    '看看我这本书的划线',
+    '我这本书读到哪了',
+    '看看最近的阅读统计',
+  ]) {
+    const selected = resolveIntentGatedToolNames(text)
+    assert.deepEqual([...WEREAD_TOOL_NAMES].filter((name) => !selected.has(name)), [])
+  }
+})
+
+test('ordinary unrelated turns do not spend WeChat Reading tool schemas', () => {
+  const selected = resolveIntentGatedToolNames('维尔抱抱咪咪，今天想玩赛赛')
+  for (const name of WEREAD_TOOL_NAMES) assert.equal(selected.has(name), false)
+})
+
+test('Chat prefers official WeChat Reading tools and blocks the public-web detour', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /wereadIntentRequested/u)
+  assert.match(app, /优先使用官方 weread_\* 账户工具读取/u)
+  assert.match(app, /不要要求咪咪提供微信读书网页链接、书架截图或把 API Key 发进聊天/u)
+  assert.match(app, /!minimalConversationProfile && !wereadIntentRequested/u)
+  assert.match(app, /selectToolsByNames\(eligibleTools, intentGatedToolNames\)/u)
+})
