@@ -21,9 +21,19 @@ import {
 import type { Archive, ArchiveCategory, ArchiveImportance, ArchiveScope } from '../types'
 import './ArchivePage.css'
 
-const SCOPE_META: Record<ArchiveScope, { label: string; emoji: string; kicker: string }> = {
-  chuanchuan: { label: '你', emoji: '●', kicker: 'USER' },
-  syzygy: { label: 'Veyr', emoji: '✦', kicker: 'VEYR' },
+const SCOPE_META: Record<ArchiveScope, { label: string; emoji: string; kicker: string; emptyHint: string }> = {
+  chuanchuan: {
+    label: '咪咪',
+    emoji: '●',
+    kicker: 'MIMI',
+    emptyHint: '咪咪这边还没有目录。这里适合放长期整理后的设定、人物、经历和想留下的材料。',
+  },
+  syzygy: {
+    label: 'Veyr',
+    emoji: '◆',
+    kicker: 'VEYR',
+    emptyHint: 'Veyr 这边还没有目录。这里适合放我整理后的长期观察、参考、创作线索和值得保留的东西。',
+  },
 }
 
 const IMPORTANCE_ORDER: ArchiveImportance[] = ['low', 'normal', 'high', 'critical']
@@ -551,8 +561,8 @@ const ArchivePage = () => {
           ← 返回
         </button>
         <div className="archive-title-wrap">
-          <p className="archive-kicker">ARCHIVE</p>
-          <h1 className="ui-title">系统档案</h1>
+          <p className="archive-kicker">VEYR · TWO-SIDED ARCHIVE</p>
+          <h1 className="ui-title">档案柜</h1>
         </div>
         <button
           type="button"
@@ -598,7 +608,7 @@ const ArchivePage = () => {
         </div>
         {loadingCategories ? <p className="archive-empty">加载中…</p> : null}
         {!loadingCategories && categories.length === 0 ? (
-          <p className="archive-empty">当前范围还没有目录，点击「新建目录」开始整理吧。</p>
+          <p className="archive-empty">{meta.emptyHint}</p>
         ) : null}
         <div className="archive-tree">{flatCategories.map(renderCategoryNode)}</div>
       </section>
@@ -627,7 +637,7 @@ const ArchivePage = () => {
         ) : null}
 
         {!selectedCategory ? (
-          <p className="archive-empty">请选择左侧目录查看档案。</p>
+          <p className="archive-empty">先从上面的目录里选一格；这里会展开整理后的档案条目。</p>
         ) : loadingArchives ? (
           <p className="archive-empty">加载中…</p>
         ) : filteredArchives.length === 0 ? (
