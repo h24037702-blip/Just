@@ -319,7 +319,7 @@ const RpRoomsPage = ({ user }: RpRoomsPageProps) => {
         <section className="rp-rooms-top app-shell__header">
           <header className="rp-rooms-header">
             <div className="rp-rooms-heading">
-              <p className="rp-kicker">ROLEPLAY · 滚轮放映厅</p>
+              <p className="rp-kicker">VEYR · ROLEPLAY ATLAS</p>
               <h1 className="ui-title">RP 房间</h1>
               <p className="rp-rooms-subtitle">管理 RP 房间，给每段剧情留好场记与分镜。</p>
             </div>
@@ -334,7 +334,7 @@ const RpRoomsPage = ({ user }: RpRoomsPageProps) => {
           </header>
 
           <section className="rp-create-card">
-            <p className="rp-kicker rp-create-kicker">NEW ROOM · 新建房间</p>
+            <p className="rp-kicker rp-create-kicker">VEYR · NEW ROOM</p>
             <h2 className="ui-title">开一间新房间</h2>
             <div className="rp-create-row">
               <input
