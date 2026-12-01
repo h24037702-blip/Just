@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { EnabledModelRecord, LlmProvider } from '../storage/llmProviders'
+import { useEffect, useState } from 'react'
+import type { LlmProvider } from '../storage/llmProviders'
 import {
   DEFAULT_SCRAPLING_PREFILTER_SETTINGS,
   fetchScraplingPrefilterSettings,
@@ -12,7 +12,6 @@ import { describeError } from '../utils/errorDetails'
 type Props = {
   userId: string | null
   providers: LlmProvider[]
-  enabledModels: EnabledModelRecord[]
 }
 
 const cloneDefault = (): ScraplingPrefilterSettings => ({
@@ -20,7 +19,7 @@ const cloneDefault = (): ScraplingPrefilterSettings => ({
   candidates: [],
 })
 
-const ScraplingPrefilterSettingsPanel = ({ userId, providers, enabledModels }: Props) => {
+const ScraplingPrefilterSettingsPanel = ({ userId, providers }: Props) => {
   const [draft, setDraft] = useState<ScraplingPrefilterSettings>(cloneDefault)
   const [status, setStatus] = useState<'idle' | 'loading' | 'saving' | 'saved' | 'error'>('idle')
   const [message, setMessage] = useState<string | null>(null)
@@ -46,16 +45,6 @@ const ScraplingPrefilterSettingsPanel = ({ userId, providers, enabledModels }: P
     return () => { active = false }
   }, [userId])
 
-  const modelMap = useMemo(() => {
-    const next = new Map<string, EnabledModelRecord[]>()
-    for (const model of enabledModels) {
-      const rows = next.get(model.providerId) ?? []
-      rows.push(model)
-      next.set(model.providerId, rows)
-    }
-    return next
-  }, [enabledModels])
-
   const updateCandidate = (index: number, patch: Partial<ScraplingPrefilterCandidate>) => {
     setDraft((current) => ({
       ...current,
@@ -68,13 +57,12 @@ const ScraplingPrefilterSettingsPanel = ({ userId, providers, enabledModels }: P
   }
 
   const addCandidate = () => {
-    const provider = providers.find((item) => (modelMap.get(item.id)?.length ?? 0) > 0) ?? providers[0]
-    const firstModel = provider ? modelMap.get(provider.id)?.[0] : undefined
+    const provider = providers[0]
     setDraft((current) => ({
       ...current,
       candidates: [
         ...current.candidates,
-        { providerId: provider?.id ?? '', modelId: firstModel?.modelId ?? '' },
+        { providerId: provider?.id ?? '', modelId: '' },
       ],
     }))
     setStatus('idle')
@@ -189,41 +177,28 @@ const ScraplingPrefilterSettingsPanel = ({ userId, providers, enabledModels }: P
 
       <div className="field-group">
         <label>候选模型（启用时至少两个）</label>
-        {draft.candidates.map((candidate, index) => {
-          const providerModels = modelMap.get(candidate.providerId) ?? []
-          return (
-            <div className="provider-key-row" key={index}>
-              <select
-                value={candidate.providerId}
-                onChange={(event) => {
-                  const providerId = event.target.value
-                  const first = modelMap.get(providerId)?.[0]
-                  updateCandidate(index, { providerId, modelId: first?.modelId ?? '' })
-                }}
-              >
-                <option value="">选择 Provider</option>
-                {providers.map((provider) => (
-                  <option key={provider.id} value={provider.id}>{provider.displayName}</option>
-                ))}
-              </select>
-              <select
-                value={candidate.modelId}
-                onChange={(event) => updateCandidate(index, { modelId: event.target.value })}
-              >
-                <option value="">选择已启用模型</option>
-                {providerModels.map((model) => (
-                  <option key={model.id} value={model.modelId}>{model.displayName || model.modelId}</option>
-                ))}
-                {candidate.modelId && !providerModels.some((model) => model.modelId === candidate.modelId) ? (
-                  <option value={candidate.modelId}>{candidate.modelId}（旧配置 / 当前未启用）</option>
-                ) : null}
-              </select>
-              <button type="button" className="ghost small" onClick={() => removeCandidate(index)}>移除</button>
-            </div>
-          )
-        })}
+        {draft.candidates.map((candidate, index) => (
+          <div className="provider-key-row" key={index}>
+            <select
+              value={candidate.providerId}
+              onChange={(event) => updateCandidate(index, { providerId: event.target.value })}
+            >
+              <option value="">选择 Provider</option>
+              {providers.map((provider) => (
+                <option key={provider.id} value={provider.id}>{provider.displayName}</option>
+              ))}
+            </select>
+            <input
+              value={candidate.modelId}
+              onChange={(event) => updateCandidate(index, { modelId: event.target.value })}
+              placeholder="直接填写预过滤模型 ID，例如 deepseek-chat"
+              autoComplete="off"
+            />
+            <button type="button" className="ghost small" onClick={() => removeCandidate(index)}>移除</button>
+          </div>
+        ))}
         <button type="button" className="ghost small" onClick={addCandidate}>添加候选模型</button>
-        <p className="field-hint">模型只返回“保留哪些原文块”的编号，不负责重写或总结网页事实。建议选择便宜、快速、32K 以上上下文的文本模型。</p>
+        <p className="field-hint">这里是功能模型池，模型 ID 直接保存到 Scrapling 配置，不需要先加入聊天模型库，也不会出现在聊天模型启用列表。模型只返回“保留哪些原文块”的编号，不负责重写或总结网页事实；建议选择便宜、快速、32K 以上上下文的文本模型。</p>
       </div>
 
       <div className="system-prompt-actions">

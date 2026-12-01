@@ -3509,7 +3509,6 @@ const SettingsPage = ({
             <ScraplingPrefilterSettingsPanel
               userId={user?.id ?? null}
               providers={providers}
-              enabledModels={allEnabledModels}
             />
             <TtsSettingsPanel userId={user?.id ?? null} />
           </div>
