@@ -477,3 +477,40 @@
   font-size: 0.78rem;
   opacity: 0.72;
 }
+
+
+/* Veyr session atlas refinement */
+.sessions-drawer{
+  background:linear-gradient(180deg,#1b1a28 0%,#171722 64%,#13131c 100%);
+  border-right-color:rgba(168,139,98,.34);
+  box-shadow:14px 0 34px rgba(0,0,0,.38),inset -1px 0 0 rgba(112,109,134,.18);
+}
+.sessions-drawer::before{
+  background:
+    radial-gradient(circle at 1px 1px,rgba(168,139,98,.15) .75px,transparent 1px);
+  background-size:42px 42px;
+  opacity:.34;
+}
+.sessions-drawer::after{
+  content:'';position:absolute;right:-82px;top:68px;width:190px;height:190px;border-radius:50%;
+  border:1px solid rgba(168,139,98,.11);
+  box-shadow:0 0 0 24px rgba(112,109,134,.025),0 0 0 48px rgba(168,139,98,.015);
+  pointer-events:none;z-index:0;
+}
+.drawer-header h2{color:#d9d4d7}
+.drawer-header::after{content:'◆';margin-left:auto;margin-right:8px;color:#706d86;font-size:10px;opacity:.78}
+.drawer-tabs{background:#242330;border-color:rgba(168,139,98,.22)}
+.drawer-tabs button.active{background:#373442;color:#ded8db;border-color:rgba(168,139,98,.38);box-shadow:none}
+.search-input,.rename-row input{background:#1c1b29;border-color:rgba(168,139,98,.28)}
+.session-row{background:#282735;border-color:rgba(168,139,98,.18);box-shadow:none}
+.session-row.active{background:#302e3d;border-color:rgba(168,139,98,.42);box-shadow:inset 3px 0 0 #706d86}
+.sessions-drawer button.primary{background:#3b3845;border-color:rgba(168,139,98,.38);box-shadow:none}
+.sessions-drawer button.ghost,.sessions-drawer .inline-actions button{background:#302f3d;border-color:rgba(168,139,98,.20)}
+.sessions-list{scrollbar-color:#555361 transparent}
+.sessions-list::-webkit-scrollbar-track{background:transparent}
+.sessions-list::-webkit-scrollbar-thumb{background:#555361}
+@media(max-width:560px){
+  .sessions-drawer{background:linear-gradient(180deg,#1b1a28 0%,#15151f 100%);border-right-color:rgba(168,139,98,.34)}
+  .session-row{background:#282735}
+  .drawer-tabs button.active,.sessions-drawer button.ghost,.sessions-drawer .inline-actions button{background:#343240}
+}
