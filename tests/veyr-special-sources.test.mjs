@@ -12,10 +12,14 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 test('selected sources stay behind one tiny deferred router', () => {
   const router = createSpecialSourceRouterTool()
   assert.equal(router.function.name, 'special_source_router')
-  assert.deepEqual(router.function.parameters.properties.source.enum, ['academic'])
+  assert.deepEqual(router.function.parameters.properties.source.enum, ['academic', 'ao3'])
   assert.deepEqual(parseSpecialSourceRouterArguments('{"source":"academic","reason":"need papers"}'), {
     source: 'academic',
     reason: 'need papers',
+  })
+  assert.deepEqual(parseSpecialSourceRouterArguments('{"source":"ao3","reason":"need fic tags"}'), {
+    source: 'ao3',
+    reason: 'need fic tags',
   })
   assert.deepEqual(parseSpecialSourceRouterArguments('{"source":"web"}'), {
     source: null,
@@ -24,11 +28,18 @@ test('selected sources stay behind one tiny deferred router', () => {
 
   const tools = [
     { type: 'function', function: { name: 'academic_search', description: '', parameters: { type: 'object', properties: {} } } },
+    { type: 'function', function: { name: 'ao3_search', description: '', parameters: { type: 'object', properties: {} } } },
+    { type: 'function', function: { name: 'ao3_tag', description: '', parameters: { type: 'object', properties: {} } } },
+    { type: 'function', function: { name: 'ao3_read', description: '', parameters: { type: 'object', properties: {} } } },
     { type: 'function', function: { name: 'web_search', description: '', parameters: { type: 'object', properties: {} } } },
   ]
   assert.deepEqual(
     selectSpecialSourceTools(tools, 'academic').map((tool) => tool.function.name),
     ['academic_search'],
+  )
+  assert.deepEqual(
+    selectSpecialSourceTools(tools, 'ao3').map((tool) => tool.function.name),
+    ['ao3_search', 'ao3_tag', 'ao3_read'],
   )
 })
 
@@ -39,7 +50,7 @@ test('Chat exposes selected sources separately and never folds academic search i
   assert.match(chat, /label: '来源精选'/u)
   assert.match(app, /SPECIAL_SOURCE_ROUTER_TOOL_NAME/u)
   assert.match(app, /availableSpecialSourceTools/u)
-  assert.match(app, /tool\.function\.name === 'academic_search'/u)
+  assert.match(app, /tool\.function\.name === 'academic_search' \|\| tool\.function\.name\.startsWith\('ao3_'\)/u)
   assert.match(app, /【来源精选】/u)
-  assert.doesNotMatch(search, /academic_search/u)
+  assert.doesNotMatch(search, /academic_search|ao3_search|ao3_tag|ao3_read/u)
 })
