@@ -76,7 +76,7 @@ const GAME_FEATURE_META: Record<
   { title: string; subtitle: string }
 > = {
   snacks: { title: "语言练习", subtitle: "小屋面板 · 找词、句式与自由写作" },
-  syzygy: { title: "观察日志", subtitle: "小屋面板 · 观察记录" },
+  syzygy: { title: "Veyr 动态", subtitle: "小屋面板 · 短观察与回复" },
   checkin: { title: "打卡", subtitle: "小屋面板 · 每日陪伴记录" },
   export: { title: "数据导出", subtitle: "小屋面板 · 导出数据包" },
 };
