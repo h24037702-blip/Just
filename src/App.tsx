@@ -136,6 +136,7 @@ import { noteWikiPersonMentions, noteWikiRelationshipReviewOpened } from './stor
 import {
   ARCHIVE_TOOL_NAMES,
   DAILY_TOOL_NAMES,
+  WEREAD_TOOL_NAMES,
   resolveIntentGatedToolNames,
 } from './lib/chatToolSelection'
 import {
@@ -1860,6 +1861,8 @@ const App = () => {
             }
           }
           const intentGatedToolNames = resolveIntentGatedToolNames(content)
+          const wereadIntentRequested = [...WEREAD_TOOL_NAMES]
+            .some((name) => intentGatedToolNames.has(name))
           const resolveSocialWikiReminder = async () => {
             if (minimalConversationProfile) return null
             const socialWikiReminder = await noteWikiPersonMentions(content)
@@ -1901,6 +1904,17 @@ const App = () => {
             messagesPayload.unshift({
               role: 'system',
               content: 'The user explicitly asked you to inspect prior Veyr chat threads. Use the chat archive tools before answering. Prefer exact retrieved wording/context over guessing from memory.',
+            })
+          }
+          if (wereadIntentRequested) {
+            messagesPayload.unshift({
+              role: 'system',
+              content: [
+                '【微信读书】',
+                '本轮涉及咪咪自己的书架、划线、想法、阅读进度或阅读统计。优先使用官方 weread_* 账户工具读取，不要改用公开网页抓取或 External MCP。',
+                '不要要求咪咪提供微信读书网页链接、书架截图或把 API Key 发进聊天。',
+                '如果本轮没有可用的 weread_* 工具，直接说明“微信读书接入当前未启用或工具暂不可用”，让咪咪去设置页检查微信读书开关 / 测试连接；不要假装公开网页等于个人书架。',
+              ].join('\n'),
             })
           }
 
@@ -2061,7 +2075,10 @@ const App = () => {
               )
               availableSearchTools = selectToolsByNames(eligibleTools, SEARCH_TOOL_NAMES)
               availableExternalMcpTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
-              const externalMcpRouterTool = (!minimalConversationProfile || externalMcpRequested)
+              const externalMcpRouterTool = (
+                externalMcpRequested
+                || (!minimalConversationProfile && !wereadIntentRequested)
+              )
                 ? createExternalMcpRouterTool(availableExternalMcpTools)
                 : null
 
