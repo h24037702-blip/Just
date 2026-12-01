@@ -517,3 +517,315 @@
 }
 .novel-style-forge__interview li+li{margin-top:6px}
 .novel-style-forge__interview textarea{margin-top:8px}
+
+
+/* Veyr Story Atlas light skin
+   Low-stimulation mist/paper surface with antique-metal and star-chart cues.
+   This intentionally replaces the recovered pink/white Novel skin. */
+.novel-page{
+  color:var(--veyr-ink);
+}
+.novel-page::before{
+  background:var(--veyr-paper-bg);
+  border:1px solid var(--veyr-line);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.24);
+}
+.novel-page::after{
+  content:'';
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  border-radius:24px;
+  pointer-events:none;
+  opacity:.58;
+  background:
+    radial-gradient(circle at 88% 9%, transparent 0 56px, rgba(155,125,88,.18) 57px 58px, transparent 59px 74px, rgba(116,114,138,.13) 75px 76px, transparent 77px),
+    radial-gradient(circle at 15% 34%, transparent 0 78px, rgba(116,114,138,.09) 79px 80px, transparent 81px),
+    radial-gradient(circle at 1px 1px, rgba(155,125,88,.20) .8px, transparent 1px);
+  background-size:auto,auto,38px 38px;
+}
+.novel-header,
+.novel-card-shell,
+.novel-create,
+.novel-card,
+.novel-character-card,
+.novel-shelf,
+.novel-info-card,
+.novel-chapter-list,
+.novel-director-input-card,
+.novel-summary-card{
+  border-color:var(--veyr-line);
+  background:rgba(236,232,226,.90);
+  color:var(--veyr-ink);
+  box-shadow:var(--veyr-paper-shadow);
+}
+.novel-header{
+  position:relative;
+  overflow:hidden;
+}
+.novel-header::after{
+  content:'✦';
+  position:absolute;
+  right:16px;
+  bottom:-8px;
+  color:var(--veyr-brass);
+  opacity:.20;
+  font-size:38px;
+  transform:rotate(10deg);
+}
+.novel-title-wrap .ui-title,
+.novel-card h3,
+.novel-characters__header h3,
+.novel-character-chip strong,
+.novel-reader-content h1,
+.novel-reader-content h2,
+.novel-reader-content h3,
+.novel-chapter-list h3{
+  color:var(--veyr-ink);
+}
+.novel-kicker{
+  color:var(--veyr-brass);
+  letter-spacing:.14em;
+}
+.novel-kicker::before{content:'✦ ';color:var(--veyr-brass)}
+.novel-pill-btn,
+.novel-ai-btn,
+.novel-characters__header button,
+.novel-character-card button{
+  border-color:var(--veyr-line-strong);
+  background:rgba(227,223,216,.94);
+  color:var(--veyr-ink-soft);
+  box-shadow:none;
+}
+.novel-pill-btn--primary{
+  background:linear-gradient(180deg, rgba(155,125,88,.20), rgba(116,114,138,.10));
+  border-color:rgba(155,125,88,.45);
+  color:var(--veyr-ink);
+}
+.novel-create-btn{box-shadow:none}
+.novel-settings-panel label,
+.novel-create label{color:var(--veyr-ink-soft)}
+.novel-create textarea,
+.novel-create input,
+.novel-settings-panel textarea,
+.novel-settings-panel input,
+.novel-settings-panel select,
+.novel-character-card textarea,
+.novel-character-card input,
+.novel-select,
+.novel-info-textarea,
+.novel-char-input,
+.novel-reader-editor,
+.novel-director-input{
+  border-color:var(--veyr-line);
+  background:rgba(227,223,216,.95);
+  color:var(--veyr-ink);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22);
+}
+.novel-create textarea::placeholder,
+.novel-create input::placeholder,
+.novel-settings-panel textarea::placeholder,
+.novel-settings-panel input::placeholder,
+.novel-info-textarea::placeholder,
+.novel-char-input::placeholder,
+.novel-reader-editor::placeholder,
+.novel-director-input::placeholder{
+  color:var(--veyr-ink-muted);
+}
+.novel-card{
+  background:linear-gradient(180deg,rgba(236,232,226,.96),rgba(222,219,214,.92));
+}
+.novel-card p,
+.novel-card span,
+.novel-info-card h3,
+.novel-info-text,
+.novel-character-chip p,
+.novel-character-personality,
+.novel-empty{
+  color:var(--veyr-ink-soft) !important;
+}
+.novel-character-chip,
+.novel-character-chip--editing{
+  border-color:var(--veyr-line);
+  background:rgba(227,223,216,.80);
+}
+.novel-chapter-row{
+  border-color:var(--veyr-line);
+  background:rgba(227,223,216,.88);
+  color:var(--veyr-ink);
+}
+.novel-chapter-row:hover{
+  background:rgba(216,215,216,.94);
+  border-color:var(--veyr-line-strong);
+}
+.novel-chapter-row__status--draft{
+  color:var(--veyr-ink-soft);
+  background:var(--veyr-dusk-soft);
+  border-color:var(--veyr-line);
+}
+.novel-chapter-row__status--published{
+  color:#526556;
+  background:rgba(130,151,132,.14);
+  border-color:rgba(100,124,103,.24);
+}
+.novel-director-note{
+  border-color:var(--veyr-line);
+  background:rgba(213,211,208,.64);
+}
+.novel-director-note summary,
+.novel-director-note__body p,
+.novel-director-note__count{
+  color:var(--veyr-ink-muted);
+}
+.novel-director-note__body{
+  background:rgba(227,223,216,.72);
+  border-color:var(--veyr-line);
+}
+.novel-reader-paper{
+  position:relative;
+  overflow:hidden;
+  background:linear-gradient(180deg,#eeeae3 0%,#e7e3dc 100%);
+  border-color:rgba(155,125,88,.30);
+  box-shadow:0 8px 20px rgba(46,44,55,.09);
+}
+.novel-reader-paper::after{
+  content:'';
+  position:absolute;
+  right:-36px;
+  bottom:-48px;
+  width:150px;
+  height:150px;
+  border:1px solid rgba(155,125,88,.14);
+  border-radius:50%;
+  box-shadow:0 0 0 18px rgba(116,114,138,.04),0 0 0 36px rgba(155,125,88,.025);
+  pointer-events:none;
+}
+.novel-reader-toolbar{
+  border-color:rgba(155,125,88,.24);
+}
+.novel-reader-toolbar__label,
+.novel-reader-empty{color:var(--veyr-ink-muted)}
+.novel-reader-content{
+  color:#37353d;
+}
+.novel-continuation-divider{border-color:rgba(116,114,138,.35)}
+.novel-summary-card{
+  background:rgba(218,216,212,.88);
+}
+
+/* Writing Assist becomes a mist-paper tool, not a black panel. */
+.novel-writing-assist{
+  border-color:var(--veyr-line-strong);
+  background:rgba(207,207,211,.84);
+  color:var(--veyr-ink);
+  box-shadow:var(--veyr-paper-shadow);
+}
+.novel-writing-assist>summary{color:var(--veyr-ink)}
+.novel-writing-assist>summary::before{color:var(--veyr-brass)}
+.novel-writing-assist__summary-meta,
+.novel-writing-assist__head p,
+.novel-writing-assist__notice,
+.novel-writing-memory__head span,
+.novel-writing-companion,
+.novel-writing-companion small,
+.novel-writing-assist__item-head span{
+  color:var(--veyr-ink-muted);
+}
+.novel-writing-assist__body,
+.novel-writing-memory,
+.novel-writing-markers{
+  border-color:var(--veyr-line);
+}
+.novel-writing-assist .novel-info-textarea,
+.novel-writing-assist .novel-char-input,
+.novel-writing-marker-row input,
+.novel-writing-marker-new input,
+.novel-writing-companion select,
+.novel-writing-assist__option,
+.novel-writing-companion-note,
+.novel-writing-assist__item{
+  background:rgba(232,228,222,.92);
+  border-color:var(--veyr-line);
+  color:var(--veyr-ink);
+}
+.novel-writing-assist .novel-pill-btn,
+.novel-writing-memory__chip{
+  background:rgba(218,216,212,.92);
+  border-color:var(--veyr-line-strong);
+  color:var(--veyr-ink);
+}
+.novel-writing-assist .novel-pill-btn--primary{
+  background:rgba(155,125,88,.18);
+  border-color:rgba(155,125,88,.45);
+  color:var(--veyr-ink);
+}
+.novel-writing-assist__option strong,
+.novel-writing-assist__option p,
+.novel-writing-companion-note strong{
+  color:var(--veyr-ink);
+}
+
+/* Settings and Style Forge use the same paper/mist family. */
+.novel-settings-modal{
+  border-color:var(--veyr-line-strong);
+  background:#ddd9d3;
+  color:var(--veyr-ink);
+  box-shadow:0 20px 40px rgba(30,29,38,.22);
+}
+.novel-settings-modal__footer{
+  background:linear-gradient(180deg,rgba(221,217,211,0),#ddd9d3 36%);
+}
+.novel-advanced-prompts{
+  border-color:var(--veyr-line);
+  background:rgba(232,228,222,.78);
+}
+.novel-advanced-prompts>summary{color:var(--veyr-ink-soft)}
+.novel-advanced-prompts>p{color:var(--veyr-ink-muted)}
+.novel-style-forge{
+  background:#d4d2d0;
+  border-color:var(--veyr-line-strong);
+  color:var(--veyr-ink);
+}
+.novel-style-forge__header{
+  background:rgba(212,210,208,.97);
+  border-color:var(--veyr-line);
+}
+.novel-style-forge__header small,
+.novel-style-forge__muted,
+.novel-style-forge__budget{
+  color:var(--veyr-ink-muted);
+}
+.novel-style-forge__section,
+.novel-style-forge__result details{
+  background:rgba(232,228,222,.86);
+  border-color:var(--veyr-line);
+}
+.novel-style-forge .novel-writing-memory__head h4,
+.novel-style-forge__result pre{
+  color:var(--veyr-ink);
+}
+.novel-style-forge .novel-pill-btn{
+  background:rgba(218,216,212,.92);
+  border-color:var(--veyr-line-strong);
+  color:var(--veyr-ink);
+}
+.novel-style-forge .novel-pill-btn--primary{
+  background:rgba(155,125,88,.18);
+  border-color:rgba(155,125,88,.45);
+}
+.novel-style-forge .novel-info-textarea{
+  background:rgba(227,223,216,.95);
+  border-color:var(--veyr-line);
+  color:var(--veyr-ink);
+}
+.novel-style-forge__result>p,
+.novel-style-forge__result details p,
+.novel-style-forge__check{
+  color:var(--veyr-ink-soft);
+}
+.novel-style-forge__interview ol{color:var(--veyr-ink-soft)}
+
+@media (max-width:560px){
+  .novel-page::after{opacity:.42}
+  .novel-header::after{font-size:30px}
+}
