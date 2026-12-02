@@ -25,7 +25,7 @@ test('Search results and Library shelf open exact files/chunks in the Reader', (
 
 test('Reader keeps file reading bounded and exposes provenance', () => {
   const reader = read('src/pages/LibraryReaderPage.tsx')
-  assert.match(reader, /limit: CHUNKS_PER_PAGE/u)
+  assert.match(reader, /Math\.min\(CHUNKS_PER_PAGE, endChunk - start \+ 1\)/u)
   assert.match(reader, /page_start/u)
   assert.match(reader, /source_locator/u)
   assert.match(reader, /下一段/u)
