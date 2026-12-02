@@ -45,3 +45,24 @@ export const setDataSaverEnabled = (enabled: boolean): void => {
   syncDataSaverToServiceWorker()
   window.dispatchEvent(new CustomEvent(DATA_SAVER_CHANGE_EVENT, { detail: { enabled } }))
 }
+
+
+export const requestAppUpdateCheck = async (): Promise<boolean> => {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return false
+  const registration = await navigator.serviceWorker.ready
+  const worker = navigator.serviceWorker.controller ?? registration.active
+  if (!worker) return false
+
+  await new Promise<void>((resolve) => {
+    const channel = new MessageChannel()
+    const timeout = window.setTimeout(resolve, 1500)
+    channel.port1.onmessage = () => {
+      window.clearTimeout(timeout)
+      resolve()
+    }
+    worker.postMessage({ type: 'VEYR_CHECK_APP_UPDATE' }, [channel.port2])
+  })
+
+  window.location.reload()
+  return true
+}
