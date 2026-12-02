@@ -187,8 +187,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         intensity,
         kinkPool,
         participants: seeded,
-        providerId: effectiveProviderId || null,
-        modelId: effectiveModel,
+        providerId: providerId || null,
+        modelId: modelId || null,
         settings: { relationship_preferences_seeded: true, writes_back_to_preferences: false },
       })
       setParticipants(created.participants)
@@ -212,8 +212,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       intensity,
       kinkPool,
       participants,
-      providerId: effectiveProviderId || null,
-      modelId: effectiveModel,
+      providerId: providerId || null,
+      modelId: modelId || null,
       ...patch,
     })
     setActive(saved)
@@ -235,8 +235,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           intensity,
           kinkPool,
           participants: seeded,
-          providerId: effectiveProviderId || null,
-        modelId: effectiveModel,
+          providerId: providerId || null,
+        modelId: modelId || null,
           settings: { relationship_preferences_seeded: true, writes_back_to_preferences: false },
         })
         setActive(session)
@@ -261,8 +261,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         intensity,
         kinkPool,
         participants: last.stateAfter,
-        providerId: effectiveProviderId || null,
-        modelId: effectiveModel,
+        providerId: providerId || null,
+        modelId: modelId || null,
         roundNo: last.roundNo,
       })
       setActive(saved)
