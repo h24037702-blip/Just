@@ -124,16 +124,22 @@ export const createAdultPlayMetrics = (overrides: Partial<AdultPlayMetrics> = {}
 export const createAdultPlayKinkWeights = () =>
   Object.fromEntries(ADULT_KINKS.map((item) => [item.key, item.defaultWeight]))
 
+type AdultPlayParticipantOverrides =
+  Omit<Partial<AdultPlayParticipant>, 'metrics' | 'kinkWeights'> & {
+    metrics?: Partial<AdultPlayMetrics>
+    kinkWeights?: Record<string, number>
+  }
+
 export const createAdultPlayParticipant = (
   id: string,
   name: string,
   sourceType: AdultPlayParticipant['sourceType'],
-  overrides: Partial<AdultPlayParticipant> = {},
+  overrides: AdultPlayParticipantOverrides = {},
 ): AdultPlayParticipant => ({
   id,
   name,
   sourceType,
-  sourceId: null,
+  sourceId: overrides.sourceId ?? null,
   metrics: createAdultPlayMetrics(overrides.metrics),
   kinkWeights: { ...createAdultPlayKinkWeights(), ...(overrides.kinkWeights ?? {}) },
   state: overrides.state ?? 'normal',
@@ -236,37 +242,46 @@ export const runAdultPlayRound = (
   const before = cloneParticipants(participants)
   const after = cloneParticipants(participants)
 
+  const mutualKinks = (actor: AdultPlayParticipant, target: AdultPlayParticipant) =>
+    pool.filter((key) => (actor.kinkWeights[key] ?? 0) > 0 && (target.kinkWeights[key] ?? 0) > 0)
+
+  const eligibleActors = after.filter((candidate) =>
+    after.some((target) => target.id !== candidate.id && mutualKinks(candidate, target).length > 0),
+  )
+  if (eligibleActors.length === 0) throw new Error('当前参与者之间没有共同允许的 kink。边界值为 0 的项目不会进入抽取池。')
+
   const actor = chooseWeighted(
-    after,
+    eligibleActors,
     (item) => 1 + item.metrics.initiative * 0.65 + item.metrics.arousal * 0.25 + item.metrics.stamina * 0.1,
     random,
   )
-  const possibleTargets = after.filter((item) => item.id !== actor.id)
-  const targetCount = pool.includes('double_team') && possibleTargets.length >= 2 && random() > 0.72
-    ? 2
-    : 1
+  const possibleTargets = after.filter((item) => item.id !== actor.id && mutualKinks(actor, item).length > 0)
   const primaryTarget = chooseWeighted(
     possibleTargets,
     (item) => 1 + item.metrics.arousal * 0.45 + item.metrics.sensitivity * 0.25 + item.metrics.submission * 0.2 + item.metrics.stamina * 0.1,
     random,
   )
-  const targetIds = [primaryTarget.id]
-  if (targetCount > 1) {
-    const secondaries = possibleTargets.filter((item) => item.id !== primaryTarget.id)
-    if (secondaries.length > 0) targetIds.push(chooseWeighted(secondaries, (item) => 1 + item.metrics.arousal, random).id)
-  }
-
+  const mutualPool = mutualKinks(actor, primaryTarget)
   const kinkKey = chooseWeighted(
-    pool,
+    mutualPool,
     (key) => {
-      const actorWeight = actor.kinkWeights[key] ?? 0.2
-      const targets = targetIds.map((id) => after.find((item) => item.id === id)).filter(Boolean) as AdultPlayParticipant[]
-      const targetWeight = targets.reduce((sum, item) => sum + (item.kinkWeights[key] ?? 0.2), 0) / Math.max(1, targets.length)
+      const actorWeight = actor.kinkWeights[key] ?? 0
+      const targetWeight = primaryTarget.kinkWeights[key] ?? 0
       const favored = scene.favoredKinks.includes(key) ? 1.35 : 1
-      return (0.2 + actorWeight * 0.65 + targetWeight * 0.55) * favored
+      return (actorWeight * 0.65 + targetWeight * 0.55) * favored
     },
     random,
   )
+
+  const targetIds = [primaryTarget.id]
+  if ((kinkKey === 'double_team' || kinkKey === 'group_attention') && possibleTargets.length >= 2) {
+    const secondaries = possibleTargets.filter(
+      (item) => item.id !== primaryTarget.id && (item.kinkWeights[kinkKey] ?? 0) > 0,
+    )
+    if (secondaries.length > 0) {
+      targetIds.push(chooseWeighted(secondaries, (item) => 1 + item.metrics.arousal + item.metrics.sensitivity * 0.25, random).id)
+    }
+  }
 
   const intensity = Math.min(4, Math.max(1, Math.round(options.baseIntensity + scene.intensityBias + (random() - 0.5) * 1.2)))
   const targets = targetIds.map((id) => after.find((item) => item.id === id)).filter(Boolean) as AdultPlayParticipant[]
