@@ -116,6 +116,15 @@ const chineseNumber = (raw: string): number | null => {
 }
 
 const parseOrdinal = (text: string) => {
+  const last = text.match(/(自建|切分|分段)?\s*最后(?:一)?\s*(?:章|节|段)/u)
+  if (last) {
+    return {
+      custom: Boolean(last[1]),
+      reverse: true,
+      position: 1,
+    }
+  }
+
   const match = text.match(/(自建|切分|分段)?\s*(倒数)?\s*第?\s*([0-9一二两三四五六七八九十百]+)\s*(?:章|节|段)/u)
   if (!match) return null
   const position = chineseNumber(match[3])
