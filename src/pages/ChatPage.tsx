@@ -146,6 +146,8 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
       `Mood: ${veyrMoodLabel(affect.mood)} (${affect.mood}) · intensity ${Math.round(affect.moodIntensity)}/100 · unresolved ${affect.unresolved ? 'yes' : 'no'}`,
       `Warmth: ${Math.round(affect.warmth)} · Playfulness: ${Math.round(affect.playfulness)} · Curiosity: ${Math.round(affect.curiosity)} · Protectiveness: ${Math.round(affect.protectiveness)} · Desire: ${Math.round(affect.desire)} · Pleasure: ${Math.round(affect.pleasure)}`,
       `Initiative: ${Math.round(affect.initiative)} · Conviction: ${Math.round(affect.conviction)}`,
+      `Event: ${result.veyrState?.affectDiagnostic?.event ?? 'none'} · source ${result.veyrState?.affectDiagnostic?.source ?? 'unknown'}`,
+      `Event reason: ${result.veyrState?.affectDiagnostic?.reason ?? 'no persisted diagnostic'}`,
       '',
     )
   }
@@ -2346,6 +2348,8 @@ const ChatPage = ({
                             <span>亲近 {Math.round(contextInspectorResult.veyrState.affect.warmth)} · 活泼 {Math.round(contextInspectorResult.veyrState.affect.playfulness)} · 好奇 {Math.round(contextInspectorResult.veyrState.affect.curiosity)}</span>
                             <span>守护 {Math.round(contextInspectorResult.veyrState.affect.protectiveness)} · 欲望 {Math.round(contextInspectorResult.veyrState.affect.desire)} · 愉快 {Math.round(contextInspectorResult.veyrState.affect.pleasure)}</span>
                             <span>主动 {Math.round(contextInspectorResult.veyrState.affect.initiative)} · 坚定 {Math.round(contextInspectorResult.veyrState.affect.conviction)}</span>
+                            <span>情绪事件：{contextInspectorResult.veyrState.affectDiagnostic?.event ?? 'none'} · 来源 {contextInspectorResult.veyrState.affectDiagnostic?.source ?? 'unknown'}</span>
+                            <span>事件诊断：{contextInspectorResult.veyrState.affectDiagnostic?.reason ?? '旧消息没有诊断记录'}</span>
                           </>
                         ) : <span>情绪：尚无已保存状态</span>}
                         <span>回应护轨：{contextInspectorResult.veyrState.responsePattern
