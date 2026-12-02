@@ -175,6 +175,7 @@ approved_migrations=(
   20261203010000_veyr_self_profile_preferences.sql
   20261203020000_veyr_adult_playground.sql
   20261203030000_veyr_revert_misplaced_self_card.sql
+  20261203040000_veyr_self_profile_seed.sql
 )
 
 release_dir=".veyr-release"
