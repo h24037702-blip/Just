@@ -315,7 +315,7 @@ const clampStyleForgeToolArgs = (
 
 const NovelPage = ({ user }: { user: User | null }) => {
   const navigate = useNavigate()
-  const { enabledModelIds, enabledModelRecords, allEnabledModelRecords, defaultModelId } = useEnabledModels(user)
+  const { enabledModelIds, allEnabledModelRecords, defaultModelId } = useEnabledModels(user)
   const [books, setBooks] = useState<NovelBook[]>([])
   const [globalConfigBook, setGlobalConfigBook] = useState<NovelBook | null>(null)
   const [book, setBook] = useState<NovelBook | null>(null)
@@ -439,7 +439,6 @@ const NovelPage = ({ user }: { user: User | null }) => {
 
   const effectiveExplicitProviderId = bookExplicitRouteOverride.providerId
     || globalConfig.explicit_provider_id
-    || enabledModelRecords[0]?.providerId
     || ''
   const effectiveExplicitModel = bookExplicitRouteOverride.modelId
     || globalConfig.explicit_model
