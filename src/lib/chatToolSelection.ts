@@ -43,6 +43,7 @@ export const WEREAD_TOOL_NAMES = new Set([
   'weread_shelf',
   'weread_notebooks',
   'weread_book_notes',
+  'weread_multi_book_notes',
   'weread_book_progress',
   'weread_reading_stats',
   'weread_companion_mark',
