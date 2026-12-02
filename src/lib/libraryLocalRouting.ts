@@ -52,7 +52,7 @@ export const isLibraryOrdinalPhrase = (text: string) =>
   /(?:(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*(?:章|节)|最后(?:一)?\s*(?:章|节))/u.test(text)
 
 export const shouldTryLocalLibraryScope = (text: string) =>
-  isCustomLibrarySectionPhrase(text) || isLibraryOrdinalPhrase(text)
+  isCustomLibrarySectionPhrase(text)
 
 const normalize = (value: string) => value
   .normalize('NFKC')
