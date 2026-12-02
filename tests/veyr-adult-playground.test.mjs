@@ -96,6 +96,9 @@ test('Adult Playground is wired from Home to route, persistence, model narration
   assert.match(layout, /hasAdultPlay/u)
   assert.match(page, /runAdultPlayRounds/u)
   assert.match(page, /module: 'adult-play'/u)
+  assert.match(page, /providerId: effectiveProviderId/u)
+  assert.match(page, /allEnabledModelRecords/u)
+  assert.match(page, /成人游戏模型 \/ Provider/u)
   assert.match(page, /listVeyrPreferences/u)
   assert.match(page, /loadVeyrSelfProfile/u)
   assert.match(page, /fetchRpSessions/u)
@@ -105,6 +108,8 @@ test('Adult Playground is wired from Home to route, persistence, model narration
   assert.match(storage, /adult_play_sessions/u)
   assert.match(storage, /adult_play_events/u)
   assert.match(release, /20261203020000_veyr_adult_playground\.sql/u)
+  assert.match(migration, /provider_id uuid references public\.llm_providers/u)
+  assert.match(migration, /idx_adult_play_events_session_round_unique/u)
   assert.match(migration, /writes back to preferences|never auto-promotes game events into relationship preferences/u)
 })
 
