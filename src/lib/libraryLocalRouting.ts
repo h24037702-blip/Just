@@ -122,22 +122,27 @@ const chineseNumber = (raw: string): number | null => {
 }
 
 const parseOrdinal = (text: string) => {
-  const last = text.match(/(自建|切分|分段)?\s*最后(?:一)?\s*(?:章|节|段)/u)
+  const customScope = text.match(/(?:自建|切分|分段)\s*(?:章|节|段)?/u)
+  const customTail = customScope
+    ? text.slice((customScope.index ?? 0) + customScope[0].length)
+    : text
+
+  const last = customTail.match(/最后(?:一)?\s*(?:章|节|段)/u)
   if (last) {
     return {
-      custom: Boolean(last[1]),
+      custom: Boolean(customScope),
       reverse: true,
       position: 1,
     }
   }
 
-  const match = text.match(/(自建|切分|分段)?\s*(倒数)?\s*第?\s*([0-9一二两三四五六七八九十百]+)\s*(?:章|节|段)/u)
+  const match = customTail.match(/(倒数)?\s*第?\s*([0-9一二两三四五六七八九十百]+)\s*(?:章|节|段)/u)
   if (!match) return null
-  const position = chineseNumber(match[3])
+  const position = chineseNumber(match[2])
   if (!position) return null
   return {
-    custom: Boolean(match[1]),
-    reverse: Boolean(match[2]),
+    custom: Boolean(customScope),
+    reverse: Boolean(match[1]),
     position,
   }
 }
