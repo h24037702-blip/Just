@@ -28,7 +28,8 @@ test('media MCP presets stay read-only inside Veyr', () => {
   const app = read('src/App.tsx')
 
   assert.match(panel, /Bilibili MCP/u)
-  assert.match(panel, /Xiaohongshu MCP/u)
+  assert.match(panel, /Xiaohongshu 本机浏览器（优先）/u)
+  assert.match(panel, /Xiaohongshu VPS（备用）/u)
   assert.match(mcp, /MEDIA_READ_ONLY_TOOL_ALLOWLISTS/u)
   assert.match(mcp, /bili_comments/u)
   assert.match(mcp, /bili_subtitles/u)
@@ -90,4 +91,15 @@ test('Xiaohongshu tools stay hidden until the user temporarily arms them', () =>
   assert.match(guard, /armedUntil/u)
   assert.match(guard, /DEFAULT_ARM_MS = 30 \* 60 \* 1000/u)
   assert.match(guard, /不会自动续期/u)
+})
+
+test('local Xiaohongshu browser is preferred over the VPS fallback', () => {
+  const mcp = read('src/lib/mcpTools.ts')
+  const panel = read('src/components/ExternalMcpSettingsPanel.tsx')
+  assert.match(mcp, /xiaohongshu_local/u)
+  assert.match(mcp, /localXhsReady/u)
+  assert.match(mcp, /vpsXhsSuppressed/u)
+  assert.match(mcp, /isXhsSlug/u)
+  assert.match(panel, /本机浏览器（优先）/u)
+  assert.match(panel, /VPS（备用）/u)
 })
