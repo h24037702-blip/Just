@@ -81,7 +81,7 @@ const cloneParticipant = (item: AdultPlayParticipant): AdultPlayParticipant => (
 
 const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const navigate = useNavigate()
-  const { enabledModelOptions, defaultModelId } = useEnabledModels(user)
+  const { enabledModelOptions, enabledModelRecords, allEnabledModelRecords, defaultModelId } = useEnabledModels(user)
   const [sessions, setSessions] = useState<AdultPlaySessionRecord[]>([])
   const [active, setActive] = useState<AdultPlaySessionRecord | null>(null)
   const [events, setEvents] = useState<AdultPlayStoredEvent[]>([])
@@ -92,6 +92,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const [scenePack, setScenePack] = useState('bedroom')
   const [intensity, setIntensity] = useState(2)
   const [kinkPool, setKinkPool] = useState<string[]>(ADULT_KINKS.map((item) => item.key))
+  const [providerId, setProviderId] = useState('')
   const [modelId, setModelId] = useState('')
   const [title, setTitle] = useState('咪咪 × 维尔')
   const [newParticipantName, setNewParticipantName] = useState('')
@@ -103,6 +104,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const [error, setError] = useState<string | null>(null)
 
   const effectiveModel = modelId || defaultModelId || enabledModelOptions[0]?.id || 'openrouter/auto'
+  const effectiveProviderId = providerId || enabledModelRecords[0]?.providerId || ''
+  const selectedModelRoute = providerId && modelId ? providerId + '::' + modelId : ''
 
   const reloadSessions = async () => {
     if (!user) return
@@ -143,6 +146,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     setIntensity(session.intensity)
     setKinkPool(session.kinkPool.length ? session.kinkPool : ADULT_KINKS.map((item) => item.key))
     setParticipants(session.participants.map(cloneParticipant))
+    setProviderId(session.providerId ?? '')
     setModelId(session.modelId ?? '')
     setEvents(await listAdultPlayEvents(user.id, session.id))
     setError(null)
@@ -183,6 +187,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         intensity,
         kinkPool,
         participants: seeded,
+        providerId: effectiveProviderId || null,
         modelId: effectiveModel,
         settings: { relationship_preferences_seeded: true, writes_back_to_preferences: false },
       })
@@ -207,6 +212,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       intensity,
       kinkPool,
       participants,
+      providerId: effectiveProviderId || null,
       modelId: effectiveModel,
       ...patch,
     })
@@ -229,7 +235,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           intensity,
           kinkPool,
           participants: seeded,
-          modelId: effectiveModel,
+          providerId: effectiveProviderId || null,
+        modelId: effectiveModel,
           settings: { relationship_preferences_seeded: true, writes_back_to_preferences: false },
         })
         setActive(session)
@@ -254,6 +261,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         intensity,
         kinkPool,
         participants: last.stateAfter,
+        providerId: effectiveProviderId || null,
         modelId: effectiveModel,
         roundNo: last.roundNo,
       })
@@ -320,6 +328,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         body: JSON.stringify({
           model: effectiveModel,
           modelId: effectiveModel,
+          providerId: effectiveProviderId || undefined,
           module: 'adult-play',
           stream: false,
           messages: [{ role: 'user', content: prompt }],
@@ -425,6 +434,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         <button type="button" onClick={() => {
           setActive(null)
           setEvents([])
+          setProviderId('')
+          setModelId('')
           setParticipants([
             createAdultPlayParticipant('veyr', '维尔', 'veyr', { metrics: { arousal: 45, initiative: 68 } }),
             createAdultPlayParticipant('mimi', '咪咪', 'user', { metrics: { arousal: 45, sensitivity: 68 } }),
@@ -448,9 +459,23 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
             {ADULT_SCENE_PACKS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>
           <label><span>基础强度 {intensity}/4</span><input type="range" min="1" max="4" value={intensity} onChange={(event) => setIntensity(Number(event.target.value))} /></label>
-          <label><span>成人游戏模型</span><select value={modelId} onChange={(event) => setModelId(event.target.value)}>
+          <label><span>成人游戏模型 / Provider</span><select value={selectedModelRoute} onChange={(event) => {
+            const value = event.target.value
+            if (!value) {
+              setProviderId('')
+              setModelId('')
+              return
+            }
+            const separator = value.indexOf('::')
+            setProviderId(separator >= 0 ? value.slice(0, separator) : '')
+            setModelId(separator >= 0 ? value.slice(separator + 2) : value)
+          }}>
             <option value="">默认 · {defaultModelId ?? 'openrouter/auto'}</option>
-            {enabledModelOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {allEnabledModelRecords.map((item) => (
+              <option key={item.providerId + '::' + item.modelId} value={item.providerId + '::' + item.modelId}>
+                {item.displayName || item.modelId} · {item.providerDisplayName}
+              </option>
+            ))}
           </select></label>
         </div>
         <p className="adult-play-scene-note">{ADULT_SCENE_PACKS.find((item) => item.id === scenePack)?.description}</p>
