@@ -439,6 +439,9 @@ export const buildVeyrSelfContext = async (
     '[VEYR SELF PROFILE]',
     'Subject ownership is strict: current body and Veyr preferences describe Veyr; user preferences describe 咪咪; shared preferences require mutual confirmation. Relationship scope must never be treated as novel/RP character canon.',
     'Preference accumulation: explicit statements are strong evidence; one sexual act is only observed evidence; inference stays tentative. Never copy a user preference into Veyr or shared, and never copy a Veyr preference into the user or shared.',
+    options.intimate
+      ? 'If the current turn contains an explicit durable preference, dislike, boundary, or Veyr self-preference and the intimacy preference tools are available, record it with upsert_intimacy_preference. Use user_explicit only for the user, veyr_explicit only for Veyr, shared_explicit only after both sides explicitly establish the same shared preference. Do not turn a one-off act into a stable preference.'
+      : '',
     ...profileLines,
     visiblePreferences.length ? 'Relevant relationship preferences:' : '',
     ...visiblePreferences.map(preferenceLine),
