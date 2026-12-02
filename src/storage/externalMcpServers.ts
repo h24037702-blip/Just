@@ -55,15 +55,31 @@ export const saveExternalMcpServer = async (
   draft: ExternalMcpServerDraft,
 ): Promise<ExternalMcpServer> => {
   if (!supabase) throw new Error('Supabase client unavailable')
+  const slug = draft.slug.trim().toLowerCase()
+  const endpointUrl = draft.endpointUrl.trim()
+  if (slug === 'brightdata') {
+    let endpoint: URL
+    try {
+      endpoint = new URL(endpointUrl)
+    } catch {
+      throw new Error('Bright Data MCP Endpoint 不是有效 URL')
+    }
+    if (endpoint.protocol !== 'https:' || endpoint.hostname.toLowerCase() !== 'mcp.brightdata.com' || endpoint.pathname !== '/mcp') {
+      throw new Error('Bright Data MCP 只允许官方 https://mcp.brightdata.com/mcp endpoint')
+    }
+    if (endpoint.searchParams.has('token')) {
+      throw new Error('Bright Data token 不能写进公开 Endpoint；请填在私密 API Token 输入框。')
+    }
+  }
   const nullableId = draft.id ?? null
   const { data, error } = await supabase.rpc('veyr_external_mcp_upsert', {
     // Postgres intentionally accepts NULL here to create a new server; generated RPC Args omit that nullability.
     p_id: nullableId as unknown as string,
     p_name: draft.name.trim(),
-    p_slug: draft.slug.trim().toLowerCase(),
-    p_endpoint_url: draft.endpointUrl.trim(),
+    p_slug: slug,
+    p_endpoint_url: endpointUrl,
     p_enabled: draft.enabled,
-    p_header_name: draft.credentialHeader,
+    p_header_name: slug === 'brightdata' ? 'X-Auth-Token' : draft.credentialHeader,
     p_header_value: draft.credentialValue?.trim() || undefined,
     p_clear_credential: draft.clearCredential === true,
   })
