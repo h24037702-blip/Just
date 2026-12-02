@@ -762,6 +762,7 @@ export type NovelCharacterCard = {
 export type NovelModelConfig = {
   writing_model: string
   summary_model: string
+  explicit_model: string
   context_window_chapters: number
   prompts: {
     outline_prompt: string
