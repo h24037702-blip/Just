@@ -104,7 +104,7 @@ const readStoredSegmentSize = (fileId: string): number | null => {
     const raw = window.localStorage.getItem(`${READER_SEGMENT_SIZE_PREFIX}${fileId}`)
     if (!raw) return null
     const parsed = Number(raw)
-    return Number.isInteger(parsed) && parsed >= 4 && parsed <= 120 ? parsed : null
+    return Number.isInteger(parsed) && parsed >= 5 && parsed <= 120 ? parsed : null
   } catch {
     return null
   }
@@ -417,8 +417,8 @@ const LibraryReaderPage = () => {
       return
     }
     const parsed = Number(clean)
-    if (!Number.isInteger(parsed) || parsed < 4 || parsed > 120) {
-      setReaderNotice('每段大小请输入 4–120 之间的整数。')
+    if (!Number.isInteger(parsed) || parsed < 5 || parsed > 120) {
+      setReaderNotice('每段大小请输入 5–120 之间的整数。')
       return
     }
     storeSegmentSize(fileId, parsed)
@@ -507,7 +507,7 @@ const LibraryReaderPage = () => {
                 {toc.mode === 'pages' ? '每段页数' : '每段 chunk'}
                 <input
                   type="number"
-                  min="4"
+                  min="5"
                   max="120"
                   inputMode="numeric"
                   value={segmentSizeDraft}
