@@ -964,56 +964,87 @@ const App = () => {
   }, [drawerOpen, refreshRemoteSessions])
 
   useEffect(() => {
-    if (!user) {
-      return
-    }
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        void refreshRemoteSessions()
-      }
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
-  }, [refreshRemoteSessions, user])
-
-  useEffect(() => {
     const client = supabase
     if (!client || !user) {
       return
     }
 
-    const channel = client
-      .channel(`daily-chat-sync-${user.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'sessions',
-          filter: `user_id=eq.${user.id}`,
-        },
-        () => {
-          void refreshRemoteSessions()
-        },
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'messages',
-          filter: `user_id=eq.${user.id}`,
-        },
-        () => {
-          void refreshRemoteSessions()
-        },
-      )
-      .subscribe()
+    let channel: ReturnType<typeof client.channel> | null = null
+    let refreshTimer: number | null = null
 
+    const clearScheduledRefresh = () => {
+      if (refreshTimer !== null) {
+        window.clearTimeout(refreshTimer)
+        refreshTimer = null
+      }
+    }
+
+    const scheduleRemoteRefresh = () => {
+      if (document.visibilityState !== 'visible' || refreshTimer !== null) {
+        return
+      }
+      // One chat append updates both messages and sessions. Coalesce the paired
+      // realtime events so the phone does one metadata/count refresh.
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = null
+        void refreshRemoteSessions()
+      }, 400)
+    }
+
+    const disconnectRealtime = () => {
+      if (!channel) return
+      const current = channel
+      channel = null
+      void client.removeChannel(current)
+    }
+
+    const connectRealtime = () => {
+      if (channel || document.visibilityState !== 'visible') {
+        return
+      }
+      channel = client
+        .channel(`daily-chat-sync-${user.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'sessions',
+            filter: `user_id=eq.${user.id}`,
+          },
+          scheduleRemoteRefresh,
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'messages',
+            filter: `user_id=eq.${user.id}`,
+          },
+          scheduleRemoteRefresh,
+        )
+        .subscribe()
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        // Catch up once after Android/PWA background throttling, then resume
+        // realtime. Foreground freshness stays the same.
+        void refreshRemoteSessions()
+        connectRealtime()
+        return
+      }
+      clearScheduledRefresh()
+      disconnectRealtime()
+    }
+
+    connectRealtime()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {
-      void client.removeChannel(channel)
+      clearScheduledRefresh()
+      disconnectRealtime()
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [refreshRemoteSessions, user])
 

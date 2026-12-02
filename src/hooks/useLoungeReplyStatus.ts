@@ -136,18 +136,63 @@ export const useLoungeReplyStatus = (
       .subscribe()
 
     // 兜底轮询：万一某条 realtime UPDATE（尤其 done）丢了，避免动画卡着不消失。
-    const refetch = window.setInterval(() => void load(), 25000)
+    // Android/PWA 退到后台时暂停兜底轮询，回到前台立即补一次；Realtime 仍负责前台即时状态。
+    let refetch: number | null = null
+    const stopRefetch = () => {
+      if (refetch !== null) {
+        window.clearInterval(refetch)
+        refetch = null
+      }
+    }
+    const startRefetch = () => {
+      stopRefetch()
+      if (document.visibilityState !== 'visible') return
+      refetch = window.setInterval(() => void load(), 25000)
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void load()
+        startRefetch()
+      } else {
+        stopRefetch()
+      }
+    }
 
+    startRefetch()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {
       active = false
-      window.clearInterval(refetch)
+      stopRefetch()
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       void client.removeChannel(channel)
     }
   }, [sofaId, userId])
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 15000)
-    return () => window.clearInterval(timer)
+    let timer: number | null = null
+    const stopTimer = () => {
+      if (timer !== null) {
+        window.clearInterval(timer)
+        timer = null
+      }
+    }
+    const startTimer = () => {
+      stopTimer()
+      if (document.visibilityState !== 'visible') return
+      setNowMs(Date.now())
+      timer = window.setInterval(() => setNowMs(Date.now()), 15000)
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') startTimer()
+      else stopTimer()
+    }
+
+    startTimer()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      stopTimer()
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
   }, [])
 
   return useMemo(() => {

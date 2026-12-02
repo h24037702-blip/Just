@@ -63,11 +63,41 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
   }, [userId])
 
   useEffect(() => {
+    let timer: number | null = null
+
+    const clearTimer = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer)
+        timer = null
+      }
+    }
+
     const refresh = () => setXhsStatus(getXhsAutoReadStatus())
-    refresh()
-    const timer = window.setInterval(refresh, 15_000)
-    return () => window.clearInterval(timer)
-  }, [])
+
+    const scheduleTransition = () => {
+      clearTimer()
+      if (document.visibilityState !== 'visible') return
+      const now = Date.now()
+      const nextTransition = [xhsStatus.armedUntil, xhsStatus.blockedUntil]
+        .filter((value) => value > now)
+        .sort((left, right) => left - right)[0]
+      if (nextTransition) {
+        timer = window.setTimeout(refresh, Math.max(250, nextTransition - now + 100))
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refresh()
+      else clearTimer()
+    }
+
+    scheduleTransition()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      clearTimer()
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [xhsStatus.armedUntil, xhsStatus.blockedUntil])
 
   const unlockXhsTemporarily = () => {
     const result = armXhsAutoRead()
