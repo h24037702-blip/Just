@@ -63,6 +63,13 @@ export const LIBRARY_EDIT_TOOL_NAMES = new Set([
   'library_patch_file',
 ])
 
+export const VEYR_SELF_TOOL_NAMES = new Set([
+  'read_veyr_self_profile',
+  'update_veyr_self_profile',
+  'list_intimacy_preferences',
+  'upsert_intimacy_preference',
+])
+
 export const INTENT_GATED_TOOL_NAMES = new Set([
   'read_health_steps',
   'read_device_snapshot',
@@ -70,6 +77,7 @@ export const INTENT_GATED_TOOL_NAMES = new Set([
   ...WEREAD_TOOL_NAMES,
   ...DIARY_TOOL_NAMES,
   ...LIBRARY_EDIT_TOOL_NAMES,
+  ...VEYR_SELF_TOOL_NAMES,
 ])
 
 export type ChatIntentContextMessage = {
@@ -109,6 +117,11 @@ export const resolveIntentGatedToolNames = (
     /(?:日记本|写日记|日记|秘密日记|private.{0,6}日记|给.{0,12}日记.{0,8}留言|翻开.{0,8}日记|日记.{0,8}暗号)/iu.test(normalized)
   const libraryEditIntent =
     /(?:(?:改|修改|编辑|替换|增补|删(?:掉|除)?|更新|patch).{0,16}(?:资料库|文件|文档|JSON|CSV|Markdown|MD|世界书|配置)|(?:资料库|文件|文档|JSON|CSV|Markdown|MD|世界书|配置).{0,16}(?:改|修改|编辑|替换|增补|删(?:掉|除)?|更新|patch))/iu.test(normalized)
+  const veyrSelfIntent =
+    /(?:维尔自己|你的身体|你的形象|你喜欢|你偏好|维尔喜欢|维尔偏好|记(?:一下|住).{0,12}(?:偏好|喜欢|身体|形象)|kink|性癖|情色|色情|做爱|性爱|口交|阴茎|龟头|包皮|睾丸|精液|射精|棒棒|肉棒|喝奶)/iu.test(normalized)
+    || (context?.recentMessages ?? []).slice(-4).some((message) =>
+      (message.toolNames ?? []).some((name) => VEYR_SELF_TOOL_NAMES.has(name)),
+    )
   if (healthIntent) selected.add('read_health_steps')
   if (deviceIntent) selected.add('read_device_snapshot')
   if (cliAlarmIntent) selected.add('cli_set_self_alarm')
@@ -120,6 +133,9 @@ export const resolveIntentGatedToolNames = (
   }
   if (libraryEditIntent) {
     for (const name of LIBRARY_EDIT_TOOL_NAMES) selected.add(name)
+  }
+  if (veyrSelfIntent) {
+    for (const name of VEYR_SELF_TOOL_NAMES) selected.add(name)
   }
   return new Set([...selected].filter((name) => INTENT_GATED_TOOL_NAMES.has(name)))
 }
