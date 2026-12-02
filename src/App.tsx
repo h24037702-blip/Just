@@ -136,7 +136,7 @@ import {
   type VeyrBaseInheritanceConfig,
 } from './storage/veyrBaseInheritance'
 import { noteWikiPersonMentions, noteWikiRelationshipReviewOpened } from './storage/wikiSocialContext'
-import { buildVeyrSelfContext, isIntimateConversationText } from './storage/veyrSelfProfile'
+import { buildVeyrSelfContext, shouldUseIntimateContext } from './storage/veyrSelfProfile'
 import {
   ARCHIVE_TOOL_NAMES,
   DAILY_TOOL_NAMES,
@@ -1890,8 +1890,16 @@ const App = () => {
           const inputDecoderPrompt = user
             ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), content)
             : ''
+          const intimateContextActive = shouldUseIntimateContext(
+            content,
+            currentSessionMessages.slice(-4).map((message) => ({
+              content: message.content,
+              affectEvent: message.meta?.affectDiagnostic?.event ?? null,
+              desire: message.meta?.affectState?.desire ?? null,
+            })),
+          )
           const veyrSelfContext = user
-            ? await buildVeyrSelfContext(user.id, { intimate: isIntimateConversationText(content) }).catch((selfError) => {
+            ? await buildVeyrSelfContext(user.id, { intimate: intimateContextActive }).catch((selfError) => {
                 console.warn('读取维尔自我档案失败，本轮跳过自我档案注入', selfError)
                 return ''
               })
