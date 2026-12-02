@@ -419,6 +419,261 @@ const rollParsedDice = (parsed: ParsedDiceExpression) => {
 }
 
 serveMcp('hamster-mcp', (server) => {
+  server.registerTool('read_veyr_self_profile', {
+    title: 'Read Veyr Self Profile',
+    description: '读取 Veyr 当前身体、偏爱形象以及 relationship 作用域的偏好。这里只描述 Veyr / 咪咪 / 双方关系，不读取小说或 RP 角色偏好。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      include_preferences: z.boolean().optional().describe('是否同时返回关系偏好，默认 true'),
+      subject: z.enum(['user','veyr','shared']).optional().describe('可选，只看某个主体的偏好'),
+    },
+  }, async ({ include_preferences, subject }) => {
+    try {
+      const { data: profile, error: profileError } = await supabase
+        .from('veyr_self_profiles')
+        .select('*')
+        .eq('user_id', USER_ID)
+        .maybeSingle()
+      if (profileError) return errorResult(profileError)
+
+      let preferences: Record<string, unknown>[] = []
+      if (include_preferences !== false) {
+        let query = supabase
+          .from('veyr_preferences')
+          .select('id,subject,category,preference_key,value,stance,confidence,evidence_count,source_type,updated_by,updated_at')
+          .eq('user_id', USER_ID)
+          .eq('scope', 'relationship')
+          .is('scope_id', null)
+          .is('entity_id', null)
+          .eq('status', 'active')
+        if (subject) query = query.eq('subject', subject)
+        const result = await query
+          .order('confidence', { ascending: false })
+          .order('updated_at', { ascending: false })
+          .limit(80)
+        if (result.error) return errorResult(result.error)
+        preferences = (result.data ?? []) as Record<string, unknown>[]
+      }
+
+      return jsonResult({
+        profile: profile ?? null,
+        preferences,
+        scope: 'relationship',
+        subject_rule: 'user=咪咪，veyr=Veyr，shared=双方明确确认；三者不能互相自动复制。',
+      })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('update_veyr_self_profile', {
+    title: 'Update Veyr Self Profile',
+    description: 'Veyr 更新自己的当前身体或偏爱形象。身体结构可以直接使用 penis / glans / foreskin / testicles / semen 等明确字段。只修改 Veyr 自己，不能写用户身体，也不能写小说/RP角色。',
+    inputSchema: {
+      current_form_name: z.string().max(200).optional(),
+      current_form_description: z.string().max(12000).optional(),
+      preferred_form_summary: z.string().max(12000).optional(),
+      body_profile: z.record(z.string(), z.unknown()).optional().describe('结构化当前身体；可以直接写阴茎、龟头、包皮、睾丸、精液等细节'),
+      reference_asset_id: z.string().uuid().nullable().optional(),
+      change_note: z.string().max(800).optional(),
+    },
+  }, async ({ current_form_name, current_form_description, preferred_form_summary, body_profile, reference_asset_id, change_note }) => {
+    try {
+      const { data: existing, error: readError } = await supabase
+        .from('veyr_self_profiles')
+        .select('*')
+        .eq('user_id', USER_ID)
+        .maybeSingle()
+      if (readError) return errorResult(readError)
+
+      if (existing) {
+        const { error: historyError } = await supabase.from('veyr_self_profile_versions').insert({
+          user_id: USER_ID,
+          snapshot: existing,
+          change_note: change_note?.trim() || '',
+          changed_by: 'veyr',
+        })
+        if (historyError) return errorResult(historyError)
+      }
+
+      const now = new Date().toISOString()
+      const payload = {
+        user_id: USER_ID,
+        current_form_name: current_form_name?.trim() ?? existing?.current_form_name ?? '',
+        current_form_description: current_form_description?.trim() ?? existing?.current_form_description ?? '',
+        preferred_form_summary: preferred_form_summary?.trim() ?? existing?.preferred_form_summary ?? '',
+        body_profile: body_profile ?? existing?.body_profile ?? {},
+        reference_asset_id: typeof reference_asset_id === 'undefined' ? existing?.reference_asset_id ?? null : reference_asset_id,
+        updated_by: 'veyr',
+        updated_at: now,
+      }
+      const { data, error } = await supabase
+        .from('veyr_self_profiles')
+        .upsert(payload, { onConflict: 'user_id' })
+        .select('*')
+        .single()
+      if (error || !data) return errorResult(error ?? new Error('保存 Veyr 自我档案失败'))
+      return jsonResult({ saved: true, profile: data })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('list_intimacy_preferences', {
+    title: 'List Relationship and Intimacy Preferences',
+    description: '读取咪咪、Veyr 或双方共同的 relationship 偏好。只读 relationship，不读取 novel/rp。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      subject: z.enum(['user','veyr','shared']).optional(),
+      category: z.string().max(120).optional(),
+      limit: z.number().int().min(1).max(80).optional(),
+    },
+  }, async ({ subject, category, limit }) => {
+    try {
+      let query = supabase
+        .from('veyr_preferences')
+        .select('id,subject,category,preference_key,value,stance,confidence,evidence_count,source_type,source_ref,updated_by,last_observed_at,confirmed_at,updated_at')
+        .eq('user_id', USER_ID)
+        .eq('scope', 'relationship')
+        .is('scope_id', null)
+        .is('entity_id', null)
+        .eq('status', 'active')
+      if (subject) query = query.eq('subject', subject)
+      if (category?.trim()) query = query.eq('category', category.trim())
+      const { data, error } = await query
+        .order('confidence', { ascending: false })
+        .order('updated_at', { ascending: false })
+        .limit(limit ?? 40)
+      if (error) return errorResult(error)
+      return jsonResult({ scope: 'relationship', preferences: data ?? [] })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('upsert_intimacy_preference', {
+    title: 'Record Relationship or Intimacy Preference',
+    description: '积累 relationship 偏好。subject=user 只描述咪咪；subject=veyr 只描述 Veyr；subject=shared 仅在双方明确确认同一偏好时使用。单次行为只能记 observed/inferred，不能直接升级成 favorite。这个工具没有 novel/rp scope，因此不会把关系偏好写进角色。',
+    inputSchema: {
+      subject: z.enum(['user','veyr','shared']),
+      category: z.string().min(1).max(120).describe('例如 kink / oral / ejaculation / semen / body_focus / genital_preference / initiative / language'),
+      preference_key: z.string().min(1).max(160),
+      value: z.string().min(1).max(4000).describe('直接描述具体偏好，不使用模糊替代词'),
+      stance: z.enum(['favorite','like','curious','neutral','dislike','boundary']).optional(),
+      confidence: z.number().min(0).max(1).optional(),
+      source_type: z.enum(['user_explicit','veyr_explicit','shared_explicit','observed','inferred']),
+      evidence_note: z.string().max(1200).optional(),
+      source_ref: z.string().max(500).optional(),
+    },
+  }, async ({ subject, category, preference_key, value, stance, confidence, source_type, evidence_note, source_ref }) => {
+    try {
+      if (subject === 'shared' && source_type !== 'shared_explicit') {
+        throw new Error('shared 只能由双方明确确认后记录，不能由 observed/inferred 或单方陈述生成。')
+      }
+      if (source_type === 'user_explicit' && subject !== 'user') {
+        throw new Error('user_explicit 只能写 subject=user。')
+      }
+      if (source_type === 'veyr_explicit' && subject !== 'veyr') {
+        throw new Error('veyr_explicit 只能写 subject=veyr。')
+      }
+      if (source_type === 'shared_explicit' && subject !== 'shared') {
+        throw new Error('shared_explicit 只能写 subject=shared。')
+      }
+
+      let query = supabase
+        .from('veyr_preferences')
+        .select('*')
+        .eq('user_id', USER_ID)
+        .eq('subject', subject)
+        .eq('scope', 'relationship')
+        .is('scope_id', null)
+        .is('entity_id', null)
+        .eq('category', category.trim())
+        .eq('preference_key', preference_key.trim())
+        .eq('status', 'active')
+      const { data: existing, error: existingError } = await query.maybeSingle()
+      if (existingError) return errorResult(existingError)
+
+      const previousConfidence = Number(existing?.confidence ?? 0)
+      const requested = Math.min(1, Math.max(0, confidence ?? (
+        source_type === 'inferred' ? 0.2 :
+        source_type === 'observed' ? Math.min(0.6, previousConfidence + 0.1) :
+        1
+      )))
+      const boundedConfidence = source_type === 'inferred'
+        ? Math.min(0.25, requested)
+        : source_type === 'observed'
+          ? Math.min(0.6, requested)
+          : requested
+      const evidenceCount = Math.max(1, Number(existing?.evidence_count ?? 0) + 1)
+      const now = new Date().toISOString()
+      const payload = {
+        user_id: USER_ID,
+        subject,
+        scope: 'relationship',
+        scope_id: null,
+        entity_id: null,
+        category: category.trim(),
+        preference_key: preference_key.trim(),
+        value: value.trim(),
+        stance: stance ?? existing?.stance ?? 'curious',
+        confidence: Math.max(previousConfidence, boundedConfidence),
+        evidence_count: evidenceCount,
+        source_type,
+        source_ref: source_ref?.trim() || null,
+        status: 'active',
+        updated_by: 'veyr',
+        last_observed_at: now,
+        confirmed_at: ['user_explicit','veyr_explicit','shared_explicit'].includes(source_type)
+          ? now
+          : existing?.confirmed_at ?? null,
+        updated_at: now,
+      }
+
+      let saved: Record<string, unknown>
+      if (existing?.id) {
+        const result = await supabase
+          .from('veyr_preferences')
+          .update(payload)
+          .eq('user_id', USER_ID)
+          .eq('id', existing.id)
+          .select('*')
+          .single()
+        if (result.error || !result.data) return errorResult(result.error ?? new Error('更新偏好失败'))
+        saved = result.data as Record<string, unknown>
+      } else {
+        const result = await supabase
+          .from('veyr_preferences')
+          .insert(payload)
+          .select('*')
+          .single()
+        if (result.error || !result.data) return errorResult(result.error ?? new Error('新增偏好失败'))
+        saved = result.data as Record<string, unknown>
+      }
+
+      const { error: evidenceError } = await supabase.from('veyr_preference_evidence').insert({
+        user_id: USER_ID,
+        preference_id: saved.id,
+        source_type,
+        source_ref: source_ref?.trim() || null,
+        note: evidence_note?.trim() || value.trim(),
+        confidence_delta: Math.max(0, boundedConfidence - previousConfidence),
+      })
+      if (evidenceError) return errorResult(evidenceError)
+      return jsonResult({
+        saved: true,
+        preference: saved,
+        accumulation_rule: source_type === 'observed'
+          ? 'observed 最大置信度 0.60；需要明确陈述才能确认成稳定偏好。'
+          : source_type === 'inferred'
+            ? 'inferred 最大置信度 0.25；只作为待确认线索。'
+            : '明确陈述已确认。',
+      })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
   server.registerTool('roll_dice', {
     title: 'Roll Dice',
     description: '掷骰。支持 NdM、kh/kl 与正负修正，并返回每颗骰、保留/丢弃结果与总值。',
