@@ -103,3 +103,15 @@ test('local Xiaohongshu browser is preferred over the VPS fallback', () => {
   assert.match(panel, /本机浏览器（优先）/u)
   assert.match(panel, /VPS（备用）/u)
 })
+
+test('local Xiaohongshu bridge scripts remain available and QR login stays guarded', () => {
+  const mcp = read('src/lib/mcpTools.ts')
+  const pc = read('scripts/veyr-xhs-local-pc.ps1')
+  const tunnel = read('scripts/veyr-xhs-local-tunnel.ps1')
+  assert.match(mcp, /get_login_qrcode/u)
+  assert.match(pc, /supergateway/u)
+  assert.match(pc, /127\.0\.0\.1/u)
+  assert.match(pc, /search_feeds/u)
+  assert.match(tunnel, /ServerAliveInterval=30/u)
+  assert.match(tunnel, /-R/u)
+})
