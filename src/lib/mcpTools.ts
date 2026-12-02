@@ -230,6 +230,7 @@ type ExternalMcpServerResult = {
 
 const XHS_READ_ONLY_TOOLS = new Set([
   'check_login_status',
+  'get_login_qrcode',
   'list_feeds',
   'search_feeds',
   'get_feed_detail',
