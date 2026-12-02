@@ -173,6 +173,7 @@ approved_migrations=(
   20261202001000_veyr_adult_intimacy_style_polish.sql
   20261202002000_veyr_prompt_canon_v4.sql
   20261203010000_veyr_self_profile_preferences.sql
+  20261203020000_adult_playground.sql
 )
 
 release_dir=".veyr-release"
