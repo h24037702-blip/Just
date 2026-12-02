@@ -92,6 +92,7 @@ const prefetchAppRoute = (route?: string) => {
     case '/prompts': void import('./PromptLibraryPage'); break;
     case '/novels': void import('./NovelPage'); break;
     case '/veyr-self': void import('./VeyrSelfPage'); break;
+    case '/adult-play': void import('./AdultPlaygroundPage'); break;
     default: break;
   }
 }
@@ -263,6 +264,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
       { id: "library", defaultEmoji: "📚", label: "资料库", route: "/stash" },
       { id: "memory", defaultEmoji: "🧠", label: "记忆", route: "/memory-vault" },
       { id: "veyr-self", defaultEmoji: "🪞", label: "维尔自己", route: "/veyr-self" },
+      { id: "adult-play", defaultEmoji: "🔥", label: "成人游戏", route: "/adult-play" },
       { id: "images", defaultEmoji: "🖼️", label: "图库", route: "/images" },
       { id: "cottage", defaultEmoji: "⌂", label: "小屋", action: onOpenCottage },
       { id: "improve", defaultEmoji: "🛠️", label: "改进室", route: "/improve" },
