@@ -4,26 +4,50 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(path, 'utf8')
 
-test('Library direct words share one boundary rule and may join each other', () => {
+test('Library direct words keep narrow boundaries and bare ordinals never activate custom routing', () => {
   const search = read('src/lib/searchRouting.ts')
   const routing = read('src/lib/libraryLocalRouting.ts')
-  const shelf = read('src/components/LibraryShelf.tsx')
-
   assert.match(search, /库读\(\?=\$\|\\s\)/u)
   assert.match(search, /库读自建章\(\?=\$\|\\s\)/u)
   assert.match(routing, /自建章\(\?=\$\|\\s\)/u)
-  assert.match(routing, /库读自建章\(\?=\$\|\\s\)/u)
-  assert.match(shelf, /两个特殊词按同一套规则处理/u)
-  assert.match(shelf, /库读 海魂/u)
-  assert.match(shelf, /自建章 第一章/u)
-  assert.match(shelf, /库读自建章 第一章/u)
-  assert.match(shelf, /中间不用空格/u)
+  assert.match(routing, /shouldTryLocalLibraryScope = \(text: string\) =>\n  isCustomLibrarySectionPhrase\(text\) \|\| isLibraryBookSequencePhrase\(text\)/u)
+  assert.doesNotMatch(routing, /shouldTryLocalLibraryScope = .*isLibraryOrdinalPhrase/u)
+  assert.match(routing, /书\\s\*\(\[0-9一二两三四五六七八九十百\]\+\)\(\?=\\s\)/u)
 })
 
-test('Library shelf exposes visible tag editing, batch management and view pagination', () => {
+test('Library recent-use cache and custom-section cache are separate turn-scoped in-memory state', () => {
+  const routing = read('src/lib/libraryLocalRouting.ts')
+  const app = read('src/App.tsx')
+  assert.match(routing, /LIBRARY_RECENT_TTL_TURNS = 3/u)
+  assert.match(routing, /sessionTurnCounters = new Map/u)
+  assert.match(routing, /conversationSnapshots = new Map/u)
+  assert.match(routing, /libraryExpiresAfterTurn/u)
+  assert.match(routing, /customSection: StoredCustomSectionCache/u)
+  assert.match(routing, /beginLibraryConversationTurn/u)
+  assert.match(routing, /noteLibraryConversationUse/u)
+  assert.match(routing, /noteCustomLibrarySectionUse/u)
+  assert.match(app, /cachedLibraryContinuation/u)
+  assert.match(app, /SEARCH_SOURCE_TOOL_NAMES\.library\.has\(call\.name\)/u)
+  assert.match(app, /resolveCustomLibraryReadCache/u)
+})
+
+test('Book sequence follows current shelf order and preserves its required trailing space at send time', () => {
   const shelf = read('src/components/LibraryShelf.tsx')
   const storage = read('src/storage/libraryFiles.ts')
+  const chat = read('src/pages/ChatPage.tsx')
+  assert.match(storage, /created_at,updated_at/u)
+  assert.match(storage, /order\('created_at', \{ ascending: true \}\)/u)
+  assert.match(shelf, /numberedView/u)
+  assert.match(shelf, /sequenceById/u)
+  assert.match(shelf, /显示序号/u)
+  assert.match(shelf, /stash-library-file__sequence/u)
+  assert.match(chat, /preserveLibrarySequenceTrailingSpace/u)
+  assert.match(chat, /outgoingText/u)
+})
 
+test('Library shelf keeps batch tags and view pagination', () => {
+  const shelf = read('src/components/LibraryShelf.tsx')
+  const storage = read('src/storage/libraryFiles.ts')
   assert.match(shelf, /编辑标签 \/ 来源/u)
   assert.match(shelf, /批量管理/u)
   assert.match(shelf, /批量添加/u)

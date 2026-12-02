@@ -1283,3 +1283,12 @@ a.stash-item__title:hover {
     flex: 1 1 auto;
   }
 }
+
+
+.stash-library-file__sequence {
+  flex: 0 0 auto;
+  min-width: 2.4ch;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  opacity: 0.68;
+}

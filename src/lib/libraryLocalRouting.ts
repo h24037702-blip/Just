@@ -2,13 +2,16 @@ import { supabase } from '../supabase/client'
 
 const SECTION_NAMES_PREFIX = 'veyr.library.reader.section-names.v1:'
 const SEGMENT_SIZE_PREFIX = 'veyr.library.reader.segment-size.v1:'
+const LIBRARY_RECENT_TTL_TURNS = 3
 
 export type LocalLibrarySectionScope = {
   key: string
   label: string
   startChunk: number
   endChunk: number
-  kind: 'document' | 'custom'
+  kind: 'custom'
+  positionStart: number
+  positionEnd: number
 }
 
 export type LocalLibraryScopeResolution = {
@@ -16,11 +19,35 @@ export type LocalLibraryScopeResolution = {
   file: {
     id: string
     fileName: string
-    matchedBy: 'file_name' | 'tag'
+    matchedBy: 'file_name' | 'tag' | 'sequence' | 'cache'
     matchedValue: string
   } | null
   section: LocalLibrarySectionScope | null
   ambiguousFileNames: string[]
+}
+
+export type CustomLibrarySectionCache = {
+  fileId: string
+  fileName: string
+  minPosition: number
+  maxPosition: number
+}
+
+export type LibraryConversationState = {
+  turnIndex: number
+  libraryRecent: boolean
+  customSection: CustomLibrarySectionCache | null
+}
+
+type StoredCustomSectionCache = CustomLibrarySectionCache & {
+  expiresAfterTurn: number
+}
+
+type LibraryConversationSnapshot = {
+  sessionId: string
+  turnIndex: number
+  libraryExpiresAfterTurn: number | null
+  customSection: StoredCustomSectionCache | null
 }
 
 type Candidate = {
@@ -28,6 +55,8 @@ type Candidate = {
   file_name: string
   tags: string[] | null
   page_count: number | null
+  parse_status: string
+  created_at: string
 }
 
 type TocRow = {
@@ -45,14 +74,153 @@ type Section = {
   endChunk: number
 }
 
+const sessionTurnCounters = new Map<string, number>()
+const conversationSnapshots = new Map<string, LibraryConversationSnapshot>()
+
+const publicState = (
+  snapshot: LibraryConversationSnapshot | null | undefined,
+  currentTurn: number,
+): LibraryConversationState => {
+  const libraryRecent = Boolean(
+    snapshot?.libraryExpiresAfterTurn != null
+    && snapshot.libraryExpiresAfterTurn >= currentTurn,
+  )
+  const storedCustom = snapshot?.customSection
+  const customSection = storedCustom && storedCustom.expiresAfterTurn >= currentTurn
+    ? {
+        fileId: storedCustom.fileId,
+        fileName: storedCustom.fileName,
+        minPosition: storedCustom.minPosition,
+        maxPosition: storedCustom.maxPosition,
+      }
+    : null
+  return { turnIndex: currentTurn, libraryRecent, customSection }
+}
+
+export const beginLibraryConversationTurn = ({
+  sessionId,
+  previousUserMessageKey,
+  currentUserMessageKey,
+}: {
+  sessionId: string
+  previousUserMessageKey?: string | null
+  currentUserMessageKey: string
+}): LibraryConversationState => {
+  const turnIndex = (sessionTurnCounters.get(sessionId) ?? 0) + 1
+  sessionTurnCounters.set(sessionId, turnIndex)
+
+  const previous = previousUserMessageKey
+    ? conversationSnapshots.get(previousUserMessageKey)
+    : null
+  const inherited = previous?.sessionId === sessionId
+    ? publicState(previous, turnIndex)
+    : { turnIndex, libraryRecent: false, customSection: null }
+
+  const previousLibraryExpiry = inherited.libraryRecent
+    ? previous?.libraryExpiresAfterTurn ?? null
+    : null
+  const previousCustom = inherited.customSection && previous?.customSection
+    ? previous.customSection
+    : null
+
+  conversationSnapshots.set(currentUserMessageKey, {
+    sessionId,
+    turnIndex,
+    libraryExpiresAfterTurn: previousLibraryExpiry,
+    customSection: previousCustom,
+  })
+
+  for (const [key, snapshot] of conversationSnapshots) {
+    if (snapshot.sessionId === sessionId && snapshot.turnIndex < turnIndex - 8) {
+      conversationSnapshots.delete(key)
+    }
+  }
+
+  return inherited
+}
+
+export const readLibraryConversationState = (
+  sessionId: string,
+  userMessageKey: string,
+): LibraryConversationState => {
+  const currentTurn = sessionTurnCounters.get(sessionId) ?? 0
+  const snapshot = conversationSnapshots.get(userMessageKey)
+  if (!snapshot || snapshot.sessionId !== sessionId) {
+    return { turnIndex: currentTurn, libraryRecent: false, customSection: null }
+  }
+  return publicState(snapshot, currentTurn)
+}
+
+export const noteLibraryConversationUse = (userMessageKey: string) => {
+  const snapshot = conversationSnapshots.get(userMessageKey)
+  if (!snapshot) return
+  snapshot.libraryExpiresAfterTurn = snapshot.turnIndex + LIBRARY_RECENT_TTL_TURNS
+}
+
+export const noteCustomLibrarySectionUse = (
+  userMessageKey: string,
+  cache: CustomLibrarySectionCache,
+) => {
+  const snapshot = conversationSnapshots.get(userMessageKey)
+  if (!snapshot) return
+  const minPosition = Math.max(1, Math.floor(Math.min(cache.minPosition, cache.maxPosition)))
+  const maxPosition = Math.max(minPosition, Math.floor(Math.max(cache.minPosition, cache.maxPosition)))
+  snapshot.customSection = {
+    fileId: cache.fileId,
+    fileName: cache.fileName,
+    minPosition,
+    maxPosition,
+    expiresAfterTurn: snapshot.turnIndex + LIBRARY_RECENT_TTL_TURNS,
+  }
+}
+
 export const isCustomLibrarySectionPhrase = (text: string) =>
   /(?:自建章(?=$|\s)|库读自建章(?=$|\s))/u.test(text)
+
+export const isLibraryContinuationPhrase = (text: string) =>
+  /^\s*(?:继续\s*库读|接着\s*库读|继续(?:读|看)?|接着(?:读|看)?|往下(?:读|看)?|下一段)(?:\s|$|[，。！？])/u.test(text)
+
+const chineseNumber = (raw: string): number | null => {
+  const value = raw.trim()
+  if (/^\d+$/u.test(value)) {
+    const parsed = Number(value)
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+  }
+  const digits: Record<string, number> = {
+    零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5,
+    六: 6, 七: 7, 八: 8, 九: 9,
+  }
+  if (value === '十') return 10
+  if (value.includes('百')) {
+    const [hundredsRaw, rest = ''] = value.split('百')
+    const hundreds = digits[hundredsRaw] ?? 1
+    const tail = rest ? chineseNumber(rest) ?? 0 : 0
+    return hundreds * 100 + tail
+  }
+  if (value.includes('十')) {
+    const [tensRaw, onesRaw = ''] = value.split('十')
+    const tens = tensRaw ? digits[tensRaw] ?? 0 : 1
+    const ones = onesRaw ? digits[onesRaw] ?? 0 : 0
+    const result = tens * 10 + ones
+    return result > 0 ? result : null
+  }
+  const digit = digits[value]
+  return digit && digit > 0 ? digit : null
+}
+
+const parseBookSequence = (text: string): number | null => {
+  const match = text.match(/(?:^|\s)书\s*([0-9一二两三四五六七八九十百]+)(?=\s)/u)
+  return match ? chineseNumber(match[1]) : null
+}
+
+export const isLibraryBookSequencePhrase = (text: string) =>
+  parseBookSequence(text) !== null
 
 export const isLibraryOrdinalPhrase = (text: string) =>
   /(?:(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*(?:章|节)|最后(?:一)?\s*(?:章|节))/u.test(text)
 
 export const shouldTryLocalLibraryScope = (text: string) =>
-  isCustomLibrarySectionPhrase(text)
+  isCustomLibrarySectionPhrase(text) || isLibraryBookSequencePhrase(text)
 
 const normalize = (value: string) => value
   .normalize('NFKC')
@@ -93,90 +261,47 @@ const readSectionNames = (fileId: string): Record<string, string> => {
   }
 }
 
-const chineseNumber = (raw: string): number | null => {
-  const value = raw.trim()
-  if (/^\d+$/u.test(value)) {
-    const parsed = Number(value)
-    return Number.isInteger(parsed) && parsed > 0 ? parsed : null
-  }
-  const digits: Record<string, number> = {
-    零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5,
-    六: 6, 七: 7, 八: 8, 九: 9,
-  }
-  if (value === '十') return 10
-  if (value.includes('百')) {
-    const [hundredsRaw, rest = ''] = value.split('百')
-    const hundreds = digits[hundredsRaw] ?? 1
-    const tail = rest ? chineseNumber(rest) ?? 0 : 0
-    return hundreds * 100 + tail
-  }
-  if (value.includes('十')) {
-    const [tensRaw, onesRaw = ''] = value.split('十')
-    const tens = tensRaw ? digits[tensRaw] ?? 0 : 1
-    const ones = onesRaw ? digits[onesRaw] ?? 0 : 0
-    const result = tens * 10 + ones
-    return result > 0 ? result : null
-  }
-  const digit = digits[value]
-  return digit && digit > 0 ? digit : null
-}
-
-const parseOrdinal = (text: string) => {
-  const customScope = text.match(/(?:自建|切分|分段)\s*(?:章|节|段)?/u)
-  const customTail = customScope
-    ? text.slice((customScope.index ?? 0) + customScope[0].length)
-    : text
-
-  const last = customTail.match(/最后(?:一)?\s*(?:章|节|段)/u)
-  if (last) {
-    return {
-      custom: Boolean(customScope),
-      reverse: true,
-      position: 1,
-    }
-  }
-
-  const match = customTail.match(/(倒数)?\s*第?\s*([0-9一二两三四五六七八九十百]+)\s*(?:章|节|段)/u)
-  if (!match) return null
-  const position = chineseNumber(match[2])
-  if (!position) return null
-  return {
-    custom: Boolean(customScope),
-    reverse: Boolean(match[1]),
-    position,
-  }
-}
-
 const buildDocumentSections = (rows: TocRow[]): Section[] => {
+  const distinct = new Set<string>()
   let inherited = ''
-  const sections: Section[] = []
-  for (const row of rows) {
+  const labeled = rows.map((row) => {
     const own = (row.chapter || row.heading || '').trim()
     if (own) inherited = own
     const label = own || inherited
-    if (!label) continue
+    if (label) distinct.add(label)
+    return { row, label }
+  })
+  if (distinct.size < 2) return []
+
+  const sections: Section[] = []
+  for (const item of labeled) {
+    const label = item.label || '开头'
     const previous = sections[sections.length - 1]
     if (!previous || previous.label !== label) {
       sections.push({
-        key: `chapter:${row.chunk_index}`,
+        key: `chapter:${item.row.chunk_index}`,
         label,
-        startChunk: row.chunk_index,
-        endChunk: row.chunk_index,
+        startChunk: item.row.chunk_index,
+        endChunk: item.row.chunk_index,
       })
     } else {
-      previous.endChunk = row.chunk_index
+      previous.endChunk = item.row.chunk_index
     }
   }
-  return new Set(sections.map((section) => section.label)).size >= 2 ? sections : []
+  return sections
 }
 
 const roundToFive = (value: number) => Math.max(5, Math.round(value / 5) * 5)
 
-const buildFallbackSections = (rows: TocRow[], pageCount: number, requestedSize: number | null): Section[] => {
+const buildFallbackSections = (
+  rows: TocRow[],
+  pageCount: number,
+  requestedSize: number | null,
+): Section[] => {
   const hasPages = pageCount > 0 && rows.some((row) => row.page_start != null || row.page_end != null)
   if (hasPages) {
     const size = requestedSize
-      ? Math.min(120, Math.max(5, requestedSize))
+      ? Math.min(120, Math.max(5, Math.floor(requestedSize)))
       : Math.min(60, Math.max(10, roundToFive(pageCount / 24)))
     const sections: Section[] = []
     for (let startPage = 1; startPage <= pageCount; startPage += size) {
@@ -198,7 +323,7 @@ const buildFallbackSections = (rows: TocRow[], pageCount: number, requestedSize:
   }
 
   const size = requestedSize
-    ? Math.min(100, Math.max(4, requestedSize))
+    ? Math.min(100, Math.max(4, Math.floor(requestedSize)))
     : Math.min(40, Math.max(8, Math.round(rows.length / 24)))
   const sections: Section[] = []
   for (let index = 0; index < rows.length; index += size) {
@@ -212,6 +337,13 @@ const buildFallbackSections = (rows: TocRow[], pageCount: number, requestedSize:
     })
   }
   return sections
+}
+
+const buildReaderSections = (rows: TocRow[], pageCount: number, requestedSize: number | null) => {
+  const documentSections = buildDocumentSections(rows)
+  return documentSections.length > 0
+    ? documentSections
+    : buildFallbackSections(rows, pageCount, requestedSize)
 }
 
 const loadRows = async (fileId: string): Promise<TocRow[]> => {
@@ -307,21 +439,140 @@ const resolveCandidate = (text: string, candidates: Candidate[]) => {
   return { match: best, ambiguous: [] as string[] }
 }
 
+const stripKnownSectionLanguage = (text: string, knownSectionNames: Record<string, string>) => {
+  let working = text
+    .replace(/库读自建章|自建章|库读/gu, ' ')
+    .replace(/(?:^|\s)书\s*[0-9一二两三四五六七八九十百]+(?=\s)/gu, ' ')
+    .replace(/(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*章\s*(?:到|至|[-–—~～])\s*(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*章/gu, ' ')
+    .replace(/(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*章/gu, ' ')
+    .replace(/上一章|下一章|最后(?:一)?章/gu, ' ')
+  for (const name of Object.values(knownSectionNames)) {
+    if (name.trim()) working = working.replaceAll(name, ' ')
+  }
+  working = working.replace(/请|帮我|给我|读|看|打开|继续|接着|一下|这一段|那一段|并且|然后/gu, ' ')
+  return normalize(working)
+}
+
+const resolveRequestedPositions = (
+  text: string,
+  sections: Section[],
+  customNames: Record<string, string>,
+  customCache: CustomLibrarySectionCache | null,
+  fileId: string,
+): { start: number; end: number } | null => {
+  const named = Object.entries(customNames)
+    .map(([key, name]) => ({
+      key,
+      name: name.trim(),
+      index: sections.findIndex((section) => section.key === key),
+    }))
+    .filter((item) =>
+      item.name
+      && item.index >= 0
+      && normalize(text).includes(normalize(item.name)),
+    )
+    .sort((left, right) => normalize(right.name).length - normalize(left.name).length)
+  if (named.length > 0) {
+    const position = named[0].index + 1
+    return { start: position, end: position }
+  }
+
+  const range = text.match(/(?:倒数\s*)?第?\s*([0-9一二两三四五六七八九十百]+)\s*章\s*(?:到|至|[-–—~～])\s*(?:倒数\s*)?第?\s*([0-9一二两三四五六七八九十百]+)\s*章/u)
+  if (range) {
+    const first = chineseNumber(range[1])
+    const last = chineseNumber(range[2])
+    if (!first || !last) return null
+    return { start: Math.min(first, last), end: Math.max(first, last) }
+  }
+
+  if (/下一章/u.test(text)) {
+    if (!customCache || customCache.fileId !== fileId) return null
+    const position = customCache.maxPosition + 1
+    return { start: position, end: position }
+  }
+
+  if (/上一章/u.test(text)) {
+    if (!customCache || customCache.fileId !== fileId) return null
+    const position = customCache.minPosition - 1
+    return { start: position, end: position }
+  }
+
+  if (/最后(?:一)?章/u.test(text)) {
+    return { start: sections.length, end: sections.length }
+  }
+
+  const reverse = text.match(/倒数\s*第?\s*([0-9一二两三四五六七八九十百]+)\s*章/u)
+  if (reverse) {
+    const distance = chineseNumber(reverse[1])
+    if (!distance) return null
+    const position = sections.length - distance + 1
+    return { start: position, end: position }
+  }
+
+  const single = text.match(/第?\s*([0-9一二两三四五六七八九十百]+)\s*章/u)
+  if (!single) return null
+  const position = chineseNumber(single[1])
+  return position ? { start: position, end: position } : null
+}
+
+const detectedPageCount = (candidate: Candidate, rows: TocRow[]) => Math.max(
+  Number(candidate.page_count ?? 0),
+  ...rows.map((row) => row.page_end ?? row.page_start ?? 0),
+)
+
 export const resolveLocalLibraryScope = async (
   text: string,
-  options: { force?: boolean } = {},
+  options: { customState?: CustomLibrarySectionCache | null } = {},
 ): Promise<LocalLibraryScopeResolution | null> => {
-  if ((!options.force && !shouldTryLocalLibraryScope(text)) || !supabase) return null
+  const customRequested = isCustomLibrarySectionPhrase(text)
+  const bookSequence = parseBookSequence(text)
+  if ((!customRequested && !bookSequence) || !supabase) return null
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any
   const { data, error } = await db.from('veyr_library_files')
-    .select('id,file_name,tags,page_count')
-    .in('parse_status', ['ready', 'partial'])
-    .order('updated_at', { ascending: false })
+    .select('id,file_name,tags,page_count,parse_status,created_at')
+    .order('created_at', { ascending: true })
     .limit(1000)
   if (error) throw error
   const candidates = (data ?? []) as Candidate[]
-  const { match, ambiguous } = resolveCandidate(text, candidates)
+
+  let match: {
+    candidate: Candidate
+    by: 'file_name' | 'tag' | 'sequence' | 'cache'
+    raw: string
+  } | null = null
+  let ambiguous: string[] = []
+
+  if (bookSequence) {
+    const candidate = candidates[bookSequence - 1] ?? null
+    if (candidate) match = { candidate, by: 'sequence', raw: `书${bookSequence}` }
+  } else {
+    const resolved = resolveCandidate(text, candidates)
+    ambiguous = resolved.ambiguous
+    if (resolved.match) {
+      match = {
+        candidate: resolved.match.candidate,
+        by: resolved.match.by,
+        raw: resolved.match.raw,
+      }
+    }
+  }
+
+  if (!match && customRequested && options.customState) {
+    const cachedCandidate = candidates.find((candidate) => candidate.id === options.customState?.fileId) ?? null
+    if (cachedCandidate) {
+      const cachedNames = readSectionNames(cachedCandidate.id)
+      if (!stripKnownSectionLanguage(text, cachedNames)) {
+        match = {
+          candidate: cachedCandidate,
+          by: 'cache',
+          raw: options.customState.fileName,
+        }
+      }
+    }
+  }
+
   if (!match) {
     return { requested: true, file: null, section: null, ambiguousFileNames: ambiguous }
   }
@@ -333,65 +584,107 @@ export const resolveLocalLibraryScope = async (
     matchedValue: match.raw,
   }
 
-  const customNames = readSectionNames(file.id)
-  const namedMatches = Object.entries(customNames)
-    .filter(([, name]) => {
-      const token = usableToken(name)
-      return Boolean(token) && normalize(text).includes(token)
-    })
-    .sort((a, b) => normalize(b[1]).length - normalize(a[1]).length)
+  if (!customRequested) {
+    return { requested: true, file, section: null, ambiguousFileNames: [] }
+  }
 
-  const ordinal = parseOrdinal(text)
-  if (!ordinal && namedMatches.length === 0) {
+  if (!['ready', 'partial'].includes(match.candidate.parse_status)) {
     return { requested: true, file, section: null, ambiguousFileNames: [] }
   }
 
   const rows = await loadRows(file.id)
   if (!rows.length) return { requested: true, file, section: null, ambiguousFileNames: [] }
-  const detectedPageCount = Math.max(
-    Number(match.candidate.page_count ?? 0),
-    ...rows.map((row) => row.page_end ?? row.page_start ?? 0),
-  )
+
   const requestedSize = readStoredNumber(`${SEGMENT_SIZE_PREFIX}${file.id}`)
-  const documentSections = buildDocumentSections(rows)
-  const customSections = buildFallbackSections(rows, detectedPageCount, requestedSize)
+  const sections = buildReaderSections(rows, detectedPageCount(match.candidate, rows), requestedSize)
+  if (!sections.length) return { requested: true, file, section: null, ambiguousFileNames: [] }
 
-  let selected: Section | null = null
-  let kind: 'document' | 'custom' = 'custom'
+  const customNames = readSectionNames(file.id)
+  const positions = resolveRequestedPositions(
+    text,
+    sections,
+    customNames,
+    options.customState ?? null,
+    file.id,
+  )
+  if (!positions) return { requested: true, file, section: null, ambiguousFileNames: [] }
 
-  if (namedMatches.length > 0) {
-    const [key, name] = namedMatches[0]
-    selected = [...documentSections, ...customSections].find((section) => section.key === key) ?? null
-    if (selected) {
-      selected = { ...selected, label: name }
-      kind = key.startsWith('chapter:') ? 'document' : 'custom'
-    }
+  if (
+    positions.start < 1
+    || positions.end < positions.start
+    || positions.end > sections.length
+  ) {
+    return { requested: true, file, section: null, ambiguousFileNames: [] }
   }
 
-  if (!selected && ordinal) {
-    // "第一章 / 倒数第二章" only means a real parsed document chapter.
-    // Custom/fallback page/chunk sections require the explicit "自建/切分/分段" prefix.
-    // Never silently reinterpret a missing real chapter as a custom segment.
-    const pool = ordinal.custom ? customSections : documentSections
-    const offset = ordinal.reverse ? pool.length - ordinal.position : ordinal.position - 1
-    if (offset >= 0 && offset < pool.length) {
-      selected = pool[offset]
-      kind = ordinal.custom ? 'custom' : 'document'
-    }
-  }
+  const first = sections[positions.start - 1]
+  const last = sections[positions.end - 1]
+  const singleLabel = customNames[first.key]?.trim() || first.label
+  const label = positions.start === positions.end
+    ? singleLabel
+    : `第 ${positions.start}–${positions.end} 自建章`
 
   return {
     requested: true,
     file,
-    section: selected
-      ? {
-          key: selected.key,
-          label: customNames[selected.key]?.trim() || selected.label,
-          startChunk: selected.startChunk,
-          endChunk: selected.endChunk,
-          kind,
-        }
-      : null,
+    section: {
+      key: positions.start === positions.end
+        ? first.key
+        : `range:${first.key}..${last.key}`,
+      label,
+      startChunk: first.startChunk,
+      endChunk: last.endChunk,
+      kind: 'custom',
+      positionStart: positions.start,
+      positionEnd: positions.end,
+    },
     ambiguousFileNames: [],
+  }
+}
+
+export const resolveCustomLibraryReadCache = async (
+  fileId: string,
+  resultText: string,
+): Promise<CustomLibrarySectionCache | null> => {
+  if (!supabase) return null
+  let parsed: {
+    file?: { file_name?: unknown; page_count?: unknown }
+    chunks?: Array<{ chunk_index?: unknown }>
+  }
+  try {
+    parsed = JSON.parse(resultText) as typeof parsed
+  } catch {
+    return null
+  }
+  const fileName = typeof parsed.file?.file_name === 'string' ? parsed.file.file_name : ''
+  const pageCount = Number(parsed.file?.page_count ?? 0)
+  const indexes = (parsed.chunks ?? [])
+    .map((chunk) => Number(chunk.chunk_index))
+    .filter((value) => Number.isInteger(value) && value >= 0)
+  if (!fileName || !indexes.length) return null
+
+  const rows = await loadRows(fileId)
+  if (!rows.length) return null
+  const requestedSize = readStoredNumber(`${SEGMENT_SIZE_PREFIX}${fileId}`)
+  const sections = buildReaderSections(
+    rows,
+    Math.max(pageCount, ...rows.map((row) => row.page_end ?? row.page_start ?? 0)),
+    requestedSize,
+  )
+  if (!sections.length) return null
+
+  const firstChunk = Math.min(...indexes)
+  const lastChunk = Math.max(...indexes)
+  const positions = sections
+    .map((section, index) => ({ section, position: index + 1 }))
+    .filter(({ section }) => section.endChunk >= firstChunk && section.startChunk <= lastChunk)
+    .map(({ position }) => position)
+  if (!positions.length) return null
+
+  return {
+    fileId,
+    fileName,
+    minPosition: Math.min(...positions),
+    maxPosition: Math.max(...positions),
   }
 }

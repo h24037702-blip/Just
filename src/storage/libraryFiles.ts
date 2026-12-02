@@ -54,6 +54,7 @@ export type LibraryFileStatus = {
   parserVersion: string | null
   tags: string[]
   sourceType: LibrarySourceType
+  createdAt: string
   updatedAt: string
   chunkCount: number
   activeProfileId: string | null
@@ -79,6 +80,7 @@ type LibraryFileRow = {
   parser_version: string | null
   tags: string[] | null
   source_type: LibrarySourceType | null
+  created_at: string
   updated_at: string
 }
 
@@ -139,8 +141,8 @@ export const listLibraryFileStatuses = async (): Promise<LibraryFileStatus[]> =>
   const db = client as any
   const [{ data: filesData, error: filesError }, { data: jobsData, error: jobsError }, { data: profileData, error: profileError }] = await Promise.all([
     db.from('veyr_library_files')
-      .select('id,stash_item_id,source_chat_asset_id,file_name,mime_type,size_bytes,parse_status,parser,parser_version,tags,source_type,updated_at')
-      .order('updated_at', { ascending: false }),
+      .select('id,stash_item_id,source_chat_asset_id,file_name,mime_type,size_bytes,parse_status,parser,parser_version,tags,source_type,created_at,updated_at')
+      .order('created_at', { ascending: true }),
     db.from('veyr_parse_jobs')
       .select('id,file_id,status,completed_units,total_units,last_error,created_at')
       .order('created_at', { ascending: false }),
@@ -185,6 +187,7 @@ export const listLibraryFileStatuses = async (): Promise<LibraryFileStatus[]> =>
       parserVersion: row.parser_version,
       tags: normalizeLibraryTags(row.tags ?? []),
       sourceType: row.source_type ?? 'document',
+      createdAt: row.created_at,
       updatedAt: row.updated_at,
       chunkCount,
       activeProfileId,

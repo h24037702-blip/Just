@@ -67,6 +67,12 @@ const LibraryShelf = ({
   const [batchSaving, setBatchSaving] = useState(false)
   const [pageSize, setPageSize] = useState(12)
   const [page, setPage] = useState(1)
+  const [numberedView, setNumberedView] = useState(false)
+
+  const sequenceById = useMemo(
+    () => new Map(files.map((file, index) => [file.id, index + 1] as const)),
+    [files],
+  )
 
   const tagStats = useMemo(() => {
     const counts = new Map<string, number>()
@@ -170,6 +176,13 @@ const LibraryShelf = ({
         <div className="stash-library__top-actions">
           <button
             type="button"
+            className={numberedView ? 'stash-inline-btn stash-inline-btn--accent' : 'stash-inline-btn'}
+            onClick={() => setNumberedView((value) => !value)}
+          >
+            {numberedView ? '隐藏序号' : '显示序号'}
+          </button>
+          <button
+            type="button"
             className={batchMode ? 'stash-inline-btn stash-inline-btn--accent' : 'stash-inline-btn'}
             onClick={() => {
               setBatchMode((value) => !value)
@@ -187,7 +200,7 @@ const LibraryShelf = ({
       </div>
 
       <p className="stash-library__hint">
-        两个特殊词按同一套规则处理：<strong>库读</strong>和<strong>自建章</strong>单独使用时，后面接空格（或整句到这里结束）才触发；两个同时出现时允许直接写<strong>库读自建章</strong>，中间不用空格，组合词后再接空格即可。例：<strong>库读 海魂</strong>、<strong>自建章 第一章</strong>、<strong>库读自建章 第一章</strong>。像<strong>库读海魂</strong>或<strong>自建章第一章</strong>这种没有边界的连写不触发特殊入口。
+        <strong>库读</strong>只负责直接开放 Library；<strong>自建章</strong>才会尝试本地定位阅读分段，失败就回到 Library 纠正。两词可连写为<strong>库读自建章</strong>。需要忘书名时可用当前资料库顺序：<strong>书1 </strong> / <strong>书一 </strong>，序号后必须有空格；它只是当前排序位置，不绑定永久 file_id。点「显示序号」可在书名前看到同一套顺序。
       </p>
 
       <div className="stash-library-filterbar" aria-label="资料库标签筛选">
@@ -266,6 +279,11 @@ const LibraryShelf = ({
                           onChange={() => toggleSelected(file.id)}
                           aria-label={`选择 ${file.fileName}`}
                         />
+                      ) : null}
+                      {numberedView ? (
+                        <span className="stash-library-file__sequence" aria-label={`资料库序号 ${sequenceById.get(file.id) ?? 0}`}>
+                          {String(sequenceById.get(file.id) ?? 0).padStart(Math.max(2, String(files.length).length), '0')}
+                        </span>
                       ) : null}
                       <strong>{file.fileName}</strong>
                     </div>
