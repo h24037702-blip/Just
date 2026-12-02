@@ -1,4 +1,5 @@
 import { recordMcpDiscovery, type McpServerDiagnostic } from './runtimeToolDiagnostics'
+import { checkXhsRiskGate, recordXhsCallStarted, recordXhsOutcome } from './xhsRiskGuard'
 
 // Veyr MCP 客户端：聚合主兼容工具箱、机器资料库与可选 Web Search 工具箱。
 // 工具 schema 一律来自服务端 tools/list，前端不硬编码参数结构。
@@ -28,7 +29,7 @@ type McpServerKey = 'main' | 'library' | 'knowledge' | 'lounge' | 'web' | 'werea
 
 type McpToolRoute =
   | { kind: 'internal'; serverKey: McpServerKey }
-  | { kind: 'external'; serverId: string; originalName: string }
+  | { kind: 'external'; serverId: string; slug: string; originalName: string }
 
 type McpServerDefinition = {
   key: McpServerKey
@@ -324,6 +325,7 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
         routes.set(namespacedName, {
           kind: 'external',
           serverId: server.id,
+          slug: server.slug,
           originalName,
         })
         serverToolNames.push(namespacedName)
@@ -503,9 +505,18 @@ export const callMcpTool = async (
       }
     }
   }
+  const route = toolRouteByName.get(name)
+  const isXhsExternal = route?.kind === 'external' && route.slug === 'xiaohongshu'
+  if (isXhsExternal) {
+    const gate = checkXhsRiskGate(route.originalName)
+    if (!gate.allowed) {
+      return { ok: false, text: gate.message ?? '小红书账号保护暂时阻止了这次读取。' }
+    }
+    recordXhsCallStarted(route.originalName)
+  }
+
   try {
     const timeoutMs = name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS : REQUEST_TIMEOUT_MS
-    const route = toolRouteByName.get(name)
     const result = route?.kind === 'external'
       ? ((await requestExternalMcp(auth, {
           action: 'call',
@@ -525,6 +536,12 @@ export const callMcpTool = async (
           timeoutMs,
         )
     const text = flattenToolResultContent(result.content)
+    if (isXhsExternal) {
+      const guard = recordXhsOutcome(text, Boolean(result.isError))
+      if (!guard.allowed) {
+        return { ok: false, text: guard.message ?? `工具执行报错: ${text || '未知错误'}` }
+      }
+    }
     if (result.isError) {
       return { ok: false, text: `工具执行报错: ${text || '未知错误'}` }
     }
@@ -533,12 +550,19 @@ export const callMcpTool = async (
     if (signal?.aborted) {
       throw error
     }
+    const errorText = error instanceof Error ? error.message : String(error)
+    if (isXhsExternal) {
+      const guard = recordXhsOutcome(errorText, true)
+      if (!guard.allowed) {
+        return { ok: false, text: guard.message ?? `工具调用失败: ${errorText}` }
+      }
+    }
     if (error instanceof DOMException && error.name === 'TimeoutError') {
       return { ok: false, text: `工具调用超时（${name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS / 1000 : REQUEST_TIMEOUT_MS / 1000} 秒无响应）` }
     }
     return {
       ok: false,
-      text: `工具调用失败: ${error instanceof Error ? error.message : String(error)}`,
+      text: `工具调用失败: ${errorText}`,
     }
   }
 }

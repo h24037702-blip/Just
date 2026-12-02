@@ -61,3 +61,18 @@ test('2GB media bootstrap is read-oriented and does not install ffmpeg', () => {
   assert.match(doc, /不安装 ffmpeg/u)
   assert.match(doc, /Xiaohongshu.*按需/u)
 })
+
+
+test('Xiaohongshu reads have a conservative client-side account-risk guard', () => {
+  const mcp = read('src/lib/mcpTools.ts')
+  const guard = read('src/lib/xhsRiskGuard.ts')
+  assert.match(mcp, /checkXhsRiskGate/u)
+  assert.match(mcp, /recordXhsCallStarted/u)
+  assert.match(mcp, /recordXhsOutcome/u)
+  assert.match(guard, /search_feeds: 3 \* 60 \* 1000/u)
+  assert.match(guard, /GLOBAL_MIN_INTERVAL_MS = 20 \* 1000/u)
+  assert.match(guard, /MAX_CALLS_PER_HOUR = 8/u)
+  assert.match(guard, /RISK_BLOCK_MS = 12 \* HOUR_MS/u)
+  assert.match(guard, /300011/u)
+  assert.match(guard, /不会自动重试/u)
+})
