@@ -6,6 +6,7 @@ import {
   type ChatAsset,
 } from '../storage/chatAssets'
 import { continueLibraryParse, listPromotedChatAssetIds, promoteChatAssetToLibrary } from '../storage/libraryFiles'
+import { getDataSaverEnabled } from '../lib/dataSaver'
 import './ChatAssetGallery.css'
 
 type Props = {
@@ -20,6 +21,7 @@ const LazyAsset = ({ asset, onReference, onDelete, deleting, promoted, promoting
   const [visible, setVisible] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [originalUrl, setOriginalUrl] = useState<string | null>(null)
+  const [thumbnailUnavailable, setThumbnailUnavailable] = useState(false)
   const [error, setError] = useState(false)
 
   useEffect(() => {
@@ -45,12 +47,21 @@ const LazyAsset = ({ asset, onReference, onDelete, deleting, promoted, promoting
         const original = await createChatAssetSignedUrl(asset, false)
         let previewAsset = asset
         if (asset.kind === 'image' && !asset.thumbnailPath) {
+          if (getDataSaverEnabled()) {
+            if (!cancelled) {
+              setOriginalUrl(original)
+              setPreviewUrl(null)
+              setThumbnailUnavailable(true)
+            }
+            return
+          }
           previewAsset = await ensureChatAssetThumbnail(asset)
         }
         const preview = await createChatAssetSignedUrl(previewAsset, true)
         if (!cancelled) {
           setOriginalUrl(original)
           setPreviewUrl(preview)
+          setThumbnailUnavailable(false)
         }
       } catch {
         if (!cancelled) setError(true)
@@ -67,6 +78,10 @@ const LazyAsset = ({ asset, onReference, onDelete, deleting, promoted, promoting
           {previewUrl ? (
             <a href={originalUrl ?? previewUrl} target="_blank" rel="noreferrer" aria-label={`打开原图 ${asset.filename}`}>
               <img src={previewUrl} alt={asset.filename} loading="lazy" decoding="async" />
+            </a>
+          ) : thumbnailUnavailable && originalUrl ? (
+            <a href={originalUrl} target="_blank" rel="noreferrer" aria-label={`打开原图 ${asset.filename}`}>
+              无缩略图 · 点开原图
             </a>
           ) : error ? <span>图片读取失败</span> : <span>图片加载中…</span>}
         </div>
