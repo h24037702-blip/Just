@@ -12,7 +12,7 @@ test('Watch Room is a first-class Veyr surface and survives Home migration', () 
 
   assert.match(app, /path="\/watch"/u)
   assert.match(home, /id: "watch", defaultEmoji: "◉", label: "共看", route: "\/watch"/u)
-  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 7/u)
+  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 8/u)
   assert.match(layout, /'chat', 'rp', 'watch', 'draw'/u)
   assert.match(layout, /hasWatchRoom/u)
   assert.match(page, /VEYR · WATCH ROOM/u)
