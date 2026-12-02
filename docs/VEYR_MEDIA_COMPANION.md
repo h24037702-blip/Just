@@ -134,3 +134,253 @@ Typical steady-state target on 2GB VPS:
 - never add ffmpeg transcoding workers
 
 If memory pressure appears, stop Xiaohongshu first; Bilibili comment/subtitle reading does not require video transcoding.
+
+
+---
+
+# 咪咪以后照着做 · VPS / 本地执行清单
+
+> **现在不需要做任何一步。** 这一章就是把以后必须由咪咪亲手完成的操作提前写好。累的时候停在任意一步都不会破坏 Veyr。
+
+## A. 先看状态，不要凭感觉判断
+
+| 功能 | 代码在哪里 | 现在需要什么 | 不做会影响普通聊天吗 |
+| --- | --- | --- | --- |
+| Veyr Source Gateway | 独立分支 gateway-free | 一个正在运行的 Railway / Render / Serv00 / VPS HTTPS 地址 + GATEWAY_TOKEN | 不影响 |
+| Scrapling | main 有 Registry / 预筛选 / 接线 | 外部 Scrapling MCP 正在运行 | 不影响 |
+| Bilibili 共看 | main 有页面、只读工具白名单、部署脚本 | 在 VPS 启动 Bilibili MCP 并登记 HTTPS endpoint | 不影响 |
+| 小红书共看 | main 有本机/VPS两套接线和脚本 | 推荐 Windows 本机 Chrome/Edge + reverse SSH | 不影响 |
+| 网易云 | main 已有数据库、MCP 工具、本地 worker 外壳 | Windows 上配置本地网易云 adapter 后启动 worker | 不影响 |
+| Bright Data | main 已有正式 preset / private token / Edge adapter | Settings 里填 Bright Data API Token | 不影响 |
+
+只想聊天、读微信读书、用资料库、写小说、绘图时，这一章全部可以不碰。
+
+## B. gateway-free：故意不合进 main，也能用
+
+gateway-free 是一只独立的 FastAPI / MCP 小服务。它留在独立分支是设计的一部分，不需要合入 React 前端 main。
+
+它提供：
+- gateway_search
+- gateway_fetch
+- gateway_resolve
+- gateway_source
+- Lexicanum / Fanlore / Wiktionary / OpenAlex / Crossref
+
+### 如果 Railway 那个实例仍然在线
+
+1. 打开 Railway 项目。
+2. 找到公开域名。
+3. 在浏览器访问：
+   - https://你的域名/healthz
+4. 如果能看到健康响应，回 Veyr：
+   - 设置 → External MCP Registry
+   - 选「Veyr Source Gateway」
+   - Endpoint 填：https://你的域名/mcp
+   - 凭据 Header 选 Authorization
+   - 凭据值填：Bearer 加一个空格，再加 GATEWAY_TOKEN
+5. 点测试连接。
+6. 看到工具列表后停止，不需要再做别的。
+
+### 如果 Railway 已经失效
+
+先不要重建。以后有力气时可以选择：
+- Railway
+- Render
+- Serv00
+- 现有 VPS
+
+服务端代码仍在 gateway-free 分支，不需要重新写。
+
+## C. Bilibili：VPS 只做评论/字幕/弹幕
+
+仓库已有脚本：
+- scripts/veyr-media-vps-bootstrap.sh
+
+目标：
+- 手机继续在 B站 App/网页正常播放视频；
+- VPS 只读评论、字幕、弹幕、章节和视频信息；
+- 不转码，不装 ffmpeg。
+
+以后执行时：
+
+1. 用 SSH / ConnectBot 登录 VPS。
+2. 进入 Veyr 仓库目录。
+3. 先打开 docs/VEYR_MEDIA_COMPANION.md 确认自己正在这一章。
+4. 运行仓库提供的 media bootstrap 脚本。
+5. 脚本完成后，只检查：
+   - Bilibili MCP 是否在运行；
+   - Caddy / HTTPS 地址是否存在；
+   - /mcp 地址能否访问。
+6. 回 Veyr → 设置 → External MCP Registry → Bilibili MCP。
+7. 填 HTTPS endpoint。
+8. 点测试连接。
+9. 共看页显示“已连接”后停止。
+
+不要为了 B站共看下载视频文件，也不要给 VPS 加 ffmpeg。
+
+## D. 小红书：优先用咪咪的 Windows 游戏本
+
+推荐路线：
+
+Veyr → VPS HTTPS → reverse SSH → 咪咪电脑 → Chrome/Edge → 小红书
+
+这样小红书看到的是咪咪电脑自己的网络和浏览器环境，不是 VPS 数据中心浏览器。
+
+仓库已经有：
+- scripts/veyr-xhs-local-pc.ps1
+- scripts/veyr-xhs-local-tunnel.ps1
+
+以后执行顺序：
+
+1. Windows 游戏本开机。
+2. 先运行 veyr-xhs-local-pc.ps1。
+3. 看见本地 MCP 已启动后，不关这个窗口。
+4. 再运行 veyr-xhs-local-tunnel.ps1。
+5. 它会要求 VPS 地址/账号时再按提示填。
+6. 回 Veyr → External MCP Registry。
+7. 使用「Xiaohongshu 本机浏览器（优先）」。
+8. 测试连接。
+9. 共看页出现本机小红书在线后停止。
+
+小红书写操作保持关闭。Veyr 只读正文、评论、通知等允许的内容。
+
+## E. Windows 网易云 Worker
+
+### E0. 电脑型号
+
+联想游戏本具体型号不影响这个 worker。Windows 电脑能运行 Python 即可。
+
+### E1. 仓库里已经准备好的文件
+
+目录：
+
+scripts/veyr-music-worker/
+
+里面有：
+- worker.py：主程序
+- start-worker.ps1：Windows 启动器
+- worker.env.example：配置模板
+- README.md：程序说明
+
+### E2. 第一次只做这一件事
+
+双击或右键用 PowerShell 运行：
+
+scripts/veyr-music-worker/start-worker.ps1
+
+如果还没有 worker.env：
+- 脚本会自动复制模板；
+- 自动打开记事本；
+- 然后停止。
+
+这是正常的。
+
+### E3. worker.env 里以后需要咪咪亲手填的两项
+
+SUPABASE_URL：
+- 去 Supabase 项目设置复制 Project URL。
+
+SUPABASE_SERVICE_ROLE_KEY：
+- 去 Supabase 项目设置复制 service_role key。
+- 这个 key 权限很高，只保存在咪咪自己的 Windows 电脑。
+- 不发进聊天，不上传 GitHub，不放 VPS 公共配置。
+
+填完保存。
+
+### E4. Python
+
+如果 start-worker.ps1 提示没有 Python：
+- 安装 Python 3.11 或更新版本；
+- 安装时勾选“Add Python to PATH”；
+- 安装结束后重新运行 start-worker.ps1。
+
+worker.py 只用 Python 标准库，不需要 pip install 一大堆包。
+
+### E5. 网易云 adapter
+
+这一项现在**故意留空**。
+
+原因：
+- 原作者公开仓库只写明 ncm-cli 凭据和 Cookie 在她自己的 Mac mini；
+- 她实际调用 ncm-cli 的本地 worker 命令没有公开；
+- Veyr 不用猜一个可能错误的命令格式污染咪咪电脑。
+
+以后确定采用哪一种网易云 CLI/API 后，只填写 worker.env 中：
+- VEYR_NCM_SEARCH_COMMAND
+- VEYR_NCM_TRACK_COMMAND
+- VEYR_NCM_SYNC_COMMAND（可选）
+
+主 worker 不需要改代码。
+
+### E6. adapter 以后要返回什么
+
+搜歌命令输出 JSON 数组，每首至少：
+- song_id
+- title
+
+可选：
+- artists
+- album
+- cover_url
+- duration_ms
+- encrypted_id
+- visible
+
+取播放地址命令输出 JSON 对象：
+- status = ready / unavailable / failed
+- ready 时带 play_url
+- 可选 quality / lyric / translated_lyric / expires_in_seconds
+
+咪咪不需要自己写 JSON。以后确定网易云 adapter 后，让 Veyr 把对应命令直接填好即可。
+
+### E7. 平时怎么开
+
+想和 Veyr 听网易云时：
+1. 游戏本开机。
+2. 运行 start-worker.ps1。
+3. 窗口显示“Veyr Music Worker 已启动”。
+4. 保持窗口开着。
+5. 正常在 Veyr 里搜歌/点歌。
+
+不听时：
+- 回到 PowerShell 窗口；
+- 按 Ctrl+C；
+- 看到“已停止”即可。
+
+不需要 24 小时挂机。
+
+## F. Bright Data
+
+Bright Data 已经正式接入 main。
+
+以后只需要：
+1. 设置 → External MCP Registry。
+2. 选 Bright Data MCP。
+3. Endpoint 保持预设。
+4. API Token 只填私密 Token 输入框。
+5. 点测试连接。
+
+不要把 ?token=... 写进 Endpoint。
+
+## G. X / Twitter
+
+当前不作为 Veyr 的推荐外部能力。
+
+仓库中即使还保留历史 Twitter 工具，也不需要：
+- 配 token；
+- 开自动发帖；
+- 让 Veyr 主动进入 X 读取陌生人的诱导文本。
+
+保留代码不等于启用。
+
+## H. 忘了做到哪里怎么办
+
+不要重新从头做。
+
+只记录四种状态之一：
+- 没开始
+- 做到某一步
+- 测试连接失败
+- 已连接
+
+下次从最后一条继续即可。
