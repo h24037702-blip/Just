@@ -210,7 +210,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         setActive(session)
         setParticipants(session.participants)
       }
-      const startParticipants = session.participants.length ? session.participants : participants
+      const startParticipants = participants.length ? participants : session.participants
       const generated = runAdultPlayRounds(startParticipants, {
         startRound: session.roundNo + 1,
         count,
