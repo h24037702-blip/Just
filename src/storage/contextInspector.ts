@@ -47,6 +47,7 @@ export type ContextInspectorResult = {
     resolvedRole: 'system' | 'user' | null
     promptName: string | null
     promptVersion: number | null
+    selfTraitsApplied: boolean
     note: string | null
   }
   runtime?: {
@@ -120,6 +121,7 @@ export type InspectChatContextRequest = {
     enabled?: boolean
     depth?: number
     preferredRole?: 'system' | 'user'
+    selfTraits?: string
   }
 }
 
