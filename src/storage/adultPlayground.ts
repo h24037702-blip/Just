@@ -175,7 +175,7 @@ export const appendAdultPlayEvent = async (
 ) => {
   const { data, error } = await db()
     .from('adult_play_events')
-    .insert({
+    .upsert({
       user_id: userId,
       session_id: sessionId,
       round_no: event.roundNo,
@@ -186,7 +186,7 @@ export const appendAdultPlayEvent = async (
       mechanical_log: event.mechanicalLog,
       state_before: event.stateBefore,
       state_after: event.stateAfter,
-    })
+    }, { onConflict: 'user_id,session_id,round_no' })
     .select('*')
     .single()
   if (error || !data) throw error ?? new Error('保存成人小游戏事件失败')
