@@ -462,6 +462,7 @@ const PromptLibraryPage = lazy(() => import('./pages/PromptLibraryPage'))
 const NovelPage = lazy(() => import('./pages/NovelPage'))
 const VeyrSelfPage = lazy(() => import('./pages/VeyrSelfPage'))
 const AdultPlaygroundPage = lazy(() => import('./pages/AdultPlaygroundPage'))
+const UserGuidePage = lazy(() => import('./pages/UserGuidePage'))
 const WatchRoomPage = lazy(() => import('./pages/WatchRoomPage'))
 // Heavy, low-frequency work surfaces stay out of the main chat bundle.
 
@@ -4473,6 +4474,15 @@ const App = () => {
           element={
             <RequireAuth ready={authReady} user={user}>
               <AdultPlaygroundPage user={user} />
+            </RequireAuth>
+          }
+        />
+
+        <Route
+          path="/guide"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <UserGuidePage />
             </RequireAuth>
           }
         />
