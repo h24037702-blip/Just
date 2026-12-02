@@ -339,9 +339,25 @@ async def crossref_search(query: str, limit: int) -> dict[str, Any]:
     return result
 
 
+@app.get("/")
+async def root():
+    return {
+        "ok": True,
+        "service": APP_NAME,
+        "mcp_endpoint": "/mcp",
+        "health": "/healthz",
+        "token_configured": bool(TOKEN),
+    }
+
+
 @app.get("/healthz")
 async def healthz():
-    return {"ok": True, "service": APP_NAME, "token_configured": bool(TOKEN)}
+    return {
+        "ok": True,
+        "service": APP_NAME,
+        "mcp_endpoint": "/mcp",
+        "token_configured": bool(TOKEN),
+    }
 
 
 @app.post("/resolve", dependencies=[Depends(auth)])
@@ -470,6 +486,7 @@ async def _call_gateway_tool(name: str, arguments: dict[str, Any]) -> dict[str, 
 
 
 @app.post("/mcp")
+@app.post("/mcp/")
 async def mcp_endpoint(request: Request, authorization: str | None = Header(default=None)):
     auth(authorization)
     try:
@@ -486,7 +503,7 @@ async def mcp_endpoint(request: Request, authorization: str | None = Header(defa
         return _jsonrpc_result(request_id, {
             "protocolVersion": "2025-11-25",
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": APP_NAME, "version": "0.2.0"},
+            "serverInfo": {"name": APP_NAME, "version": "0.2.1"},
         })
 
     if method == "notifications/initialized":
