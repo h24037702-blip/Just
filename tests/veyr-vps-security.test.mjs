@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(path, 'utf8')
+
+test('VPS security scripts keep valid bash syntax', () => {
+  execFileSync('bash', ['-n', 'scripts/vps-security-baseline.sh'], { stdio: 'pipe' })
+  execFileSync('bash', ['-n', 'scripts/vps-security-audit.sh'], { stdio: 'pipe' })
+})
+
+test('VPS baseline is deny-by-default without breaking current SSH or reverse tunnels', () => {
+  const baseline = read('scripts/vps-security-baseline.sh')
+  assert.match(baseline, /ufw default deny incoming/u)
+  assert.match(baseline, /ufw allow "\$\{SSH_PORT\}\/tcp"/u)
+  assert.match(baseline, /VEYR_ALLOW_WEB="\$\{VEYR_ALLOW_WEB:-auto\}"/u)
+  assert.match(baseline, /ALLOW_WEB="\$\(detect_web_need\)"/u)
+  assert.match(baseline, /if \[\[ "\$ALLOW_WEB" == "1" \]\]; then/u)
+  assert.doesNotMatch(baseline, /PasswordAuthentication\s+no/u)
+  assert.doesNotMatch(baseline, /PermitRootLogin\s+no/u)
+  assert.doesNotMatch(baseline, /AllowTcpForwarding\s+no/u)
+})
+
+test('VPS audit checks Veyr loopback services and unexpected public TCP listeners', () => {
+  const audit = read('scripts/vps-security-audit.sh')
+  for (const port of ['8000', '8787', '18060', '18061']) {
+    assert.match(audit, new RegExp(`\\b${port}\\b`, 'u'))
+  }
+  assert.match(audit, /Unexpected public TCP listeners/u)
+  assert.match(audit, /WARNING: public TCP port/u)
+})

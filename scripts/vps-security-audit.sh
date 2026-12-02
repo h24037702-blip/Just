@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+detect_ssh_port() {
+  local port=""
+  if command -v sshd >/dev/null 2>&1; then
+    port="$(sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}' || true)"
+  fi
+  if [[ -z "$port" && -r /etc/ssh/sshd_config ]]; then
+    port="$(awk 'tolower($1)=="port" && $2 ~ /^[0-9]+$/ {print $2; exit}' /etc/ssh/sshd_config || true)"
+  fi
+  printf '%s' "${port:-22}"
+}
+
+SSH_PORT="$(detect_ssh_port)"
+
 echo "== Veyr VPS security audit =="
 echo "Time: $(date -Is 2>/dev/null || date)"
 echo
@@ -43,7 +56,7 @@ ss -lntp 2>/dev/null || ss -lnt 2>/dev/null || true
 echo
 
 echo "-- Veyr ports that should normally stay loopback-only --"
-for port in 8787 18060 18061; do
+for port in 8000 8787 18060 18061; do
   lines="$(ss -lnt 2>/dev/null | awk -v p=":$port" '$4 ~ p"$" {print}' || true)"
   if [[ -n "$lines" ]]; then
     echo "Port $port:"
@@ -53,6 +66,23 @@ for port in 8787 18060 18061; do
     fi
   fi
 done
+echo
+
+echo "-- Unexpected public TCP listeners --"
+while IFS= read -r line; do
+  [[ -z "$line" ]] && continue
+  local_addr="$(awk '{print $4}' <<< "$line")"
+  port="${local_addr##*:}"
+  port="${port//\]/}"
+  if [[ ! "$port" =~ ^[0-9]+$ ]]; then
+    continue
+  fi
+  if [[ "$local_addr" =~ ^0\.0\.0\.0: || "$local_addr" =~ ^\[::\]: || "$local_addr" =~ ^\*: ]]; then
+    if [[ "$port" != "$SSH_PORT" && "$port" != "80" && "$port" != "443" ]]; then
+      echo "WARNING: public TCP port $port -> $line"
+    fi
+  fi
+done < <(ss -lntH 2>/dev/null || true)
 echo
 
 echo "-- Veyr/Caddy services --"
