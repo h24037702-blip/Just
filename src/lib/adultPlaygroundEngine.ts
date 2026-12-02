@@ -14,8 +14,9 @@ export type AdultPlayParticipantState = 'normal' | 'heated' | 'climax' | 'afterg
 export type AdultPlayParticipant = {
   id: string
   name: string
-  sourceType: 'user' | 'veyr' | 'custom'
+  sourceType: 'user' | 'veyr' | 'rp' | 'custom'
   sourceId?: string | null
+  profileText?: string
   metrics: AdultPlayMetrics
   kinkWeights: Record<string, number>
   state: AdultPlayParticipantState
@@ -140,6 +141,7 @@ export const createAdultPlayParticipant = (
   name,
   sourceType,
   sourceId: overrides.sourceId ?? null,
+  profileText: overrides.profileText ?? '',
   metrics: createAdultPlayMetrics(overrides.metrics),
   kinkWeights: { ...createAdultPlayKinkWeights(), ...(overrides.kinkWeights ?? {}) },
   state: overrides.state ?? 'normal',
