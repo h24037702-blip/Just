@@ -38,7 +38,7 @@ begin
     end if;
 
     v_clean := rtrim(left(v_current.content, v_pos - 1));
-    if not v_clean then
+    if v_clean is null or length(trim(v_clean)) = 0 then
       continue;
     end if;
 
