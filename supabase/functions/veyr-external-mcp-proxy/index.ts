@@ -125,6 +125,10 @@ const describeRemoteHttpFailure = async (
 ) => {
   const body = await response.text().catch(() => '')
   const preview = body.replace(/\s+/gu, ' ').trim().slice(0, 240)
+  const hostname = endpoint.hostname.toLowerCase().replace(/\.$/u, '')
+  if (hostname === BRIGHT_DATA_HOST && (response.status === 401 || response.status === 403)) {
+    return `Bright Data MCP ${phase} HTTP ${response.status}：API Token 缺失、无效或无权访问当前工具组。`
+  }
   if (response.status === 404 && /Application not found/iu.test(body)) {
     return `远程 MCP ${phase} HTTP 404：${endpoint.origin} 当前没有绑定可用的 Railway Application。这个公开域名已经失效、被删除，或没有绑定到当前 service；请在 Railway 当前 service 的 Networking / Domain 复制现用域名，再继续使用 endpoint 路径 ${endpoint.pathname || '/mcp'}。`
   }
