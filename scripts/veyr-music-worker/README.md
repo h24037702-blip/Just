@@ -18,3 +18,8 @@
 4. 双击 start-worker.ps1。
 
 worker.env 含高权限密钥，只留在自己的电脑，不上传仓库。
+
+Adapter 输入不会拼进 shell 命令：
+- 搜歌读取环境变量 VEYR_QUERY；
+- 播放地址读取 VEYR_SONG_ID；
+- 歌单同步读取 VEYR_SONG_ID / VEYR_PICK_STATUS，并从 stdin 接收 pick JSON。
