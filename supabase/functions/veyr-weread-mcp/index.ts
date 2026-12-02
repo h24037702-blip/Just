@@ -5,7 +5,7 @@ import { getOwnerUserId } from '../_shared/owner.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 
 const GATEWAY_URL = 'https://i.weread.qq.com/api/agent/gateway'
-const SKILL_VERSION = '1.0.6'
+const SKILL_VERSION = '1.0.7'
 const REQUEST_TIMEOUT_MS = 30_000
 const MAX_RESULT_CHARS = 120_000
 
