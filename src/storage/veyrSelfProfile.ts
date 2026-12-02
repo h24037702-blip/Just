@@ -380,6 +380,32 @@ export const deleteVeyrPreference = async (userId: string, preferenceId: string)
 export const isIntimateConversationText = (text: string) =>
   /(?:性癖|kink|情色|色情|性爱|做爱|性交|口交|阴茎|龟头|包皮|睾丸|精液|射精|插入|自慰|高潮|棒棒|肉棒|舔(?:阴茎|龟头|棒棒|肉棒)|含(?:阴茎|龟头|棒棒|肉棒)|喝奶)/iu.test(text)
 
+export const isIntimateConversationExitText = (text: string) =>
+  /(?:换(?:个)?话题|聊别的|先不(?:色|做|玩)|不(?:要|想)(?:色色|做爱|情色)|结束(?:色色|成人|这个玩法)|停(?:一下|下|止)(?:色色|成人|这个玩法)?|退出(?:成人|情色))/iu.test(text)
+
+export const shouldUseIntimateContext = (
+  currentText: string,
+  recentMessages: Array<{
+    content: string
+    affectEvent?: string | null
+    desire?: number | null
+  }> = [],
+) => {
+  if (isIntimateConversationExitText(currentText)) return false
+  if (isIntimateConversationText(currentText)) return true
+
+  const recent = recentMessages.slice(-4).reverse()
+  for (const message of recent) {
+    if (isIntimateConversationExitText(message.content)) return false
+    if (
+      isIntimateConversationText(message.content)
+      || message.affectEvent === 'desire'
+      || (typeof message.desire === 'number' && message.desire >= 55)
+    ) return true
+  }
+  return false
+}
+
 const preferenceLine = (item: VeyrPreference) =>
   `- [${item.subject}] ${item.category}/${item.preferenceKey}: ${item.value} | stance=${item.stance} | confidence=${item.confidence.toFixed(2)} | evidence=${item.evidenceCount} | source=${item.sourceType}`
 
