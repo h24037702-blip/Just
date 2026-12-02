@@ -19,10 +19,15 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   assert.match(affect, /存在未结事项时还会拒绝 calm/u)
   assert.match(affect, /resolved 仅用于具体修复已经真正完成/u)
   assert.match(affect, /parseVeyrAffectReply/u)
+  assert.match(affect, /事件标记必须是回复最末尾唯一一行/u)
+  assert.match(affect, /⟦VA:e=desire⟧/u)
+  assert.match(affect, /inferVeyrAffectEventFromReply/u)
   assert.match(app, /previousAssistantAffect/u)
   assert.match(app, /buildVeyrAffectPrompt/u)
   assert.match(app, /finalizeAffect\(\)/u)
   assert.match(types, /affectState\?: VeyrAffectSnapshot/u)
+  assert.match(types, /affectDiagnostic\?: VeyrAffectDiagnostic/u)
+  assert.match(app, /assistantAffectDiagnostic = parsedAffect\.diagnostic/u)
 })
 
 test('Chat does not flash a false empty state while initial sync is running', () => {
