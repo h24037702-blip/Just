@@ -394,6 +394,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const baseConfig: NovelModelConfig = useMemo(() => ({
     writing_model: defaultModelId ?? 'openrouter/auto',
     summary_model: defaultModelId ?? 'openrouter/auto',
+    explicit_model: '',
     context_window_chapters: 3,
     prompts: {
       outline_prompt: '根据咪咪给出的关键词、简介和已有设定规划小说。先守住已经确认的人名、关系、世界规则、信息边界与硬性禁区；模型新增内容必须保持为建议，不得偷偷写成既定正典。结构优先检查因果链：事件之间要能说明“因为 / 所以 / 但是”，避免靠巧合硬接。大纲按可写作的章节或场景单元组织，每个重要单元至少说明外部事件、人物内部变化、该单元在全书中的功能，以及必要的伏笔/回收和仍未解决的线索。只有咪咪明确指定三幕式、起承转合、Story Circle 等结构时才按该结构检查；否则使用自然因果链，不强塞节拍模板。人物转折优先来自既有欲望、价值冲突、误解、承诺与关系压力。严格返回 JSON：{"title":"","summary":"","outline":"","world_setting":""}，不要附加 JSON 之外的文字。',
@@ -425,6 +426,20 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const writingAssistMemory = useMemo(
     () => normalizeWritingAssistMemory((book?.modelConfig as Record<string, unknown> | undefined)?.writing_assist),
     [book?.modelConfig],
+  )
+
+  const bookExplicitModelOverride = useMemo(() => {
+    const raw = (book?.modelConfig ?? {}) as Record<string, unknown>
+    return typeof raw.explicit_model === 'string' ? raw.explicit_model.trim() : ''
+  }, [book?.modelConfig])
+
+  const effectiveExplicitModel = useMemo(
+    () => bookExplicitModelOverride
+      || globalConfig.explicit_model
+      || activeBookConfig.writing_model
+      || defaultModelId
+      || 'openrouter/auto',
+    [activeBookConfig.writing_model, bookExplicitModelOverride, defaultModelId, globalConfig.explicit_model],
   )
 
   const selectedStyleSkillNames = useMemo(() => {
@@ -1510,13 +1525,36 @@ const NovelPage = ({ user }: { user: User | null }) => {
     }
   }
 
+  const saveBookExplicitModelOverride = async (modelId: string) => {
+    if (!book || book.title === GLOBAL_CONFIG_TITLE) return
+    setExplicitError(null)
+    try {
+      const nextModelConfig: Record<string, unknown> = { ...(book.modelConfig ?? {}) }
+      if (modelId.trim()) nextModelConfig.explicit_model = modelId.trim()
+      else delete nextModelConfig.explicit_model
+      await updateNovelBookModelConfig(book.id, nextModelConfig)
+      const updatedBook: NovelBook = {
+        ...book,
+        modelConfig: nextModelConfig,
+        updatedAt: new Date().toISOString(),
+      }
+      setBook(updatedBook)
+      setBooks((current) => current.map((item) => item.id === updatedBook.id ? updatedBook : item))
+      setAssistNotice(modelId.trim()
+        ? '这本书的 Explicit 已切到独立模型。'
+        : '这本书的 Explicit 已恢复继承全局设置。')
+    } catch (cause) {
+      setExplicitError(cause instanceof Error ? cause.message : '保存 Explicit 模型失败')
+    }
+  }
+
   const onGenerateExplicitAssist = async () => {
     if (!book || !chapter) return
     setExplicitGenerating(true)
     setExplicitError(null)
     setAssistNotice(null)
     try {
-      const model = activeBookConfig.writing_model || defaultModelId || 'openrouter/auto'
+      const model = effectiveExplicitModel
       const windowSize = Math.max(1, Number(activeBookConfig.context_window_chapters) || 1)
       const priorSummaries = chapters
         .filter((item) => item.chapterNumber < chapter.chapterNumber)
@@ -1709,6 +1747,12 @@ const NovelPage = ({ user }: { user: User | null }) => {
         <div className='novel-settings-panel'>
           <label>写作模型<select value={settingsDraft.writing_model} onChange={(e) => setSettingsDraft((p) => ({ ...p, writing_model: e.target.value }))}>{modelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
           <label>摘要模型<select value={settingsDraft.summary_model} onChange={(e) => setSettingsDraft((p) => ({ ...p, summary_model: e.target.value }))}>{modelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+          <label>Explicit 模型
+            <select value={settingsDraft.explicit_model} onChange={(e) => setSettingsDraft((p) => ({ ...p, explicit_model: e.target.value }))}>
+              <option value=''>继承写作模型</option>
+              {modelOptions.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </label>
           <label>上下文章节数<input type='number' min={1} value={settingsDraft.context_window_chapters} onChange={(e) => setSettingsDraft((p) => ({ ...p, context_window_chapters: Number(e.target.value) || 1 }))} /></label>
           <details className='novel-advanced-prompts'>
             <summary>高级 · 原始提示词</summary>
@@ -1990,12 +2034,22 @@ const NovelPage = ({ user }: { user: User | null }) => {
             <button className='novel-pill-btn' type='button' onClick={() => setStyleForgeOpen(true)}>
               📜 文风{selectedStyleSkillNames.length ? ` · ${selectedStyleSkillNames.length}` : ''}
             </button>
+            <label className='novel-explicit-model-select' title={'当前实际 Explicit 模型：' + effectiveExplicitModel}>
+              <span>🔥 模型</span>
+              <select
+                value={bookExplicitModelOverride}
+                onChange={(event) => void saveBookExplicitModelOverride(event.target.value)}
+              >
+                <option value=''>继承全局 · {globalConfig.explicit_model || activeBookConfig.writing_model}</option>
+                {modelOptions.map((modelId) => <option key={modelId} value={modelId}>{modelId}</option>)}
+              </select>
+            </label>
             <button
               className='novel-pill-btn novel-explicit-btn'
               type='button'
               onClick={() => void onGenerateExplicitAssist()}
               disabled={explicitGenerating}
-              title='只读取当前小说上下文，生成三个成人向剧情路线；不会读取咪咪 × Veyr 的 relationship 情色偏好'
+              title={'只读取当前小说上下文；当前 Explicit 模型：' + effectiveExplicitModel}
             >
               {explicitGenerating ? '🔥 生成中…' : '🔥 Explicit'}
             </button>
