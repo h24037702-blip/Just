@@ -75,6 +75,7 @@
     "leave_voss_question",
     "list_chat_sessions",
     "list_event_threads",
+    "list_intimacy_preferences",
     "list_memo_tags",
     "list_memos",
     "list_trips",
@@ -86,6 +87,7 @@
     "read_health_steps",
     "read_todos",
     "read_trip",
+    "read_veyr_self_profile",
     "recent_timeline",
     "roll_dice",
     "search_chat_archive",
@@ -97,6 +99,8 @@
     "update_timeline",
     "update_trip",
     "update_trip_stop",
+    "update_veyr_self_profile",
+    "upsert_intimacy_preference",
     "write_trip_plan"
   ],
   "hamster-print-mcp": [
