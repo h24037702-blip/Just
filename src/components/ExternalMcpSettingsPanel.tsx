@@ -20,7 +20,8 @@ const externalMcpPresets = [
   { name: 'GitHub MCP', slug: 'github', endpointUrl: '', hint: '填写 GitHub MCP 的 HTTPS Streamable HTTP endpoint。' },
   { name: 'Scrapling MCP', slug: 'scrapling', endpointUrl: '', hint: 'VPS 或独立服务侧运行 Scrapling；这里只登记 HTTPS endpoint。' },
   { name: 'Bilibili MCP', slug: 'bilibili', endpointUrl: '', hint: '推荐 Gsxcheng/Bilibili-Agent-mcp 的远程 HTTP 模式；只读评论、字幕、弹幕和视频信息。' },
-  { name: 'Xiaohongshu MCP', slug: 'xiaohongshu', endpointUrl: '', hint: '连接默认不等于开放：小红书工具还要经过独立的 30 分钟临时授权锁，并持续受限频与风控熔断保护。' },
+  { name: 'Xiaohongshu 本机浏览器（优先）', slug: 'xiaohongshu_local', endpointUrl: '', hint: '免费开源：电脑本机 Chrome/Edge 执行站内搜索；通过 Supergateway + 反向 SSH 暴露 HTTPS。在线时优先于 VPS 版。' },
+  { name: 'Xiaohongshu VPS（备用）', slug: 'xiaohongshu', endpointUrl: '', hint: '备用路线。只有本机浏览器离线时才暴露；仍经过 30 分钟临时授权、限频和风控熔断。' },
 ] as const
 
 const emptyDraft = {
@@ -213,7 +214,7 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
               <button type="button" className="ghost small" key={preset.slug} onClick={() => applyPreset(preset)}>{preset.name}</button>
             ))}
           </div>
-          <p className="field-hint">这些都是连接预设，不会把爬虫源码塞进前端。B站/小红书建议运行在咪咪现有 VPS，再通过 HTTPS endpoint 接入；媒体写操作不会暴露给 Veyr。</p>
+          <p className="field-hint">这些只是连接预设。小红书优先走咪咪电脑上的可见 Chrome/Edge；VPS 版只作备用。两条路线都只向 Veyr 暴露允许的读取工具，媒体写操作不会暴露。</p>
         </div>
         <div className="field-group">
           <label htmlFor="external-mcp-name">名称</label>
