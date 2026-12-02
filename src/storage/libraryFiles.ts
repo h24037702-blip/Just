@@ -54,6 +54,7 @@ export type LibraryFileStatus = {
   parserVersion: string | null
   tags: string[]
   sourceType: LibrarySourceType
+  createdAt: string
   updatedAt: string
   chunkCount: number
   activeProfileId: string | null
@@ -79,6 +80,7 @@ type LibraryFileRow = {
   parser_version: string | null
   tags: string[] | null
   source_type: LibrarySourceType | null
+  created_at: string
   updated_at: string
 }
 
@@ -139,8 +141,8 @@ export const listLibraryFileStatuses = async (): Promise<LibraryFileStatus[]> =>
   const db = client as any
   const [{ data: filesData, error: filesError }, { data: jobsData, error: jobsError }, { data: profileData, error: profileError }] = await Promise.all([
     db.from('veyr_library_files')
-      .select('id,stash_item_id,source_chat_asset_id,file_name,mime_type,size_bytes,parse_status,parser,parser_version,tags,source_type,updated_at')
-      .order('updated_at', { ascending: false }),
+      .select('id,stash_item_id,source_chat_asset_id,file_name,mime_type,size_bytes,parse_status,parser,parser_version,tags,source_type,created_at,updated_at')
+      .order('created_at', { ascending: true }),
     db.from('veyr_parse_jobs')
       .select('id,file_id,status,completed_units,total_units,last_error,created_at')
       .order('created_at', { ascending: false }),
@@ -185,6 +187,7 @@ export const listLibraryFileStatuses = async (): Promise<LibraryFileStatus[]> =>
       parserVersion: row.parser_version,
       tags: normalizeLibraryTags(row.tags ?? []),
       sourceType: row.source_type ?? 'document',
+      createdAt: row.created_at,
       updatedAt: row.updated_at,
       chunkCount,
       activeProfileId,
@@ -368,6 +371,42 @@ export const updateLibraryFileOrganization = async (fileId: string, update: Libr
     .update({ tags, source_type: update.sourceType })
     .eq('id', fileId)
   if (error) throw error
+}
+
+
+export const updateLibraryFileTagsBatch = async (
+  fileIds: string[],
+  tagsInput: string[],
+  mode: 'add' | 'remove',
+) => {
+  const ids = [...new Set(fileIds.filter(Boolean))].slice(0, 300)
+  const tags = normalizeLibraryTags(tagsInput)
+  if (!ids.length || !tags.length) return 0
+  const client = requireClient()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db = client as any
+  const { data, error } = await db.from('veyr_library_files')
+    .select('id,tags')
+    .in('id', ids)
+  if (error) throw error
+
+  const rows = (data ?? []) as Array<{ id: string; tags: string[] | null }>
+  let updated = 0
+  for (let from = 0; from < rows.length; from += 20) {
+    const batch = rows.slice(from, from + 20)
+    await Promise.all(batch.map(async (row) => {
+      const current = normalizeLibraryTags(row.tags ?? [])
+      const next = mode === 'add'
+        ? normalizeLibraryTags([...current, ...tags])
+        : current.filter((tag) => !tags.includes(tag))
+      const { error: updateError } = await db.from('veyr_library_files')
+        .update({ tags: next })
+        .eq('id', row.id)
+      if (updateError) throw updateError
+      updated += 1
+    }))
+  }
+  return updated
 }
 
 export const deleteLibraryFile = async (fileId: string) => {

@@ -398,6 +398,9 @@ const ChatPage = ({
 
   const submitDraft = async () => {
     const trimmed = draft.trim()
+    const preserveLibrarySequenceTrailingSpace =
+      /(?:^|\s)书\s*[0-9一二两三四五六七八九十百]+\s+$/u.test(draft)
+    const outgoingText = preserveLibrarySequenceTrailingSpace ? draft.trimStart() : trimmed
     if (!trimmed && pendingAssets.length === 0 && referenceAssets.length === 0) {
       return
     }
@@ -418,7 +421,7 @@ const ChatPage = ({
     setDailyToolsToggle(false)
     setArchiveToolsToggle(false)
     shouldStickToBottomRef.current = true
-    await onSendMessage(trimmed || '（附件）', options)
+    await onSendMessage(outgoingText || '（附件）', options)
     setDraft('')
     setPendingAssets([])
     setReferenceAssets([])

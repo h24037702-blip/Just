@@ -1219,3 +1219,76 @@ a.stash-item__title:hover {
 .stash-library-file__error {
   color: #c7a0aa;
 }
+
+
+/* Library discoverability: batch tags + view pagination. */
+.stash-library__top-actions,
+.stash-library-batch__top,
+.stash-library-batch__controls,
+.stash-library-pagination,
+.stash-library-pagination > div,
+.stash-library-file__title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.stash-library__top-actions { flex-wrap: wrap; justify-content: flex-end; }
+.stash-library-file__title { min-width: 0; flex: 1; }
+.stash-library-file__title input[type='checkbox'] { flex: 0 0 auto; }
+.stash-library-file-search,
+.stash-library-batch input,
+.stash-library-pagination select {
+  min-height: 34px;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: var(--surface-deep);
+  color: var(--text-main);
+  padding: 6px 9px;
+  font: inherit;
+}
+.stash-library-file-search { min-width: 150px; flex: 1 1 180px; }
+.stash-library-batch {
+  display: grid;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-deep) 78%, transparent);
+}
+.stash-library-batch__top { flex-wrap: wrap; }
+.stash-library-batch__controls { align-items: stretch; flex-wrap: wrap; }
+.stash-library-batch__controls input { flex: 1 1 220px; }
+.stash-library-pagination {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  color: var(--text-subtle);
+  font-size: 11px;
+}
+.stash-library-pagination > div { flex-wrap: wrap; }
+.stash-library-pagination select { min-height: 30px; padding: 4px 7px; }
+
+@media (max-width: 560px) {
+  .stash-library__top-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .stash-library-pagination {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .stash-library-pagination > div {
+    width: 100%;
+  }
+  .stash-library-pagination select {
+    flex: 1 1 auto;
+  }
+}
+
+
+.stash-library-file__sequence {
+  flex: 0 0 auto;
+  min-width: 2.4ch;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  opacity: 0.68;
+}

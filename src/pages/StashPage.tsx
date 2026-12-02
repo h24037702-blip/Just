@@ -18,7 +18,7 @@ import {
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import LibraryShelf from '../components/LibraryShelf'
 import ConfirmDialog from '../components/ConfirmDialog'
-import { continueLibraryParse, deleteLibraryFile, deleteLibraryFileVectors, listLibraryFileStatuses, promoteStashItemToLibrary, updateLibraryFileOrganization, uploadLibraryFile, type LibraryFileStatus, type LibraryOrganizationUpdate } from '../storage/libraryFiles'
+import { continueLibraryParse, deleteLibraryFile, deleteLibraryFileVectors, listLibraryFileStatuses, promoteStashItemToLibrary, updateLibraryFileOrganization, updateLibraryFileTagsBatch, uploadLibraryFile, type LibraryFileStatus, type LibraryOrganizationUpdate } from '../storage/libraryFiles'
 import { continueEmbeddingJob, enqueueEmbeddingJob } from '../storage/embeddingIndex'
 import { formatLocalTimestamp } from '../utils/time'
 import {
@@ -397,6 +397,24 @@ const StashPage = () => {
       console.warn('保存资料库标签失败', organizationError)
       setError(organizationError instanceof Error ? organizationError.message : '保存资料库标签失败')
       throw organizationError
+    } finally {
+      setLibraryBusy(false)
+    }
+  }
+
+
+  const handleBatchLibraryTags = async (fileIds: string[], tags: string[], mode: 'add' | 'remove') => {
+    if (libraryBusy) return
+    setLibraryBusy(true)
+    try {
+      const updated = await updateLibraryFileTagsBatch(fileIds, tags, mode)
+      setNotice(`已为 ${updated} 本资料${mode === 'add' ? '添加' : '移除'}标签：${tags.join('、')}`)
+      setError(null)
+      await refreshLibrary()
+    } catch (batchError) {
+      console.warn('批量更新资料库标签失败', batchError)
+      setError(batchError instanceof Error ? batchError.message : '批量更新资料库标签失败')
+      throw batchError
     } finally {
       setLibraryBusy(false)
     }
@@ -844,6 +862,7 @@ const StashPage = () => {
           onRebuildVector={(file) => void handleRebuildLibraryVector(file)}
           onClearVector={(file) => void handleClearLibraryVector(file)}
           onSaveOrganization={(file, update) => handleSaveLibraryOrganization(file, update)}
+          onBatchUpdateTags={(fileIds, tags, mode) => handleBatchLibraryTags(fileIds, tags, mode)}
           onDelete={(file) => void handleDeleteLibraryFile(file)}
         />
       ) : null}
