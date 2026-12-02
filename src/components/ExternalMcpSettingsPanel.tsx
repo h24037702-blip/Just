@@ -31,13 +31,15 @@ const externalMcpPresets = [
   { name: 'Xiaohongshu VPS（备用）', slug: 'xiaohongshu', endpointUrl: '', hint: '备用路线。只有本机浏览器离线时才暴露；仍经过 30 分钟临时授权、限频和风控熔断。' },
 ] as const
 
+type ExternalMcpCredentialHeader = 'Authorization' | 'X-API-Key' | 'X-Auth-Token'
+
 const emptyDraft = {
   id: null as string | null,
   name: '',
   slug: '',
   endpointUrl: '',
   enabled: false,
-  credentialHeader: 'Authorization' as const,
+  credentialHeader: 'Authorization' as ExternalMcpCredentialHeader,
   credentialValue: '',
   clearCredential: false,
 }
