@@ -99,6 +99,9 @@ export const deleteExternalMcpServer = async (id: string) => {
 const explainExternalMcpProbeError = (message: string | null | undefined): string | null => {
   if (!message) return null
   const normalized = message.toLowerCase()
+  if (normalized.includes('bright data') && (normalized.includes('401') || normalized.includes('403') || normalized.includes('api token'))) {
+    return 'Bright Data MCP 拒绝了凭据。请确认 Settings → External MCP Registry 中的 Bright Data API Token 有效；Token 只填私密凭据框，不要写进 Endpoint。'
+  }
   if (
     normalized.includes('application not found')
     || (normalized.includes('initialize http 404') && normalized.includes('railway'))
