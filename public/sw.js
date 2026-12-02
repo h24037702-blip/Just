@@ -1,5 +1,8 @@
-const APP_SHELL_CACHE = 'veyr-app-shell-v10'
-const RUNTIME_CACHE = 'veyr-runtime-v10'
+const APP_SHELL_CACHE = 'veyr-app-shell-v11'
+const RUNTIME_CACHE = 'veyr-runtime-v11'
+const META_CACHE = 'veyr-meta-v1'
+const LOW_DATA_REVALIDATE_MS = 24 * 60 * 60 * 1000
+const LAST_NAVIGATION_CHECK_URL = './__veyr_meta__/last-navigation-check'
 const LETTERS_HASH = '#/letters'
 const DEFAULT_NOTIFICATION_TITLE = 'Veyr'
 const DEFAULT_NOTIFICATION_BODY = '你收到了一条新的提醒。'
@@ -14,6 +17,15 @@ self.addEventListener('message', (event) => {
   const payload = event.data
   if (payload?.type === 'VEYR_DATA_SAVER_MODE' && typeof payload.enabled === 'boolean') {
     lowDataMode = payload.enabled
+    return
+  }
+  if (payload?.type === 'VEYR_CHECK_APP_UPDATE') {
+    event.waitUntil(
+      caches.open(META_CACHE)
+        .then((cache) => cache.delete(LAST_NAVIGATION_CHECK_URL))
+        .then(() => event.ports?.[0]?.postMessage({ ok: true }))
+        .catch(() => event.ports?.[0]?.postMessage({ ok: false })),
+    )
   }
 })
 
@@ -93,7 +105,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => ![APP_SHELL_CACHE, RUNTIME_CACHE].includes(key))
+            .filter((key) => ![APP_SHELL_CACHE, RUNTIME_CACHE, META_CACHE].includes(key))
             .map((key) => caches.delete(key)),
         ),
       )
@@ -111,12 +123,43 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
 
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request, { cache: 'no-store' }).catch(async () => {
-        const cache = await caches.open(APP_SHELL_CACHE)
-        return cache.match('./')
-      }),
-    )
+    event.respondWith((async () => {
+      const shellCache = await caches.open(APP_SHELL_CACHE)
+      const cachedShell = await shellCache.match('./') ?? await shellCache.match('./index.html')
+
+      if (lowDataMode && cachedShell) {
+        const metaCache = await caches.open(META_CACHE)
+        const marker = await metaCache.match(LAST_NAVIGATION_CHECK_URL)
+        const lastCheckedAt = marker ? Number(await marker.text()) : 0
+        if (Number.isFinite(lastCheckedAt) && Date.now() - lastCheckedAt < LOW_DATA_REVALIDATE_MS) {
+          return cachedShell
+        }
+
+        try {
+          const response = await fetch(request, { cache: 'no-store' })
+          if (response.ok) {
+            await shellCache.put('./', response.clone())
+            await metaCache.put(
+              LAST_NAVIGATION_CHECK_URL,
+              new Response(String(Date.now()), { headers: { 'Content-Type': 'text/plain' } }),
+            )
+          }
+          return response
+        } catch {
+          return cachedShell
+        }
+      }
+
+      try {
+        const response = await fetch(request, { cache: 'no-store' })
+        if (response.ok) {
+          await shellCache.put('./', response.clone())
+        }
+        return response
+      } catch {
+        return cachedShell ?? Response.error()
+      }
+    })())
     return
   }
 
