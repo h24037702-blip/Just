@@ -209,7 +209,9 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
     setPrefConfidence(String(item.confidence))
     setNotice('已把这条偏好放进编辑区；修改后保存即可。')
     if (typeof window !== 'undefined') {
-      window.requestAnimationFrame(() => window.scrollTo({ top: document.querySelector('.veyr-self-pref-editor')?.getBoundingClientRect().top ?? 0, behavior: 'smooth' }))
+      window.requestAnimationFrame(() => {
+        document.querySelector('.veyr-self-pref-editor')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      })
     }
   }
 
