@@ -72,7 +72,7 @@ const IMAGE_FALLBACK_STORAGE_KEY = 'veyr.home.assets.fallback.v1'
 const LEGACY_IMAGE_FALLBACK_STORAGE_KEY = 'hamster_home_assets_fallback_v1'
 const DATA_URL_PREFIX = 'data:image/'
 
-export const VEYR_HOME_LAYOUT_VERSION = 7
+export const VEYR_HOME_LAYOUT_VERSION = 8
 
 const LEGACY_PAGE1_ORDERS = [
   ['chat', 'checkin', 'memory', 'snacks', 'syzygy', 'rp', 'settings', 'export'],
@@ -89,7 +89,7 @@ const LEGACY_PAGE3_ORDERS = [
 
 export const createDefaultHomePageLayouts = (): Record<HomeLayoutPageId, HomePageLayoutState> => ({
   page1: {
-    iconOrder: ['chat', 'rp', 'watch', 'draw', 'library', 'memory', 'veyr-self', 'cottage', 'improve', 'settings'],
+    iconOrder: ['chat', 'rp', 'watch', 'draw', 'library', 'memory', 'veyr-self', 'adult-play', 'cottage', 'improve', 'settings'],
     widgetOrder: [],
     widgets: [],
     checkinSize: '1x1',
@@ -179,6 +179,13 @@ const migrateLegacyPageOrders = (
     const index = migrated.page1.iconOrder.indexOf('memory')
     const next = [...migrated.page1.iconOrder]
     next.splice(index >= 0 ? index + 1 : next.length, 0, 'veyr-self')
+    migrated.page1 = { ...migrated.page1, iconOrder: next }
+  }
+  const hasAdultPlay = Object.values(migrated).some((page) => page.iconOrder.includes('adult-play'))
+  if (!hasAdultPlay) {
+    const index = migrated.page1.iconOrder.indexOf('veyr-self')
+    const next = [...migrated.page1.iconOrder]
+    next.splice(index >= 0 ? index + 1 : next.length, 0, 'adult-play')
     migrated.page1 = { ...migrated.page1, iconOrder: next }
   }
   return migrated
