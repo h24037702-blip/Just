@@ -1241,7 +1241,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
         'Return strict JSON only:',
         '{"description":"revised concise description","content":"revised complete reusable style skill","report":"brief note describing exactly which constraints changed and why"}',
       ].join('\n')
-      const raw = await invokeModel(model, prompt, 'novel-assist', effectiveExplicitProviderId)
+      const raw = await invokeModel(model, prompt, 'novel-assist')
       const { objectText } = extractJson(raw)
       const parsed = parseJsonSafely<Record<string, unknown>>(objectText, {}, 'Style Forge author interview', raw)
       const description = typeof parsed.description === 'string' ? parsed.description.trim() : styleForgeDraft.description
@@ -1597,7 +1597,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
         stylePrompt: novelStyleSkillPrompt,
         bookAdultPreferences: bookConfig.adult_preferences,
       })
-      const raw = await invokeModel(model, prompt, 'novel-assist')
+      const raw = await invokeModel(model, prompt, 'novel-assist', effectiveExplicitProviderId)
       setExplicitSuggestions(parseNovelExplicitSuggestions(raw))
     } catch (cause) {
       setExplicitError(cause instanceof Error ? cause.message : 'Explicit 生成失败')
