@@ -44,6 +44,8 @@ const SESSION_REUSE_TTL_MS = 60_000
 const MAX_ENABLED_SERVERS = 20
 const MAX_TOOLS_PER_SERVER = 100
 const ALLOWED_CREDENTIAL_HEADERS = new Set(['Authorization', 'X-API-Key', 'X-Auth-Token'])
+const BRIGHT_DATA_SLUG = 'brightdata'
+const BRIGHT_DATA_HOST = 'mcp.brightdata.com'
 
 const corsHeadersForOrigin = (origin: string): Record<string, string> => ({
   'Access-Control-Allow-Origin': origin,
@@ -71,6 +73,15 @@ const verifyUser = async (supabaseUrl: string, apiKey: string, authorization: st
   return typeof payload?.id === 'string' ? payload.id : ''
 }
 
+const safeEndpointLabel = (endpoint?: URL) => {
+  if (!endpoint) return ''
+  const safe = new URL(endpoint.href)
+  for (const key of ['token', 'api_token', 'api_key', 'key']) {
+    if (safe.searchParams.has(key)) safe.searchParams.set(key, '***')
+  }
+  return safe.href
+}
+
 const parseJsonRpcResponse = async (
   response: Response,
   requestId: string,
@@ -95,14 +106,14 @@ const parseJsonRpcResponse = async (
 
   const raw = await response.text()
   if (!raw.trim()) {
-    throw new Error(`远程 MCP 返回空响应${endpoint ? `：${endpoint.href}` : ''}`)
+    throw new Error(`远程 MCP 返回空响应${endpoint ? `：${safeEndpointLabel(endpoint)}` : ''}`)
   }
   try {
     return JSON.parse(raw) as JsonRpcEnvelope
   } catch {
     const preview = raw.replace(/\s+/gu, ' ').trim().slice(0, 240)
     throw new Error(
-      `远程 MCP 返回非 JSON 响应（${contentType || 'content-type 未提供'}）${endpoint ? `：${endpoint.href}` : ''}；正文开头：${preview || '空'}`,
+      `远程 MCP 返回非 JSON 响应（${contentType || 'content-type 未提供'}）${endpoint ? `：${safeEndpointLabel(endpoint)}` : ''}；正文开头：${preview || '空'}`,
     )
   }
 }
@@ -141,6 +152,30 @@ const buildRemoteHeaders = (
   if (protocolVersion) headers['MCP-Protocol-Version'] = protocolVersion
   if (sessionId) headers['Mcp-Session-Id'] = sessionId
   return headers
+}
+
+const resolveRemoteTarget = (
+  server: ExternalServerRow,
+  endpoint: URL,
+  credential: CredentialRow | null,
+): { endpoint: URL; credential: CredentialRow | null } => {
+  if (server.slug !== BRIGHT_DATA_SLUG) return { endpoint, credential }
+
+  const hostname = endpoint.hostname.toLowerCase().replace(/\.$/u, '')
+  if (hostname !== BRIGHT_DATA_HOST || endpoint.pathname !== '/mcp') {
+    throw new Error('Bright Data MCP 只允许官方 https://mcp.brightdata.com/mcp endpoint')
+  }
+  if (endpoint.searchParams.has('token')) {
+    throw new Error('Bright Data token 不能保存在公开 endpoint；请使用 private credential。')
+  }
+  const token = credential?.header_value?.trim() ?? ''
+  if (!token) {
+    throw new Error('Bright Data MCP 尚未配置 private API Token')
+  }
+
+  const resolved = new URL(endpoint.href)
+  resolved.searchParams.set('token', token)
+  return { endpoint: resolved, credential: null }
 }
 
 const postRemoteJsonRpc = async ({
@@ -285,17 +320,20 @@ const sendRemoteRequest = async ({
   method: 'tools/list' | 'tools/call'
   params?: Record<string, unknown>
 }) => {
-  const endpoint = parseSafeProviderBaseUrl(server.endpoint_url)
-  if (!endpoint) throw new Error('远程 MCP endpoint 不是安全的公开 HTTPS 地址')
+  const baseEndpoint = parseSafeProviderBaseUrl(server.endpoint_url)
+  if (!baseEndpoint) throw new Error('远程 MCP endpoint 不是安全的公开 HTTPS 地址')
+  const target = resolveRemoteTarget(server, baseEndpoint, credential)
+  const endpoint = target.endpoint
+  const requestCredential = target.credential
   const timeoutMs = method === 'tools/call' ? TOOL_CALL_TIMEOUT_MS : REQUEST_TIMEOUT_MS
 
   const execute = async (forceFresh = false): Promise<Record<string, unknown>> => {
-    const session = await acquireRemoteMcpSession(server, endpoint, credential, forceFresh)
+    const session = await acquireRemoteMcpSession(server, endpoint, requestCredential, forceFresh)
     const requestId = crypto.randomUUID()
     try {
       const response = await postRemoteJsonRpc({
         endpoint,
-        credential,
+        credential: requestCredential,
         protocolVersion: session.protocolVersion,
         sessionId: session.sessionId,
         timeoutMs,
@@ -316,7 +354,7 @@ const sendRemoteRequest = async ({
     } catch (error) {
       if (session.sessionId) remoteSessionCache.delete(server.id)
       if (session.reused) {
-        await closeRemoteMcpSession(endpoint, credential, session.protocolVersion, session.sessionId)
+        await closeRemoteMcpSession(endpoint, requestCredential, session.protocolVersion, session.sessionId)
         return await execute(true)
       }
       throw error
