@@ -41,6 +41,9 @@ create table if not exists public.adult_play_events (
   created_at timestamptz not null default now()
 );
 
+create unique index if not exists idx_adult_play_events_session_round_unique
+  on public.adult_play_events(user_id, session_id, round_no);
+
 create index if not exists idx_adult_play_events_session_round
   on public.adult_play_events(user_id, session_id, round_no desc, created_at desc);
 
