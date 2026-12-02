@@ -829,3 +829,44 @@
   .novel-page::after{opacity:.42}
   .novel-header::after{font-size:30px}
 }
+
+
+/* Explicit is a Writing Assist route generator, not a global RP mode. */
+.novel-explicit-btn{
+  border-color:rgba(180,137,103,.3);
+  background:rgba(92,67,51,.36);
+}
+.novel-explicit-results{
+  margin:14px 0;
+  padding:12px;
+  border:1px solid rgba(180,137,103,.18);
+  border-radius:15px;
+  background:rgba(48,38,31,.26);
+}
+.novel-explicit-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+  margin-top:10px;
+}
+.novel-explicit-card{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  min-width:0;
+  padding:12px;
+  border:1px solid rgba(190,194,184,.12);
+  border-radius:13px;
+  background:rgba(18,18,17,.34);
+}
+.novel-explicit-card>strong{font-size:14px}
+.novel-explicit-card p{margin:0;line-height:1.55}
+.novel-explicit-card details{
+  border-top:1px solid rgba(190,194,184,.1);
+  padding-top:7px;
+}
+.novel-explicit-card summary{cursor:pointer;color:var(--text-secondary,#aaa)}
+.novel-explicit-card .novel-pill-btn{margin-top:auto}
+@media(max-width:800px){
+  .novel-explicit-grid{grid-template-columns:1fr}
+}
