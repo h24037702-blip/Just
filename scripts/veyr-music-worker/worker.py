@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import subprocess
 import sys
 import time
@@ -123,17 +122,17 @@ class SupabaseRest:
         self.request("PATCH", table, query=dict(filters), body=body, prefer="return=minimal")
 
 
-def render_command(template: str, values: dict[str, Any]) -> str:
-    rendered = template
-    for key, value in values.items():
-        rendered = rendered.replace("{" + key + "}", str(value))
-    return rendered
-
-
-def run_adapter(template: str, values: dict[str, Any], *, stdin_payload: Any | None = None) -> Any:
-    if not template:
+def run_adapter(
+    command: str,
+    *,
+    env_values: dict[str, Any] | None = None,
+    stdin_payload: Any | None = None,
+) -> Any:
+    if not command:
         raise RuntimeError("对应的网易云 adapter 命令还没有配置")
-    command = render_command(template, values)
+    env = os.environ.copy()
+    for key, value in (env_values or {}).items():
+        env[str(key)] = str(value)
     completed = subprocess.run(
         command,
         input=None if stdin_payload is None else json.dumps(stdin_payload, ensure_ascii=False),
@@ -142,6 +141,7 @@ def run_adapter(template: str, values: dict[str, Any], *, stdin_payload: Any | N
         timeout=45,
         shell=True,
         cwd=str(ROOT),
+        env=env,
     )
     if completed.returncode != 0:
         stderr = completed.stderr.strip() or completed.stdout.strip()
@@ -153,7 +153,6 @@ def run_adapter(template: str, values: dict[str, Any], *, stdin_payload: Any | N
         return json.loads(output)
     except json.JSONDecodeError as error:
         raise RuntimeError(f"adapter 输出不是 JSON: {output[:500]}") from error
-
 
 def normalize_search_results(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, list):
@@ -200,10 +199,10 @@ def handle_search_requests(db: SupabaseRest, config: Config) -> int:
             continue
         handled += 1
         try:
-            raw = run_adapter(config.search_command, {
-                "query": shlex.quote(query_text),
-                "raw_query": query_text,
-            })
+            raw = run_adapter(
+                config.search_command,
+                env_values={"VEYR_QUERY": query_text},
+            )
             results = normalize_search_results(raw)
             db.patch("music_search_requests", {
                 "id": f"eq.{request_id}",
@@ -266,7 +265,7 @@ def normalize_track_result(value: Any) -> dict[str, Any]:
 
 def handle_track_requests(db: SupabaseRest, config: Config) -> int:
     rows = db.select("music_tracks", {
-        "select": "song_id,status,attempts,requested_at",
+        "select": "user_id,song_id,status,attempts,requested_at",
         "status": "eq.pending",
         "order": "requested_at.asc",
         "limit": str(config.batch_size),
@@ -278,18 +277,26 @@ def handle_track_requests(db: SupabaseRest, config: Config) -> int:
         except (TypeError, ValueError):
             continue
         handled += 1
+        user_id = str(row.get("user_id") or "")
+        if not user_id:
+            continue
         attempts = int(row.get("attempts") or 0) + 1
         try:
-            raw = run_adapter(config.track_command, {"song_id": song_id})
+            raw = run_adapter(
+                config.track_command,
+                env_values={"VEYR_SONG_ID": song_id},
+            )
             patch = normalize_track_result(raw)
             patch["attempts"] = attempts
             db.patch("music_tracks", {
+                "user_id": f"eq.{user_id}",
                 "song_id": f"eq.{song_id}",
                 "status": "eq.pending",
             }, patch)
             print(f"[track] {song_id} -> {patch['status']}")
         except Exception as error:
             db.patch("music_tracks", {
+                "user_id": f"eq.{user_id}",
                 "song_id": f"eq.{song_id}",
                 "status": "eq.pending",
             }, {
@@ -320,10 +327,14 @@ def handle_playlist_sync(db: SupabaseRest, config: Config) -> int:
             continue
         handled += 1
         try:
-            run_adapter(config.sync_command, {
-                "song_id": row.get("song_id"),
-                "status": row.get("status"),
-            }, stdin_payload=row)
+            run_adapter(
+                config.sync_command,
+                env_values={
+                    "VEYR_SONG_ID": row.get("song_id"),
+                    "VEYR_PICK_STATUS": row.get("status"),
+                },
+                stdin_payload=row,
+            )
             db.patch("music_song_picks", {
                 "id": f"eq.{pick_id}",
                 "playlist_sync_status": "eq.pending",
