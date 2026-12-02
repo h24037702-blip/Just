@@ -158,6 +158,7 @@ import {
   createSearchRouterTool,
   detectAutomaticSearchIntent,
   detectRepeatedUnresolvedSearchIntent,
+  isLibrarySourcePhrase,
   parseSearchRouterArguments,
   SEARCH_ROUTER_TOOL_NAME,
   selectSearchSourceTools,
@@ -170,7 +171,11 @@ import {
   SPECIAL_SOURCE_ROUTER_TOOL_NAME,
   selectSpecialSourceTools,
 } from './lib/specialSourceRouting'
-import { resolveLocalLibraryScope, shouldTryLocalLibraryScope } from './lib/libraryLocalRouting'
+import {
+  isCustomLibrarySectionPhrase,
+  resolveLocalLibraryScope,
+  shouldTryLocalLibraryScope,
+} from './lib/libraryLocalRouting'
 
 const sortSessions = (sessions: ChatSession[]) =>
   [...sessions].sort(
@@ -1867,14 +1872,19 @@ const App = () => {
           })
           const wereadIntentRequested = [...WEREAD_TOOL_NAMES]
             .some((name) => intentGatedToolNames.has(name))
-          const localLibraryScope = shouldTryLocalLibraryScope(content)
-            ? await resolveLocalLibraryScope(content).catch((scopeError) => {
+          const librarySourceRequested = isLibrarySourcePhrase(content)
+          const libraryScopeRequested = shouldTryLocalLibraryScope(content)
+          const customLibrarySectionRequested = isCustomLibrarySectionPhrase(content)
+          const localLibraryScope = librarySourceRequested || libraryScopeRequested
+            ? await resolveLocalLibraryScope(content, { force: librarySourceRequested }).catch((scopeError) => {
                 console.warn('本地资料库范围解析失败，退回普通 Library 检索', scopeError)
                 return null
               })
             : null
           const directLibraryScope = Boolean(
-            localLibraryScope?.file
+            librarySourceRequested
+            || customLibrarySectionRequested
+            || localLibraryScope?.file
             || localLibraryScope?.ambiguousFileNames.length,
           )
           const previousUserMessage = [...currentSessionMessages].reverse().find((message) => message.role === 'user')
@@ -1890,7 +1900,11 @@ const App = () => {
               ? {
                   reason: localLibraryScope?.file
                     ? `本地资料库分类器已唯一定位「${localLibraryScope.file.fileName}」。`
-                    : '章节表达匹配到多个资料库候选，保持在 Library 内处理歧义。',
+                    : librarySourceRequested
+                      ? '用户用资料库来源词明确要求从 Library 读取。'
+                      : customLibrarySectionRequested
+                        ? '用户明确引用自建章节；该范围只存在于 Library。'
+                        : '章节表达匹配到多个资料库候选，保持在 Library 内处理歧义。',
                   suggestedSource: 'library' as const,
                   fingerprint: `library:${content.toLowerCase().replace(/\s+/gu, '').slice(0, 160)}`,
                 }

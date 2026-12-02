@@ -45,8 +45,14 @@ type Section = {
   endChunk: number
 }
 
+export const isCustomLibrarySectionPhrase = (text: string) =>
+  /(?:自建|切分|分段)\s*(?:(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*)?(?:章|节|段)|(?:自建|切分|分段)\s*最后(?:一)?\s*(?:章|节|段)/u.test(text)
+
+export const isLibraryOrdinalPhrase = (text: string) =>
+  /(?:(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*(?:章|节)|最后(?:一)?\s*(?:章|节))/u.test(text)
+
 export const shouldTryLocalLibraryScope = (text: string) =>
-  /(?:库读|查库|搜库|库搜|自建\s*(?:章|节|段)|(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*(?:章|节)|最后(?:一)?\s*(?:章|节))/u.test(text)
+  isCustomLibrarySectionPhrase(text) || isLibraryOrdinalPhrase(text)
 
 const normalize = (value: string) => value
   .normalize('NFKC')
@@ -296,8 +302,11 @@ const resolveCandidate = (text: string, candidates: Candidate[]) => {
   return { match: best, ambiguous: [] as string[] }
 }
 
-export const resolveLocalLibraryScope = async (text: string): Promise<LocalLibraryScopeResolution | null> => {
-  if (!shouldTryLocalLibraryScope(text) || !supabase) return null
+export const resolveLocalLibraryScope = async (
+  text: string,
+  options: { force?: boolean } = {},
+): Promise<LocalLibraryScopeResolution | null> => {
+  if ((!options.force && !shouldTryLocalLibraryScope(text)) || !supabase) return null
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any
   const { data, error } = await db.from('veyr_library_files')
