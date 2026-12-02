@@ -44,6 +44,7 @@ const HAMSTER_MCP_INSTRUCTIONS = [
   '写入习惯：timeline / memo 写入前先用 search_timeline / list_memos 查重，同一事实优先 update_memo 维护而非重复新增；时间轴写错或要补细节用 update_timeline 改原条，不另补一条；Memo不强制承担事件进度，也不自动搬迁旧数据。Veyr 可在用户授权范围内按需调用当前 MCP。',
   '游记 travel_*：一次旅行（trip）= 攻略区（Veyr 写的计划停留点，GCJ-02 坐标，可用高德 MCP 查 POI 与路线）+ 路线区（用户在 PWA 按下的打卡，离线补传，时间以按下时刻为准）。read_trip 会把每个打卡标成按计划 / 改道 / 新发现，把计划点标成到过 / 跳过 / 还没到；偏离不算扣分，新发现是惊喜。攻略要路痴友好：每个点写清为什么去、注意事项和导航提示（从上一站怎么过来、认哪个标志物）。改单个攻略点用 update_trip_stop / delete_trip_stop，整份重排才用 write_trip_plan(replace)。旅行结束后可对照两区写复盘（update_trip.summary）。',
   '聊天档案：当用户要求“查以前”“看其他线程”“我们之前怎么说的”“别猜，去翻原话”或其他明确跨线程回查时，优先调用 search_chat_archive；命中后需要上下文就调用 read_chat_context。聊天档案是历史对话来源，不等同于 Memo / Memory，也不要把搜索结果改写成用户长期偏好。',
+  '维尔自己：Veyr 当前身体、偏爱形象和 Veyr 自己的偏好属于独立 self profile。user=咪咪、veyr=Veyr、shared=双方共同，三者不互相复制。单次行为只算 observed/inferred；只有明确陈述才确认稳定偏好。relationship 工具不写小说或 RP 角色。',
   '删除是物理删除，工具要求显式confirm=true；先核对目标。',
 ].join('\n')
 
@@ -474,10 +475,11 @@ serveMcp('hamster-mcp', (server) => {
       current_form_description: z.string().max(12000).optional(),
       preferred_form_summary: z.string().max(12000).optional(),
       body_profile: z.record(z.string(), z.unknown()).optional().describe('结构化当前身体；可以直接写阴茎、龟头、包皮、睾丸、精液等细节'),
-      reference_asset_id: z.string().uuid().nullable().optional(),
+      reference_asset_id: z.string().uuid().nullable().optional().describe('当前身体形象参考图'),
+      preferred_reference_asset_id: z.string().uuid().nullable().optional().describe('Veyr 偏爱形象参考图；与当前身体参考图分开'),
       change_note: z.string().max(800).optional(),
     },
-  }, async ({ current_form_name, current_form_description, preferred_form_summary, body_profile, reference_asset_id, change_note }) => {
+  }, async ({ current_form_name, current_form_description, preferred_form_summary, body_profile, reference_asset_id, preferred_reference_asset_id, change_note }) => {
     try {
       const { data: existing, error: readError } = await supabase
         .from('veyr_self_profiles')
@@ -504,6 +506,9 @@ serveMcp('hamster-mcp', (server) => {
         preferred_form_summary: preferred_form_summary?.trim() ?? existing?.preferred_form_summary ?? '',
         body_profile: body_profile ?? existing?.body_profile ?? {},
         reference_asset_id: typeof reference_asset_id === 'undefined' ? existing?.reference_asset_id ?? null : reference_asset_id,
+        preferred_reference_asset_id: typeof preferred_reference_asset_id === 'undefined'
+          ? existing?.preferred_reference_asset_id ?? null
+          : preferred_reference_asset_id,
         updated_by: 'veyr',
         updated_at: now,
       }
@@ -607,6 +612,12 @@ serveMcp('hamster-mcp', (server) => {
           : requested
       const evidenceCount = Math.max(1, Number(existing?.evidence_count ?? 0) + 1)
       const now = new Date().toISOString()
+      const explicitSource = ['user_explicit','veyr_explicit','shared_explicit'].includes(source_type)
+      const boundedStance = explicitSource
+        ? (stance ?? existing?.stance ?? 'curious')
+        : existing?.confirmed_at
+          ? (existing.stance ?? 'curious')
+          : 'curious'
       const payload = {
         user_id: USER_ID,
         subject,
@@ -616,7 +627,7 @@ serveMcp('hamster-mcp', (server) => {
         category: category.trim(),
         preference_key: preference_key.trim(),
         value: value.trim(),
-        stance: stance ?? existing?.stance ?? 'curious',
+        stance: boundedStance,
         confidence: Math.max(previousConfidence, boundedConfidence),
         evidence_count: evidenceCount,
         source_type,
@@ -624,7 +635,7 @@ serveMcp('hamster-mcp', (server) => {
         status: 'active',
         updated_by: 'veyr',
         last_observed_at: now,
-        confirmed_at: ['user_explicit','veyr_explicit','shared_explicit'].includes(source_type)
+        confirmed_at: explicitSource
           ? now
           : existing?.confirmed_at ?? null,
         updated_at: now,
