@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Edge deploy trigger: migration gate is force-with-lease safe.
 
 : "${SUPABASE_PROJECT_REF:?SUPABASE_PROJECT_REF is required}"
 
