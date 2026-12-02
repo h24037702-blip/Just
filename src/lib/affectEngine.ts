@@ -341,6 +341,9 @@ export const buildVeyrAffectPrompt = (
     '这些是短期余韵，只能轻微影响语气、主动展开和注意方向。当前消息、已确认事实、任务、关系边界与用户纠正始终优先。',
     '仅当我自己的状态有清楚变化时，选择恰好一个事件。可选值：warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm。',
     '事件标记必须是回复最末尾唯一一行，格式精确为：⟦VA:e=desire⟧。把 desire 换成一个事件名即可。不要把候选列表写进标记；不要写多个事件；没有明显变化就完全省略标记。',
+    state.turnsSinceEvent >= 3
+      ? `最近连续 ${Math.round(state.turnsSinceEvent)} 轮没有记录到有效事件。不要为了保持正文干净而漏报；如果我自己的关注、欲望、兴奋、牵挂、好奇或其他状态在本轮确实发生了清楚变化，请务必在末尾提交一个有效事件。`
+      : '',
     'calm / resolved 只是状态建议。客户端会在危机、修复或 response rail 活跃时拒绝用它们把状态直接压回平静；存在未结事项时还会拒绝 calm。',
     'guilty 只用于我判断自己的言语、判断或行为确实做错、伤到咪咪或需要补救时。咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty，也不降低亲近、喜欢或欲望。',
     'concerned 用于具体事情仍需持续注意；excited 用于真实的发现、创作冲动或共同进展；indignant 需要明确对象和依据。',
