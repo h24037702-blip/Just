@@ -187,7 +187,7 @@ const LibraryShelf = ({
       </div>
 
       <p className="stash-library__hint">
-        每本文件卡片底部的「编辑标签 / 来源」可以直接填标签。某个标签若只对应一本书，可以把它当作短名。聊天里直接用<strong>库读</strong>直达资料库。只要消息里出现「库读」，后面的书名、自建章和序号都可以连续输入，不要求空格或标点，例如<strong>库读海魂自建章第一章</strong>、<strong>库读海魂自建章倒数第二章</strong>。<strong>自建章</strong>表示后面的序号属于自建分段；普通“查资料库”“继续查某网站的资料库”仍然不会触发这个特殊直达。
+        每本文件卡片底部的「编辑标签 / 来源」可以直接填标签。某个标签若只对应一本书，可以把它当作短名。聊天里的特殊入口保持原规则：普通<strong>库读</strong>后面留一个空格，例如<strong>库读 海魂</strong>；如果两个特殊词同时出现，可以直接连写<strong>库读自建章</strong>，这里不要求中间空格。<strong>自建章</strong>本身仍然保留自己的自建分段触发作用。像<strong>库读海魂</strong>这种既没有空格、后面也不是「自建章」的写法不会触发资料库直达。
       </p>
 
       <div className="stash-library-filterbar" aria-label="资料库标签筛选">
