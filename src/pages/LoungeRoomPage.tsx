@@ -21,7 +21,7 @@ import {
 } from '../constants/loungeRoles'
 import { useLoungeReplyStatus, type LoungeReplyStatus } from '../hooks/useLoungeReplyStatus'
 import type { LoungeMember, LoungeMessage, LoungeSofa, ReasoningEffort } from '../types'
-import type { VeyrBaseSurfaceSetting } from '../storage/veyrBaseInheritance'
+import type { VeyrBaseRuntimeSetting } from '../storage/veyrBaseInheritance'
 import './LoungePage.css'
 
 export type LoungeAiConfig = {
@@ -32,7 +32,7 @@ export type LoungeAiConfig = {
   maxTokens: number
   reasoningEnabled: boolean
   reasoningEffort: ReasoningEffort
-  veyrBase: VeyrBaseSurfaceSetting
+  veyrBase: VeyrBaseRuntimeSetting
 }
 
 type LoungeRoomPageProps = {
@@ -316,6 +316,7 @@ const LoungeRoomPage = ({ user, aiConfig, onSaveLoungeScenePrompt }: LoungeRoomP
             enabled: aiConfig.veyrBase.enabled,
             depth: aiConfig.veyrBase.depth,
             preferredRole: 'system',
+            selfTraits: aiConfig.veyrBase.selfTraits,
           },
         }
         if (aiConfig.reasoningEnabled) {
