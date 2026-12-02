@@ -313,6 +313,26 @@ const TOOLS = [
     },
   },
   {
+    name: 'weread_multi_book_notes',
+    description: '一次读取 2-6 本书的个人划线 + 想法/点评，按 bookId 分组返回。适合比较多本书或一次查几本，不要为了同一请求逐本重复调用 weread_book_notes。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        bookIds: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 2,
+          maxItems: 6,
+          description: '2-6 个微信读书 bookId；重复项会自动去重',
+        },
+        synckey: { type: 'integer', minimum: 0, default: 0 },
+        count: { type: 'integer', minimum: 1, maximum: 100, default: 50, description: '每本书最多读取多少条个人想法/点评' },
+      },
+      required: ['bookIds'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'weread_book_progress',
     description: '读取一本书的个人阅读进度和累计阅读时长。progress 为 0-100 的百分比整数。',
     inputSchema: {
@@ -403,6 +423,61 @@ const executeTool = async (
         bookmarkContentAvailable: false,
         highlights,
         thoughts,
+      })
+    }
+    case 'weread_multi_book_notes': {
+      const rawIds = Array.isArray(args.bookIds) ? args.bookIds : []
+      const bookIds = Array.from(new Set(
+        rawIds
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter(Boolean),
+      )).slice(0, 6)
+      if (bookIds.length < 2) return toolError('weread_multi_book_notes 需要 2-6 个不同的 bookId')
+
+      const synckey = Number.isInteger(args.synckey) ? Number(args.synckey) : 0
+      const count = Number.isInteger(args.count)
+        ? Math.min(100, Math.max(1, Number(args.count)))
+        : 50
+
+      const readOne = async (bookId: string) => {
+        try {
+          const [highlights, thoughts] = await Promise.all([
+            callGateway(apiKey, '/book/bookmarklist', { bookId }),
+            callGateway(apiKey, '/review/list/mine', {
+              bookid: bookId,
+              synckey,
+              count,
+            }),
+          ])
+          return {
+            bookId,
+            ok: true,
+            contentScope: 'personal_highlights_and_thoughts',
+            bookmarkContentAvailable: false,
+            highlights,
+            thoughts,
+          }
+        } catch (error) {
+          return {
+            bookId,
+            ok: false,
+            error: error instanceof Error ? error.message : '读取失败',
+          }
+        }
+      }
+
+      const results: Array<Record<string, unknown>> = []
+      for (let offset = 0; offset < bookIds.length; offset += 3) {
+        const batch = bookIds.slice(offset, offset + 3)
+        results.push(...await Promise.all(batch.map(readOne)))
+      }
+
+      return toolResult({
+        requestedCount: bookIds.length,
+        successCount: results.filter((item) => item.ok === true).length,
+        failureCount: results.filter((item) => item.ok !== true).length,
+        books: results,
       })
     }
     case 'weread_book_progress': {
