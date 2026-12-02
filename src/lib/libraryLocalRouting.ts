@@ -46,7 +46,7 @@ type Section = {
 }
 
 export const shouldTryLocalLibraryScope = (text: string) =>
-  /(?:自建\s*(?:章|节|段)|(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*(?:章|节)|最后(?:一)?\s*(?:章|节))/u.test(text)
+  /(?:库读|查库|搜库|库搜|自建\s*(?:章|节|段)|(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*(?:章|节)|最后(?:一)?\s*(?:章|节))/u.test(text)
 
 const normalize = (value: string) => value
   .normalize('NFKC')

@@ -11,6 +11,8 @@ test('Library chapter routing uses natural book/tag matching and explicit custom
 
   assert.doesNotMatch(routing, /isExplicitLibraryShortcut/u)
   assert.doesNotMatch(search, /isExplicitLibrarySearchText/u)
+  assert.match(search, /librarySourcePhrase/u)
+  assert.match(search, /库读\|查库\|搜库\|库搜/u)
   assert.match(routing, /shouldTryLocalLibraryScope/u)
   assert.match(routing, /自建\\s\*\(\?:章\|节\|段\)/u)
   assert.match(app, /resolveLocalLibraryScope\(content\)/u)
