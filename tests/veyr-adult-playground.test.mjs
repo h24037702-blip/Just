@@ -47,6 +47,18 @@ test('one mechanical round changes participant state without any model call', ()
   assert.ok(event.stateAfter.some((item) => item.metrics.pleasure > event.stateBefore.find((before) => before.id === item.id).metrics.pleasure))
 })
 
+test('kink weight zero is a hard boundary and cannot be selected', () => {
+  const veyr = createAdultPlayParticipant('veyr', '维尔', 'veyr', { kinkWeights: { oral: 0 } })
+  const mimi = createAdultPlayParticipant('mimi', '咪咪', 'user', { kinkWeights: { oral: 1 } })
+  assert.throws(() => runAdultPlayRound([veyr, mimi], {
+    roundNo: 1,
+    scenePackId: 'bedroom',
+    kinkPool: ['oral'],
+    baseIntensity: 2,
+    random: fixedRandom(0.2),
+  }), /没有共同允许的 kink/u)
+})
+
 test('five-round auto mode chains the previous round state into the next', () => {
   const events = runAdultPlayRounds([
     createAdultPlayParticipant('a', 'A', 'custom'),
