@@ -42,3 +42,6 @@ veyr-remote-functions-list.txt
 
 # Supabase CLI local metadata
 supabase/.temp/
+
+# Local music worker secrets
+scripts/veyr-music-worker/worker.env
