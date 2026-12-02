@@ -58,7 +58,7 @@ export const buildNovelExplicitSuggestionPrompt = (input: NovelExplicitPromptInp
 
 const extractJsonObject = (raw: string) => {
   const trimmed = raw.trim()
-  const fenced = trimmed.match(/^\`\`\`(?:json)?\s*([\s\S]*?)\s*\`\`\`$/iu)
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu)
   const candidate = fenced ? fenced[1].trim() : trimmed
   const start = candidate.indexOf('{')
   const end = candidate.lastIndexOf('}')
