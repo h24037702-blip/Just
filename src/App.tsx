@@ -1528,6 +1528,7 @@ const App = () => {
         let imageGenerationSucceeded = false
         let continuityDrift: NonNullable<ChatMessage['meta']>['continuityDrift'] | undefined
         let assistantAffectState = previousAssistantAffect
+        let assistantAffectDiagnostic: NonNullable<ChatMessage['meta']>['affectDiagnostic'] | undefined
         let assistantResponsePatternState = previousResponsePatternState
         let responsePatternFinalized = false
         let affectFinalized = false
@@ -1540,6 +1541,7 @@ const App = () => {
           )
           assistantContent = parsedAffect.visibleText
           assistantAffectState = parsedAffect.snapshot
+          assistantAffectDiagnostic = parsedAffect.diagnostic
           affectFinalized = true
         }
 
@@ -1718,6 +1720,9 @@ const App = () => {
           }
           if (!streaming && assistantAffectState) {
             meta.affectState = assistantAffectState
+          }
+          if (!streaming && assistantAffectDiagnostic) {
+            meta.affectDiagnostic = assistantAffectDiagnostic
           }
           if (!streaming && assistantResponsePatternState) {
             meta.responsePatternState = assistantResponsePatternState
@@ -3349,6 +3354,7 @@ const App = () => {
         .find((message) => message.role === 'assistant')
       const localVeyrState = {
         affect: latestAssistantStateMessage?.meta?.affectState ?? null,
+        affectDiagnostic: latestAssistantStateMessage?.meta?.affectDiagnostic ?? null,
         responsePattern: latestAssistantStateMessage?.meta?.responsePatternState ?? null,
       }
       const messagesPayload = buildOpenAiMessages(
