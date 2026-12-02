@@ -92,7 +92,7 @@ test('Adult Playground is wired from Home to route, persistence, model narration
   assert.match(app, /path="\/adult-play"/u)
   assert.match(home, /id: "adult-play", defaultEmoji: "🔥", label: "成人游戏", route: "\/adult-play"/u)
   assert.match(home, /case '\/adult-play': void import\('\.\/AdultPlaygroundPage'\)/u)
-  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 8/u)
+  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 9/u)
   assert.match(layout, /hasAdultPlay/u)
   assert.match(page, /runAdultPlayRounds/u)
   assert.match(page, /module: 'adult-play'/u)
