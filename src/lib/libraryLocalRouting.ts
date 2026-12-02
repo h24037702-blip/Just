@@ -46,7 +46,7 @@ type Section = {
 }
 
 export const isCustomLibrarySectionPhrase = (text: string) =>
-  /(?:自建|切分|分段)\s*(?:(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*)?(?:章|节|段)|(?:自建|切分|分段)\s*最后(?:一)?\s*(?:章|节|段)/u.test(text)
+  /(?:自建章(?=$|\s)|库读自建章(?=$|\s))/u.test(text)
 
 export const isLibraryOrdinalPhrase = (text: string) =>
   /(?:(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*(?:章|节)|最后(?:一)?\s*(?:章|节))/u.test(text)
