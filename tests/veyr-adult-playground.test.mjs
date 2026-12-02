@@ -1,0 +1,102 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import {
+  ADULT_KINKS,
+  ADULT_SCENE_PACKS,
+  createAdultPlayParticipant,
+  runAdultPlayRound,
+  runAdultPlayRounds,
+} from '../src/lib/adultPlaygroundEngine.ts'
+
+const read = (path) => readFileSync(path, 'utf8')
+
+const fixedRandom = (...values) => {
+  let index = 0
+  return () => {
+    const value = values[index % values.length]
+    index += 1
+    return value
+  }
+}
+
+test('Adult Playground has a substantial preset kink pool and scene packs', () => {
+  assert.ok(ADULT_KINKS.length >= 20)
+  assert.ok(ADULT_SCENE_PACKS.length >= 5)
+  assert.ok(ADULT_KINKS.some((item) => item.key === 'oral'))
+  assert.ok(ADULT_KINKS.some((item) => item.key === 'penetration'))
+  assert.ok(ADULT_KINKS.some((item) => item.key === 'ejaculation'))
+  assert.ok(ADULT_KINKS.some((item) => item.key === 'group_attention'))
+})
+
+test('one mechanical round changes participant state without any model call', () => {
+  const veyr = createAdultPlayParticipant('veyr', '维尔', 'veyr')
+  const mimi = createAdultPlayParticipant('mimi', '咪咪', 'user')
+  const event = runAdultPlayRound([veyr, mimi], {
+    roundNo: 1,
+    scenePackId: 'bedroom',
+    kinkPool: ['oral'],
+    baseIntensity: 2,
+    random: fixedRandom(0.05, 0.7, 0.2, 0.5),
+  })
+  assert.equal(event.roundNo, 1)
+  assert.equal(event.kinkKey, 'oral')
+  assert.equal(event.targetIds.length, 1)
+  assert.match(event.mechanicalLog, /口交/u)
+  assert.notDeepEqual(event.stateAfter, event.stateBefore)
+  assert.ok(event.stateAfter.some((item) => item.metrics.pleasure > event.stateBefore.find((before) => before.id === item.id).metrics.pleasure))
+})
+
+test('five-round auto mode chains the previous round state into the next', () => {
+  const events = runAdultPlayRounds([
+    createAdultPlayParticipant('a', 'A', 'custom'),
+    createAdultPlayParticipant('b', 'B', 'custom'),
+    createAdultPlayParticipant('c', 'C', 'custom'),
+  ], {
+    startRound: 3,
+    count: 5,
+    scenePackId: 'party',
+    kinkPool: ['oral','group_attention','double_team'],
+    baseIntensity: 3,
+    random: fixedRandom(0.12, 0.88, 0.31, 0.74, 0.43, 0.66),
+  })
+  assert.equal(events.length, 5)
+  assert.deepEqual(events.map((event) => event.roundNo), [3,4,5,6,7])
+  for (let index = 1; index < events.length; index++) {
+    assert.deepEqual(events[index].stateBefore, events[index - 1].stateAfter)
+  }
+})
+
+test('Adult Playground is wired from Home to route, persistence, model narration and release migration', () => {
+  const app = read('src/App.tsx')
+  const home = read('src/pages/HomePage.tsx')
+  const layout = read('src/storage/homeLayout.ts')
+  const page = read('src/pages/AdultPlaygroundPage.tsx')
+  const storage = read('src/storage/adultPlayground.ts')
+  const release = read('scripts/veyr-remote-release.sh')
+  const migration = read('supabase/migrations/20261203020000_veyr_adult_playground.sql')
+
+  assert.match(app, /AdultPlaygroundPage/u)
+  assert.match(app, /path="\/adult-play"/u)
+  assert.match(home, /id: "adult-play", defaultEmoji: "🔥", label: "成人游戏", route: "\/adult-play"/u)
+  assert.match(home, /case '\/adult-play': void import\('\.\/AdultPlaygroundPage'\)/u)
+  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 8/u)
+  assert.match(layout, /hasAdultPlay/u)
+  assert.match(page, /runAdultPlayRounds/u)
+  assert.match(page, /module: 'adult-play'/u)
+  assert.match(page, /listVeyrPreferences/u)
+  assert.doesNotMatch(page, /upsertVeyrPreference|saveVeyrSelfProfile/u)
+  assert.match(storage, /adult_play_sessions/u)
+  assert.match(storage, /adult_play_events/u)
+  assert.match(release, /20261203020000_veyr_adult_playground\.sql/u)
+  assert.match(migration, /writes back to preferences|never auto-promotes game events into relationship preferences/u)
+})
+
+test('Adult Playground remains isolated from Novel and RP storage scopes', () => {
+  const page = read('src/pages/AdultPlaygroundPage.tsx')
+  const migration = read('supabase/migrations/20261203020000_veyr_adult_playground.sql')
+  const contextContract = read('supabase/functions/openrouter-chat/context-contract.ts')
+  assert.doesNotMatch(page, /NovelBook|NovelPage|RpRoomPage|updateNovel|createRp/u)
+  assert.doesNotMatch(migration, /novel_books|rp_sessions|rp_npc/u)
+  assert.match(contextContract, /return !payload\.module \|\| payload\.module === 'chitchat'/u)
+})
