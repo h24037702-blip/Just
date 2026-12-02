@@ -1,5 +1,5 @@
 import { recordMcpDiscovery, type McpServerDiagnostic } from './runtimeToolDiagnostics'
-import { checkXhsRiskGate, recordXhsCallStarted, recordXhsOutcome } from './xhsRiskGuard'
+import { checkXhsRiskGate, isXhsAutoReadArmed, recordXhsCallStarted, recordXhsOutcome } from './xhsRiskGuard'
 
 // Veyr MCP 客户端：聚合主兼容工具箱、机器资料库与可选 Web Search 工具箱。
 // 工具 schema 一律来自服务端 tools/list，前端不硬编码参数结构。
@@ -312,7 +312,8 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
 
   for (const server of servers) {
     const serverToolNames: string[] = []
-    if (server.status === 'ok') {
+    const xhsLocked = server.slug === 'xiaohongshu' && !isXhsAutoReadArmed()
+    if (server.status === 'ok' && !xhsLocked) {
       for (const rawTool of Array.isArray(server.tools) ? server.tools : []) {
         const converted = toOpenAiTool(rawTool)
         if (!converted) continue
@@ -337,7 +338,7 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
       functionName: server.name,
       status: server.status === 'error' ? 'error' : serverToolNames.length > 0 ? 'ok' : 'empty',
       toolNames: serverToolNames,
-      error: server.error,
+      error: xhsLocked ? '小红书自动读取当前锁定，未向聊天暴露工具。' : server.error,
     })
   }
   return { tools, routes, diagnostics }

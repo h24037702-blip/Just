@@ -6,6 +6,12 @@ import {
   saveExternalMcpServer,
   type ExternalMcpServer,
 } from '../storage/externalMcpServers'
+import { invalidateMcpToolsCache } from '../lib/mcpTools'
+import {
+  armXhsAutoRead,
+  disarmXhsAutoRead,
+  getXhsAutoReadStatus,
+} from '../lib/xhsRiskGuard'
 import { describeError } from '../utils/errorDetails'
 
 type Props = { userId: string | null }
@@ -14,7 +20,7 @@ const externalMcpPresets = [
   { name: 'GitHub MCP', slug: 'github', endpointUrl: '', hint: '填写 GitHub MCP 的 HTTPS Streamable HTTP endpoint。' },
   { name: 'Scrapling MCP', slug: 'scrapling', endpointUrl: '', hint: 'VPS 或独立服务侧运行 Scrapling；这里只登记 HTTPS endpoint。' },
   { name: 'Bilibili MCP', slug: 'bilibili', endpointUrl: '', hint: '推荐 Gsxcheng/Bilibili-Agent-mcp 的远程 HTTP 模式；只读评论、字幕、弹幕和视频信息。' },
-  { name: 'Xiaohongshu MCP', slug: 'xiaohongshu', endpointUrl: '', hint: '推荐 xpzouying/xiaohongshu-mcp；VPS 反代其 /mcp 为 HTTPS，Veyr 只暴露读取工具。' },
+  { name: 'Xiaohongshu MCP', slug: 'xiaohongshu', endpointUrl: '', hint: '连接默认不等于开放：小红书工具还要经过独立的 30 分钟临时授权锁，并持续受限频与风控熔断保护。' },
 ] as const
 
 const emptyDraft = {
@@ -33,6 +39,7 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
   const [draft, setDraft] = useState(emptyDraft)
   const [status, setStatus] = useState<'idle' | 'loading' | 'saving' | 'error'>('idle')
   const [message, setMessage] = useState<string | null>(null)
+  const [xhsStatus, setXhsStatus] = useState(() => getXhsAutoReadStatus())
 
   const reload = async () => {
     if (!userId) return
@@ -52,6 +59,27 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
     // userId is the registry ownership boundary; reload is intentionally scoped to it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId])
+
+  useEffect(() => {
+    const refresh = () => setXhsStatus(getXhsAutoReadStatus())
+    refresh()
+    const timer = window.setInterval(refresh, 15_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const unlockXhsTemporarily = () => {
+    const result = armXhsAutoRead()
+    invalidateMcpToolsCache()
+    setXhsStatus(getXhsAutoReadStatus())
+    setMessage(result.message ?? null)
+  }
+
+  const lockXhsNow = () => {
+    disarmXhsAutoRead()
+    invalidateMcpToolsCache()
+    setXhsStatus(getXhsAutoReadStatus())
+    setMessage('小红书自动读取已重新锁定；聊天不会看到小红书工具。')
+  }
 
   const edit = (server: ExternalMcpServer) => {
     setDraft({
@@ -131,6 +159,34 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
       <div className="section-title nested-prompt-title">
         <h2 className="ui-title">External MCP Registry</h2>
         <p>登记公开 HTTPS Streamable HTTP MCP。服务默认关闭；启用后，聊天只先看到轻量路由，选中对应 server 后才开放真实工具。</p>
+      </div>
+
+      <div className="provider-card">
+        <div className="catalog-meta">
+          <strong>小红书账号保护</strong>
+          <span>{xhsStatus.armed ? '临时开放中' : '默认锁定'}</span>
+          <span>
+            {xhsStatus.blockedUntil > Date.now()
+              ? '检测到风险信号，当前处于强制冻结期。'
+              : xhsStatus.armed
+                ? '只开放 30 分钟，之后自动重新锁定；期间仍受低频、每小时上限和风控熔断保护。'
+                : '即使以后误启用了 Xiaohongshu MCP，聊天也看不到其工具，直到你手动临时授权。'}
+          </span>
+        </div>
+        <div className="catalog-actions">
+          {xhsStatus.armed ? (
+            <button type="button" className="ghost small" onClick={lockXhsNow}>现在锁定</button>
+          ) : (
+            <button
+              type="button"
+              className="ghost small"
+              disabled={xhsStatus.blockedUntil > Date.now()}
+              onClick={unlockXhsTemporarily}
+            >
+              临时允许 30 分钟
+            </button>
+          )}
+        </div>
       </div>
 
       {servers.map((server) => (

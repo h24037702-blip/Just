@@ -76,3 +76,18 @@ test('Xiaohongshu reads have a conservative client-side account-risk guard', () 
   assert.match(guard, /300011/u)
   assert.match(guard, /不会自动重试/u)
 })
+
+
+test('Xiaohongshu tools stay hidden until the user temporarily arms them', () => {
+  const panel = read('src/components/ExternalMcpSettingsPanel.tsx')
+  const mcp = read('src/lib/mcpTools.ts')
+  const guard = read('src/lib/xhsRiskGuard.ts')
+  assert.match(panel, /小红书账号保护/u)
+  assert.match(panel, /临时允许 30 分钟/u)
+  assert.match(panel, /现在锁定/u)
+  assert.match(mcp, /xhsLocked/u)
+  assert.match(mcp, /isXhsAutoReadArmed/u)
+  assert.match(guard, /armedUntil/u)
+  assert.match(guard, /DEFAULT_ARM_MS = 30 \* 60 \* 1000/u)
+  assert.match(guard, /不会自动续期/u)
+})

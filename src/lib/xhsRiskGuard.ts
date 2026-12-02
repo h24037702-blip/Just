@@ -3,6 +3,7 @@ type XhsRiskState = {
   lastByTool: Record<string, number>
   blockedUntil: number
   lastRiskReason: string
+  armedUntil: number
 }
 
 export type XhsRiskGate = {
@@ -15,6 +16,7 @@ const HOUR_MS = 60 * 60 * 1000
 const RISK_BLOCK_MS = 12 * HOUR_MS
 const GLOBAL_MIN_INTERVAL_MS = 20 * 1000
 const MAX_CALLS_PER_HOUR = 8
+const DEFAULT_ARM_MS = 30 * 60 * 1000
 
 const TOOL_COOLDOWN_MS: Record<string, number> = {
   check_login_status: 5 * 60 * 1000,
@@ -34,6 +36,7 @@ const emptyState = (): XhsRiskState => ({
   lastByTool: {},
   blockedUntil: 0,
   lastRiskReason: '',
+  armedUntil: 0,
 })
 
 let memoryFallback = emptyState()
@@ -48,6 +51,7 @@ const normalizeState = (value: unknown): XhsRiskState => {
       : {},
     blockedUntil: Number.isFinite(raw.blockedUntil) ? Number(raw.blockedUntil) : 0,
     lastRiskReason: typeof raw.lastRiskReason === 'string' ? raw.lastRiskReason : '',
+    armedUntil: Number.isFinite(raw.armedUntil) ? Number(raw.armedUntil) : 0,
   }
 }
 
@@ -84,6 +88,52 @@ const humanWait = (ms: number) => {
   return `${Math.ceil(minutes / 60)} 小时`
 }
 
+
+export type XhsAutoReadStatus = {
+  armed: boolean
+  armedUntil: number
+  blockedUntil: number
+  lastRiskReason: string
+}
+
+export const getXhsAutoReadStatus = (now = Date.now()): XhsAutoReadStatus => {
+  const state = cleanState(readState(), now)
+  writeState(state)
+  return {
+    armed: state.armedUntil > now && state.blockedUntil <= now,
+    armedUntil: state.armedUntil,
+    blockedUntil: state.blockedUntil,
+    lastRiskReason: state.lastRiskReason,
+  }
+}
+
+export const isXhsAutoReadArmed = (now = Date.now()) => getXhsAutoReadStatus(now).armed
+
+export const armXhsAutoRead = (
+  durationMs = DEFAULT_ARM_MS,
+  now = Date.now(),
+): XhsRiskGate => {
+  const state = cleanState(readState(), now)
+  if (state.blockedUntil > now) {
+    return {
+      allowed: false,
+      message: `小红书仍处于账号保护冻结期，还需等待约 ${humanWait(state.blockedUntil - now)}。`,
+    }
+  }
+  state.armedUntil = now + Math.max(60_000, Math.min(durationMs, DEFAULT_ARM_MS))
+  writeState(state)
+  return {
+    allowed: true,
+    message: `小红书自动读取已临时允许 30 分钟；到时会自动重新锁定。`,
+  }
+}
+
+export const disarmXhsAutoRead = () => {
+  const state = readState()
+  state.armedUntil = 0
+  writeState(state)
+}
+
 export const checkXhsRiskGate = (toolName: string, now = Date.now()): XhsRiskGate => {
   const state = cleanState(readState(), now)
   writeState(state)
@@ -92,6 +142,13 @@ export const checkXhsRiskGate = (toolName: string, now = Date.now()): XhsRiskGat
     return {
       allowed: false,
       message: `小红书账号保护已暂停自动读取，还需等待约 ${humanWait(state.blockedUntil - now)}。最近风险信号：${state.lastRiskReason || '平台异常'}。这段时间不要自动重试。`,
+    }
+  }
+
+  if (state.armedUntil <= now) {
+    return {
+      allowed: false,
+      message: '小红书自动读取默认锁定。只有在设置里手动临时允许 30 分钟后才会开放，且不会自动续期。',
     }
   }
 
