@@ -48,7 +48,7 @@ test('special tools use narrow message intent gates', () => {
   assert.match(selection, /healthIntent/u)
   assert.match(selection, /deviceIntent/u)
   assert.match(selection, /cliAlarmIntent/u)
-  assert.match(app, /intentGatedToolNames = resolveIntentGatedToolNames\(content\)/u)
+  assert.match(app, /intentGatedToolNames = resolveIntentGatedToolNames\(content, \{[\s\S]*?recentMessages: recentIntentMessages/u)
   assert.match(app, /selectToolsByNames\(eligibleTools, intentGatedToolNames\)/u)
 
   const selected = (text) => [...resolveIntentGatedToolNames(text)]
