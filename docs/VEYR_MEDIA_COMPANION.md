@@ -40,14 +40,20 @@ Veyr 需要的只读工具：
 
 ## Xiaohongshu
 
-推荐：
-- https://github.com/xpzouying/xiaohongshu-mcp
-- Linux x64 有预编译二进制
-- MCP 默认 http://127.0.0.1:18060/mcp
-- 首次会下载约 150MB 无头浏览器
-- cookies 默认保存在 ~/.xiaohongshu/cookies.json
+### Preferred: local PC browser
 
-Veyr 暴露的读取工具：
+主路线使用 `luffy666code/xiaohongshu-mcp`（Apache-2.0）：
+
+- 在咪咪自己的电脑运行；
+- 使用本机安装的 Chrome / Edge，可见模式；
+- 小红书流量从咪咪电脑的网络出去，不从 VPS 数据中心 IP 出去；
+- 项目自身已有 humanize（自然延迟、逐字输入）与安全页识别；
+- 不额外叠加第三方 stealth / anti-detect 插件；
+- stdio MCP 通过 Supergateway 转成只监听 `127.0.0.1:18061` 的 Streamable HTTP；
+- 再由反向 SSH 把本机 18061 映射到 VPS 的 `127.0.0.1:18061`，Caddy 提供 HTTPS；
+- Veyr 中使用 slug `xiaohongshu_local`。它在线时自动优先，VPS 版隐藏为备用。
+
+本机桥只暴露读取工具：
 
 - check_login_status
 - list_feeds
@@ -57,20 +63,35 @@ Veyr 暴露的读取工具：
 - get_unread_count
 - list_notifications
 
-发帖、评论、回复、点赞、收藏等写工具不会暴露给 Veyr。
+仓库自带两个 Windows PowerShell 助手：
 
-因为小红书服务自身依赖浏览器，2GB VPS 建议：
-1. Bilibili 常驻。
-2. Xiaohongshu 登录后按需启动。
-3. 不同时开多个 browser profile。
-4. 不在 VPS 做视频下载、视频处理或高频截图。
+- `scripts/veyr-xhs-local-pc.ps1`：安装/更新本机 MCP、编译、生成 API key，并启动只读 Supergateway。
+- `scripts/veyr-xhs-local-tunnel.ps1`：把 VPS 的回环端口 18061 反向 SSH 到电脑的 18061。
 
-External MCP Registry 要求公开 HTTPS endpoint。不要把裸露的 18060 端口直接暴露到公网；应放在已有的 HTTPS 反代 / 访问控制后面。
+推荐路径：
 
+`Veyr → VPS HTTPS/Caddy → reverse SSH → Supergateway on PC → local Chrome/Edge → Xiaohongshu`
+
+### Fallback: VPS browser
+
+备用路线继续使用 `xpzouying/xiaohongshu-mcp`：
+
+- Linux x64 有预编译二进制；
+- MCP 默认 `http://127.0.0.1:18060/mcp`；
+- 只在本机浏览器离线、且咪咪主动临时授权时作为备用。
+
+Veyr 对两条路线都只暴露读取工具；发帖、评论、回复、点赞、收藏等写工具不会暴露。
+
+默认优先级：
+
+1. `xiaohongshu_local` 健康在线时，只暴露本机浏览器工具。
+2. 本机离线时，`xiaohongshu` VPS 版才作为备用候选。
+3. 两条路线都受 30 分钟手动授权、低频和风控熔断保护。
+4. 不同时开多个 browser profile，不做视频下载、视频处理或高频截图。
 
 ### Account-risk guard
 
-小红书只读 MCP 仍可能触发平台风控，因此 Veyr 在客户端再加一层保守保护：
+小红书只读 MCP 仍可能触发平台风控，因此 Veyr 再加一层保守保护：
 
 - 任意两次小红书读取至少间隔 20 秒；
 - `search_feeds` 至少间隔 3 分钟；
@@ -79,10 +100,16 @@ External MCP Registry 要求公开 HTTPS endpoint。不要把裸露的 18060 端
 - 每小时最多 8 次小红书读取；
 - 返回“安全验证 / Account abnormal / 300011 / 第三方工具或脚本 / 风控”等信号时，自动冻结小红书工具 12 小时；
 - 返回明确频率限制时，自动冻结 1 小时；
-- 风控或限流后不自动重试。
+- 风控或限流后不自动重试；
+- 默认不向聊天暴露小红书工具，只有咪咪手动“临时允许 30 分钟”后才开放，到时自动重新锁定。
 
-这只是降低调用密度，不能保证主号不被平台限制。主号若要进一步降低“异地 VPS + 无头浏览器”的环境差异，优先考虑项目作者提供的 x-mcp 浏览器插件路线：复用日常 Chrome/Edge 登录态与本地网络，并让操作过程可见、可人工接管。不要把账号密码直接写进 Veyr、仓库或 VPS 脚本；需要授权时使用浏览器已有登录态或平台提供的 token / cookie 会话机制。
+这些措施降低风险，但不能保证平台永远不限制账号。当前首选路线已经改为免费开源的本机 Chrome/Edge MCP，减少“异地 VPS + 无头浏览器”的环境差异。账号密码不要写进 Veyr、仓库或 VPS 脚本；登录态只留在电脑本地。
 
+External MCP Registry 使用：
+
+- 本机浏览器：slug `xiaohongshu_local`，endpoint `https://<MEDIA_HOST>/xhs-local/mcp`。
+- VPS 备用：slug `xiaohongshu`，endpoint `https://<MEDIA_HOST>/xhs/mcp`。
+- 两者都用独立访问凭据，不要共用账号密码。
 
 ## Watch Room behavior
 
