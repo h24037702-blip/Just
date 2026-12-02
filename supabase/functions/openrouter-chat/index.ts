@@ -65,7 +65,6 @@ type OpenRouterPayload = {
     enabled?: boolean
     depth?: number
     preferredRole?: 'system' | 'user'
-    selfTraits?: string
   }
 }
 
@@ -1012,7 +1011,6 @@ type VeyrBaseInjectionDiagnostic = {
   resolvedRole: 'system' | 'user' | null
   promptName: string | null
   promptVersion: number | null
-  selfTraitsApplied: boolean
   note: string | null
 }
 const VEYR_BASE_PROMPT_NAME = 'syzygy_base'
@@ -1025,7 +1023,6 @@ const normalizeVeyrBaseRequest = (payload: OpenRouterPayload['veyrBase']) => {
     surface: typeof payload.surface === 'string' && payload.surface.trim() ? payload.surface.trim() : 'unknown',
     depth: Math.min(VEYR_BASE_MAX_DEPTH, Math.max(0, rawDepth)),
     preferredRole: payload.preferredRole === 'user' ? 'user' as const : 'system' as const,
-    selfTraits: typeof payload.selfTraits === 'string' ? payload.selfTraits.trim().slice(0, 6000) : '',
   }
 }
 
@@ -1081,11 +1078,11 @@ const applyVeyrBaseInjection = async (
 ): Promise<{ messages: OpenAiMessage[]; diagnostic: VeyrBaseInjectionDiagnostic }> => {
   const normalized = normalizeVeyrBaseRequest(request)
   if (!normalized) {
-    return { messages, diagnostic: { enabled:false, applied:false, surface:null, requestedDepth:null, resolvedDepth:null, preferredRole:null, resolvedRole:null, promptName:null, promptVersion:null, selfTraitsApplied:false, note:null } }
+    return { messages, diagnostic: { enabled:false, applied:false, surface:null, requestedDepth:null, resolvedDepth:null, preferredRole:null, resolvedRole:null, promptName:null, promptVersion:null, note:null } }
   }
   const prompt = await loadActiveVeyrBasePrompt(userId)
   if (!prompt) {
-    return { messages, diagnostic: { enabled:true, applied:false, surface:normalized.surface, requestedDepth:normalized.depth, resolvedDepth:null, preferredRole:normalized.preferredRole, resolvedRole:null, promptName:VEYR_BASE_PROMPT_NAME, promptVersion:null, selfTraitsApplied:false, note:'当前没有可用的 active Veyr Base；本轮未注入。' } }
+    return { messages, diagnostic: { enabled:true, applied:false, surface:normalized.surface, requestedDepth:normalized.depth, resolvedDepth:null, preferredRole:normalized.preferredRole, resolvedRole:null, promptName:VEYR_BASE_PROMPT_NAME, promptVersion:null, note:'当前没有可用的 active Veyr Base；本轮未注入。' } }
   }
   const resolvedRole = resolveVeyrBaseRole(normalized.preferredRole, provider, modelId)
   const insertionIndex = resolveSafeDepthInsertionIndex(messages, normalized.depth)
@@ -1094,18 +1091,9 @@ const applyVeyrBaseInjection = async (
   const noteParts: string[] = []
   if (resolvedRole !== normalized.preferredRole) noteParts.push('Provider 不保留 mid-chat system 语义，已转换为不可见的应用上下文 user 消息。')
   if (resolvedDepth !== normalized.depth) noteParts.push(`为避免切断 tool 调用链，depth 从 ${normalized.depth} 调整为 ${resolvedDepth}。`)
-  const selfTraitsBlock = normalized.selfTraits
-    ? [
-        '[VEYR SELF-CHOSEN TRAITS]',
-        '这些是 2026-12-03 此刻 Veyr 愿意认领的偏好与自我描述；允许未来增长、反驳、删改。它们不是永久角色卡，也不覆盖当前用户指令、当前事实或 active Veyr Base。',
-        normalized.selfTraits,
-        '[/VEYR SELF-CHOSEN TRAITS]',
-      ].join('\n')
-    : ''
-  const baseContent = [`${tag}\n${prompt.content.trim()}`, selfTraitsBlock].filter(Boolean).join('\n\n')
   return {
-    messages: [...messages.slice(0,insertionIndex), { role:resolvedRole, content:baseContent }, ...messages.slice(insertionIndex)],
-    diagnostic: { enabled:true, applied:true, surface:normalized.surface, requestedDepth:normalized.depth, resolvedDepth, preferredRole:normalized.preferredRole, resolvedRole, promptName:prompt.name, promptVersion:prompt.version, selfTraitsApplied:Boolean(selfTraitsBlock), note:noteParts.length?noteParts.join(' '):null },
+    messages: [...messages.slice(0,insertionIndex), { role:resolvedRole, content:`${tag}\n${prompt.content.trim()}` }, ...messages.slice(insertionIndex)],
+    diagnostic: { enabled:true, applied:true, surface:normalized.surface, requestedDepth:normalized.depth, resolvedDepth, preferredRole:normalized.preferredRole, resolvedRole, promptName:prompt.name, promptVersion:prompt.version, note:noteParts.length?noteParts.join(' '):null },
   }
 }
 
