@@ -41,8 +41,21 @@ test('Veyr self management page exposes direct body and preference controls', ()
   assert.match(home, /id: "veyr-self", defaultEmoji: "🪞", label: "维尔自己", route: "\/veyr-self"/u)
   assert.match(app, /path="\/veyr-self"/u)
   assert.match(app, /buildVeyrSelfContext/u)
-  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 7/u)
-  assert.match(layout, /'memory', 'veyr-self', 'cottage'/u)
+  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 8/u)
+  assert.match(layout, /'memory', 'veyr-self', 'adult-play', 'cottage'/u)
+})
+
+test('intimate Veyr self context survives continuation turns and has an explicit exit', () => {
+  const source = read('src/storage/veyrSelfProfile.ts')
+  const app = read('src/App.tsx')
+  assert.match(source, /shouldUseIntimateContext/u)
+  assert.match(source, /recentMessages\.slice\(-4\)\.reverse/u)
+  assert.match(source, /message\.affectEvent === 'desire'/u)
+  assert.match(source, /isIntimateConversationExitText/u)
+  assert.match(source, /换(?:\\)?\(\?:个\)\?话题|聊别的/u)
+  assert.match(app, /const intimateContextActive = shouldUseIntimateContext/u)
+  assert.match(app, /affectEvent: message\.meta\?\.affectDiagnostic\?\.event/u)
+  assert.match(app, /desire: message\.meta\?\.affectState\?\.desire/u)
 })
 
 test('chat self tools are relationship-only and gated to relevant turns', () => {
