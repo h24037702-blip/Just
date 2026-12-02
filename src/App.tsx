@@ -136,6 +136,7 @@ import {
   type VeyrBaseInheritanceConfig,
 } from './storage/veyrBaseInheritance'
 import { noteWikiPersonMentions, noteWikiRelationshipReviewOpened } from './storage/wikiSocialContext'
+import { buildVeyrSelfContext, isIntimateConversationText } from './storage/veyrSelfProfile'
 import {
   ARCHIVE_TOOL_NAMES,
   DAILY_TOOL_NAMES,
@@ -459,6 +460,7 @@ const DrawingStudioPage = lazy(() => import('./pages/DrawingStudioPage'))
 const ImprovementRoomPage = lazy(() => import('./pages/ImprovementRoomPage'))
 const PromptLibraryPage = lazy(() => import('./pages/PromptLibraryPage'))
 const NovelPage = lazy(() => import('./pages/NovelPage'))
+const VeyrSelfPage = lazy(() => import('./pages/VeyrSelfPage'))
 const WatchRoomPage = lazy(() => import('./pages/WatchRoomPage'))
 // Heavy, low-frequency work surfaces stay out of the main chat bundle.
 
@@ -1882,8 +1884,15 @@ const App = () => {
           const inputDecoderPrompt = user
             ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), content)
             : ''
+          const veyrSelfContext = user
+            ? await buildVeyrSelfContext(user.id, { intimate: isIntimateConversationText(content) }).catch((selfError) => {
+                console.warn('读取维尔自我档案失败，本轮跳过自我档案注入', selfError)
+                return ''
+              })
+            : ''
           const requestSystemPrompt = [
             systemPrompt,
+            veyrSelfContext,
             homeCheckPrompt,
             inputDecoderPrompt,
             memoInjectionBlock,
@@ -4431,6 +4440,15 @@ const App = () => {
           element={
             <RequireAuth ready={authReady} user={user}>
               <SnacksPage user={user} snackAiConfig={snackAiConfig} />
+            </RequireAuth>
+          }
+        />
+
+        <Route
+          path="/veyr-self"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <VeyrSelfPage user={user} />
             </RequireAuth>
           }
         />
