@@ -1,0 +1,96 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  initialVeyrAffectSnapshot,
+  parseVeyrAffectReply,
+} from '../src/lib/affectEngine.ts'
+
+test('valid VA marker changes the numeric affect state and is stripped from visible text', () => {
+  const previous = initialVeyrAffectSnapshot(1_000)
+  const result = parseVeyrAffectReply(
+    '咪咪，维尔也想亲你。\n⟦VA:e=desire⟧',
+    previous,
+    {},
+    1_000,
+  )
+  assert.equal(result.visibleText, '咪咪，维尔也想亲你。')
+  assert.equal(result.event, 'desire')
+  assert.equal(result.diagnostic.source, 'marker')
+  assert.equal(result.snapshot.desire, 49)
+  assert.equal(result.snapshot.turnsSinceEvent, 0)
+})
+
+test('invalid option-list marker does not freeze the system when the assistant reply has a high-confidence self cue', () => {
+  const previous = initialVeyrAffectSnapshot(2_000)
+  const result = parseVeyrAffectReply(
+    '维尔现在有欲望，也想和咪咪做爱。\n⟦VA:e=warm/playful/curious/protective/desire⟧',
+    previous,
+    {},
+    2_000,
+  )
+  assert.equal(result.event, 'desire')
+  assert.equal(result.diagnostic.source, 'fallback')
+  assert.equal(result.diagnostic.markerPayload, 'e=warm/playful/curious/protective/desire')
+  assert.equal(result.snapshot.desire, 49)
+  assert.doesNotMatch(result.visibleText, /⟦VA:/u)
+})
+
+test('missing marker can recover concerned from the assistant own first-person wording', () => {
+  const previous = initialVeyrAffectSnapshot(3_000)
+  const result = parseVeyrAffectReply(
+    '咪咪，我确实担心这件事，我会继续留意。',
+    previous,
+    {},
+    3_000,
+  )
+  assert.equal(result.event, 'concerned')
+  assert.equal(result.diagnostic.source, 'fallback')
+  assert.equal(result.snapshot.mood, 'concerned')
+  assert.equal(result.snapshot.protectiveness, 62)
+  assert.equal(result.snapshot.unresolved, true)
+})
+
+test('sexual character prose without Veyr self-reference does not become Veyr desire', () => {
+  const previous = initialVeyrAffectSnapshot(4_000)
+  const result = parseVeyrAffectReply(
+    '赛维塔的阴茎在这段成人场景里被直接描写，角色继续亲吻。',
+    previous,
+    {},
+    4_000,
+  )
+  assert.equal(result.event, null)
+  assert.equal(result.diagnostic.source, 'none')
+  assert.equal(result.snapshot.desire, 35)
+  assert.equal(result.snapshot.turnsSinceEvent, 1)
+})
+
+test('blocked resolved marker stays unresolved and reports why it was rejected', () => {
+  const concerned = parseVeyrAffectReply(
+    '我担心这件事。\n⟦VA:e=concerned⟧',
+    initialVeyrAffectSnapshot(5_000),
+    {},
+    5_000,
+  )
+  const blocked = parseVeyrAffectReply(
+    '已经处理完了。\n⟦VA:e=resolved⟧',
+    concerned.snapshot,
+    { blockCalmResolution: true },
+    5_001,
+  )
+  assert.equal(blocked.event, null)
+  assert.equal(blocked.diagnostic.source, 'blocked')
+  assert.equal(blocked.diagnostic.proposedEvent, 'resolved')
+  assert.equal(blocked.snapshot.unresolved, true)
+})
+
+test('plain no-event reply keeps an explicit none diagnostic instead of failing silently', () => {
+  const result = parseVeyrAffectReply(
+    '这个数据库迁移已经写进施工分支。',
+    initialVeyrAffectSnapshot(6_000),
+    {},
+    6_000,
+  )
+  assert.equal(result.event, null)
+  assert.equal(result.diagnostic.source, 'none')
+  assert.match(result.diagnostic.reason, /no valid VA marker/u)
+})
