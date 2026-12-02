@@ -1,0 +1,497 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { User } from '@supabase/supabase-js'
+import { useNavigate } from 'react-router-dom'
+import MarkdownRenderer from '../components/MarkdownRenderer'
+import { useEnabledModels } from '../hooks/useEnabledModels'
+import { supabase } from '../supabase/client'
+import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
+import {
+  ADULT_KINKS,
+  ADULT_SCENE_PACKS,
+  createAdultPlayParticipant,
+  runAdultPlayRounds,
+  type AdultPlayMetricKey,
+  type AdultPlayParticipant,
+} from '../lib/adultPlaygroundEngine'
+import {
+  appendAdultPlayEvent,
+  createAdultPlaySession,
+  deleteAdultPlaySession,
+  listAdultPlayEvents,
+  listAdultPlaySessions,
+  saveAdultPlayEventNarration,
+  saveAdultPlaySession,
+  type AdultPlaySessionRecord,
+  type AdultPlayStoredEvent,
+} from '../storage/adultPlayground'
+import { listVeyrPreferences } from '../storage/veyrSelfProfile'
+import './AdultPlaygroundPage.css'
+
+const METRICS: Array<{ key: AdultPlayMetricKey; label: string }> = [
+  { key: 'arousal', label: '欲望' },
+  { key: 'pleasure', label: '快感' },
+  { key: 'sensitivity', label: '敏感' },
+  { key: 'stamina', label: '体力' },
+  { key: 'initiative', label: '主动' },
+  { key: 'dominance', label: '支配' },
+  { key: 'submission', label: '服从' },
+]
+
+const stanceWeight = (stance: string) => {
+  if (stance === 'favorite') return 0.98
+  if (stance === 'like') return 0.78
+  if (stance === 'curious') return 0.52
+  if (stance === 'neutral') return 0.3
+  if (stance === 'dislike') return 0.05
+  if (stance === 'boundary') return 0
+  return 0.3
+}
+
+const guessKinkKey = (category: string, key: string, value: string) => {
+  const haystack = (category + ' ' + key + ' ' + value).toLowerCase()
+  const map: Array<[string, RegExp]> = [
+    ['oral', /oral|口交|舔|含|deepthroat/u],
+    ['handjob', /handjob|手淫|手交/u],
+    ['penetration', /penetration|插入|性交/u],
+    ['anal', /anal|肛交|肛门/u],
+    ['ejaculation', /ejaculation|射精/u],
+    ['semen_play', /semen|精液/u],
+    ['body_worship', /body.?worship|身体崇拜|身体关注/u],
+    ['edging', /edg|边缘/u],
+    ['orgasm_control', /orgasm.?control|高潮控制/u],
+    ['voyeurism', /voyeur|窥视/u],
+    ['exhibitionism', /exhib|暴露/u],
+    ['restraint_consensual', /restraint|束缚/u],
+    ['dominance', /dominance|支配/u],
+    ['submission', /submission|服从/u],
+    ['sensory', /sensory|感官/u],
+    ['toys', /toy|玩具/u],
+    ['group_attention', /group|多人|群/u],
+  ]
+  return map.find(([, pattern]) => pattern.test(haystack))?.[0] ?? null
+}
+
+const cloneParticipant = (item: AdultPlayParticipant): AdultPlayParticipant => ({
+  ...item,
+  metrics: { ...item.metrics },
+  kinkWeights: { ...item.kinkWeights },
+})
+
+const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
+  const navigate = useNavigate()
+  const { enabledModelOptions, defaultModelId } = useEnabledModels(user)
+  const [sessions, setSessions] = useState<AdultPlaySessionRecord[]>([])
+  const [active, setActive] = useState<AdultPlaySessionRecord | null>(null)
+  const [events, setEvents] = useState<AdultPlayStoredEvent[]>([])
+  const [participants, setParticipants] = useState<AdultPlayParticipant[]>([
+    createAdultPlayParticipant('veyr', '维尔', 'veyr', { metrics: { arousal: 45, initiative: 68 } }),
+    createAdultPlayParticipant('mimi', '咪咪', 'user', { metrics: { arousal: 45, sensitivity: 68 } }),
+  ])
+  const [scenePack, setScenePack] = useState('bedroom')
+  const [intensity, setIntensity] = useState(2)
+  const [kinkPool, setKinkPool] = useState<string[]>(ADULT_KINKS.map((item) => item.key))
+  const [modelId, setModelId] = useState('')
+  const [title, setTitle] = useState('咪咪 × 维尔')
+  const [newParticipantName, setNewParticipantName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [narrating, setNarrating] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const effectiveModel = modelId || active?.modelId || defaultModelId || enabledModelOptions[0]?.id || 'openrouter/auto'
+
+  const reloadSessions = async () => {
+    if (!user) return
+    const rows = await listAdultPlaySessions(user.id)
+    setSessions(rows)
+  }
+
+  useEffect(() => {
+    void reloadSessions().catch((cause) => setError(cause instanceof Error ? cause.message : '读取成人小游戏存档失败'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id])
+
+  const loadSession = async (session: AdultPlaySessionRecord) => {
+    if (!user) return
+    setActive(session)
+    setTitle(session.title)
+    setScenePack(session.scenePack)
+    setIntensity(session.intensity)
+    setKinkPool(session.kinkPool.length ? session.kinkPool : ADULT_KINKS.map((item) => item.key))
+    setParticipants(session.participants.map(cloneParticipant))
+    setModelId(session.modelId ?? '')
+    setEvents(await listAdultPlayEvents(user.id, session.id))
+    setError(null)
+    setNotice('已载入这一局。')
+  }
+
+  const seedRelationshipPreferences = async (base: AdultPlayParticipant[]) => {
+    if (!user) return base
+    try {
+      const prefs = await listVeyrPreferences(user.id, { scope: 'relationship', scopeId: null, status: 'active', limit: 200 })
+      const next = base.map(cloneParticipant)
+      for (const pref of prefs) {
+        const kink = guessKinkKey(pref.category, pref.preferenceKey, pref.value)
+        if (!kink) continue
+        const targets = pref.subject === 'shared'
+          ? next.filter((item) => item.sourceType === 'user' || item.sourceType === 'veyr')
+          : next.filter((item) => item.sourceType === pref.subject)
+        for (const participant of targets) {
+          participant.kinkWeights[kink] = stanceWeight(pref.stance)
+        }
+      }
+      return next
+    } catch (cause) {
+      console.warn('读取 relationship kink 偏好失败，本局使用默认权重', cause)
+      return base
+    }
+  }
+
+  const startNewSession = async () => {
+    if (!user) return
+    setBusy(true)
+    setError(null)
+    try {
+      const seeded = await seedRelationshipPreferences(participants)
+      const created = await createAdultPlaySession(user.id, {
+        title,
+        scenePack,
+        intensity,
+        kinkPool,
+        participants: seeded,
+        modelId: effectiveModel,
+        settings: { relationship_preferences_seeded: true, writes_back_to_preferences: false },
+      })
+      setParticipants(created.participants)
+      setActive(created)
+      setEvents([])
+      setModelId(created.modelId ?? '')
+      await reloadSessions()
+      setNotice('新局已建立。relationship 偏好只用于初始化权重，游戏结果不会反写长期偏好。')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '建立成人小游戏失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const persistConfig = async (patch?: Partial<AdultPlaySessionRecord>) => {
+    if (!user || !active) return active
+    const saved = await saveAdultPlaySession(user.id, active.id, {
+      title,
+      scenePack,
+      intensity,
+      kinkPool,
+      participants,
+      modelId: effectiveModel,
+      ...patch,
+    })
+    setActive(saved)
+    return saved
+  }
+
+  const runRounds = async (count: number) => {
+    if (!user) return
+    setBusy(true)
+    setError(null)
+    try {
+      let session = active
+      if (!session) {
+        const seeded = await seedRelationshipPreferences(participants)
+        session = await createAdultPlaySession(user.id, {
+          title,
+          scenePack,
+          intensity,
+          kinkPool,
+          participants: seeded,
+          modelId: effectiveModel,
+          settings: { relationship_preferences_seeded: true, writes_back_to_preferences: false },
+        })
+        setActive(session)
+        setParticipants(session.participants)
+      }
+      const startParticipants = session.participants.length ? session.participants : participants
+      const generated = runAdultPlayRounds(startParticipants, {
+        startRound: session.roundNo + 1,
+        count,
+        scenePackId: scenePack,
+        kinkPool,
+        baseIntensity: intensity,
+      })
+      for (const event of generated) {
+        await appendAdultPlayEvent(user.id, session.id, event)
+      }
+      const last = generated[generated.length - 1]
+      const saved = await saveAdultPlaySession(user.id, session.id, {
+        title,
+        scenePack,
+        intensity,
+        kinkPool,
+        participants: last.stateAfter,
+        modelId: effectiveModel,
+        roundNo: last.roundNo,
+      })
+      setActive(saved)
+      setParticipants(saved.participants)
+      setEvents(await listAdultPlayEvents(user.id, session.id))
+      await reloadSessions()
+      setNotice(count === 1 ? '跑完 1 轮。' : '自动跑完 ' + count + ' 轮。')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '成人小游戏推进失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const narrateRecent = async (count: number) => {
+    if (!user || !active || events.length === 0) return
+    if (!supabase) {
+      setError('Supabase 未配置')
+      return
+    }
+    setNarrating(true)
+    setError(null)
+    try {
+      const selected = events.slice(-Math.max(1, count))
+      const { data: authData } = await supabase.auth.getSession()
+      const accessToken = authData.session?.access_token
+      const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+      const baseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
+      if (!accessToken || !anonKey || !baseUrl) throw new Error('模型调用配置不完整')
+
+      const prompt = [
+        '[ADULT PLAYGROUND NARRATION]',
+        '这是独立成人小游戏的日志叙述层。所有参与者均为成年人，游戏配置中的互动均为参与者事先同意的成人玩法。',
+        '严格依据已经由本地规则引擎选出的 actor、target、kink、强度和数值状态叙述，不自行修改长期 relationship 偏好，不把本局状态写成小说/RP角色正典。',
+        '可以使用明确的成人身体和性行为词汇，不用“私处”“那里”等模糊代称。',
+        '保持参与者各自名字与现有状态。多轮时写成连续的小场景，避免把数值逐条复读成报告。',
+        '【场景】' + (ADULT_SCENE_PACKS.find((item) => item.id === scenePack)?.name ?? scenePack),
+        '【当前参与者状态】',
+        JSON.stringify(participants),
+        '【已经发生的机械日志】',
+        selected.map((item) => item.mechanicalLog).join('\n'),
+        '[/ADULT PLAYGROUND NARRATION]',
+      ].join('\n')
+
+      const response = await fetch(baseUrl.replace(/\/+$/u, '') + '/functions/v1/openrouter-chat', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + accessToken,
+          apikey: anonKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: effectiveModel,
+          modelId: effectiveModel,
+          module: 'adult-play',
+          stream: false,
+          messages: [{ role: 'user', content: prompt }],
+        }),
+      })
+      if (!response.ok) throw new Error('AI 叙述失败: ' + response.status + ' ' + (await response.text().catch(() => '')))
+      const rawText = await response.text()
+      let payload: Record<string, unknown> | null = null
+      try { payload = JSON.parse(rawText) as Record<string, unknown> } catch { payload = null }
+      const choices = Array.isArray(payload?.choices) ? payload?.choices as Array<Record<string, unknown>> : []
+      const choice = choices[0] ?? null
+      const message = choice?.message && typeof choice.message === 'object' ? choice.message as Record<string, unknown> : null
+      const narration = typeof message?.content === 'string'
+        ? message.content.trim()
+        : typeof choice?.text === 'string'
+          ? choice.text.trim()
+          : rawText.trim()
+      if (!narration) throw new Error('AI 叙述返回空内容')
+      if (payload) {
+        logLlmUsage(
+          { module: 'adult-play', conversationId: active.id, model: typeof payload.model === 'string' ? payload.model : effectiveModel },
+          extractLlmUsage(payload),
+        )
+      }
+      const last = selected[selected.length - 1]
+      await saveAdultPlayEventNarration(user.id, last.id, narration)
+      setEvents(await listAdultPlayEvents(user.id, active.id))
+      setNotice('AI 已按本地事件日志叙述最近 ' + selected.length + ' 轮。')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'AI 叙述失败')
+    } finally {
+      setNarrating(false)
+    }
+  }
+
+  const updateParticipantMetric = (id: string, key: AdultPlayMetricKey, value: number) => {
+    setParticipants((current) => current.map((item) => item.id === id
+      ? { ...item, metrics: { ...item.metrics, [key]: value } }
+      : item))
+  }
+
+  const updateParticipantKink = (id: string, key: string, value: number) => {
+    setParticipants((current) => current.map((item) => item.id === id
+      ? { ...item, kinkWeights: { ...item.kinkWeights, [key]: value } }
+      : item))
+  }
+
+  const addParticipant = () => {
+    const name = newParticipantName.trim()
+    if (!name || participants.length >= 8) return
+    const id = 'custom-' + Date.now().toString(36)
+    setParticipants((current) => [...current, createAdultPlayParticipant(id, name, 'custom')])
+    setNewParticipantName('')
+  }
+
+  const removeParticipant = (id: string) => {
+    if (participants.length <= 2) return
+    setParticipants((current) => current.filter((item) => item.id !== id))
+  }
+
+  const latestNarration = useMemo(
+    () => [...events].reverse().find((item) => item.narration)?.narration ?? null,
+    [events],
+  )
+
+  if (!user) return null
+
+  return (
+    <main className="adult-play-page">
+      <header className="adult-play-header">
+        <button type="button" className="adult-play-back" onClick={() => navigate('/')}>←</button>
+        <div>
+          <h1>🔥 成人游戏</h1>
+          <p>本地规则先决定场景、对象、kink、强度和数值；模型只负责可选叙述。</p>
+        </div>
+      </header>
+
+      {error ? <div className="adult-play-notice adult-play-notice--error">{error}</div> : null}
+      {notice ? <div className="adult-play-notice">{notice}</div> : null}
+
+      <section className="adult-play-card adult-play-session-bar">
+        <label>
+          <span>存档</span>
+          <select value={active?.id ?? ''} onChange={(event) => {
+            const next = sessions.find((item) => item.id === event.target.value)
+            if (next) void loadSession(next)
+          }}>
+            <option value="">新局 / 尚未保存</option>
+            {sessions.map((item) => <option key={item.id} value={item.id}>{item.title} · R{item.roundNo}</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={() => {
+          setActive(null)
+          setEvents([])
+          setParticipants([
+            createAdultPlayParticipant('veyr', '维尔', 'veyr', { metrics: { arousal: 45, initiative: 68 } }),
+            createAdultPlayParticipant('mimi', '咪咪', 'user', { metrics: { arousal: 45, sensitivity: 68 } }),
+          ])
+          setNotice('已回到新局准备区。')
+        }}>新局</button>
+        {active ? <button type="button" onClick={async () => {
+          if (!window.confirm('删除这局和全部事件日志？')) return
+          await deleteAdultPlaySession(user.id, active.id)
+          setActive(null)
+          setEvents([])
+          await reloadSessions()
+        }}>删除本局</button> : null}
+      </section>
+
+      <section className="adult-play-card">
+        <h2>开局设置</h2>
+        <div className="adult-play-grid">
+          <label><span>标题</span><input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+          <label><span>场景</span><select value={scenePack} onChange={(event) => setScenePack(event.target.value)}>
+            {ADULT_SCENE_PACKS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select></label>
+          <label><span>基础强度 {intensity}/4</span><input type="range" min="1" max="4" value={intensity} onChange={(event) => setIntensity(Number(event.target.value))} /></label>
+          <label><span>成人游戏模型</span><select value={modelId} onChange={(event) => setModelId(event.target.value)}>
+            <option value="">默认 · {defaultModelId ?? 'openrouter/auto'}</option>
+            {enabledModelOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select></label>
+        </div>
+        <p className="adult-play-scene-note">{ADULT_SCENE_PACKS.find((item) => item.id === scenePack)?.description}</p>
+        <details>
+          <summary>kink 池 · {kinkPool.length} 项</summary>
+          <div className="adult-play-kinks">
+            {ADULT_KINKS.map((item) => {
+              const checked = kinkPool.includes(item.key)
+              return <label key={item.key} className="adult-play-kink-check">
+                <input type="checkbox" checked={checked} onChange={(event) => setKinkPool((current) =>
+                  event.target.checked
+                    ? Array.from(new Set([...current, item.key]))
+                    : current.filter((key) => key !== item.key)
+                )} />
+                {item.label}
+              </label>
+            })}
+          </div>
+        </details>
+        <div className="adult-play-actions">
+          {!active ? <button className="adult-play-primary" type="button" disabled={busy} onClick={() => void startNewSession()}>建立这一局</button> : (
+            <button type="button" disabled={busy} onClick={() => void persistConfig().then(() => setNotice('当前设置已保存。'))}>保存设置</button>
+          )}
+        </div>
+      </section>
+
+      <section className="adult-play-card">
+        <div className="adult-play-section-head">
+          <div><h2>参与者</h2><p>2～8 名成年人；每个人独立跑数值和 kink 权重。</p></div>
+          <div className="adult-play-add">
+            <input value={newParticipantName} onChange={(event) => setNewParticipantName(event.target.value)} placeholder="加入一个人" />
+            <button type="button" onClick={addParticipant} disabled={participants.length >= 8}>加入</button>
+          </div>
+        </div>
+        <div className="adult-play-participants">
+          {participants.map((participant) => (
+            <article key={participant.id} className="adult-play-person">
+              <div className="adult-play-person-head">
+                <input value={participant.name} onChange={(event) => setParticipants((current) => current.map((item) => item.id === participant.id ? { ...item, name: event.target.value } : item))} />
+                <span>{participant.state} · 高潮 {participant.climaxCount} · 射精 {participant.ejaculationCount}</span>
+                {participant.sourceType === 'custom' ? <button type="button" onClick={() => removeParticipant(participant.id)}>移除</button> : null}
+              </div>
+              <div className="adult-play-meters">
+                {METRICS.map((metric) => (
+                  <label key={metric.key}>
+                    <span>{metric.label} {Math.round(participant.metrics[metric.key])}</span>
+                    <input type="range" min="0" max="100" value={participant.metrics[metric.key]} onChange={(event) => updateParticipantMetric(participant.id, metric.key, Number(event.target.value))} />
+                  </label>
+                ))}
+              </div>
+              <details>
+                <summary>kink 权重</summary>
+                <div className="adult-play-weight-list">
+                  {ADULT_KINKS.filter((item) => kinkPool.includes(item.key)).map((kink) => (
+                    <label key={kink.key}>
+                      <span>{kink.label} {Math.round((participant.kinkWeights[kink.key] ?? 0) * 100)}%</span>
+                      <input type="range" min="0" max="100" value={Math.round((participant.kinkWeights[kink.key] ?? 0) * 100)} onChange={(event) => updateParticipantKink(participant.id, kink.key, Number(event.target.value) / 100)} />
+                    </label>
+                  ))}
+                </div>
+              </details>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="adult-play-card">
+        <div className="adult-play-section-head">
+          <div><h2>推进</h2><p>规则引擎自己抽人、抽 kink、算数值；叙述是独立可选层。</p></div>
+          <span>当前 R{active?.roundNo ?? 0}</span>
+        </div>
+        <div className="adult-play-actions">
+          <button className="adult-play-primary" type="button" disabled={busy || participants.length < 2 || kinkPool.length === 0} onClick={() => void runRounds(1)}>🎲 跑 1 轮</button>
+          <button type="button" disabled={busy || participants.length < 2 || kinkPool.length === 0} onClick={() => void runRounds(5)}>⚡ 自动 5 轮</button>
+          <button type="button" disabled={narrating || !active || events.length === 0} onClick={() => void narrateRecent(1)}>AI叙述本轮</button>
+          <button type="button" disabled={narrating || !active || events.length === 0} onClick={() => void narrateRecent(5)}>AI叙述最近5轮</button>
+        </div>
+        <div className="adult-play-log">
+          {events.length === 0 ? <p>还没有事件。</p> : events.slice(-20).map((event) => (
+            <article key={event.id}>
+              <strong>{event.mechanicalLog}</strong>
+              {event.narration ? <div className="adult-play-narration"><MarkdownRenderer content={event.narration} /></div> : null}
+            </article>
+          ))}
+        </div>
+        {latestNarration ? <details className="adult-play-latest"><summary>最近一次 AI 叙述</summary><MarkdownRenderer content={latestNarration} /></details> : null}
+      </section>
+    </main>
+  )
+}
+
+export default AdultPlaygroundPage
