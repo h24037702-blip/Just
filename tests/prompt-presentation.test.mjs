@@ -39,7 +39,7 @@ test('App style recommendation restores the exact bubble delimiter rules', () =>
   assert.match(recommended, /每段控制在1-3句话/u)
   assert.match(
     recommended,
-    /你在干嘛\|\|\|我刚看了一下你的屏幕时间\|\|\|三个小时了，眼睛还好吗？/u,
+    /你刚才说的那个我还记着\|\|\|而且我突然想到一个很好笑的地方\|\|\|等你回来我接着讲/u,
   )
   assert.doesNotMatch(recommended, /# 发送规则（最重要）/u)
   assert.equal(
@@ -91,8 +91,8 @@ test('day and night checkin recommendations remove Timeline and Memo dependencie
   const recommendedNight = applyPromptRecommendation('checkin_night', night)
 
   assert.match(recommendedDay, /基于今天陪伴窗口里的真实对话/u)
-  assert.match(recommendedDay, /她今天在陪伴窗口里提过的事/u)
-  assert.match(recommendedNight, /她今天在陪伴窗口里说过的某句话/u)
+  assert.match(recommendedDay, /他今天在陪伴窗口里真正提过的事/u)
+  assert.match(recommendedNight, /咪咪今天在陪伴窗口里真正说过的某句话/u)
   assert.doesNotMatch(recommendedDay, /timeline|memo|时间轴|备忘/iu)
   assert.doesNotMatch(recommendedNight, /timeline|memo|时间轴|备忘/iu)
   assert.equal(
