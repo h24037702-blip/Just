@@ -69,3 +69,14 @@
   .veyr-self-section-head{flex-direction:column}
   .veyr-self-filters{width:100%}
 }
+
+.veyr-self-actions--left{justify-content:flex-start;gap:8px}
+.veyr-self-secondary{
+  border:1px solid rgba(201,205,192,.18);
+  background:transparent;
+  color:inherit;
+  border-radius:12px;
+  padding:9px 14px;
+  cursor:pointer;
+}
+.veyr-self-pref-title-actions{display:flex;gap:6px;align-items:center}
