@@ -3,6 +3,22 @@
 > Purpose: persistent engineering scratchpad for confirmed open items plus the most recent repair/verification record, so a new thread can resume without reconstructing state from chat history.
 > This file records status and verified deployment facts; implementation lives in source/migrations.
 
+## LOW-DATA / EXTERNAL MCP — 2026-12-02
+
+### DATA-01 Mobile-data mode — IMPLEMENTED
+- Added a user-visible low-data toggle; fresh installs default on.
+- Same-origin JS/CSS/fonts/images are cache-first in low-data mode. Cached fonts/images no longer start an unnecessary network request before returning the cache.
+- HTML navigation remains network-first/no-store so deployments can still publish fresh asset filenames.
+- Ordinary Chat newest-page/selected-branch refresh is reduced from 100 to 50 rows; explicit older-history loading remains available.
+- Existing image gallery already prefers 512px WebP thumbnails and keeps original objects for click-through, so no duplicate thumbnail system was added.
+
+### MCP-REMOTE-01 Railway "Application not found" / non-JSON diagnostics — IMPLEMENTED
+- External MCP proxy now parses JSON defensively and reports a bounded body preview for HTML/text responses.
+- Railway's 404 "Application not found" is recognized as an invalid or unbound public domain instead of a generic MCP protocol failure.
+- Added a Veyr Source Gateway registry preset.
+- A saved Railway endpoint must still point at the service's live public domain; the app cannot discover a replacement Railway domain without Railway account/API access.
+
+
 ## RESOLVED THIS THREAD — Prompt/runtime release repair
 
 ### PROMPT-01 Ordinary Chat versioned Prompt pipeline was empty on remote — RESOLVED

@@ -1,3 +1,5 @@
+import { syncDataSaverToServiceWorker } from './dataSaver'
+
 const APP_SERVICE_WORKER_URL = `${import.meta.env.BASE_URL}sw.js`
 
 export type AppServiceWorkerRegistration = ServiceWorkerRegistration
@@ -9,7 +11,12 @@ export const registerAppServiceWorker = async (): Promise<AppServiceWorkerRegist
     throw new Error('当前浏览器不支持 Service Worker。')
   }
 
-  serviceWorkerRegistrationPromise ??= navigator.serviceWorker.register(APP_SERVICE_WORKER_URL, { updateViaCache: 'none' })
+  serviceWorkerRegistrationPromise ??= navigator.serviceWorker
+    .register(APP_SERVICE_WORKER_URL, { updateViaCache: 'none' })
+    .then((registration) => {
+      syncDataSaverToServiceWorker(registration)
+      return registration
+    })
   return serviceWorkerRegistrationPromise
 }
 

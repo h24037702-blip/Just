@@ -71,7 +71,11 @@ const verifyUser = async (supabaseUrl: string, apiKey: string, authorization: st
   return typeof payload?.id === 'string' ? payload.id : ''
 }
 
-const parseJsonRpcResponse = async (response: Response, requestId: string) => {
+const parseJsonRpcResponse = async (
+  response: Response,
+  requestId: string,
+  endpoint?: URL,
+) => {
   const contentType = response.headers.get('content-type') ?? ''
   if (contentType.includes('text/event-stream')) {
     const text = await response.text()
@@ -88,7 +92,32 @@ const parseJsonRpcResponse = async (response: Response, requestId: string) => {
     }
     throw new Error('远程 MCP 的 SSE 响应缺少匹配结果')
   }
-  return await response.json() as JsonRpcEnvelope
+
+  const raw = await response.text()
+  if (!raw.trim()) {
+    throw new Error(`远程 MCP 返回空响应${endpoint ? `：${endpoint.href}` : ''}`)
+  }
+  try {
+    return JSON.parse(raw) as JsonRpcEnvelope
+  } catch {
+    const preview = raw.replace(/\s+/gu, ' ').trim().slice(0, 240)
+    throw new Error(
+      `远程 MCP 返回非 JSON 响应（${contentType || 'content-type 未提供'}）${endpoint ? `：${endpoint.href}` : ''}；正文开头：${preview || '空'}`,
+    )
+  }
+}
+
+const describeRemoteHttpFailure = async (
+  phase: string,
+  endpoint: URL,
+  response: Response,
+) => {
+  const body = await response.text().catch(() => '')
+  const preview = body.replace(/\s+/gu, ' ').trim().slice(0, 240)
+  if (response.status === 404 && /Application not found/iu.test(body)) {
+    return `远程 MCP ${phase} HTTP 404：${endpoint.origin} 当前没有绑定可用的 Railway Application。这个公开域名已经失效、被删除，或没有绑定到当前 service；请在 Railway 当前 service 的 Networking / Domain 复制现用域名，再继续使用 endpoint 路径 ${endpoint.pathname || '/mcp'}。`
+  }
+  return `远程 MCP ${phase} HTTP ${response.status}: ${preview || response.statusText || '空响应'}`
 }
 
 const MCP_LEGACY_PROTOCOL_VERSION = '2025-11-25'
@@ -158,11 +187,10 @@ const initializeRemoteMcp = async (
     },
   })
   if (!response.ok) {
-    const body = await response.text().catch(() => '')
-    throw new Error(`远程 MCP initialize HTTP ${response.status}: ${body.slice(0, 240)}`)
+    throw new Error(await describeRemoteHttpFailure('initialize', endpoint, response))
   }
   const sessionId = response.headers.get('mcp-session-id')
-  const envelope = await parseJsonRpcResponse(response, requestId)
+  const envelope = await parseJsonRpcResponse(response, requestId, endpoint)
   if (envelope.error) {
     throw new Error(`远程 MCP initialize 错误 ${String(envelope.error.code ?? '')}: ${String(envelope.error.message ?? '未知错误')}`)
   }
@@ -178,8 +206,7 @@ const initializeRemoteMcp = async (
     envelope: { jsonrpc: '2.0', method: 'notifications/initialized' },
   })
   if (!initialized.ok) {
-    const body = await initialized.text().catch(() => '')
-    throw new Error(`远程 MCP initialized HTTP ${initialized.status}: ${body.slice(0, 240)}`)
+    throw new Error(await describeRemoteHttpFailure('initialized', endpoint, initialized))
   }
 
   return { protocolVersion: negotiated, sessionId }
@@ -275,10 +302,9 @@ const sendRemoteRequest = async ({
         envelope: { jsonrpc: '2.0', id: requestId, method, ...(params ? { params } : {}) },
       })
       if (!response.ok) {
-        const body = await response.text().catch(() => '')
-        throw new Error(`远程 MCP HTTP ${response.status}: ${body.slice(0, 240)}`)
+        throw new Error(await describeRemoteHttpFailure(method, endpoint, response))
       }
-      const envelope = await parseJsonRpcResponse(response, requestId)
+      const envelope = await parseJsonRpcResponse(response, requestId, endpoint)
       if (envelope.error) {
         throw new Error(`远程 MCP JSON-RPC 错误 ${String(envelope.error.code ?? '')}: ${String(envelope.error.message ?? '未知错误')}`)
       }

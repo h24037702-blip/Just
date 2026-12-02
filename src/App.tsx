@@ -755,10 +755,10 @@ const App = () => {
     try {
       const session = sessionsRef.current.find((item) => item.id === sessionId)
       const page = session?.currentMessageId
-        ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 100)
-        : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100 })
+        ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 50)
+        : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 50 })
       // Refreshing metadata or the newest page must not collapse an expanded
-      // conversation back to the newest 100 rows. Preserve the loaded window
+      // conversation back to the newest 50 rows. Preserve the loaded window
       // for this session and merge the fresh page into it.
       const loadedForSession = messagesRef.current.filter(
         (message) => message.sessionId === sessionId,
@@ -795,8 +795,8 @@ const App = () => {
           ? await fetchRemoteBranchSegment(sessionId, oldest.parentMessageId, 100)
           : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100, beforeCreatedAt: oldest.createdAt })
         : session?.currentMessageId
-          ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 100)
-          : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100 })
+          ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 50)
+          : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 50 })
       const currentSessionMessages = messagesRef.current.filter((message) => message.sessionId === sessionId)
       const otherPending = messagesRef.current.filter(
         (message) => message.sessionId !== sessionId && message.pending,

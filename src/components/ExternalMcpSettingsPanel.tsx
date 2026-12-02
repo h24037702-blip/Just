@@ -17,6 +17,7 @@ import { describeError } from '../utils/errorDetails'
 type Props = { userId: string | null }
 
 const externalMcpPresets = [
+  { name: 'Veyr Source Gateway', slug: 'veyr_gateway', endpointUrl: '', hint: 'Railway / Serv00 / Render / VPS 上的 Veyr Source Gateway；填写当前公开 HTTPS 域名后的 /mcp。' },
   { name: 'GitHub MCP', slug: 'github', endpointUrl: '', hint: '填写 GitHub MCP 的 HTTPS Streamable HTTP endpoint。' },
   { name: 'Scrapling MCP', slug: 'scrapling', endpointUrl: '', hint: 'VPS 或独立服务侧运行 Scrapling；这里只登记 HTTPS endpoint。' },
   { name: 'Bilibili MCP', slug: 'bilibili', endpointUrl: '', hint: '推荐 Gsxcheng/Bilibili-Agent-mcp 的远程 HTTP 模式；只读评论、字幕、弹幕和视频信息。' },

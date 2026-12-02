@@ -8,6 +8,15 @@ const DEFAULT_NOTIFICATION_TAG = 'auto-letter'
 
 const APP_SHELL_URLS = ['./', './index.html', './manifest.webmanifest']
 
+let lowDataMode = true
+
+self.addEventListener('message', (event) => {
+  const payload = event.data
+  if (payload?.type === 'VEYR_DATA_SAVER_MODE' && typeof payload.enabled === 'boolean') {
+    lowDataMode = payload.enabled
+  }
+})
+
 const resolveAppUrl = (hash = '') => {
   const scope = new URL(self.registration.scope)
   scope.hash = hash
@@ -127,7 +136,14 @@ self.addEventListener('fetch', (event) => {
     caches.open(RUNTIME_CACHE).then(async (cache) => {
       const cached = await cache.match(request)
 
-      if (prefersFreshAsset) {
+      // Mobile-data mode is cache-first for same-origin static resources.
+      // Navigation above stays network-first, so deployments can still publish
+      // a fresh HTML asset manifest without revalidating unchanged chunks.
+      if (lowDataMode && cached) {
+        return cached
+      }
+
+      if (!lowDataMode && prefersFreshAsset) {
         try {
           const response = await fetch(request, { cache: 'no-cache' })
           if (response.ok) {
@@ -139,16 +155,20 @@ self.addEventListener('fetch', (event) => {
         }
       }
 
-      const networkFetch = fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            cache.put(request, response.clone())
-          }
-          return response
-        })
-        .catch(() => cached)
+      // Avoid starting a network request when a cached font/image already exists.
+      if (cached) {
+        return cached
+      }
 
-      return cached ?? networkFetch
+      try {
+        const response = await fetch(request)
+        if (response.ok) {
+          await cache.put(request, response.clone())
+        }
+        return response
+      } catch {
+        return Response.error()
+      }
     }),
   )
 })
