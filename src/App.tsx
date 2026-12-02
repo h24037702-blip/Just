@@ -1923,6 +1923,8 @@ const App = () => {
             previousUserText: previousUserMessage?.content,
             previousAssistantText: previousAssistantMessage?.content,
           })
+          const genericAutomaticSearchBlocked =
+            archiveRecallRequested || minimalConversationProfile || wereadIntentRequested
           const automaticSearchIntent = archiveRecallRequested || wereadIntentRequested
             ? null
             : directLibraryScope
@@ -1939,7 +1941,7 @@ const App = () => {
                   suggestedSource: 'library' as const,
                   fingerprint: `library:${content.toLowerCase().replace(/\s+/gu, '').slice(0, 160)}`,
                 }
-              : minimalConversationProfile
+              : genericAutomaticSearchBlocked
                 ? null
                 : detectAutomaticSearchIntent(content) ?? repeatedUnresolvedSearchIntent
           const automaticSearchSuppressed = automaticSearchIntent && !directLibraryScope
