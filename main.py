@@ -1,5 +1,6 @@
 import asyncio
 import json
+import hmac
 import ipaddress
 import os
 import re
@@ -30,7 +31,44 @@ ALLOWED_MEDIAWIKI = {
     "wiktionary": "https://en.wiktionary.org/w/api.php",
 }
 
-app = FastAPI(title=APP_NAME, version="0.2.0")
+app = FastAPI(
+    title=APP_NAME,
+    version="0.3.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
+
+MAX_REQUEST_BODY = 128_000
+SECURITY_HEADERS = {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+}
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_REQUEST_BODY:
+                return JSONResponse(
+                    {"detail": "Request body too large"},
+                    status_code=413,
+                    headers=SECURITY_HEADERS,
+                )
+        except ValueError:
+            return JSONResponse(
+                {"detail": "Invalid Content-Length"},
+                status_code=400,
+                headers=SECURITY_HEADERS,
+            )
+
+    response = await call_next(request)
+    for key, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(key, value)
+    return response
 
 MCP_TOOL_DEFINITIONS = [
     {
@@ -142,7 +180,9 @@ class AcademicRequest(BaseModel):
 def auth(authorization: str | None = Header(default=None)) -> None:
     if not TOKEN:
         raise HTTPException(503, "GATEWAY_TOKEN is not configured")
-    if authorization != f"Bearer {TOKEN}":
+    supplied = authorization or ""
+    expected = f"Bearer {TOKEN}"
+    if not hmac.compare_digest(supplied, expected):
         raise HTTPException(401, "Unauthorized")
 
 
@@ -197,7 +237,12 @@ def _strip_tracking(url: str) -> str:
 
 async def _request_public(url: str, method: str = "GET", max_redirects: int = 5) -> httpx.Response:
     current = _validate_public_url(url)
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=False) as client:
+    async with httpx.AsyncClient(
+        timeout=TIMEOUT,
+        headers={"User-Agent": USER_AGENT},
+        follow_redirects=False,
+        trust_env=False,
+    ) as client:
         for _ in range(max_redirects + 1):
             resp = await client.request(method, current)
             if resp.status_code in {301, 302, 303, 307, 308} and resp.headers.get("location"):
@@ -258,7 +303,7 @@ async def mediawiki_search(source: str, query: str, limit: int) -> dict[str, Any
         "gsrlimit": str(limit), "prop": "extracts|info", "explaintext": "1", "exchars": "3500",
         "inprop": "url", "redirects": "1",
     }
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, trust_env=False) as client:
         r = await client.get(api, params=params)
         r.raise_for_status()
         data = r.json()
@@ -294,7 +339,7 @@ async def openalex_search(query: str, limit: int) -> dict[str, Any]:
     if cached := _cache_get(cache_key):
         return {**cached, "cached": True}
     params = {"search": query, "per-page": str(limit)}
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, trust_env=False) as client:
         r = await client.get("https://api.openalex.org/works", params=params)
         r.raise_for_status()
         data = r.json()
@@ -318,7 +363,7 @@ async def crossref_search(query: str, limit: int) -> dict[str, Any]:
     if cached := _cache_get(cache_key):
         return {**cached, "cached": True}
     params = {"query.bibliographic": query, "rows": str(limit), "select": "DOI,title,author,published,URL,container-title,type,abstract"}
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, trust_env=False) as client:
         r = await client.get("https://api.crossref.org/works", params=params)
         r.raise_for_status()
         data = r.json()
@@ -347,6 +392,7 @@ async def root():
         "mcp_endpoint": "/mcp",
         "health": "/healthz",
         "token_configured": bool(TOKEN),
+        "token_length_ok": len(TOKEN) >= 32,
     }
 
 
@@ -357,6 +403,7 @@ async def healthz():
         "service": APP_NAME,
         "mcp_endpoint": "/mcp",
         "token_configured": bool(TOKEN),
+        "token_length_ok": len(TOKEN) >= 32,
     }
 
 
@@ -490,7 +537,13 @@ async def _call_gateway_tool(name: str, arguments: dict[str, Any]) -> dict[str, 
 async def mcp_endpoint(request: Request, authorization: str | None = Header(default=None)):
     auth(authorization)
     try:
-        envelope = await request.json()
+        raw_body = await request.body()
+        if len(raw_body) > MAX_REQUEST_BODY:
+            return JSONResponse(
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Request body too large"}},
+                status_code=413,
+            )
+        envelope = json.loads(raw_body)
     except Exception:
         return _jsonrpc_error(None, -32700, "Parse error")
     if not isinstance(envelope, dict):
