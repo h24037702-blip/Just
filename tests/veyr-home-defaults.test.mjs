@@ -8,7 +8,7 @@ test('Veyr home defaults prioritize the current high-frequency workspaces and re
   const storage = read('src/storage/homeLayout.ts')
   assert.match(storage, /iconOrder: \['chat', 'rp', 'watch', 'draw', 'library', 'memory', 'veyr-self', 'adult-play', 'cottage', 'improve', 'settings'\]/u)
   assert.match(storage, /iconOrder: \['search', 'prompts', 'memo', 'wiki', 'novels', 'council', 'console', 'export'\]/u)
-  assert.match(storage, /iconOrder: \\['archive', 'events', 'diary', 'guide', 'voss-advice'\\]/u)
+  assert.match(storage, /iconOrder: \['archive', 'events', 'diary', 'guide', 'voss-advice'\]/u)
   const currentDefaults = storage.slice(storage.indexOf('export const createDefaultHomePageLayouts'), storage.indexOf('const DEFAULT_PAGE_LAYOUTS'))
   for (const retired of ['forum', 'letters', 'lounge', 'hamster-wallet', 'syzygy-feed', 'snacks', 'knowledge', 'travel']) {
     assert.doesNotMatch(currentDefaults, new RegExp(`['\"]${retired}['\"]`), `${retired} should not be a new default home icon`)
@@ -32,6 +32,8 @@ test('new Search/Image/Draw/Prompt routes are real pages, while the retired Lear
   assert.match(app, /path="\/draw"/u)
   assert.match(app, /path="\/prompts"/u)
   assert.match(app, /path="\/watch"/u)
+  assert.match(app, /path="\/guide"/u)
+  assert.match(home, /id: "guide", defaultEmoji: "📖", label: "使用手册", route: "\/guide"/u)
   assert.match(home, /id: "watch"[^\n]+route: "\/watch"/u)
   assert.match(home, /id: "search"[^\n]+route: "\/search"/u)
   assert.match(home, /id: "images"[^\n]+route: "\/images"/u)
