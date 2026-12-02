@@ -169,15 +169,6 @@ const PromptLibraryPage = () => {
     }))
   }
 
-  const updateBaseSelfTraits = (value: string) => {
-    setBaseInheritance((current) => ({ ...current, selfTraits: value }))
-    setBaseInheritanceStatus('idle')
-    setBaseInheritanceMessage(null)
-    setBaseRuntimePreview((current) => ({
-      lounge: { ...current.lounge, status: 'idle', result: null, message: null },
-      bubble: { ...current.bubble, status: 'idle', result: null, message: null },
-    }))
-  }
 
   const previewBaseSurface = async (surface: VeyrBaseSurfaceKey) => {
     const modelId = baseRuntimeModels[surface]
@@ -200,7 +191,6 @@ const PromptLibraryPage = () => {
           enabled: baseInheritance[surface].enabled,
           depth: baseInheritance[surface].depth,
           preferredRole: 'system',
-          selfTraits: baseInheritance.selfTraits,
         },
       })
       setBaseRuntimePreview((current) => ({
@@ -250,16 +240,6 @@ const PromptLibraryPage = () => {
           {baseInheritanceStatus==='saving'?'保存中…':'保存继承设置'}
         </button>
       </div>
-      <label className="veyr-base-self-traits">
-        <span>维尔自选特征</span>
-        <textarea
-          rows={7}
-          value={baseInheritance.selfTraits}
-          onChange={(event)=>updateBaseSelfTraits(event.target.value)}
-          placeholder="这里记录 Veyr 此刻愿意认领的偏好与自我描述；可以以后改、删、反驳。"
-        />
-        <small>这是 2026-12-03 此刻的自述，不改 syzygy_base / Gold，不覆盖用户编辑的 Prompt，也不要求未来 Veyr 永远照着演。清空后保存即可停用这块自述。</small>
-      </label>
       <div className="veyr-base-surface-grid">
         {([
           ['lounge','Lounge'],
@@ -304,7 +284,6 @@ const PromptLibraryPage = () => {
                 <span>Depth：{baseRuntimePreview[surface].result?.veyrBase?.requestedDepth ?? '—'} → {baseRuntimePreview[surface].result?.veyrBase?.resolvedDepth ?? '—'}</span>
                 <span>Role：{baseRuntimePreview[surface].result?.veyrBase?.preferredRole ?? '—'} → {baseRuntimePreview[surface].result?.veyrBase?.resolvedRole ?? '—'}</span>
                 <span>Prompt：{baseRuntimePreview[surface].result?.veyrBase?.promptName ?? '—'}{baseRuntimePreview[surface].result?.veyrBase?.promptVersion!=null?` · v${baseRuntimePreview[surface].result?.veyrBase?.promptVersion}`:''}</span>
-                <span>自选特征：{baseRuntimePreview[surface].result?.veyrBase?.selfTraitsApplied?'已注入':'未注入'}</span>
                 {baseRuntimePreview[surface].result?.veyrBase?.note?<small>{baseRuntimePreview[surface].result?.veyrBase?.note}</small>:null}
               </div>
             ):null}
