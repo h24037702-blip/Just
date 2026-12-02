@@ -102,7 +102,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const effectiveModel = modelId || active?.modelId || defaultModelId || enabledModelOptions[0]?.id || 'openrouter/auto'
+  const effectiveModel = modelId || defaultModelId || enabledModelOptions[0]?.id || 'openrouter/auto'
 
   const reloadSessions = async () => {
     if (!user) return
@@ -220,6 +220,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     setError(null)
     try {
       let session = active
+      let startParticipants = participants
       if (!session) {
         const seeded = await seedRelationshipPreferences(participants)
         session = await createAdultPlaySession(user.id, {
@@ -233,8 +234,9 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         })
         setActive(session)
         setParticipants(session.participants)
+        startParticipants = session.participants
       }
-      const startParticipants = participants.length ? participants : session.participants
+      if (startParticipants.length === 0) startParticipants = session.participants
       const generated = runAdultPlayRounds(startParticipants, {
         startRound: session.roundNo + 1,
         count,
