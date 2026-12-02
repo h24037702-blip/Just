@@ -45,8 +45,8 @@ type Section = {
   endChunk: number
 }
 
-export const isExplicitLibraryShortcut = (text: string) =>
-  /(?:查库|搜库|库读|库搜|查资料库|搜资料库|资料库(?:查|搜|读|找))/u.test(text)
+export const shouldTryLocalLibraryScope = (text: string) =>
+  /(?:自建\s*(?:章|节|段)|(?:倒数\s*)?第?\s*[0-9一二两三四五六七八九十百]+\s*(?:章|节)|最后(?:一)?\s*(?:章|节))/u.test(text)
 
 const normalize = (value: string) => value
   .normalize('NFKC')
@@ -297,7 +297,7 @@ const resolveCandidate = (text: string, candidates: Candidate[]) => {
 }
 
 export const resolveLocalLibraryScope = async (text: string): Promise<LocalLibraryScopeResolution | null> => {
-  if (!isExplicitLibraryShortcut(text) || !supabase) return null
+  if (!shouldTryLocalLibraryScope(text) || !supabase) return null
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any
   const { data, error } = await db.from('veyr_library_files')

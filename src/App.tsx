@@ -158,7 +158,6 @@ import {
   createSearchRouterTool,
   detectAutomaticSearchIntent,
   detectRepeatedUnresolvedSearchIntent,
-  isExplicitLibrarySearchText,
   parseSearchRouterArguments,
   SEARCH_ROUTER_TOOL_NAME,
   selectSearchSourceTools,
@@ -171,7 +170,7 @@ import {
   SPECIAL_SOURCE_ROUTER_TOOL_NAME,
   selectSpecialSourceTools,
 } from './lib/specialSourceRouting'
-import { resolveLocalLibraryScope } from './lib/libraryLocalRouting'
+import { resolveLocalLibraryScope, shouldTryLocalLibraryScope } from './lib/libraryLocalRouting'
 
 const sortSessions = (sessions: ChatSession[]) =>
   [...sessions].sort(
@@ -1868,13 +1867,16 @@ const App = () => {
           })
           const wereadIntentRequested = [...WEREAD_TOOL_NAMES]
             .some((name) => intentGatedToolNames.has(name))
-          const explicitLibraryShortcut = isExplicitLibrarySearchText(content)
-          const localLibraryScope = explicitLibraryShortcut
+          const localLibraryScope = shouldTryLocalLibraryScope(content)
             ? await resolveLocalLibraryScope(content).catch((scopeError) => {
                 console.warn('本地资料库范围解析失败，退回普通 Library 检索', scopeError)
                 return null
               })
             : null
+          const directLibraryScope = Boolean(
+            localLibraryScope?.file
+            || localLibraryScope?.ambiguousFileNames.length,
+          )
           const previousUserMessage = [...currentSessionMessages].reverse().find((message) => message.role === 'user')
           const previousAssistantMessage = [...currentSessionMessages].reverse().find((message) => message.role === 'assistant')
           const repeatedUnresolvedSearchIntent = detectRepeatedUnresolvedSearchIntent({
@@ -1884,18 +1886,18 @@ const App = () => {
           })
           const automaticSearchIntent = archiveRecallRequested || wereadIntentRequested
             ? null
-            : explicitLibraryShortcut
+            : directLibraryScope
               ? {
                   reason: localLibraryScope?.file
                     ? `本地资料库分类器已唯一定位「${localLibraryScope.file.fileName}」。`
-                    : '用户明确要求查资料库；本地规则直接选择 Library 来源。',
+                    : '章节表达匹配到多个资料库候选，保持在 Library 内处理歧义。',
                   suggestedSource: 'library' as const,
                   fingerprint: `library:${content.toLowerCase().replace(/\s+/gu, '').slice(0, 160)}`,
                 }
               : minimalConversationProfile
                 ? null
                 : detectAutomaticSearchIntent(content) ?? repeatedUnresolvedSearchIntent
-          const automaticSearchSuppressed = automaticSearchIntent && !explicitLibraryShortcut
+          const automaticSearchSuppressed = automaticSearchIntent && !directLibraryScope
             ? shouldSuppressAutomaticSearch({
                 intent: automaticSearchIntent,
                 previous: automaticSearchStateRef.current[sessionId],
@@ -1939,7 +1941,7 @@ const App = () => {
             'daily-chat/openrouter-chat',
           )
           if (searchMode !== 'off') {
-            if (explicitLibraryShortcut) {
+            if (directLibraryScope) {
               const scopeLines = localLibraryScope?.file
                 ? [
                     `本地字符串分类器已唯一定位文件：${localLibraryScope.file.fileName}`,
@@ -2096,7 +2098,7 @@ const App = () => {
           const specialSourceRouterTool = createSpecialSourceRouterTool()
           let mcpTools: McpToolDefinition[] | null = [
             ...(readSkillTool ? [readSkillTool] : []),
-            ...(searchMode !== 'off' && !explicitLibraryShortcut ? [searchRouterTool] : []),
+            ...(searchMode !== 'off' && !directLibraryScope ? [searchRouterTool] : []),
             ...(turnInjectionOptions.specialSourceEnabled ? [specialSourceRouterTool] : []),
           ]
           let availableSearchTools: McpToolDefinition[] = []
@@ -2192,7 +2194,7 @@ const App = () => {
 
               const selectedTools = new Map<string, McpToolDefinition>()
               if (readSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, readSkillTool)
-              if (searchMode !== 'off' && !explicitLibraryShortcut) selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
+              if (searchMode !== 'off' && !directLibraryScope) selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
               if (turnInjectionOptions.specialSourceEnabled) {
                 selectedTools.set(SPECIAL_SOURCE_ROUTER_TOOL_NAME, specialSourceRouterTool)
               }
@@ -2205,7 +2207,7 @@ const App = () => {
               const archiveTools = turnInjectionOptions.archiveToolsEnabled
                 ? selectToolsByNames(eligibleTools, ARCHIVE_TOOL_NAMES)
                 : []
-              const searchTools: McpToolDefinition[] = explicitLibraryShortcut
+              const searchTools: McpToolDefinition[] = directLibraryScope
                 ? selectSearchSourceTools(availableSearchTools, 'library')
                 : []
               const intentTools = selectToolsByNames(eligibleTools, intentGatedToolNames)
@@ -2242,7 +2244,7 @@ const App = () => {
                 searchToolNames: searchTools.map((tool) => tool.function.name),
                 intentGatedToolNames: intentTools.map((tool) => tool.function.name),
                 automaticToolNames: [
-                  ...(searchMode !== 'off' && !explicitLibraryShortcut ? [SEARCH_ROUTER_TOOL_NAME] : []),
+                  ...(searchMode !== 'off' && !directLibraryScope ? [SEARCH_ROUTER_TOOL_NAME] : []),
                   ...searchTools.map((tool) => tool.function.name),
                   ...(turnInjectionOptions.specialSourceEnabled ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
                   ...(externalMcpRouterTool ? [EXTERNAL_MCP_ROUTER_TOOL_NAME] : []),
