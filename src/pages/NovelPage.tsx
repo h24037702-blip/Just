@@ -315,7 +315,7 @@ const clampStyleForgeToolArgs = (
 
 const NovelPage = ({ user }: { user: User | null }) => {
   const navigate = useNavigate()
-  const { enabledModelIds, defaultModelId } = useEnabledModels(user)
+  const { enabledModelIds, enabledModelRecords, allEnabledModelRecords, defaultModelId } = useEnabledModels(user)
   const [books, setBooks] = useState<NovelBook[]>([])
   const [globalConfigBook, setGlobalConfigBook] = useState<NovelBook | null>(null)
   const [book, setBook] = useState<NovelBook | null>(null)
@@ -394,6 +394,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const baseConfig: NovelModelConfig = useMemo(() => ({
     writing_model: defaultModelId ?? 'openrouter/auto',
     summary_model: defaultModelId ?? 'openrouter/auto',
+    explicit_provider_id: '',
     explicit_model: '',
     context_window_chapters: 3,
     prompts: {
@@ -428,19 +429,29 @@ const NovelPage = ({ user }: { user: User | null }) => {
     [book?.modelConfig],
   )
 
-  const bookExplicitModelOverride = useMemo(() => {
+  const bookExplicitRouteOverride = useMemo(() => {
     const raw = (book?.modelConfig ?? {}) as Record<string, unknown>
-    return typeof raw.explicit_model === 'string' ? raw.explicit_model.trim() : ''
+    return {
+      providerId: typeof raw.explicit_provider_id === 'string' ? raw.explicit_provider_id.trim() : '',
+      modelId: typeof raw.explicit_model === 'string' ? raw.explicit_model.trim() : '',
+    }
   }, [book?.modelConfig])
 
-  const effectiveExplicitModel = useMemo(
-    () => bookExplicitModelOverride
-      || globalConfig.explicit_model
-      || activeBookConfig.writing_model
-      || defaultModelId
-      || 'openrouter/auto',
-    [activeBookConfig.writing_model, bookExplicitModelOverride, defaultModelId, globalConfig.explicit_model],
-  )
+  const effectiveExplicitProviderId = bookExplicitRouteOverride.providerId
+    || globalConfig.explicit_provider_id
+    || enabledModelRecords[0]?.providerId
+    || ''
+  const effectiveExplicitModel = bookExplicitRouteOverride.modelId
+    || globalConfig.explicit_model
+    || activeBookConfig.writing_model
+    || defaultModelId
+    || 'openrouter/auto'
+  const bookExplicitRouteValue = bookExplicitRouteOverride.providerId && bookExplicitRouteOverride.modelId
+    ? bookExplicitRouteOverride.providerId + '::' + bookExplicitRouteOverride.modelId
+    : ''
+  const globalExplicitRouteValue = globalConfig.explicit_provider_id && globalConfig.explicit_model
+    ? globalConfig.explicit_provider_id + '::' + globalConfig.explicit_model
+    : ''
 
   const selectedStyleSkillNames = useMemo(() => {
     const raw = (book?.modelConfig as Record<string, unknown> | undefined)?.novel_style_skill_names
@@ -602,6 +613,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
     module: 'novel' | 'novel-assist',
     messages: NovelAssistMessage[],
     tools?: McpToolDefinition[],
+    providerId?: string | null,
   ) => {
     if (!supabase) throw new Error('Supabase 未配置')
     const { data: sessionData } = await supabase.auth.getSession()
@@ -610,6 +622,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
     if (!accessToken || !anonKey) throw new Error('AI 生成失败: 登录状态异常或环境变量未配置')
 
     const body: Record<string, unknown> = { model, module, messages, stream: false }
+    if (providerId?.trim()) body.providerId = providerId.trim()
     if (tools && tools.length > 0) {
       body.tools = tools
       body.tool_choice = 'auto'
@@ -697,8 +710,9 @@ const NovelPage = ({ user }: { user: User | null }) => {
     model: string,
     prompt: string,
     module: 'novel' | 'novel-assist' = 'novel',
+    providerId?: string | null,
   ) => {
-    const result = await invokeNovelRequest(model, module, [{ role: 'user', content: prompt }])
+    const result = await invokeNovelRequest(model, module, [{ role: 'user', content: prompt }], undefined, providerId)
     return result.content
   }
 
@@ -1227,7 +1241,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
         'Return strict JSON only:',
         '{"description":"revised concise description","content":"revised complete reusable style skill","report":"brief note describing exactly which constraints changed and why"}',
       ].join('\n')
-      const raw = await invokeModel(model, prompt, 'novel-assist')
+      const raw = await invokeModel(model, prompt, 'novel-assist', effectiveExplicitProviderId)
       const { objectText } = extractJson(raw)
       const parsed = parseJsonSafely<Record<string, unknown>>(objectText, {}, 'Style Forge author interview', raw)
       const description = typeof parsed.description === 'string' ? parsed.description.trim() : styleForgeDraft.description
@@ -1525,13 +1539,21 @@ const NovelPage = ({ user }: { user: User | null }) => {
     }
   }
 
-  const saveBookExplicitModelOverride = async (modelId: string) => {
+  const saveBookExplicitModelOverride = async (routeValue: string) => {
     if (!book || book.title === GLOBAL_CONFIG_TITLE) return
     setExplicitError(null)
     try {
       const nextModelConfig: Record<string, unknown> = { ...(book.modelConfig ?? {}) }
-      if (modelId.trim()) nextModelConfig.explicit_model = modelId.trim()
-      else delete nextModelConfig.explicit_model
+      const separator = routeValue.indexOf('::')
+      const providerId = separator >= 0 ? routeValue.slice(0, separator).trim() : ''
+      const modelId = separator >= 0 ? routeValue.slice(separator + 2).trim() : routeValue.trim()
+      if (providerId && modelId) {
+        nextModelConfig.explicit_provider_id = providerId
+        nextModelConfig.explicit_model = modelId
+      } else {
+        delete nextModelConfig.explicit_provider_id
+        delete nextModelConfig.explicit_model
+      }
       await updateNovelBookModelConfig(book.id, nextModelConfig)
       const updatedBook: NovelBook = {
         ...book,
@@ -1540,8 +1562,8 @@ const NovelPage = ({ user }: { user: User | null }) => {
       }
       setBook(updatedBook)
       setBooks((current) => current.map((item) => item.id === updatedBook.id ? updatedBook : item))
-      setAssistNotice(modelId.trim()
-        ? '这本书的 Explicit 已切到独立模型。'
+      setAssistNotice(providerId && modelId
+        ? '这本书的 Explicit 已切到独立 Provider / 模型。'
         : '这本书的 Explicit 已恢复继承全局设置。')
     } catch (cause) {
       setExplicitError(cause instanceof Error ? cause.message : '保存 Explicit 模型失败')
@@ -1747,10 +1769,24 @@ const NovelPage = ({ user }: { user: User | null }) => {
         <div className='novel-settings-panel'>
           <label>写作模型<select value={settingsDraft.writing_model} onChange={(e) => setSettingsDraft((p) => ({ ...p, writing_model: e.target.value }))}>{modelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
           <label>摘要模型<select value={settingsDraft.summary_model} onChange={(e) => setSettingsDraft((p) => ({ ...p, summary_model: e.target.value }))}>{modelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
-          <label>Explicit 模型
-            <select value={settingsDraft.explicit_model} onChange={(e) => setSettingsDraft((p) => ({ ...p, explicit_model: e.target.value }))}>
-              <option value=''>继承写作模型</option>
-              {modelOptions.map((m) => <option key={m} value={m}>{m}</option>)}
+          <label>Explicit Provider / 模型
+            <select value={settingsDraft.explicit_provider_id && settingsDraft.explicit_model
+              ? settingsDraft.explicit_provider_id + '::' + settingsDraft.explicit_model
+              : ''} onChange={(event) => {
+                const value = event.target.value
+                const separator = value.indexOf('::')
+                setSettingsDraft((previous) => ({
+                  ...previous,
+                  explicit_provider_id: separator >= 0 ? value.slice(0, separator) : '',
+                  explicit_model: separator >= 0 ? value.slice(separator + 2) : '',
+                }))
+              }}>
+              <option value=''>继承写作模型 / 当前 Provider</option>
+              {allEnabledModelRecords.map((item) => (
+                <option key={item.providerId + '::' + item.modelId} value={item.providerId + '::' + item.modelId}>
+                  {item.displayName || item.modelId} · {item.providerDisplayName}
+                </option>
+              ))}
             </select>
           </label>
           <label>上下文章节数<input type='number' min={1} value={settingsDraft.context_window_chapters} onChange={(e) => setSettingsDraft((p) => ({ ...p, context_window_chapters: Number(e.target.value) || 1 }))} /></label>
@@ -2034,14 +2070,18 @@ const NovelPage = ({ user }: { user: User | null }) => {
             <button className='novel-pill-btn' type='button' onClick={() => setStyleForgeOpen(true)}>
               📜 文风{selectedStyleSkillNames.length ? ` · ${selectedStyleSkillNames.length}` : ''}
             </button>
-            <label className='novel-explicit-model-select' title={'当前实际 Explicit 模型：' + effectiveExplicitModel}>
+            <label className='novel-explicit-model-select' title={'当前实际 Explicit：' + effectiveExplicitModel}>
               <span>🔥 模型</span>
               <select
-                value={bookExplicitModelOverride}
+                value={bookExplicitRouteValue}
                 onChange={(event) => void saveBookExplicitModelOverride(event.target.value)}
               >
-                <option value=''>继承全局 · {globalConfig.explicit_model || activeBookConfig.writing_model}</option>
-                {modelOptions.map((modelId) => <option key={modelId} value={modelId}>{modelId}</option>)}
+                <option value=''>继承全局 · {globalExplicitRouteValue ? '独立 Provider / 模型' : activeBookConfig.writing_model}</option>
+                {allEnabledModelRecords.map((item) => (
+                  <option key={item.providerId + '::' + item.modelId} value={item.providerId + '::' + item.modelId}>
+                    {item.displayName || item.modelId} · {item.providerDisplayName}
+                  </option>
+                ))}
               </select>
             </label>
             <button
