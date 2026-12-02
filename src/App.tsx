@@ -630,15 +630,15 @@ const App = () => {
     maxTokens: activeSettings.maxTokens,
     reasoningEnabled: activeSettings.chatReasoningEnabled,
     reasoningEffort: activeSettings.chatReasoningEffort,
-    veyrBase: veyrBaseInheritance.lounge,
-  }), [activeSettings, defaultModelId, veyrBaseInheritance.lounge])
+    veyrBase: { ...veyrBaseInheritance.lounge, selfTraits: veyrBaseInheritance.selfTraits },
+  }), [activeSettings, defaultModelId, veyrBaseInheritance.lounge, veyrBaseInheritance.selfTraits])
   const bubbleChatConfig = useMemo(() => ({
     model: activeSettings.bubbleChatModel?.trim() || resolveModelId('snack', { defaultModelId }),
     systemPrompt: resolveBubbleChatPrompt(activeSettings.bubbleChatSystemPrompt),
     temperature: activeSettings.bubbleChatTemperature,
     maxTokens: activeSettings.bubbleChatMaxTokens,
-    veyrBase: veyrBaseInheritance.bubble,
-  }), [activeSettings.bubbleChatModel, activeSettings.bubbleChatSystemPrompt, activeSettings.bubbleChatTemperature, activeSettings.bubbleChatMaxTokens, defaultModelId, veyrBaseInheritance.bubble])
+    veyrBase: { ...veyrBaseInheritance.bubble, selfTraits: veyrBaseInheritance.selfTraits },
+  }), [activeSettings.bubbleChatModel, activeSettings.bubbleChatSystemPrompt, activeSettings.bubbleChatTemperature, activeSettings.bubbleChatMaxTokens, defaultModelId, veyrBaseInheritance.bubble, veyrBaseInheritance.selfTraits])
 
   useEffect(() => {
     if (!user) {
