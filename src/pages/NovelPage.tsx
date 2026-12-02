@@ -147,6 +147,7 @@ const STYLE_FORGE_BUDGETS: Record<StyleForgeDepth, {
 const STYLE_FORGE_TOOL_NAMES = new Set([
   'weread_shelf',
   'weread_book_notes',
+  'weread_multi_book_notes',
   'library_list',
   'library_search',
   'library_read',
