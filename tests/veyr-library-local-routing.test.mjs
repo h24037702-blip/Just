@@ -18,6 +18,7 @@ test('explicit Library shortcuts bypass the generic search router and use local 
   assert.match(routing, /自建\|切分\|分段/u)
   assert.match(routing, /倒数/u)
   assert.match(routing, /最后/u)
+  assert.match(routing, /Never silently reinterpret a missing real chapter as a custom segment/u)
 })
 
 test('Library shelf exposes visible tag editing, batch management and view pagination', () => {
