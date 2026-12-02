@@ -25,7 +25,7 @@ import BubbleChatHistoryModal from "./ui/BubbleChatHistoryModal";
 import { buildMemoInjectionBlock } from "../utils/memoRetrieval";
 import { maybeInjectTimelineContext } from "../utils/timelineAutoInject";
 import { extractLlmUsage, logLlmUsage } from "../utils/llmUsage";
-import type { VeyrBaseSurfaceSetting } from "../storage/veyrBaseInheritance";
+import type { VeyrBaseRuntimeSetting } from "../storage/veyrBaseInheritance";
 import "./gameHud.css";
 
 const SnacksPage = lazy(() => import("../pages/SnacksPage"));
@@ -55,7 +55,7 @@ type BubbleChatConfig = {
   systemPrompt: string;
   temperature: number;
   maxTokens: number;
-  veyrBase: VeyrBaseSurfaceSetting;
+  veyrBase: VeyrBaseRuntimeSetting;
 };
 
 type GameModeShellProps = {
@@ -262,6 +262,7 @@ const GameModeShell = ({
               enabled: bubbleChatConfig.veyrBase.enabled,
               depth: bubbleChatConfig.veyrBase.depth,
               preferredRole: 'system',
+              selfTraits: bubbleChatConfig.veyrBase.selfTraits,
             },
           }),
         },
