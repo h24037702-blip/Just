@@ -17,6 +17,12 @@ import { describeError } from '../utils/errorDetails'
 type Props = { userId: string | null }
 
 const externalMcpPresets = [
+  {
+    name: 'Bright Data MCP',
+    slug: 'brightdata',
+    endpointUrl: 'https://mcp.brightdata.com/mcp?tools=search_engine,search_engine_batch,web_fetch,scrape_batch,scraping_browser_navigate,scraping_browser_snapshot,scraping_browser_get_text,scraping_browser_get_html,scraping_browser_scroll,scraping_browser_screenshot',
+    hint: '官方 hosted MCP。这里只保存不含 token 的公开 endpoint；API Token 请填下面的私密凭据框。默认只开放搜索、抓取和只读浏览器动作，避免一次载入全部 31 个工具。',
+  },
   { name: 'Veyr Source Gateway', slug: 'veyr_gateway', endpointUrl: '', hint: 'Railway / Serv00 / Render / VPS 上的 Veyr Source Gateway；填写当前公开 HTTPS 域名后的 /mcp。' },
   { name: 'GitHub MCP', slug: 'github', endpointUrl: '', hint: '填写 GitHub MCP 的 HTTPS Streamable HTTP endpoint。' },
   { name: 'Scrapling MCP', slug: 'scrapling', endpointUrl: '', hint: 'VPS 或独立服务侧运行 Scrapling；这里只登记 HTTPS endpoint。' },
@@ -120,7 +126,7 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
       slug: server.slug,
       endpointUrl: server.endpointUrl,
       enabled: server.enabled,
-      credentialHeader: 'Authorization',
+      credentialHeader: server.slug === 'brightdata' ? 'X-Auth-Token' : 'Authorization',
       credentialValue: '',
       clearCredential: false,
     })
@@ -128,7 +134,13 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
   }
 
   const applyPreset = (preset: (typeof externalMcpPresets)[number]) => {
-    setDraft({ ...emptyDraft, name: preset.name, slug: preset.slug, endpointUrl: preset.endpointUrl })
+    setDraft({
+      ...emptyDraft,
+      name: preset.name,
+      slug: preset.slug,
+      endpointUrl: preset.endpointUrl,
+      credentialHeader: preset.slug === 'brightdata' ? 'X-Auth-Token' : 'Authorization',
+    })
     setMessage(`${preset.name}：${preset.hint}`)
   }
 
@@ -261,20 +273,32 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
           <input id="external-mcp-endpoint" value={draft.endpointUrl} onChange={(event) => setDraft((value) => ({ ...value, endpointUrl: event.target.value }))} placeholder="https://example.com/mcp" inputMode="url" />
         </div>
         <div className="field-group">
-          <label htmlFor="external-mcp-header">凭据 Header</label>
-          <select id="external-mcp-header" value={draft.credentialHeader} onChange={(event) => setDraft((value) => ({ ...value, credentialHeader: event.target.value as typeof value.credentialHeader }))}>
-            <option value="Authorization">Authorization</option>
-            <option value="X-API-Key">X-API-Key</option>
-            <option value="X-Auth-Token">X-Auth-Token</option>
-          </select>
-          <input type="password" value={draft.credentialValue} onChange={(event) => setDraft((value) => ({ ...value, credentialValue: event.target.value, clearCredential: false }))} placeholder={draft.id ? '留空保留现有凭据' : '可选凭据值'} autoComplete="off" />
+          <label htmlFor="external-mcp-header">{draft.slug === 'brightdata' ? 'Bright Data API Token' : '凭据 Header'}</label>
+          {draft.slug === 'brightdata' ? (
+            <input type="hidden" id="external-mcp-header" value="X-Auth-Token" />
+          ) : (
+            <select id="external-mcp-header" value={draft.credentialHeader} onChange={(event) => setDraft((value) => ({ ...value, credentialHeader: event.target.value as typeof value.credentialHeader }))}>
+              <option value="Authorization">Authorization</option>
+              <option value="X-API-Key">X-API-Key</option>
+              <option value="X-Auth-Token">X-Auth-Token</option>
+            </select>
+          )}
+          <input
+            type="password"
+            value={draft.credentialValue}
+            onChange={(event) => setDraft((value) => ({ ...value, credentialValue: event.target.value, clearCredential: false }))}
+            placeholder={draft.id ? '留空保留现有凭据' : draft.slug === 'brightdata' ? 'Bright Data API Token' : '可选凭据值'}
+            autoComplete="off"
+          />
           {draft.id ? (
             <label className="toggle-control">
               <input type="checkbox" checked={draft.clearCredential} onChange={(event) => setDraft((value) => ({ ...value, clearCredential: event.target.checked, credentialValue: '' }))} />
               <span>清除已保存凭据</span>
             </label>
           ) : null}
-          <p className="field-hint">凭据只写入 private schema，经代理转发；浏览器不会读取或回显已有值。</p>
+          <p className="field-hint">{draft.slug === 'brightdata'
+            ? 'Bright Data 官方 hosted MCP 要求 token 查询参数。Veyr 会把 Token 只存进 private schema，并由 Edge 代理临时注入；不要把 ?token=... 写进 Endpoint。'
+            : '凭据只写入 private schema，经代理转发；浏览器不会读取或回显已有值。'}</p>
         </div>
         <label className="toggle-control">
           <input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />
