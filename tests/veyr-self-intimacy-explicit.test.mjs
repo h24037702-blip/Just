@@ -24,6 +24,8 @@ test('browser preference storage caps inferred accumulation and protects shared 
   assert.match(source, /scope: 'relationship', scopeId: null/u)
   assert.match(source, /\[VEYR SELF PROFILE\]/u)
   assert.match(source, /Relationship scope must never be treated as novel\/RP character canon/u)
+  assert.match(source, /record it with upsert_intimacy_preference/u)
+  assert.match(source, /Do not turn a one-off act into a stable preference/u)
 })
 
 test('Veyr self management page exposes direct body and preference controls', () => {
