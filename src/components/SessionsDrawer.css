@@ -549,3 +549,20 @@
   border-color:rgba(168,139,98,.50);
   background:#373442;
 }
+
+
+/* Veyr final layout guard: keep the close action pinned to the drawer edge. */
+.sessions-drawer .drawer-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+.sessions-drawer .drawer-header h2 {
+  min-width: 0;
+}
+.sessions-drawer .drawer-header-actions {
+  justify-self: end;
+  margin-left: auto;
+}

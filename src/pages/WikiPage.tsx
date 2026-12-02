@@ -418,7 +418,7 @@ const WikiPage = () => {
             <section className="wiki-candidates" aria-label="待认领名字">
               <div className="wiki-candidates-heading">
                 <strong>待认领名字</strong>
-                <span>只表示这些称呼近期重复出现；不会自动建卡或参与关系评价。</span>
+                <span>只表示这些称呼近期重复出现；不会自动建卡或参与关系评价。忽略只针对完整称呼，不会屏蔽包含这些字的其他名字。</span>
               </div>
               {nameCandidates.map((candidate) => (
                 <div className="wiki-candidate" key={candidate.id}>
@@ -436,7 +436,7 @@ const WikiPage = () => {
                   <div className="wiki-candidate-actions">
                     <button type="button" className="pill" onClick={() => startCreateCandidate(candidate)}>新建现实人物卡</button>
                     <button type="button" className="pill" onClick={() => void resolveCandidate(candidate, 'fictional')}>虚构人物</button>
-                    <button type="button" className="pill" onClick={() => void resolveCandidate(candidate, 'ignored')}>不监测</button>
+                    <button type="button" className="pill" onClick={() => void resolveCandidate(candidate, 'ignored')}>忽略此候选</button>
                   </div>
                 </div>
               ))}

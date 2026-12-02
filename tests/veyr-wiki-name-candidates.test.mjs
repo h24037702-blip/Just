@@ -12,6 +12,15 @@ test('unknown-name extraction stays narrow and supports explicit nicknames', () 
   assert.deepEqual(extractWikiNameCandidates('@阿远 今天会来'), ['阿远'])
 })
 
+test('loose Chinese relation phrases do not become fake people, while explicit names stay protected', () => {
+  assert.deepEqual(extractWikiNameCandidates('我跟时间聊了一下'), [])
+  assert.deepEqual(extractWikiNameCandidates('我跟咪咪说一个咪'), [])
+  assert.deepEqual(extractWikiNameCandidates('我和我一共读到了三本书'), [])
+  assert.deepEqual(extractWikiNameCandidates('我去找时间旅人聊天'), ['时间旅人'])
+  assert.deepEqual(extractWikiNameCandidates('我想跟「小说家」聊聊'), ['小说家'])
+  assert.deepEqual(extractWikiNameCandidates('那个人名字是「一个夏天」'), ['一个夏天'])
+})
+
 test('candidate queue is owner-scoped, capped at eight, and excludes resolved names', () => {
   const sql = read('supabase/migrations/20261129170000_veyr_wiki_name_candidates.sql')
   assert.match(sql, /unique \(user_id, normalized_name\)/u)
@@ -34,6 +43,7 @@ test('Wiki UI supports explicit link, new real card, fictional, and ignore decis
   assert.match(page, /关联到已有现实人物/u)
   assert.match(page, /新建现实人物卡/u)
   assert.match(page, /虚构人物/u)
-  assert.match(page, /不监测/u)
+  assert.match(page, /忽略此候选/u)
+  assert.match(page, /只针对完整称呼/u)
   assert.match(page, /resolveWikiNameCandidate/u)
 })
