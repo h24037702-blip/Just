@@ -4,7 +4,7 @@ export const SEARCH_ROUTER_TOOL_NAME = 'search_router'
 export const AUTOMATIC_SEARCH_COOLDOWN_MS = 5 * 60 * 1000
 
 export const isLibrarySourcePhrase = (text: string) =>
-  /(?:库读|查库|搜库|库搜|查资料库|搜资料库|资料库(?:查|搜|读|找))/u.test(text)
+  /^\s*(?:库读|查库|搜库|库搜)(?=$|\s|[：:，,。.!！？?、；;《〈「『【\[(])/u.test(text)
 
 export type SearchSource = 'web' | 'wiki' | 'library' | 'chat_archive'
 export type SearchActivationMode = 'manual' | 'automatic' | 'off'
