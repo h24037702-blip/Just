@@ -59,7 +59,7 @@ test('Context Inspector previews the same next-turn tool gates as visible Chat c
   assert.match(app, /isModelToolFused\(effectiveModel\)/u)
   assert.match(app, /fetchImageGenerationSettings\(user\.id\)/u)
   assert.match(app, /requestsChatArchiveRecall\(inspectionOptions\?\.draftText \?\? ''\)/u)
-  assert.match(app, /resolveIntentGatedToolNames\(inspectionOptions\?\.draftText \?\? ''\)/u)
+  assert.match(app, /resolveIntentGatedToolNames\(\s*inspectionOptions\?\.draftText \?\? '',\s*\{[\s\S]*?recentMessages:/u)
   assert.match(app, /toolSelection\.finalToolNames = toolNames/u)
   assert.match(app, /toolNames = Array\.from\(selectedTools\.keys\(\)\)/u)
   assert.doesNotMatch(app, /toolNames: \[\],[\s\S]*?toolsNote: '当前 Inspector 不触发工具目录读取/u)
