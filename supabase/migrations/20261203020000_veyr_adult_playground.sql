@@ -8,6 +8,7 @@ create table if not exists public.adult_play_sessions (
   scene_pack text not null default 'bedroom',
   mode text not null default 'manual'
     check (mode in ('manual','auto')),
+  provider_id uuid references public.llm_providers(id) on delete set null,
   model_id text,
   intensity integer not null default 2
     check (intensity between 1 and 4),
