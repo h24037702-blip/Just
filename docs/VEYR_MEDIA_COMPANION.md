@@ -310,7 +310,10 @@ worker.py 只用 Python 标准库，不需要 pip install 一大堆包。
 - VEYR_NCM_TRACK_COMMAND
 - VEYR_NCM_SYNC_COMMAND（可选）
 
-主 worker 不需要改代码。
+主 worker 不需要改代码。搜索词和歌曲 ID 不会直接拼进 shell 命令：
+- 搜歌 adapter 从环境变量 VEYR_QUERY 读取搜索词；
+- 播放地址 adapter 从 VEYR_SONG_ID 读取歌曲 ID；
+- 可选歌单同步从 VEYR_SONG_ID / VEYR_PICK_STATUS 读取状态，并从 stdin 接收 pick JSON。
 
 ### E6. adapter 以后要返回什么
 
