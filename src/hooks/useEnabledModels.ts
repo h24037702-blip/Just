@@ -11,6 +11,7 @@ export const useEnabledModels = (user: User | null) => {
   const [enabledModelIds, setEnabledModelIds] = useState<string[]>([])
   const [enabledModelOptions, setEnabledModelOptions] = useState<EnabledModelOption[]>([])
   const [enabledModelRecords, setEnabledModelRecords] = useState<Awaited<ReturnType<typeof fetchEnabledModelsWithProviders>>>([])
+  const [allEnabledModelRecords, setAllEnabledModelRecords] = useState<Awaited<ReturnType<typeof fetchEnabledModelsWithProviders>>>([])
   const [defaultModelId, setDefaultModelId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -23,10 +24,14 @@ export const useEnabledModels = (user: User | null) => {
 
     const load = async () => {
       try {
-        const providers = await fetchLlmProviders(user.id)
+        const [providers, rows] = await Promise.all([
+          fetchLlmProviders(user.id),
+          fetchEnabledModelsWithProviders(user.id),
+        ])
         const activeProvider = providers.find((item) => item.active) ?? null
+        if (!active) return
+        setAllEnabledModelRecords(rows)
         if (!activeProvider) {
-          if (!active) return
           setEnabledModelIds([])
           setEnabledModelOptions([])
           setEnabledModelRecords([])
@@ -34,7 +39,6 @@ export const useEnabledModels = (user: User | null) => {
           return
         }
 
-        const rows = await fetchEnabledModelsWithProviders(user.id)
         const scoped = rows.filter((item) => item.providerId === activeProvider.id)
         const ids = scoped.map((item) => item.modelId)
         const options = scoped.map((item) => ({
@@ -70,12 +74,14 @@ export const useEnabledModels = (user: User | null) => {
   const safeEnabledIds = useMemo(() => (user ? enabledModelIds : []), [enabledModelIds, user])
   const safeEnabledOptions = useMemo(() => (user ? enabledModelOptions : []), [enabledModelOptions, user])
   const safeEnabledRecords = useMemo(() => (user ? enabledModelRecords : []), [enabledModelRecords, user])
+  const safeAllEnabledRecords = useMemo(() => (user ? allEnabledModelRecords : []), [allEnabledModelRecords, user])
   const safeDefaultModelId = user ? defaultModelId : null
 
   return {
     enabledModelIds: safeEnabledIds,
     enabledModelOptions: safeEnabledOptions,
     enabledModelRecords: safeEnabledRecords,
+    allEnabledModelRecords: safeAllEnabledRecords,
     defaultModelId: safeDefaultModelId,
   }
 }
