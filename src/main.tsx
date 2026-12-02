@@ -9,6 +9,23 @@ import { initializeAppServiceWorker } from './lib/serviceWorker'
 
 const PRELOAD_RECOVERY_KEY = 'veyr.preload-recovery-at.v1'
 const PRELOAD_RECOVERY_WINDOW_MS = 15_000
+const FRESH_SHELL_QUERY_PARAM = 'veyrFreshShell'
+const LAST_RENDER_ERROR_KEY = 'veyr.last-render-error.v1'
+
+const reloadWithFreshShell = () => {
+  const url = new URL(window.location.href)
+  url.searchParams.set(FRESH_SHELL_QUERY_PARAM, String(Date.now()))
+  window.location.replace(url.toString())
+}
+
+const clearFreshShellQueryParam = () => {
+  const url = new URL(window.location.href)
+  if (!url.searchParams.has(FRESH_SHELL_QUERY_PARAM)) return
+  url.searchParams.delete(FRESH_SHELL_QUERY_PARAM)
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+clearFreshShellQueryParam()
 
 const readPreloadRecoveryAt = () => {
   try {
@@ -31,7 +48,7 @@ const recoverFromStalePreload = (event?: Event) => {
     // Reload is still safe even when sessionStorage is unavailable.
   }
   event?.preventDefault()
-  window.location.reload()
+  reloadWithFreshShell()
   return true
 }
 
@@ -62,6 +79,16 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('Veyr frontend render failed:', error, info)
+    try {
+      window.sessionStorage.setItem(LAST_RENDER_ERROR_KEY, JSON.stringify({
+        message: error.message,
+        stack: error.stack ?? null,
+        componentStack: info.componentStack ?? null,
+        at: Date.now(),
+      }))
+    } catch {
+      // Diagnostic persistence must never make the crash screen worse.
+    }
   }
 
   render() {
@@ -71,10 +98,10 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
     return (
       <main className="app-crash-shell" role="alert">
         <section className="app-crash-card">
-          <h1>页面没有正常接上</h1>
-          <p>当前内容还在。重新载入会使用最新前端文件继续打开这个页面。</p>
-          <button type="button" onClick={() => window.location.reload()}>
-            重新载入
+          <h1>页面运行时出了问题</h1>
+          <p>当前内容仍保留。先重新载入一次最新前端；如果问题仍在，这次错误记录会保留供排查。</p>
+          <button type="button" onClick={reloadWithFreshShell}>
+            重新载入最新前端
           </button>
         </section>
       </main>
