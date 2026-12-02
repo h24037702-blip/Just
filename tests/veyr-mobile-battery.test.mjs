@@ -34,3 +34,11 @@ test('secondary polling sleeps while the app is hidden and XHS wakes at state tr
   assert.match(externalMcp, /xhsStatus\.blockedUntil/u)
   assert.doesNotMatch(externalMcp, /setInterval\(refresh, 15_000\)/u)
 })
+
+test('Lounge fallback timers pause while the page is hidden', () => {
+  const lounge = read('src/hooks/useLoungeReplyStatus.ts')
+  assert.match(lounge, /startRefetch/u)
+  assert.match(lounge, /stopRefetch/u)
+  assert.match(lounge, /document\.visibilityState !== 'visible'/u)
+  assert.match(lounge, /startTimer/u)
+})
