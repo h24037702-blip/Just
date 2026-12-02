@@ -76,3 +76,14 @@
   .adult-play-add{width:100%;min-width:0}
   .adult-play-person-head{grid-template-columns:1fr}
 }
+.adult-play-rp-import{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto auto;
+  gap:8px;
+  align-items:center;
+  margin:10px 0 12px;
+}
+.adult-play-rp-import span{font-size:11px;color:var(--text-secondary,#aaa)}
+@media(max-width:760px){
+  .adult-play-rp-import{grid-template-columns:1fr}
+}
