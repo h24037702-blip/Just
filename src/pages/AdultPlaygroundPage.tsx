@@ -81,7 +81,7 @@ const cloneParticipant = (item: AdultPlayParticipant): AdultPlayParticipant => (
 
 const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const navigate = useNavigate()
-  const { enabledModelOptions, enabledModelRecords, allEnabledModelRecords, defaultModelId } = useEnabledModels(user)
+  const { enabledModelOptions, allEnabledModelRecords, defaultModelId } = useEnabledModels(user)
   const [sessions, setSessions] = useState<AdultPlaySessionRecord[]>([])
   const [active, setActive] = useState<AdultPlaySessionRecord | null>(null)
   const [events, setEvents] = useState<AdultPlayStoredEvent[]>([])
@@ -104,7 +104,6 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const [error, setError] = useState<string | null>(null)
 
   const effectiveModel = modelId || defaultModelId || enabledModelOptions[0]?.id || 'openrouter/auto'
-  const effectiveProviderId = providerId || enabledModelRecords[0]?.providerId || ''
   const selectedModelRoute = providerId && modelId ? providerId + '::' + modelId : ''
 
   const reloadSessions = async () => {
@@ -146,8 +145,9 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     setIntensity(session.intensity)
     setKinkPool(session.kinkPool.length ? session.kinkPool : ADULT_KINKS.map((item) => item.key))
     setParticipants(session.participants.map(cloneParticipant))
-    setProviderId(session.providerId ?? '')
-    setModelId(session.modelId ?? '')
+    const hasExplicitRoute = Boolean(session.providerId && session.modelId)
+    setProviderId(hasExplicitRoute ? session.providerId ?? '' : '')
+    setModelId(hasExplicitRoute ? session.modelId ?? '' : '')
     setEvents(await listAdultPlayEvents(user.id, session.id))
     setError(null)
     setNotice('已载入这一局。')
@@ -328,7 +328,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         body: JSON.stringify({
           model: effectiveModel,
           modelId: effectiveModel,
-          providerId: effectiveProviderId || undefined,
+          providerId: providerId || undefined,
           module: 'adult-play',
           stream: false,
           messages: [{ role: 'user', content: prompt }],
