@@ -1,4 +1,5 @@
 import asyncio
+import json
 import ipaddress
 import os
 import re
@@ -8,7 +9,8 @@ from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from selectolax.parser import HTMLParser
 
@@ -28,7 +30,80 @@ ALLOWED_MEDIAWIKI = {
     "wiktionary": "https://en.wiktionary.org/w/api.php",
 }
 
-app = FastAPI(title=APP_NAME, version="0.1.0")
+app = FastAPI(title=APP_NAME, version="0.2.0")
+
+MCP_TOOL_DEFINITIONS = [
+    {
+        "name": "gateway_search",
+        "description": (
+            "Low-cost structured research fan-out. Query selected public sources concurrently "
+            "(Lexicanum, Fanlore, Wiktionary, OpenAlex, Crossref) and return source text/metadata "
+            "without LLM summarization. Community wiki/fandom sources are navigation evidence, "
+            "not automatic primary authority."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "minLength": 1, "maxLength": 300},
+                "sources": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": ["lexicanum", "fanlore", "wiktionary", "openalex", "crossref"]},
+                    "maxItems": 5,
+                },
+                "limit": {"type": "integer", "minimum": 1, "maximum": 10, "default": 4},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "gateway_fetch",
+        "description": (
+            "Read one public HTTP(S) page cheaply. Strips navigation/scripts and returns cleaned original "
+            "text, or query-matched original passages when query is supplied. No LLM summary is generated."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "minLength": 8},
+                "query": {"type": "string", "maxLength": 500},
+                "max_chars": {"type": "integer", "minimum": 1000, "maximum": 30000, "default": 12000},
+                "passage_chars": {"type": "integer", "minimum": 500, "maximum": 4000, "default": 1800},
+                "max_passages": {"type": "integer", "minimum": 1, "maximum": 12, "default": 6},
+            },
+            "required": ["url"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "gateway_resolve",
+        "description": "Expand a public URL, remove common tracking parameters, follow redirects, and return its canonical URL when present.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"url": {"type": "string", "minLength": 8}},
+            "required": ["url"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "gateway_source",
+        "description": (
+            "Query one structured source directly. Sources: lexicanum/fanlore/wiktionary/openalex/crossref. "
+            "Useful when the desired source is already known and broad web discovery would waste tokens."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source": {"type": "string", "enum": ["lexicanum", "fanlore", "wiktionary", "openalex", "crossref"]},
+                "query": {"type": "string", "minLength": 1, "maxLength": 300},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
+            },
+            "required": ["source", "query"],
+            "additionalProperties": False,
+        },
+    },
+]
+
 _cache: OrderedDict[str, Any] = OrderedDict()
 CACHE_MAX = 128
 
@@ -353,3 +428,88 @@ async def search(req: SearchRequest):
         else:
             out[name] = item
     return {"query": req.query, "sources": out}
+
+
+def _jsonrpc_result(request_id: Any, result: dict[str, Any]) -> JSONResponse:
+    return JSONResponse({"jsonrpc": "2.0", "id": request_id, "result": result})
+
+
+def _jsonrpc_error(request_id: Any, code: int, message: str) -> JSONResponse:
+    return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}})
+
+
+def _mcp_content(payload: Any, is_error: bool = False) -> dict[str, Any]:
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str)
+    return {"content": [{"type": "text", "text": text}], "isError": is_error}
+
+
+async def _call_gateway_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    if name == "gateway_search":
+        req = SearchRequest(**arguments)
+        return await search(req)
+    if name == "gateway_fetch":
+        req = FetchRequest(**arguments)
+        return await fetch(req)
+    if name == "gateway_resolve":
+        req = ResolveRequest(**arguments)
+        return await resolve(req)
+    if name == "gateway_source":
+        source = str(arguments.get("source", "")).strip().lower()
+        query = str(arguments.get("query", "")).strip()
+        limit = max(1, min(int(arguments.get("limit", 5)), 10))
+        if not query:
+            raise ValueError("query is required")
+        if source in ALLOWED_MEDIAWIKI:
+            return await mediawiki_search(source, query, limit)
+        if source == "openalex":
+            return await openalex_search(query, limit)
+        if source == "crossref":
+            return await crossref_search(query, limit)
+        raise ValueError("unsupported source")
+    raise ValueError(f"unknown tool: {name}")
+
+
+@app.post("/mcp")
+async def mcp_endpoint(request: Request, authorization: str | None = Header(default=None)):
+    auth(authorization)
+    try:
+        envelope = await request.json()
+    except Exception:
+        return _jsonrpc_error(None, -32700, "Parse error")
+    if not isinstance(envelope, dict):
+        return _jsonrpc_error(None, -32600, "Invalid Request")
+
+    request_id = envelope.get("id")
+    method = envelope.get("method")
+
+    if method == "initialize":
+        return _jsonrpc_result(request_id, {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": APP_NAME, "version": "0.2.0"},
+        })
+
+    if method == "notifications/initialized":
+        return Response(status_code=202)
+
+    if method == "ping":
+        return _jsonrpc_result(request_id, {})
+
+    if method == "tools/list":
+        return _jsonrpc_result(request_id, {"tools": MCP_TOOL_DEFINITIONS})
+
+    if method == "tools/call":
+        params = envelope.get("params")
+        if not isinstance(params, dict):
+            return _jsonrpc_error(request_id, -32602, "Invalid params")
+        name = params.get("name")
+        arguments = params.get("arguments") or {}
+        if not isinstance(name, str) or not isinstance(arguments, dict):
+            return _jsonrpc_error(request_id, -32602, "Invalid tool call")
+        try:
+            payload = await _call_gateway_tool(name, arguments)
+            return _jsonrpc_result(request_id, _mcp_content(payload))
+        except Exception as exc:
+            return _jsonrpc_result(request_id, _mcp_content({"error": str(exc)}, is_error=True))
+
+    return _jsonrpc_error(request_id, -32601, "Method not found")
