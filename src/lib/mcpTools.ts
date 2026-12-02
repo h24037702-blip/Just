@@ -228,6 +228,16 @@ type ExternalMcpServerResult = {
   error: string | null
 }
 
+const XHS_READ_ONLY_TOOLS = new Set([
+  'check_login_status',
+  'list_feeds',
+  'search_feeds',
+  'get_feed_detail',
+  'user_profile',
+  'get_unread_count',
+  'list_notifications',
+])
+
 const MEDIA_READ_ONLY_TOOL_ALLOWLISTS: Record<string, ReadonlySet<string>> = {
   bilibili: new Set([
     'bili_resolve',
@@ -242,16 +252,11 @@ const MEDIA_READ_ONLY_TOOL_ALLOWLISTS: Record<string, ReadonlySet<string>> = {
     'bili_live_room',
     'bili_account',
   ]),
-  xiaohongshu: new Set([
-    'check_login_status',
-    'list_feeds',
-    'search_feeds',
-    'get_feed_detail',
-    'user_profile',
-    'get_unread_count',
-    'list_notifications',
-  ]),
+  xiaohongshu: XHS_READ_ONLY_TOOLS,
+  xiaohongshu_local: XHS_READ_ONLY_TOOLS,
 }
+
+const isXhsSlug = (slug: string) => slug === 'xiaohongshu' || slug === 'xiaohongshu_local'
 
 const allowExternalTool = (slug: string, originalName: string) => {
   const allowlist = MEDIA_READ_ONLY_TOOL_ALLOWLISTS[slug]
@@ -309,11 +314,15 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
   const tools: McpToolDefinition[] = []
   const routes = new Map<string, McpToolRoute>()
   const diagnostics: McpServerDiagnostic[] = []
+  const localXhsReady = servers.some((server) =>
+    server.slug === 'xiaohongshu_local' && server.status === 'ok',
+  )
 
   for (const server of servers) {
     const serverToolNames: string[] = []
-    const xhsLocked = server.slug === 'xiaohongshu' && !isXhsAutoReadArmed()
-    if (server.status === 'ok' && !xhsLocked) {
+    const xhsLocked = isXhsSlug(server.slug) && !isXhsAutoReadArmed()
+    const vpsXhsSuppressed = server.slug === 'xiaohongshu' && localXhsReady
+    if (server.status === 'ok' && !xhsLocked && !vpsXhsSuppressed) {
       for (const rawTool of Array.isArray(server.tools) ? server.tools : []) {
         const converted = toOpenAiTool(rawTool)
         if (!converted) continue
@@ -338,7 +347,11 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
       functionName: server.name,
       status: server.status === 'error' ? 'error' : serverToolNames.length > 0 ? 'ok' : 'empty',
       toolNames: serverToolNames,
-      error: xhsLocked ? '小红书自动读取当前锁定，未向聊天暴露工具。' : server.error,
+      error: xhsLocked
+        ? '小红书自动读取当前锁定，未向聊天暴露工具。'
+        : vpsXhsSuppressed
+          ? '本机浏览器小红书已在线，VPS 版作为备用暂不暴露。'
+          : server.error,
     })
   }
   return { tools, routes, diagnostics }
@@ -507,7 +520,7 @@ export const callMcpTool = async (
     }
   }
   const route = toolRouteByName.get(name)
-  const isXhsExternal = route?.kind === 'external' && route.slug === 'xiaohongshu'
+  const isXhsExternal = route?.kind === 'external' && isXhsSlug(route.slug)
   if (isXhsExternal) {
     const gate = checkXhsRiskGate(route.originalName)
     if (!gate.allowed) {
