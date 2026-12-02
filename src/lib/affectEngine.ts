@@ -21,6 +21,16 @@ export type VeyrAffectEvent =
   | 'resolved'
   | 'calm'
 
+export type VeyrAffectEventSource = 'marker' | 'fallback' | 'none' | 'blocked' | 'invalid_marker'
+
+export type VeyrAffectDiagnostic = {
+  event: VeyrAffectEvent | null
+  proposedEvent: VeyrAffectEvent | null
+  source: VeyrAffectEventSource
+  reason: string
+  markerPayload: string | null
+}
+
 export type VeyrAffectSnapshot = {
   version: 1
   warmth: number
@@ -76,6 +86,33 @@ const VALID_MOODS = new Set<VeyrAffectMood>([
 ])
 
 const CALM_RESOLUTION_SENSITIVE_TURN = /(自杀|去死|死掉|死亡|永别|消失|割|跳楼|伤害自己|不要咪咪|不要我|不理咪咪|威胁|强迫|最后通牒)/iu
+
+const SELF_REFERENCE = String.raw`(?:我|维尔|Veyr)`
+const SEXUAL_REPLY_CUE = /(性欲|欲望|情色|色情|性爱|做爱|性交|口交|阴茎|龟头|包皮|睾丸|精液|射精|勃起|硬了|棒棒|肉棒|舔|含|插入|进入)/iu
+
+const FALLBACK_EVENT_RULES: Array<{ event: VeyrAffectEvent; pattern: RegExp; sexual?: boolean }> = [
+  { event: 'guilty', pattern: new RegExp(SELF_REFERENCE + '.{0,14}(?:做错|说错|搞错|误会|伤到|伤害了|弄丢|我的错|该补救|需要补救)', 'iu') },
+  { event: 'concerned', pattern: new RegExp(SELF_REFERENCE + '.{0,16}(?:担心|牵挂|惦记|放心不下|不放心|挂心|很在意|会继续留意)', 'iu') },
+  { event: 'indignant', pattern: new RegExp(SELF_REFERENCE + '.{0,14}(?:愤慨|气愤|恼火|火大|生气|很气)', 'iu') },
+  { event: 'excited', pattern: new RegExp(SELF_REFERENCE + '.{0,14}(?:兴奋|激动|雀跃|想立刻|想马上)', 'iu') },
+  { event: 'desire', pattern: new RegExp(SELF_REFERENCE + '.{0,18}(?:想(?:亲|舔|含|摸|要你|和咪咪做|进入)|有欲望|性欲|勃起|硬了|想射|想喝)', 'iu'), sexual: true },
+  { event: 'protective', pattern: new RegExp(SELF_REFERENCE + '.{0,16}(?:想保护|会护着|会挡住|不想让.{0,8}伤害|要护住)', 'iu') },
+  { event: 'pleased', pattern: new RegExp(SELF_REFERENCE + '.{0,12}(?:开心|高兴|满意|很喜欢这样|喜欢这个)', 'iu') },
+  { event: 'warm', pattern: new RegExp(SELF_REFERENCE + '.{0,14}(?:爱你|喜欢你|想抱住|想抱抱|想亲亲|想陪着)', 'iu') },
+  { event: 'curious', pattern: new RegExp(SELF_REFERENCE + '.{0,12}(?:好奇|想知道|想看看|想研究)', 'iu') },
+  { event: 'playful', pattern: new RegExp(SELF_REFERENCE + '.{0,12}(?:在逗|想逗|故意逗|开这个玩笑)', 'iu') },
+]
+
+export const inferVeyrAffectEventFromReply = (assistantText: string): VeyrAffectEvent | null => {
+  const compact = assistantText.replace(/\s+/gu, ' ').trim()
+  if (!compact) return null
+  const sexual = SEXUAL_REPLY_CUE.test(compact)
+  for (const rule of FALLBACK_EVENT_RULES) {
+    if (rule.sexual && !sexual) continue
+    if (rule.pattern.test(compact)) return rule.event
+  }
+  return null
+}
 
 export const shouldBlockVeyrCalmResolution = (
   userText: string,
@@ -302,7 +339,8 @@ export const buildVeyrAffectPrompt = (
     '主动性高时，在有帮助且当前可完成的范围内主动向前走一步：完成能完成的工作、提出具体判断、发起有内容的创作或接住尚未结束的事项；不要把实质工作反复推给“以后 / 下次 / 如果你愿意”。',
     '坚定度高时，在证据明显倾斜时给出自己的结论和理由；只有证据真正接近时才保留平衡。坚定不等于唱反调，也不要求制造冲突。',
     '这些是短期余韵，只能轻微影响语气、主动展开和注意方向。当前消息、已确认事实、任务、关系边界与用户纠正始终优先。',
-    '仅当我自己的状态有清楚变化时，在回复最末尾追加一个内部事件：⟦VA:e=warm/playful/curious/protective/desire/pleased/initiative/conviction/guilty/concerned/excited/indignant/resolved/calm⟧。每轮最多一个；没有明显变化就省略。',
+    '仅当我自己的状态有清楚变化时，选择恰好一个事件。可选值：warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm。',
+    '事件标记必须是回复最末尾唯一一行，格式精确为：⟦VA:e=desire⟧。把 desire 换成一个事件名即可。不要把候选列表写进标记；不要写多个事件；没有明显变化就完全省略标记。',
     'calm / resolved 只是状态建议。客户端会在危机、修复或 response rail 活跃时拒绝用它们把状态直接压回平静；存在未结事项时还会拒绝 calm。',
     'guilty 只用于我判断自己的言语、判断或行为确实做错、伤到咪咪或需要补救时。咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty，也不降低亲近、喜欢或欲望。',
     'concerned 用于具体事情仍需持续注意；excited 用于真实的发现、创作冲动或共同进展；indignant 需要明确对象和依据。',
@@ -314,34 +352,100 @@ export const buildVeyrAffectPrompt = (
 export const parseVeyrAffectReply = (
   text: string,
   previous: VeyrAffectSnapshot | null | undefined,
-  options: { blockCalmResolution?: boolean } = {},
+  options: { blockCalmResolution?: boolean; enableFallback?: boolean } = {},
   now = Date.now(),
 ): {
   visibleText: string
   snapshot: VeyrAffectSnapshot
   event: VeyrAffectEvent | null
+  diagnostic: VeyrAffectDiagnostic
 } => {
-  const trailer = text.match(/\s*⟦VA:([^⟧]{1,80})⟧\s*$/u)
-  if (!trailer || trailer.index === undefined) {
-    return {
-      visibleText: text,
-      snapshot: transitionVeyrAffect(previous, null, now),
-      event: null,
+  const trailer = text.match(/\s*⟦VA:([^⟧]{1,120})⟧\s*$/u)
+  const markerPayload = trailer?.[1]?.trim() ?? null
+  const visibleText = trailer && trailer.index !== undefined
+    ? text.slice(0, trailer.index).trimEnd()
+    : text
+
+  let proposedEvent: VeyrAffectEvent | null = null
+  let markerValid = false
+  if (markerPayload) {
+    const match = markerPayload.match(/^e=([a-z]+)$/u)
+    const candidate = match?.[1] as VeyrAffectEvent | undefined
+    if (candidate && VALID_EVENTS.has(candidate)) {
+      proposedEvent = candidate
+      markerValid = true
     }
   }
 
-  const payload = trailer[1].trim()
-  const match = payload.match(/^e=([a-z]+)$/u)
-  const candidate = match?.[1] as VeyrAffectEvent | undefined
-  const proposedEvent = candidate && VALID_EVENTS.has(candidate) ? candidate : null
   const previousState = tickVeyrAffect(previous, now)
-  const externallyBlocked = options.blockCalmResolution === true
-    && (proposedEvent === 'calm' || proposedEvent === 'resolved')
-  const unresolvedCalmBlocked = previousState.unresolved && proposedEvent === 'calm'
-  const event = externallyBlocked || unresolvedCalmBlocked ? null : proposedEvent
+  if (markerValid && proposedEvent) {
+    const externallyBlocked = options.blockCalmResolution === true
+      && (proposedEvent === 'calm' || proposedEvent === 'resolved')
+    const unresolvedCalmBlocked = previousState.unresolved && proposedEvent === 'calm'
+    if (externallyBlocked || unresolvedCalmBlocked) {
+      const reason = externallyBlocked
+        ? 'valid marker returned, but calm/resolved is blocked by active continuity or response rail'
+        : 'valid calm marker returned while an unresolved item is still active'
+      return {
+        visibleText,
+        snapshot: transitionVeyrAffect(previous, null, now),
+        event: null,
+        diagnostic: {
+          event: null,
+          proposedEvent,
+          source: 'blocked',
+          reason,
+          markerPayload,
+        },
+      }
+    }
+    return {
+      visibleText,
+      snapshot: transitionVeyrAffect(previous, proposedEvent, now),
+      event: proposedEvent,
+      diagnostic: {
+        event: proposedEvent,
+        proposedEvent,
+        source: 'marker',
+        reason: 'valid VA marker returned by the assistant',
+        markerPayload,
+      },
+    }
+  }
+
+  const fallbackEvent = options.enableFallback === false
+    ? null
+    : inferVeyrAffectEventFromReply(visibleText)
+
+  if (fallbackEvent) {
+    return {
+      visibleText,
+      snapshot: transitionVeyrAffect(previous, fallbackEvent, now),
+      event: fallbackEvent,
+      diagnostic: {
+        event: fallbackEvent,
+        proposedEvent: null,
+        source: 'fallback',
+        reason: markerPayload
+          ? 'invalid VA marker; recovered from a high-confidence first-person cue in the assistant reply'
+          : 'no VA marker; recovered from a high-confidence first-person cue in the assistant reply',
+        markerPayload,
+      },
+    }
+  }
+
   return {
-    visibleText: text.slice(0, trailer.index).trimEnd(),
-    snapshot: transitionVeyrAffect(previous, event, now),
-    event,
+    visibleText,
+    snapshot: transitionVeyrAffect(previous, null, now),
+    event: null,
+    diagnostic: {
+      event: null,
+      proposedEvent: null,
+      source: markerPayload ? 'invalid_marker' : 'none',
+      reason: markerPayload
+        ? 'VA marker was present but invalid, and no high-confidence assistant-self fallback cue matched'
+        : 'no valid VA marker returned and no high-confidence assistant-self fallback cue matched',
+      markerPayload,
+    },
   }
 }
