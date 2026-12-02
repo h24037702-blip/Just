@@ -13,6 +13,7 @@ test('Veyr self profile schema keeps subject and scope ownership explicit', () =
   assert.match(sql, /scope = 'relationship' and scope_id is null and entity_id is null/u)
   assert.match(sql, /scope in \('novel','rp'\) and scope_id is not null/u)
   assert.match(sql, /penis, glans, foreskin, testicles and semen/u)
+  assert.match(sql, /preferred_reference_asset_id/u)
 })
 
 test('browser preference storage caps inferred accumulation and protects shared ownership', () => {
@@ -34,6 +35,9 @@ test('Veyr self management page exposes direct body and preference controls', ()
   assert.match(page, /🪞 维尔自己/u)
   assert.match(page, /penis \/ glans \/ foreskin \/ testicles \/ semen/u)
   assert.match(page, /只看情色/u)
+  assert.match(page, /只看自动推测/u)
+  assert.match(page, /偏爱形象参考图 asset id/u)
+  assert.match(page, /onEditPreference/u)
   assert.match(home, /id: "veyr-self", defaultEmoji: "🪞", label: "维尔自己", route: "\/veyr-self"/u)
   assert.match(app, /path="\/veyr-self"/u)
   assert.match(app, /buildVeyrSelfContext/u)
@@ -62,6 +66,8 @@ test('chat self tools are relationship-only and gated to relevant turns', () => 
   assert.match(upsertBlock, /shared 只能由双方明确确认后记录/u)
   assert.match(upsertBlock, /Math\.min\(0\.25, requested\)/u)
   assert.match(upsertBlock, /Math\.min\(0\.6, requested\)/u)
+  assert.match(upsertBlock, /const boundedStance = explicitSource/u)
+  assert.match(upsertBlock, /: 'curious'/u)
   assert.doesNotMatch(upsertBlock, /scope:\s*'novel'|scope:\s*'rp'/u)
 })
 
