@@ -112,3 +112,12 @@ test('uploaded images reuse private Storage bytes by content hash while keeping 
   assert.match(assets, /\.eq\('storage_path', asset\.storagePath\)/u)
   assert.match(assets, /sharedRows/u)
 })
+
+
+test('low-data gallery refuses to download originals just to backfill missing thumbnails', () => {
+  const gallery = read('src/components/ChatAssetGallery.tsx')
+  assert.match(gallery, /getDataSaverEnabled\(\)/u)
+  assert.match(gallery, /setThumbnailUnavailable\(true\)/u)
+  assert.match(gallery, /无缩略图 · 点开原图/u)
+  assert.match(gallery, /ensureChatAssetThumbnail/u)
+})

@@ -8,7 +8,7 @@ const sync = readFileSync(new URL('../src/storage/supabaseSync.ts', import.meta.
 test('app startup/session activation no longer fetches all chat bodies for every thread', () => {
   assert.doesNotMatch(app, /fetchRemoteMessages\(user\.id\)/)
   assert.match(app, /fetchRemoteMessageCounts\(\)/)
-  assert.match(app, /fetchRemoteMessagesPage\(user\.id, sessionId, \{ limit: 100 \}\)/)
+  assert.match(app, /fetchRemoteMessagesPage\(user\.id, sessionId, \{ limit: 50 \}\)/)
 })
 
 test('branch-aware sessions load parent-chain segments instead of timestamp-mixing siblings', () => {

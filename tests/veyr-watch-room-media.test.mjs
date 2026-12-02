@@ -60,7 +60,7 @@ test('2GB media bootstrap is read-oriented and does not install ffmpeg', () => {
   assert.match(doc, /评论/u)
   assert.match(doc, /字幕/u)
   assert.match(doc, /不安装 ffmpeg/u)
-  assert.match(doc, /Xiaohongshu.*按需/u)
+  assert.match(doc, /小红书.*按需/u)
 })
 
 

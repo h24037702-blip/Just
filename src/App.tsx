@@ -44,6 +44,7 @@ import {
   deleteRemoteSession,
   fetchRemoteMessageCounts,
   fetchRemoteMessagesPage,
+  fetchRemoteSessionSyncHead,
   fetchRemoteBranchSegment,
   switchRemoteChatSibling,
   setRemoteMessageContextExcluded,
@@ -754,15 +755,32 @@ const App = () => {
     setSyncing(true)
     try {
       const session = sessionsRef.current.find((item) => item.id === sessionId)
+      const loadedForSession = messagesRef.current.filter(
+        (message) => message.sessionId === sessionId,
+      )
+      const hasPendingForSession = loadedForSession.some((message) => message.pending)
+      if (session && loadedForSession.length > 0 && !hasPendingForSession) {
+        try {
+          const head = await fetchRemoteSessionSyncHead(user.id, sessionId)
+          if (
+            head
+            && head.updatedAt === session.updatedAt
+            && head.currentMessageId === (session.currentMessageId ?? null)
+          ) {
+            return
+          }
+        } catch (error) {
+          // The tiny probe is an optimization only. Fall through to the existing
+          // branch refresh if an older deployment or transient network failure rejects it.
+          console.warn('会话增量探针失败，回退到最近分支刷新', error)
+        }
+      }
       const page = session?.currentMessageId
         ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 50)
         : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 50 })
       // Refreshing metadata or the newest page must not collapse an expanded
       // conversation back to the newest 50 rows. Preserve the loaded window
       // for this session and merge the fresh page into it.
-      const loadedForSession = messagesRef.current.filter(
-        (message) => message.sessionId === sessionId,
-      )
       const otherPending = messagesRef.current.filter(
         (message) => message.sessionId !== sessionId && message.pending,
       )

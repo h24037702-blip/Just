@@ -132,7 +132,8 @@
     "library_patch_file",
     "library_read",
     "library_search",
-    "library_tags"
+    "library_tags",
+    "library_toc"
   ],
   "veyr-web-search-mcp": [
     "academic_search",

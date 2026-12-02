@@ -1175,6 +1175,30 @@ export const fetchRemoteSessions = async (userId: string): Promise<ChatSession[]
   return (data ?? []).map(mapSessionRow)
 }
 
+export type RemoteSessionSyncHead = {
+  updatedAt: string
+  currentMessageId: string | null
+}
+
+export const fetchRemoteSessionSyncHead = async (
+  userId: string,
+  sessionId: string,
+): Promise<RemoteSessionSyncHead | null> => {
+  if (!supabase) return null
+  const { data, error } = await supabase
+    .from('sessions')
+    .select('updated_at,current_message_id')
+    .eq('user_id', userId)
+    .eq('id', sessionId)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  return {
+    updatedAt: data.updated_at,
+    currentMessageId: data.current_message_id ?? null,
+  }
+}
+
 export type RemoteMessagePage = {
   messages: ChatMessage[]
   hasMore: boolean

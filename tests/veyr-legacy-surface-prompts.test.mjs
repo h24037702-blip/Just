@@ -32,7 +32,7 @@ test('built-in low-frequency prompts are Veyr-native while preserving each surfa
   assert.match(overlays, /这里是应用里的轻量气泡聊天/u)
   assert.match(overlays, /Veyr 客厅/u)
   assert.match(overlays, /不需要把每轮都整理成会议纪要/u)
-  assert.match(novel, /保留既定人名、关系、世界规则与信息边界/u)
+  assert.match(novel, /已经确认的人名、关系、世界规则、信息边界/u)
   assert.match(novel, /前文真话\/谎言的连续性/u)
   assert.match(forum, /这是咪咪的私人论坛/u)
   assert.match(rp, /角色只知道其经历与现场能够知道的事/u)

@@ -130,6 +130,126 @@ const validateStructuredTextAfterPatch = (file: EditableLibraryFileRow, text: st
   if (/\.json$/iu.test(file.file_name) || mime.includes('json')) JSON.parse(text)
 }
 
+type LibraryTocChunkRow = {
+  chunk_index: number
+  heading: string | null
+  chapter: string | null
+  page_start: number | null
+  page_end: number | null
+}
+
+const roundToFive = (value: number) => Math.max(5, Math.round(value / 5) * 5)
+
+const automaticPageSectionSize = (pageCount: number) =>
+  Math.min(60, Math.max(10, roundToFive(pageCount / 24)))
+
+const automaticChunkSectionSize = (chunkCount: number) =>
+  Math.min(40, Math.max(8, Math.round(chunkCount / 24)))
+
+const readLibraryTocRows = async (fileId: string): Promise<LibraryTocChunkRow[]> => {
+  const rows: LibraryTocChunkRow[] = []
+  const pageSize = 1000
+  for (let from = 0; from < 10000; from += pageSize) {
+    const { data, error } = await supabase.from('veyr_library_chunks')
+      .select('chunk_index,heading,chapter,page_start,page_end')
+      .eq('user_id', USER_ID)
+      .eq('file_id', fileId)
+      .order('chunk_index', { ascending: true })
+      .range(from, from + pageSize - 1)
+    if (error) throw error
+    const batch = (data ?? []) as LibraryTocChunkRow[]
+    rows.push(...batch)
+    if (batch.length < pageSize) break
+  }
+  return rows
+}
+
+const buildDocumentToc = (rows: LibraryTocChunkRow[]) => {
+  const distinct = new Set<string>()
+  let inherited: string | null = null
+  const labeled = rows.map((row) => {
+    const own = (row.chapter || row.heading || '').trim()
+    if (own) inherited = own
+    const label = own || inherited
+    if (label) distinct.add(label)
+    return { row, label }
+  })
+  if (distinct.size < 2) return null
+
+  const sections: Array<Record<string, unknown>> = []
+  for (const item of labeled) {
+    const fallbackLabel = item.label || '开头'
+    const previous = sections[sections.length - 1]
+    if (!previous || previous.label !== fallbackLabel) {
+      sections.push({
+        key: `chapter:${item.row.chunk_index}`,
+        label: fallbackLabel,
+        start_chunk: item.row.chunk_index,
+        end_chunk: item.row.chunk_index,
+        page_start: item.row.page_start,
+        page_end: item.row.page_end ?? item.row.page_start,
+      })
+      continue
+    }
+    previous.end_chunk = item.row.chunk_index
+    if (previous.page_start == null && item.row.page_start != null) previous.page_start = item.row.page_start
+    if (item.row.page_end != null || item.row.page_start != null) previous.page_end = item.row.page_end ?? item.row.page_start
+  }
+  return sections
+}
+
+const buildPageFallbackToc = (
+  rows: LibraryTocChunkRow[],
+  pageCount: number,
+  requestedSize?: number,
+) => {
+  const size = requestedSize
+    ? Math.min(120, Math.max(5, Math.floor(requestedSize)))
+    : automaticPageSectionSize(pageCount)
+  const sections: Array<Record<string, unknown>> = []
+  for (let startPage = 1; startPage <= pageCount; startPage += size) {
+    const endPage = Math.min(pageCount, startPage + size - 1)
+    const matching = rows.filter((row) => {
+      const start = row.page_start ?? row.page_end
+      const end = row.page_end ?? row.page_start
+      if (start == null || end == null) return false
+      return end >= startPage && start <= endPage
+    })
+    if (!matching.length) continue
+    sections.push({
+      key: `pages:${startPage}-${endPage}`,
+      label: startPage === endPage ? `第 ${startPage} 页` : `第 ${startPage}–${endPage} 页`,
+      start_chunk: matching[0].chunk_index,
+      end_chunk: matching[matching.length - 1].chunk_index,
+      page_start: startPage,
+      page_end: endPage,
+    })
+  }
+  return { size, sections }
+}
+
+const buildChunkFallbackToc = (rows: LibraryTocChunkRow[], requestedSize?: number) => {
+  const size = requestedSize
+    ? Math.min(100, Math.max(4, Math.floor(requestedSize)))
+    : automaticChunkSectionSize(rows.length)
+  const sections: Array<Record<string, unknown>> = []
+  for (let index = 0; index < rows.length; index += size) {
+    const matching = rows.slice(index, index + size)
+    if (!matching.length) continue
+    const first = matching[0].chunk_index
+    const last = matching[matching.length - 1].chunk_index
+    sections.push({
+      key: `chunks:${first}-${last}`,
+      label: `正文 ${first}–${last}`,
+      start_chunk: first,
+      end_chunk: last,
+      page_start: null,
+      page_end: null,
+    })
+  }
+  return { size, sections }
+}
+
 const LIBRARY_MCP_INSTRUCTIONS = [
   '资料库负责文件解析与正文检索，与 Stash 的人工收纳用途分开。',
   '搜索时先用 library_search；需要连续上下文时用 library_neighbors 或 library_read 扩展。',
@@ -430,6 +550,65 @@ serveMcp('veyr-library-mcp', (server) => {
           console.error('[Veyr Library] patch rollback failed', rollbackError)
         }
       }
+      return errorResult(error)
+    }
+  })
+
+  server.registerTool('library_toc', {
+    title: 'Read Compact Library Table of Contents',
+    description: '只返回目录/分段元数据，不返回正文。优先使用真实 chapter/heading；没有可用目录时按页数或 chunk 数自动分段。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      file_id: z.string().uuid().describe('Library file UUID'),
+      pages_per_section: z.number().min(5).max(120).optional().describe('无真实目录且有页码时，每段页数；省略则按总页数自适应，目标约24段'),
+      chunks_per_section: z.number().min(4).max(100).optional().describe('无真实目录且无页码时，每段 chunk 数；省略则自适应'),
+    },
+  }, async ({ file_id, pages_per_section, chunks_per_section }) => {
+    try {
+      const { data: file, error: fileError } = await supabase.from('veyr_library_files')
+        .select('id,file_name,mime_type,parse_status,parser,parser_version,page_count,metadata,tags,source_type')
+        .eq('user_id', USER_ID).eq('id', file_id).maybeSingle()
+      if (fileError) return errorResult(fileError)
+      if (!file) return errorResult(new Error('Library file not found'))
+
+      const rows = await readLibraryTocRows(file_id)
+      if (!rows.length) return jsonResult({ file, mode: 'empty', section_size: null, size_kind: null, sections: [] })
+
+      const documentSections = buildDocumentToc(rows)
+      if (documentSections?.length) {
+        return jsonResult({
+          file,
+          mode: 'document',
+          section_size: null,
+          size_kind: 'chapter',
+          sections: documentSections,
+        })
+      }
+
+      const detectedPageCount = Math.max(
+        Number(file.page_count ?? 0),
+        ...rows.map((row) => row.page_end ?? row.page_start ?? 0),
+      )
+      if (detectedPageCount > 0 && rows.some((row) => row.page_start != null || row.page_end != null)) {
+        const fallback = buildPageFallbackToc(rows, detectedPageCount, pages_per_section)
+        return jsonResult({
+          file,
+          mode: 'pages',
+          section_size: fallback.size,
+          size_kind: 'pages',
+          sections: fallback.sections,
+        })
+      }
+
+      const fallback = buildChunkFallbackToc(rows, chunks_per_section)
+      return jsonResult({
+        file,
+        mode: 'chunks',
+        section_size: fallback.size,
+        size_kind: 'chunks',
+        sections: fallback.sections,
+      })
+    } catch (error) {
       return errorResult(error)
     }
   })

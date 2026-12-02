@@ -44,8 +44,28 @@ type FileSearchHit = {
   page_end: number | null
 }
 
+type TocSection = {
+  key: string
+  label: string
+  start_chunk: number
+  end_chunk: number
+  page_start: number | null
+  page_end: number | null
+}
+
+type TocPayload = {
+  file: LibraryFileMeta
+  mode: 'document' | 'pages' | 'chunks' | 'empty'
+  section_size: number | null
+  size_kind: 'chapter' | 'pages' | 'chunks' | null
+  sections: TocSection[]
+}
+
+
 const CHUNKS_PER_PAGE = 12
 const READER_PROGRESS_PREFIX = 'veyr.library.reader.progress.v1:'
+const READER_SEGMENT_SIZE_PREFIX = 'veyr.library.reader.segment-size.v1:'
+const READER_SECTION_NAMES_PREFIX = 'veyr.library.reader.section-names.v1:'
 
 const parseJson = (value: string): unknown => {
   try { return JSON.parse(value) } catch { return null }
@@ -75,6 +95,51 @@ const storeStartChunk = (fileId: string, start: number) => {
     window.localStorage.setItem(`${READER_PROGRESS_PREFIX}${fileId}`, String(Math.max(0, start)))
   } catch {
     // Reading still works when localStorage is blocked.
+  }
+}
+
+const readStoredSegmentSize = (fileId: string): number | null => {
+  if (!fileId || typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(`${READER_SEGMENT_SIZE_PREFIX}${fileId}`)
+    if (!raw) return null
+    const parsed = Number(raw)
+    return Number.isInteger(parsed) && parsed >= 5 && parsed <= 120 ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+const storeSegmentSize = (fileId: string, size: number | null) => {
+  if (!fileId || typeof window === 'undefined') return
+  try {
+    if (size === null) window.localStorage.removeItem(`${READER_SEGMENT_SIZE_PREFIX}${fileId}`)
+    else window.localStorage.setItem(`${READER_SEGMENT_SIZE_PREFIX}${fileId}`, String(size))
+  } catch {
+    // Reader settings are optional.
+  }
+}
+
+const readStoredSectionNames = (fileId: string): Record<string, string> => {
+  if (!fileId || typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(`${READER_SECTION_NAMES_PREFIX}${fileId}`)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && Boolean(entry[1].trim())),
+    )
+  } catch {
+    return {}
+  }
+}
+
+const storeSectionNames = (fileId: string, names: Record<string, string>) => {
+  if (!fileId || typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(`${READER_SECTION_NAMES_PREFIX}${fileId}`, JSON.stringify(names))
+  } catch {
+    // Reader settings are optional.
   }
 }
 
@@ -123,8 +188,17 @@ const LibraryReaderPage = () => {
   const [fileHits, setFileHits] = useState<FileSearchHit[]>([])
   const [fileSearchStatus, setFileSearchStatus] = useState<'idle' | 'loading' | 'ready'>('idle')
   const [fileSearchError, setFileSearchError] = useState<string | null>(null)
+  const [toc, setToc] = useState<TocPayload | null>(null)
+  const [tocLoading, setTocLoading] = useState(false)
+  const [tocError, setTocError] = useState<string | null>(null)
+  const [segmentSizeDraft, setSegmentSizeDraft] = useState(() => {
+    const stored = readStoredSegmentSize(fileId)
+    return stored === null ? '' : String(stored)
+  })
+  const [sectionNames, setSectionNames] = useState<Record<string, string>>(() => readStoredSectionNames(fileId))
+  const [activeSectionKey, setActiveSectionKey] = useState<string | null>(null)
 
-  const load = useCallback(async (start: number) => {
+  const load = useCallback(async (start: number, endChunk: number | null = null) => {
     if (!fileId) return
     setLoading(true)
     setError(null)
@@ -133,7 +207,9 @@ const LibraryReaderPage = () => {
       const result = await callMcpTool(auth, 'library_read', JSON.stringify({
         file_id: fileId,
         start_chunk: start,
-        limit: CHUNKS_PER_PAGE,
+        limit: endChunk === null
+          ? CHUNKS_PER_PAGE
+          : Math.max(1, Math.min(CHUNKS_PER_PAGE, endChunk - start + 1)),
       }))
       if (!result.ok) throw new Error(result.text || '读取资料库失败')
       const parsed = parseJson(result.text)
@@ -151,12 +227,66 @@ const LibraryReaderPage = () => {
     }
   }, [fileId])
 
+  const loadToc = useCallback(async (requestedSize: number | null = readStoredSegmentSize(fileId)) => {
+    if (!fileId) return
+    setTocLoading(true)
+    setTocError(null)
+    try {
+      const auth = await readAuth()
+      const args: Record<string, unknown> = { file_id: fileId }
+      if (requestedSize !== null) {
+        args.pages_per_section = requestedSize
+        args.chunks_per_section = requestedSize
+      }
+      const result = await callMcpTool(auth, 'library_toc', JSON.stringify(args))
+      if (!result.ok) throw new Error(result.text || '读取目录失败')
+      const row = asRecord(parseJson(result.text))
+      const sections = (Array.isArray(row.sections) ? row.sections : []).map((value) => {
+        const section = asRecord(value)
+        return {
+          key: String(section.key ?? ''),
+          label: String(section.label ?? ''),
+          start_chunk: Number(section.start_chunk ?? 0),
+          end_chunk: Number(section.end_chunk ?? 0),
+          page_start: typeof section.page_start === 'number' ? section.page_start : null,
+          page_end: typeof section.page_end === 'number' ? section.page_end : null,
+        }
+      }).filter((section): section is TocSection =>
+        Boolean(section.key)
+        && Boolean(section.label)
+        && Number.isInteger(section.start_chunk)
+        && Number.isInteger(section.end_chunk)
+        && section.start_chunk >= 0
+        && section.end_chunk >= section.start_chunk
+      )
+      const nextToc: TocPayload = {
+        file: asRecord(row.file) as LibraryFileMeta,
+        mode: row.mode === 'document' || row.mode === 'pages' || row.mode === 'chunks' ? row.mode : 'empty',
+        section_size: typeof row.section_size === 'number' ? row.section_size : null,
+        size_kind: row.size_kind === 'chapter' || row.size_kind === 'pages' || row.size_kind === 'chunks' ? row.size_kind : null,
+        sections,
+      }
+      setToc(nextToc)
+      const cursor = routeStart ?? readStoredStartChunk(fileId) ?? 0
+      const containing = sections.find((section) => cursor >= section.start_chunk && cursor <= section.end_chunk)
+      setActiveSectionKey(containing?.key ?? null)
+    } catch (cause) {
+      setTocError(cause instanceof Error ? cause.message : '读取目录失败')
+    } finally {
+      setTocLoading(false)
+    }
+  }, [fileId, routeStart])
+
   useEffect(() => {
     const entryStart = routeStart ?? readStoredStartChunk(fileId) ?? 0
     setActiveTargetChunk(targetChunk)
     setActiveHitChunkId(hitChunkId)
     setJumpChunkDraft(targetChunk === null ? '' : String(targetChunk))
+    setSegmentSizeDraft(readStoredSegmentSize(fileId)?.toString() ?? '')
+    setSectionNames(readStoredSectionNames(fileId))
+    setActiveSectionKey(null)
     void load(entryStart)
+    void loadToc()
     // URL target state is consumed when entering a file; later in-reader jumps update state explicitly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileId])
@@ -169,9 +299,31 @@ const LibraryReaderPage = () => {
     }
   }, [payload])
 
-  const goPrevious = () => void load(Math.max(0, startChunk - CHUNKS_PER_PAGE))
+  const activeSection = useMemo(
+    () => toc?.sections.find((section) => section.key === activeSectionKey) ?? null,
+    [activeSectionKey, toc],
+  )
+
+  const sectionLabel = useCallback(
+    (section: TocSection) => sectionNames[section.key]?.trim() || section.label,
+    [sectionNames],
+  )
+
+  const canGoPrevious = activeSection ? startChunk > activeSection.start_chunk : startChunk > 0
+  const canGoNext = Boolean(
+    payload?.next_chunk !== null
+    && payload?.next_chunk !== undefined
+    && (!activeSection || payload.next_chunk <= activeSection.end_chunk),
+  )
+
+  const goPrevious = () => {
+    const floor = activeSection?.start_chunk ?? 0
+    void load(Math.max(floor, startChunk - CHUNKS_PER_PAGE), activeSection?.end_chunk ?? null)
+  }
   const goNext = () => {
-    if (payload?.next_chunk !== null && payload?.next_chunk !== undefined) void load(payload.next_chunk)
+    if (canGoNext && payload?.next_chunk !== null && payload?.next_chunk !== undefined) {
+      void load(payload.next_chunk, activeSection?.end_chunk ?? null)
+    }
   }
 
   const handleRestart = () => {
@@ -179,7 +331,8 @@ const LibraryReaderPage = () => {
     setActiveHitChunkId(null)
     setJumpChunkDraft('')
     setSearchParams({}, { replace: true })
-    void load(0)
+    setActiveSectionKey(toc?.sections[0]?.key ?? null)
+    void load(0, toc?.sections[0]?.end_chunk ?? null)
   }
 
   const handleJumpChunk = () => {
@@ -191,8 +344,10 @@ const LibraryReaderPage = () => {
     setReaderNotice(null)
     setActiveTargetChunk(target)
     setActiveHitChunkId(null)
+    const containing = toc?.sections.find((section) => target >= section.start_chunk && target <= section.end_chunk) ?? null
+    setActiveSectionKey(containing?.key ?? null)
     setSearchParams({ chunk: String(target), start: String(target) }, { replace: true })
-    void load(target)
+    void load(target, containing?.end_chunk ?? null)
   }
 
   const handleFileSearch = async () => {
@@ -237,8 +392,57 @@ const LibraryReaderPage = () => {
     setActiveTargetChunk(hit.chunk_index)
     setActiveHitChunkId(hit.chunk_id)
     setJumpChunkDraft(String(hit.chunk_index))
-    setSearchParams({ chunk: String(hit.chunk_index), hit: hit.chunk_id, start: String(start) }, { replace: true })
-    void load(start)
+    const containing = toc?.sections.find((section) => hit.chunk_index >= section.start_chunk && hit.chunk_index <= section.end_chunk) ?? null
+    setActiveSectionKey(containing?.key ?? null)
+    const boundedStart = containing ? Math.max(containing.start_chunk, start) : start
+    setSearchParams({ chunk: String(hit.chunk_index), hit: hit.chunk_id, start: String(boundedStart) }, { replace: true })
+    void load(boundedStart, containing?.end_chunk ?? null)
+  }
+
+  const handleOpenSection = (section: TocSection) => {
+    setActiveSectionKey(section.key)
+    setActiveTargetChunk(section.start_chunk)
+    setActiveHitChunkId(null)
+    setJumpChunkDraft(String(section.start_chunk))
+    setSearchParams({ chunk: String(section.start_chunk), start: String(section.start_chunk) }, { replace: true })
+    void load(section.start_chunk, section.end_chunk)
+  }
+
+  const handleApplySegmentSize = () => {
+    const clean = segmentSizeDraft.trim()
+    if (!clean) {
+      storeSegmentSize(fileId, null)
+      setReaderNotice('已恢复自动分段。')
+      void loadToc(null)
+      return
+    }
+    const parsed = Number(clean)
+    if (!Number.isInteger(parsed) || parsed < 5 || parsed > 120) {
+      setReaderNotice('每段大小请输入 5–120 之间的整数。')
+      return
+    }
+    storeSegmentSize(fileId, parsed)
+    setReaderNotice(`已把这本文件的分段大小设为 ${parsed}。`)
+    void loadToc(parsed)
+  }
+
+  const handleResetSegmentSize = () => {
+    setSegmentSizeDraft('')
+    storeSegmentSize(fileId, null)
+    setReaderNotice('已恢复自动分段。')
+    void loadToc(null)
+  }
+
+  const handleRenameSection = (section: TocSection) => {
+    const current = sectionLabel(section)
+    const next = window.prompt('给这一段起一个更好记的名字', current)
+    if (next === null) return
+    const clean = next.trim()
+    const updated = { ...sectionNames }
+    if (!clean || clean === section.label) delete updated[section.key]
+    else updated[section.key] = clean
+    setSectionNames(updated)
+    storeSectionNames(fileId, updated)
   }
 
   const handleCopyVisible = async () => {
@@ -280,6 +484,63 @@ const LibraryReaderPage = () => {
 
       {error ? <div className="library-reader-error">{error}</div> : null}
       {loading ? <p className="library-reader-loading">正在读取这一段…</p> : null}
+
+      <section className="library-reader-toc glass-card">
+        <div className="library-reader-toc__header">
+          <div>
+            <strong>目录 / 阅读分段</strong>
+            <span>
+              {tocLoading
+                ? '正在读取目录…'
+                : toc?.mode === 'document'
+                  ? `已识别 ${toc.sections.length} 个原始章节`
+                  : toc?.mode === 'pages'
+                    ? `没有可靠章节目录 · 当前约每段 ${toc.section_size ?? '?'} 页`
+                    : toc?.mode === 'chunks'
+                      ? `没有可靠页码 · 当前约每段 ${toc.section_size ?? '?'} 个 chunk`
+                      : '暂时没有目录'}
+            </span>
+          </div>
+          {toc?.mode === 'pages' || toc?.mode === 'chunks' ? (
+            <div className="library-reader-segment-control">
+              <label>
+                {toc.mode === 'pages' ? '每段页数' : '每段 chunk'}
+                <input
+                  type="number"
+                  min="5"
+                  max="120"
+                  inputMode="numeric"
+                  value={segmentSizeDraft}
+                  onChange={(event) => setSegmentSizeDraft(event.target.value)}
+                  placeholder={toc.section_size ? `自动 ${toc.section_size}` : '自动'}
+                />
+              </label>
+              <button type="button" className="ghost" onClick={handleApplySegmentSize}>应用</button>
+              <button type="button" className="ghost" onClick={handleResetSegmentSize}>自动</button>
+            </div>
+          ) : null}
+        </div>
+        {tocError ? <p className="library-reader-search__error">{tocError}</p> : null}
+        {toc?.sections.length ? (
+          <div className="library-reader-toc__list">
+            {toc.sections.map((section) => (
+              <div key={section.key} className={section.key === activeSectionKey ? 'is-active' : ''}>
+                <button type="button" className="library-reader-toc__open" onClick={() => handleOpenSection(section)}>
+                  <strong>{sectionLabel(section)}</strong>
+                  <span>
+                    {section.page_start !== null
+                      ? section.page_end && section.page_end !== section.page_start
+                        ? `第 ${section.page_start}–${section.page_end} 页`
+                        : `第 ${section.page_start} 页`
+                      : `chunk ${section.start_chunk}–${section.end_chunk}`}
+                  </span>
+                </button>
+                <button type="button" className="ghost small" onClick={() => handleRenameSection(section)}>改名</button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </section>
 
       <div className="library-reader-jump glass-card">
         <label>
@@ -329,11 +590,11 @@ const LibraryReaderPage = () => {
       {payload && !loading ? (
         <>
           <div className="library-reader-toolbar glass-card">
-            <button type="button" className="ghost" disabled={startChunk <= 0} onClick={goPrevious}>← 上一段</button>
-            <span>{visibleRange ? `chunk ${visibleRange.first}–${visibleRange.last} · 已记住位置` : '没有正文'}</span>
+            <button type="button" className="ghost" disabled={!canGoPrevious} onClick={goPrevious}>← 上一段</button>
+            <span>{visibleRange ? `${activeSection ? sectionLabel(activeSection) + ' · ' : ''}chunk ${visibleRange.first}–${visibleRange.last} · 已记住位置` : '没有正文'}</span>
             <div className="library-reader-toolbar__actions">
               {startChunk > 0 ? <button type="button" className="ghost" onClick={handleRestart}>从头</button> : null}
-              <button type="button" className="ghost" disabled={payload.next_chunk === null} onClick={goNext}>下一段 →</button>
+              <button type="button" className="ghost" disabled={!canGoNext} onClick={goNext}>下一段 →</button>
             </div>
           </div>
 
@@ -357,8 +618,8 @@ const LibraryReaderPage = () => {
           </article>
 
           <div className="library-reader-toolbar library-reader-toolbar--bottom glass-card">
-            <button type="button" className="ghost" disabled={startChunk <= 0} onClick={goPrevious}>← 上一段</button>
-            <button type="button" className="ghost" disabled={payload.next_chunk === null} onClick={goNext}>下一段 →</button>
+            <button type="button" className="ghost" disabled={!canGoPrevious} onClick={goPrevious}>← 上一段</button>
+            <button type="button" className="ghost" disabled={!canGoNext} onClick={goNext}>下一段 →</button>
           </div>
         </>
       ) : null}
