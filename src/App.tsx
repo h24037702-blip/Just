@@ -1923,27 +1923,9 @@ const App = () => {
             previousUserText: previousUserMessage?.content,
             previousAssistantText: previousAssistantMessage?.content,
           })
-          const genericAutomaticSearchBlocked =
-            archiveRecallRequested || minimalConversationProfile || wereadIntentRequested
-          const automaticSearchIntent = archiveRecallRequested || wereadIntentRequested
+          const automaticSearchIntent = archiveRecallRequested || minimalConversationProfile || wereadIntentRequested
             ? null
-            : directLibraryScope
-              ? {
-                  reason: localLibraryScope?.file
-                    ? `本地资料库快捷定位已命中「${localLibraryScope.file.fileName}」。`
-                    : customLibrarySectionRequested
-                      ? '用户明确引用自建章；本地无法唯一定位时直接留在 Library 内纠正。'
-                      : libraryBookSequenceRequested
-                        ? '用户使用资料库书序号；本地序号失败时直接留在 Library 内纠正。'
-                        : cachedLibraryContinuation
-                          ? '最近三个用户回合内成功使用过 Library，本轮是连续阅读表达。'
-                          : '用户用库读明确要求从 Library 读取。',
-                  suggestedSource: 'library' as const,
-                  fingerprint: `library:${content.toLowerCase().replace(/\s+/gu, '').slice(0, 160)}`,
-                }
-              : genericAutomaticSearchBlocked
-                ? null
-                : detectAutomaticSearchIntent(content) ?? repeatedUnresolvedSearchIntent
+            : detectAutomaticSearchIntent(content) ?? repeatedUnresolvedSearchIntent
           const automaticSearchSuppressed = automaticSearchIntent && !directLibraryScope
             ? shouldSuppressAutomaticSearch({
                 intent: automaticSearchIntent,
@@ -2199,6 +2181,7 @@ const App = () => {
               && /(?:改|编辑|重画|生成|继续|变成|换成|做成|修)/u.test(content))
           const externalMcpRequested = requestsExternalMcpTool(content)
           const shouldDiscoverMcpTools = !minimalConversationProfile
+            || directLibraryScope
             || searchMode !== 'off'
             || Boolean(turnInjectionOptions.specialSourceEnabled)
             || Boolean(turnInjectionOptions.dailyToolsEnabled)
@@ -2263,7 +2246,8 @@ const App = () => {
 
               const selectedTools = new Map<string, McpToolDefinition>()
               if (readSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, readSkillTool)
-              if (searchMode !== 'off' && !directLibraryScope) selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
+              if (searchMode !== 'off') selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
+              if (directLibraryScope) selectedTools.delete(SEARCH_ROUTER_TOOL_NAME)
               if (turnInjectionOptions.specialSourceEnabled) {
                 selectedTools.set(SPECIAL_SOURCE_ROUTER_TOOL_NAME, specialSourceRouterTool)
               }
