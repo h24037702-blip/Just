@@ -18,6 +18,11 @@ import {
   SEARCH_ROUTER_TOOL_NAME,
   selectSearchSourceTools,
 } from '../lib/searchRouting'
+import {
+  buildNovelExplicitSuggestionPrompt,
+  parseNovelExplicitSuggestions,
+  type NovelExplicitSuggestion,
+} from '../lib/novelExplicitAssist'
 import './NovelPage.css'
 
 const GLOBAL_CONFIG_TITLE = '__global_config__'
@@ -341,6 +346,9 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const [assistVerificationEnabled, setAssistVerificationEnabled] = useState(false)
   const [assistLiteraryEnabled, setAssistLiteraryEnabled] = useState(false)
   const [assistItems, setAssistItems] = useState<NovelAssistItem[]>([])
+  const [explicitGenerating, setExplicitGenerating] = useState(false)
+  const [explicitSuggestions, setExplicitSuggestions] = useState<NovelExplicitSuggestion[]>([])
+  const [explicitError, setExplicitError] = useState<string | null>(null)
   const [styleSkillTemplates, setStyleSkillTemplates] = useState<SkillTemplate[]>([])
   const [styleSkillLoading, setStyleSkillLoading] = useState(false)
   const [styleSkillSaving, setStyleSkillSaving] = useState(false)
@@ -508,6 +516,8 @@ const NovelPage = ({ user }: { user: User | null }) => {
     setAssistText('')
     setAssistQuestion('')
     setAssistItems([])
+    setExplicitSuggestions([])
+    setExplicitError(null)
     setAssistCompanionNote('')
     setAssistError(null)
     setAssistNotice(null)
@@ -1500,6 +1510,42 @@ const NovelPage = ({ user }: { user: User | null }) => {
     }
   }
 
+  const onGenerateExplicitAssist = async () => {
+    if (!book || !chapter) return
+    setExplicitGenerating(true)
+    setExplicitError(null)
+    setAssistNotice(null)
+    try {
+      const model = activeBookConfig.writing_model || defaultModelId || 'openrouter/auto'
+      const windowSize = Math.max(1, Number(activeBookConfig.context_window_chapters) || 1)
+      const priorSummaries = chapters
+        .filter((item) => item.chapterNumber < chapter.chapterNumber)
+        .sort((a, b) => a.chapterNumber - b.chapterNumber)
+        .slice(-windowSize)
+        .map((item) => '【第' + item.chapterNumber + '章 ' + item.title + '】' + (item.summary || '（暂无摘要）'))
+        .join('\n')
+      const bookConfig = (book.modelConfig ?? {}) as Record<string, unknown>
+      const prompt = buildNovelExplicitSuggestionPrompt({
+        bookTitle: book.title,
+        worldSetting: book.worldSetting,
+        outline: book.outline,
+        characters: book.characters ?? [],
+        priorSummaries,
+        currentChapterContent: chapter.content,
+        selectedText: assistText,
+        directorNote: chapter.directorNote,
+        stylePrompt: novelStyleSkillPrompt,
+        bookAdultPreferences: bookConfig.adult_preferences,
+      })
+      const raw = await invokeModel(model, prompt, 'novel-assist')
+      setExplicitSuggestions(parseNovelExplicitSuggestions(raw))
+    } catch (cause) {
+      setExplicitError(cause instanceof Error ? cause.message : 'Explicit 生成失败')
+    } finally {
+      setExplicitGenerating(false)
+    }
+  }
+
   const onContinue = async () => {
     if (!book) return
     const nextNumber = (chapters[chapters.length - 1]?.chapterNumber ?? 0) + 1
@@ -1944,6 +1990,15 @@ const NovelPage = ({ user }: { user: User | null }) => {
             <button className='novel-pill-btn' type='button' onClick={() => setStyleForgeOpen(true)}>
               📜 文风{selectedStyleSkillNames.length ? ` · ${selectedStyleSkillNames.length}` : ''}
             </button>
+            <button
+              className='novel-pill-btn novel-explicit-btn'
+              type='button'
+              onClick={() => void onGenerateExplicitAssist()}
+              disabled={explicitGenerating}
+              title='只读取当前小说上下文，生成三个成人向剧情路线；不会读取咪咪 × Veyr 的 relationship 情色偏好'
+            >
+              {explicitGenerating ? '🔥 生成中…' : '🔥 Explicit'}
+            </button>
             <button className='novel-pill-btn' type='button' onClick={useSelectedNovelText}>读取当前选中</button>
           </div>
         </div>
@@ -2053,7 +2108,39 @@ const NovelPage = ({ user }: { user: User | null }) => {
           </button>
         </div>
         {assistError ? <p className='novel-settings-error'>{assistError}</p> : null}
+        {explicitError ? <p className='novel-settings-error'>{explicitError}</p> : null}
         {assistNotice ? <p className='novel-writing-assist__notice'>{assistNotice}</p> : null}
+
+        {explicitSuggestions.length > 0 ? (
+          <section className='novel-explicit-results'>
+            <div className='novel-writing-memory__head'>
+              <h4>🔥 Explicit · 当前小说路线</h4>
+              <span>只生成路线，不自动改正文</span>
+            </div>
+            <div className='novel-explicit-grid'>
+              {explicitSuggestions.map((item, index) => (
+                <article key={item.title + '-' + index} className='novel-explicit-card'>
+                  <strong>{String.fromCharCode(65 + index)}. {item.title}</strong>
+                  <p>{item.description}</p>
+                  <details>
+                    <summary>导演指令</summary>
+                    <p>{item.directorInstruction}</p>
+                  </details>
+                  <button
+                    className='novel-pill-btn novel-pill-btn--primary'
+                    type='button'
+                    onClick={() => {
+                      setDirectorInput(item.directorInstruction)
+                      setAssistNotice('已把 Explicit 路线放进导演指令；正文仍由现有 AI 续写链生成。')
+                    }}
+                  >
+                    填入导演指令
+                  </button>
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         {assistItems.length > 0 ? (
           <div className='novel-writing-assist__items'>
