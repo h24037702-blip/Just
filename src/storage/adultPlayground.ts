@@ -7,6 +7,7 @@ export type AdultPlaySessionRecord = {
   title: string
   scenePack: string
   mode: 'manual' | 'auto'
+  providerId: string | null
   modelId: string | null
   intensity: number
   kinkPool: string[]
@@ -44,6 +45,7 @@ const mapSession = (row: Record<string, unknown>): AdultPlaySessionRecord => ({
   title: String(row.title ?? 'Adult Playground'),
   scenePack: String(row.scene_pack ?? 'bedroom'),
   mode: row.mode === 'auto' ? 'auto' : 'manual',
+  providerId: typeof row.provider_id === 'string' && row.provider_id ? row.provider_id : null,
   modelId: typeof row.model_id === 'string' && row.model_id ? row.model_id : null,
   intensity: Math.min(4, Math.max(1, Number(row.intensity ?? 2))),
   kinkPool: asKinkPool(row.kink_pool),
@@ -75,6 +77,7 @@ export const createAdultPlaySession = async (
     title?: string
     scenePack: string
     mode?: 'manual' | 'auto'
+    providerId?: string | null
     modelId?: string | null
     intensity: number
     kinkPool: string[]
@@ -89,6 +92,7 @@ export const createAdultPlaySession = async (
       title: input.title?.trim() || 'Adult Playground',
       scene_pack: input.scenePack,
       mode: input.mode ?? 'manual',
+      provider_id: input.providerId?.trim() || null,
       model_id: input.modelId?.trim() || null,
       intensity: Math.min(4, Math.max(1, Math.round(input.intensity))),
       kink_pool: input.kinkPool,
@@ -108,13 +112,14 @@ export const saveAdultPlaySession = async (
   userId: string,
   sessionId: string,
   patch: Partial<Pick<AdultPlaySessionRecord,
-    'title' | 'scenePack' | 'mode' | 'modelId' | 'intensity' | 'kinkPool' | 'participants' | 'settings' | 'roundNo' | 'status'
+    'title' | 'scenePack' | 'mode' | 'providerId' | 'modelId' | 'intensity' | 'kinkPool' | 'participants' | 'settings' | 'roundNo' | 'status'
   >>,
 ) => {
   const payload: Record<string, unknown> = { updated_at: new Date().toISOString() }
   if (typeof patch.title === 'string') payload.title = patch.title.trim() || 'Adult Playground'
   if (typeof patch.scenePack === 'string') payload.scene_pack = patch.scenePack
   if (patch.mode) payload.mode = patch.mode
+  if ('providerId' in patch) payload.provider_id = patch.providerId?.trim() || null
   if ('modelId' in patch) payload.model_id = patch.modelId?.trim() || null
   if (typeof patch.intensity === 'number') payload.intensity = Math.min(4, Math.max(1, Math.round(patch.intensity)))
   if (patch.kinkPool) payload.kink_pool = patch.kinkPool
