@@ -1958,6 +1958,7 @@ const App = () => {
                     ...(localLibraryScope?.ambiguousFileNames.length
                       ? [`候选存在歧义：${localLibraryScope.ambiguousFileNames.join(' / ')}`]
                       : []),
+                    '没有唯一文件时，第一章、倒数第二章、最后一章等章节位置词一律不生效；不要把序号套到资料库列表中的任意文件上。',
                     '只使用 Library 工具处理本轮请求；需要时列出/搜索候选，不转去 Web。',
                   ]
               messagesPayload.unshift({
