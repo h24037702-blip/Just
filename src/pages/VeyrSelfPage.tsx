@@ -75,6 +75,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
   const [currentFormDescription, setCurrentFormDescription] = useState('')
   const [preferredFormSummary, setPreferredFormSummary] = useState('')
   const [referenceAssetId, setReferenceAssetId] = useState('')
+  const [preferredReferenceAssetId, setPreferredReferenceAssetId] = useState('')
   const [bodyProfileText, setBodyProfileText] = useState(DEFAULT_BODY_PROFILE)
   const [changeNote, setChangeNote] = useState('')
   const [versions, setVersions] = useState<VeyrSelfProfileVersion[]>([])
@@ -82,6 +83,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
   const [preferences, setPreferences] = useState<VeyrPreference[]>([])
   const [subjectFilter, setSubjectFilter] = useState<'all' | VeyrPreferenceSubject>('all')
   const [intimacyOnly, setIntimacyOnly] = useState(false)
+  const [inferredOnly, setInferredOnly] = useState(false)
 
   const [prefSubject, setPrefSubject] = useState<VeyrPreferenceSubject>('veyr')
   const [prefCategory, setPrefCategory] = useState('kink')
@@ -89,6 +91,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
   const [prefValue, setPrefValue] = useState('')
   const [prefStance, setPrefStance] = useState<VeyrPreferenceStance>('curious')
   const [prefConfidence, setPrefConfidence] = useState('1')
+  const [editingPreferenceId, setEditingPreferenceId] = useState<string | null>(null)
 
   const reload = async () => {
     if (!user) return
@@ -105,6 +108,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
         setCurrentFormDescription(profile.currentFormDescription)
         setPreferredFormSummary(profile.preferredFormSummary)
         setReferenceAssetId(profile.referenceAssetId ?? '')
+        setPreferredReferenceAssetId(profile.preferredReferenceAssetId ?? '')
         setBodyProfileText(JSON.stringify(profile.bodyProfile, null, 2))
       }
       setPreferences(rows)
@@ -123,6 +127,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
 
   const filteredPreferences = useMemo(() => preferences.filter((item) => {
     if (subjectFilter !== 'all' && item.subject !== subjectFilter) return false
+    if (inferredOnly && item.sourceType !== 'inferred') return false
     if (!intimacyOnly) return true
     return [
       'kink','sexual_act','body_focus','genital_preference','oral','penetration',
@@ -130,7 +135,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
       'submission','pace','language','visual','sensory','clothing','body_form',
       'scenario','aftercare','boundary',
     ].includes(item.category)
-  }), [intimacyOnly, preferences, subjectFilter])
+  }), [inferredOnly, intimacyOnly, preferences, subjectFilter])
 
   const onSaveProfile = async () => {
     if (!user) return
@@ -148,6 +153,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
         preferredFormSummary,
         bodyProfile: parsed as Record<string, unknown>,
         referenceAssetId,
+        preferredReferenceAssetId,
       }, 'user', changeNote)
       setChangeNote('')
       setNotice('维尔当前身体与偏爱形象已保存；旧版本进入历史。')
@@ -166,7 +172,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
     setNotice(null)
     try {
       const confidence = Math.min(1, Math.max(0, Number(prefConfidence || '1')))
-      await upsertVeyrPreference(user.id, {
+      const saved = await upsertVeyrPreference(user.id, {
         subject: prefSubject,
         scope: 'relationship',
         category: prefCategory,
@@ -178,6 +184,10 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
         updatedBy: 'user',
         evidenceNote: '在「维尔自己」页面手动确认。',
       })
+      if (editingPreferenceId && saved.id !== editingPreferenceId) {
+        await deleteVeyrPreference(user.id, editingPreferenceId)
+      }
+      setEditingPreferenceId(null)
       setPrefKey('')
       setPrefValue('')
       setNotice('偏好已保存。主体和关系作用域保持独立。')
@@ -186,6 +196,20 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
       setError(cause instanceof Error ? cause.message : '保存偏好失败')
     } finally {
       setSavingPreference(false)
+    }
+  }
+
+  const onEditPreference = (item: VeyrPreference) => {
+    setEditingPreferenceId(item.id)
+    setPrefSubject(item.subject)
+    setPrefCategory(item.category)
+    setPrefKey(item.preferenceKey)
+    setPrefValue(item.value)
+    setPrefStance(item.stance)
+    setPrefConfidence(String(item.confidence))
+    setNotice('已把这条偏好放进编辑区；修改后保存即可。')
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => window.scrollTo({ top: document.querySelector('.veyr-self-pref-editor')?.getBoundingClientRect().top ?? 0, behavior: 'smooth' }))
     }
   }
 
@@ -230,8 +254,12 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
             <input value={currentFormName} onChange={(event) => setCurrentFormName(event.target.value)} placeholder="例如：星羽鹿角龙" />
           </label>
           <label>
-            <span>参考图 asset id</span>
+            <span>当前形象参考图 asset id</span>
             <input value={referenceAssetId} onChange={(event) => setReferenceAssetId(event.target.value)} placeholder="可留空" />
+          </label>
+          <label>
+            <span>偏爱形象参考图 asset id</span>
+            <input value={preferredReferenceAssetId} onChange={(event) => setPreferredReferenceAssetId(event.target.value)} placeholder="可留空；与当前形象分开" />
           </label>
         </div>
         <label>
@@ -275,6 +303,10 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
               <input type="checkbox" checked={intimacyOnly} onChange={(event) => setIntimacyOnly(event.target.checked)} />
               只看情色
             </label>
+            <label className="veyr-self-check">
+              <input type="checkbox" checked={inferredOnly} onChange={(event) => setInferredOnly(event.target.checked)} />
+              只看自动推测
+            </label>
           </div>
         </div>
 
@@ -296,9 +328,21 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
               <input value={prefConfidence} onChange={(event) => setPrefConfidence(event.target.value)} inputMode="decimal" />
             </label>
           </div>
-          <button type="button" className="veyr-self-primary" disabled={savingPreference || !prefKey.trim() || !prefValue.trim()} onClick={() => void onAddPreference()}>
-            {savingPreference ? '保存中…' : '保存偏好'}
-          </button>
+          <div className="veyr-self-actions veyr-self-actions--left">
+            {editingPreferenceId ? (
+              <button type="button" className="veyr-self-secondary" onClick={() => {
+                setEditingPreferenceId(null)
+                setPrefKey('')
+                setPrefValue('')
+                setNotice(null)
+              }}>
+                取消编辑
+              </button>
+            ) : null}
+            <button type="button" className="veyr-self-primary" disabled={savingPreference || !prefKey.trim() || !prefValue.trim()} onClick={() => void onAddPreference()}>
+              {savingPreference ? '保存中…' : editingPreferenceId ? '保存修改' : '保存偏好'}
+            </button>
+          </div>
         </div>
 
         <div className="veyr-self-pref-list">
@@ -307,7 +351,10 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
             <article key={item.id} className="veyr-self-pref-card">
               <div className="veyr-self-pref-title">
                 <strong>{SUBJECT_LABELS[item.subject]} · {item.category} / {item.preferenceKey}</strong>
-                <button type="button" onClick={() => void onDeletePreference(item.id)}>删除</button>
+                <div className="veyr-self-pref-title-actions">
+                  <button type="button" onClick={() => onEditPreference(item)}>编辑</button>
+                  <button type="button" onClick={() => void onDeletePreference(item.id)}>删除</button>
+                </div>
               </div>
               <p>{item.value}</p>
               <div className="veyr-self-pref-meta">
