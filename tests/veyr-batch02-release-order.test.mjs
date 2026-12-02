@@ -106,6 +106,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261203020000_veyr_adult_playground.sql',
   '20261203030000_veyr_revert_misplaced_self_card.sql',
   '20261203040000_veyr_self_profile_seed.sql',
+  '20261203050000_veyr_cultural_symbols.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
