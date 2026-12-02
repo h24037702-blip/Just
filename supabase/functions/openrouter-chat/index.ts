@@ -43,6 +43,7 @@ type OpenRouterPayload = {
   mode?: 'context_inspector' | 'vision_diagnostic' | 'image_diagnostic' | 'rp_summary' | 'chat_summary'
   model?: string
   modelId?: string
+  providerId?: string
   conversationId?: string
   branchTipMessageId?: string
   clientHistoryComplete?: boolean
@@ -3811,9 +3812,19 @@ serve(async (req) => {
     }
   }
 
-  let activeProvider: RuntimeProviderConfig | null = null
+  let selectedProvider: RuntimeProviderConfig | null = null
+  const requestedProviderId = typeof payload.providerId === 'string' && payload.providerId.trim()
+    ? payload.providerId.trim()
+    : null
   try {
-    activeProvider = userId ? await resolveActiveProviderConfig(userId) : null
+    selectedProvider = userId
+      ? requestedProviderId
+        ? await resolveProviderConfigById(userId, requestedProviderId)
+        : await resolveActiveProviderConfig(userId)
+      : null
+    if (requestedProviderId && !selectedProvider) {
+      throw new ProviderConfigurationError('指定 Provider 不存在、已删除或不属于当前用户。', 404)
+    }
   } catch (providerError) {
     const status = providerError instanceof ProviderConfigurationError ? providerError.status : 500
     const message = providerError instanceof Error ? providerError.message : 'Provider 配置不可用'
@@ -3822,7 +3833,7 @@ serve(async (req) => {
       headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
     })
   }
-  const runtimeProvider: RuntimeProviderConfig = activeProvider ?? {
+  const runtimeProvider: RuntimeProviderConfig = selectedProvider ?? {
     provider: 'openrouter',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: Deno.env.get('OPENROUTER_API_KEY') ?? '',
