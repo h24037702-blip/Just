@@ -40,7 +40,12 @@ test('palette repair does not redefine typography ownership', () => {
     read('src/pages/RpRoomPage.css'),
     read('src/pages/StashPage.css'),
   ]
-  const repairBlocks = files.map((text) => text.slice(text.lastIndexOf('/* Veyr Nightmist')))
+  const repairBlocks = files.map((text) => {
+    const start = text.lastIndexOf('/* Veyr Nightmist')
+    assert.notEqual(start, -1)
+    const nextComment = text.indexOf('/*', start + 3)
+    return text.slice(start, nextComment === -1 ? text.length : nextComment)
+  })
   for (const block of repairBlocks) {
     assert.doesNotMatch(block, /font-family\s*:/u)
     assert.doesNotMatch(block, /font-size\s*:/u)
