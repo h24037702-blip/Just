@@ -60,3 +60,19 @@ test('Reader remembers a per-file local reading window without overriding explic
   assert.match(reader, /已记住位置/u)
   assert.match(reader, />从头</u)
 })
+
+
+test('Reader uses a compact adaptive TOC and keeps each opened section bounded', () => {
+  const reader = read('src/pages/LibraryReaderPage.tsx')
+  const mcp = read('supabase/functions/veyr-library-mcp/index.ts')
+  assert.match(mcp, /registerTool\('library_toc'/u)
+  assert.match(mcp, /automaticPageSectionSize/u)
+  assert.match(mcp, /pageCount \/ 24/u)
+  assert.match(mcp, /Math\.min\(60, Math\.max\(10/u)
+  assert.match(reader, /library-reader-toc/u)
+  assert.match(reader, /每段页数/u)
+  assert.match(reader, /handleRenameSection/u)
+  assert.match(reader, /READER_SECTION_NAMES_PREFIX/u)
+  assert.match(reader, /activeSection\?\.end_chunk/u)
+  assert.match(reader, /Math\.min\(CHUNKS_PER_PAGE, endChunk - start \+ 1\)/u)
+})
