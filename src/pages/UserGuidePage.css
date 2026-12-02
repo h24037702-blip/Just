@@ -1,0 +1,24 @@
+.veyr-guide-page{
+  min-height:100%;
+  max-width:980px;
+  margin:0 auto;
+  padding:16px 12px 48px;
+  color:var(--text-primary,#e7e7e2);
+}
+.veyr-guide-header{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}
+.veyr-guide-header h1{margin:0 0 6px;font-size:24px}
+.veyr-guide-header p{margin:0;color:var(--text-secondary,#aaa);line-height:1.5}
+.veyr-guide-back{border:0;background:transparent;color:inherit;font-size:24px;cursor:pointer}
+.veyr-guide-card{
+  border:1px solid rgba(192,194,184,.14);
+  border-radius:18px;
+  background:rgba(26,28,26,.84);
+  padding:16px;
+}
+.veyr-guide-card h1,.veyr-guide-card h2,.veyr-guide-card h3{scroll-margin-top:18px}
+.veyr-guide-card p,.veyr-guide-card li{line-height:1.68}
+.veyr-guide-card code{overflow-wrap:anywhere}
+@media(max-width:700px){
+  .veyr-guide-page{padding:12px 10px 42px}
+  .veyr-guide-card{padding:13px;border-radius:16px}
+}
