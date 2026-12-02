@@ -80,6 +80,27 @@ export const deleteExternalMcpServer = async (id: string) => {
   return data
 }
 
+const explainExternalMcpProbeError = (message: string | null | undefined): string | null => {
+  if (!message) return null
+  const normalized = message.toLowerCase()
+  if (
+    normalized.includes('application not found')
+    || (normalized.includes('initialize http 404') && normalized.includes('railway'))
+  ) {
+    return '远程地址没有指向正在运行的 Railway 服务。请在 Railway 当前 Gateway 服务 → Settings → Networking 重新生成或确认 Public Domain，再把这里的 Endpoint 改成“新域名/mcp”。Gateway 代码里的 /mcp 已存在，原 GATEWAY_TOKEN 可以继续使用。'
+  }
+  if (normalized.includes('initialize http 404')) {
+    return '远程 MCP 地址返回 404。请确认 Endpoint 指向实际 MCP 路径；Veyr Source Gateway 应以 /mcp 结尾。'
+  }
+  if (normalized.includes('unauthorized') || normalized.includes('http 401')) {
+    return '远程 MCP 拒绝了凭据。请检查 Authorization 是否为 Bearer + 空格 + GATEWAY_TOKEN。'
+  }
+  if (normalized.includes('http 502') || normalized.includes('failed to respond')) {
+    return '远程服务域名存在，但应用没有正常响应。请检查部署状态、监听端口和健康检查。'
+  }
+  return message
+}
+
 export const probeExternalMcpServer = async (id: string) => {
   const authHeaders = await buildEdgeAuthHeaders()
   if (!authHeaders) throw new Error('External MCP 测试失败：登录状态或 Supabase API Key 不可用')
@@ -103,5 +124,8 @@ export const probeExternalMcpServer = async (id: string) => {
   }
   const server = Array.isArray(data?.servers) ? data.servers[0] : null
   if (!server) throw new Error('External MCP 测试没有返回 server 结果')
-  return server
+  return {
+    ...server,
+    error: explainExternalMcpProbeError(server.error),
+  }
 }
