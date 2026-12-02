@@ -1,4 +1,4 @@
-import type { VeyrAffectSnapshot } from '../lib/affectEngine'
+import type { VeyrAffectDiagnostic, VeyrAffectSnapshot } from '../lib/affectEngine'
 import type { VeyrResponsePatternState } from '../lib/responsePatternState'
 import { supabase, supabasePublicConfig } from '../supabase/client'
 
@@ -34,6 +34,7 @@ export type ContextInspectorResult = {
   }
   veyrState?: {
     affect: VeyrAffectSnapshot | null
+    affectDiagnostic: VeyrAffectDiagnostic | null
     responsePattern: VeyrResponsePatternState | null
   }
   veyrBase?: {
