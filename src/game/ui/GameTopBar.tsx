@@ -27,8 +27,36 @@ const GameTopBar = ({ health, maxHealth, stamina, maxStamina, level, exp, maxExp
   const [time, setTime] = useState(() => new Date())
 
   useEffect(() => {
-    const timer = window.setInterval(() => setTime(new Date()), 1000)
-    return () => window.clearInterval(timer)
+    let timer: number | null = null
+
+    const clearTimer = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer)
+        timer = null
+      }
+    }
+
+    const scheduleNextMinute = () => {
+      clearTimer()
+      if (document.visibilityState !== 'visible') return
+      const now = new Date()
+      setTime(now)
+      const untilNextMinute =
+        (60 - now.getSeconds()) * 1000 - now.getMilliseconds()
+      timer = window.setTimeout(scheduleNextMinute, Math.max(250, untilNextMinute))
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') scheduleNextMinute()
+      else clearTimer()
+    }
+
+    scheduleNextMinute()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      clearTimer()
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
   }, [])
 
   const staminaRatio = useMemo(() => {

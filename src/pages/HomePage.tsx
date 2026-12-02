@@ -452,17 +452,35 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
   }, []);
 
   useEffect(() => {
-    const refresh = () => setNow(new Date())
-    const nowValue = new Date()
-    const untilNextMinute = (60 - nowValue.getSeconds()) * 1000 - nowValue.getMilliseconds()
-    let intervalId: number | null = null
-    const timeoutId = window.setTimeout(() => {
-      refresh()
-      intervalId = window.setInterval(refresh, 60_000)
-    }, Math.max(250, untilNextMinute))
+    let timerId: number | null = null
+
+    const clearTimer = () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId)
+        timerId = null
+      }
+    }
+
+    const scheduleNextMinute = () => {
+      clearTimer()
+      if (document.visibilityState !== "visible") return
+      const nowValue = new Date()
+      setNow(nowValue)
+      const untilNextMinute =
+        (60 - nowValue.getSeconds()) * 1000 - nowValue.getMilliseconds()
+      timerId = window.setTimeout(scheduleNextMinute, Math.max(250, untilNextMinute))
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") scheduleNextMinute()
+      else clearTimer()
+    }
+
+    scheduleNextMinute()
+    document.addEventListener("visibilitychange", handleVisibilityChange)
     return () => {
-      window.clearTimeout(timeoutId)
-      if (intervalId !== null) window.clearInterval(intervalId)
+      clearTimer()
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
     }
   }, []);
 

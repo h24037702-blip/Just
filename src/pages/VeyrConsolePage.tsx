@@ -584,11 +584,38 @@ const VeyrConsolePage = ({ user }: { user: User | null }) => {
   }, [loadAll])
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      void loadCommands()
-    }, 30_000)
+    let timer: number | null = null
 
-    return () => window.clearInterval(timer)
+    const stopPolling = () => {
+      if (timer !== null) {
+        window.clearInterval(timer)
+        timer = null
+      }
+    }
+
+    const startPolling = () => {
+      stopPolling()
+      if (document.visibilityState !== 'visible') return
+      timer = window.setInterval(() => {
+        void loadCommands()
+      }, 30_000)
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void loadCommands()
+        startPolling()
+      } else {
+        stopPolling()
+      }
+    }
+
+    startPolling()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      stopPolling()
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
   }, [loadCommands])
 
   const handleChannelModelChange = (channelName: string, model: string) => {
