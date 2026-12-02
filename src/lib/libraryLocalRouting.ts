@@ -355,15 +355,14 @@ export const resolveLocalLibraryScope = async (text: string): Promise<LocalLibra
   }
 
   if (!selected && ordinal) {
-    const pool = ordinal.custom
-      ? customSections
-      : documentSections.length
-        ? documentSections
-        : customSections
+    // "第一章 / 倒数第二章" only means a real parsed document chapter.
+    // Custom/fallback page/chunk sections require the explicit "自建/切分/分段" prefix.
+    // Never silently reinterpret a missing real chapter as a custom segment.
+    const pool = ordinal.custom ? customSections : documentSections
     const offset = ordinal.reverse ? pool.length - ordinal.position : ordinal.position - 1
     if (offset >= 0 && offset < pool.length) {
       selected = pool[offset]
-      kind = ordinal.custom || !documentSections.length ? 'custom' : 'document'
+      kind = ordinal.custom ? 'custom' : 'document'
     }
   }
 
