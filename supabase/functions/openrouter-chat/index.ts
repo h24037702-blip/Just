@@ -817,14 +817,31 @@ const resolveRequestModelId = async (
   const explicitModelId = normalizeModelId(payload.modelId) ?? normalizeModelId(payload.model)
 
   // Canonical Provider mode: enabled_models is the runtime source of truth.
-  // A stale session override must not silently bypass the active Provider catalog.
-  if (runtimeProvider.source === 'database' && runtimeProvider.enabledModelIds.length > 0) {
-    if (explicitModelId && runtimeProvider.enabledModelIds.includes(explicitModelId)) {
+  // A stale normal-chat override may fall back, but an explicit per-request Provider
+  // route must fail loudly rather than silently run a different model.
+  if (runtimeProvider.source === 'database') {
+    const strictProviderRoute = typeof payload.providerId === 'string' && Boolean(payload.providerId.trim())
+    if (strictProviderRoute) {
+      if (runtimeProvider.enabledModelIds.length === 0) {
+        throw new ProviderConfigurationError('指定 Provider 当前没有已启用模型。', 409)
+      }
+      if (!explicitModelId) {
+        return runtimeProvider.defaultModelId ?? runtimeProvider.enabledModelIds[0]
+      }
+      if (!runtimeProvider.enabledModelIds.includes(explicitModelId)) {
+        throw new ProviderConfigurationError('指定模型没有在指定 Provider 中启用；已停止本次请求，未自动切换到其他模型。', 409)
+      }
       return explicitModelId
     }
-    return runtimeProvider.defaultModelId
-      ?? runtimeProvider.enabledModelIds[0]
-      ?? 'openrouter/auto'
+
+    if (runtimeProvider.enabledModelIds.length > 0) {
+      if (explicitModelId && runtimeProvider.enabledModelIds.includes(explicitModelId)) {
+        return explicitModelId
+      }
+      return runtimeProvider.defaultModelId
+        ?? runtimeProvider.enabledModelIds[0]
+        ?? 'openrouter/auto'
+    }
   }
 
   if (explicitModelId) {
