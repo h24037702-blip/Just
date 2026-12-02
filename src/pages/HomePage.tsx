@@ -93,6 +93,7 @@ const prefetchAppRoute = (route?: string) => {
     case '/novels': void import('./NovelPage'); break;
     case '/veyr-self': void import('./VeyrSelfPage'); break;
     case '/adult-play': void import('./AdultPlaygroundPage'); break;
+    case '/guide': void import('./UserGuidePage'); break;
     default: break;
   }
 }
@@ -290,6 +291,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
       { id: "events", defaultEmoji: "🧵", label: "事件集", route: "/events" },
       { id: "diary", defaultEmoji: "📔", label: "日记本", route: "/diary" },
       { id: "stash", defaultEmoji: "🪶", label: "资料收藏", route: "/stash" },
+      { id: "guide", defaultEmoji: "📖", label: "使用手册", route: "/guide" },
       {
         id: "voss-advice",
         defaultEmoji: "🌳",
