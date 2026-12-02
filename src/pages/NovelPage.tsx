@@ -894,7 +894,11 @@ const NovelPage = ({ user }: { user: User | null }) => {
       worldSetting: draft.worldSetting,
       characters: draft.characters,
       status: 'draft',
-      modelConfig: globalConfig,
+      modelConfig: {
+        ...globalConfig,
+        explicit_provider_id: '',
+        explicit_model: '',
+      },
     })
     setDraft(emptyDraft)
     setBrief('')
