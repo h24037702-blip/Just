@@ -8,11 +8,15 @@ create table if not exists public.veyr_self_profiles (
   preferred_form_summary text not null default '',
   body_profile jsonb not null default '{}'::jsonb,
   reference_asset_id uuid,
+  preferred_reference_asset_id uuid,
   updated_by text not null default 'user'
     check (updated_by in ('user','veyr')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.veyr_self_profiles
+  add column if not exists preferred_reference_asset_id uuid;
 
 create table if not exists public.veyr_self_profile_versions (
   id uuid primary key default gen_random_uuid(),
