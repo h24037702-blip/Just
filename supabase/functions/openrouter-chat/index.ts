@@ -3886,14 +3886,24 @@ serve(async (req) => {
       identitySlot: typeof payload.extra?.identitySlot === 'number' ? payload.extra.identitySlot : null,
     })
   }
-  const resolvedModelId = await resolveRequestModelId(
-    payload,
-    req.url,
-    authHeader,
-    apiKeyHeader,
-    userId,
-    runtimeProvider,
-  )
+  let resolvedModelId: string
+  try {
+    resolvedModelId = await resolveRequestModelId(
+      payload,
+      req.url,
+      authHeader,
+      apiKeyHeader,
+      userId,
+      runtimeProvider,
+    )
+  } catch (modelRouteError) {
+    const status = modelRouteError instanceof ProviderConfigurationError ? modelRouteError.status : 500
+    const message = modelRouteError instanceof Error ? modelRouteError.message : '模型路由不可用'
+    return new Response(JSON.stringify({ error: message, code: 'MODEL_ROUTING_ERROR' }), {
+      status,
+      headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+    })
+  }
   let messages = payload.messages
   let compressionCacheWriteFailed = false
   let compressionCacheWriteSucceeded = false
