@@ -28,7 +28,7 @@ test('creative and utility surfaces keep Veyr medium-dark Nightmist / brass cano
   assert.doesNotMatch(tail, /color-scheme: light/u)
 
   assert.match(novel, /VEYR · STORY ATLAS/u)
-  assert.match(novel, /VEYR · NOVEL/u)
+  assert.match(novel, />小说工坊</u)
   assert.match(wiki, /VEYR · ARCHIVE/u)
   assert.match(rp, /VEYR · ROLEPLAY ATLAS/u)
 })
