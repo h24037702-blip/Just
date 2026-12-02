@@ -3,6 +3,9 @@ import type { McpToolDefinition } from './mcpTools'
 export const SEARCH_ROUTER_TOOL_NAME = 'search_router'
 export const AUTOMATIC_SEARCH_COOLDOWN_MS = 5 * 60 * 1000
 
+export const isExplicitLibrarySearchText = (text: string) =>
+  /(?:查库|搜库|库读|库搜|查资料库|搜资料库|资料库(?:查|搜|读|找))/u.test(text)
+
 export type SearchSource = 'web' | 'wiki' | 'library' | 'chat_archive'
 export type SearchActivationMode = 'manual' | 'automatic' | 'off'
 
@@ -28,7 +31,8 @@ export const detectAutomaticSearchIntent = (text: string): AutomaticSearchIntent
   const normalized = text.trim()
   if (!normalized) return null
 
-  const explicitSearch = /(搜索|搜一下|查一下|查查|查证|核实|联网(?:查|搜|找)|找(?:一下)?资料|找(?:一下)?出处|翻(?:一下)?.{0,10}(?:资料|文档|档案|聊天|线程|原话|记录)|给我来源|给出来源)/u.test(normalized)
+  const libraryShortcut = isExplicitLibrarySearchText(normalized)
+  const explicitSearch = libraryShortcut || /(搜索|搜一下|查一下|查查|查证|核实|联网(?:查|搜|找)|找(?:一下)?资料|找(?:一下)?出处|翻(?:一下)?.{0,10}(?:资料|文档|档案|聊天|线程|原话|记录)|给我来源|给出来源)/u.test(normalized)
   const currentInformation = /(最新|最近(?:发生|更新|发布)|今天(?:的)?(?:新闻|天气|赛程|比分|价格|汇率|政策|规定|版本|发布|更新)|刚发布|当前版本|现行(?:法律|规则|标准)|现在(?:的)?(?:价格|汇率|天气|赛程|比分|政策|规定|版本))/u.test(normalized)
   const wikiSearch = /(?:搜索|查|找).{0,8}(?:Wiki|wiki|维基|人物卡|关系卡)/u.test(normalized)
   const librarySearch = /(?:搜索|查|找|翻).{0,8}(?:资料库|文档|小说|档案|原文|文件)/u.test(normalized)
@@ -38,7 +42,7 @@ export const detectAutomaticSearchIntent = (text: string): AutomaticSearchIntent
 
   const suggestedSource: SearchSource = archiveSearch
     ? 'chat_archive'
-    : librarySearch
+    : libraryShortcut || librarySearch
       ? 'library'
       : wikiSearch
         ? 'wiki'

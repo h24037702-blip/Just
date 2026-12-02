@@ -370,6 +370,42 @@ export const updateLibraryFileOrganization = async (fileId: string, update: Libr
   if (error) throw error
 }
 
+
+export const updateLibraryFileTagsBatch = async (
+  fileIds: string[],
+  tagsInput: string[],
+  mode: 'add' | 'remove',
+) => {
+  const ids = [...new Set(fileIds.filter(Boolean))].slice(0, 300)
+  const tags = normalizeLibraryTags(tagsInput)
+  if (!ids.length || !tags.length) return 0
+  const client = requireClient()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db = client as any
+  const { data, error } = await db.from('veyr_library_files')
+    .select('id,tags')
+    .in('id', ids)
+  if (error) throw error
+
+  const rows = (data ?? []) as Array<{ id: string; tags: string[] | null }>
+  let updated = 0
+  for (let from = 0; from < rows.length; from += 20) {
+    const batch = rows.slice(from, from + 20)
+    await Promise.all(batch.map(async (row) => {
+      const current = normalizeLibraryTags(row.tags ?? [])
+      const next = mode === 'add'
+        ? normalizeLibraryTags([...current, ...tags])
+        : current.filter((tag) => !tags.includes(tag))
+      const { error: updateError } = await db.from('veyr_library_files')
+        .update({ tags: next })
+        .eq('id', row.id)
+      if (updateError) throw updateError
+      updated += 1
+    }))
+  }
+  return updated
+}
+
 export const deleteLibraryFile = async (fileId: string) => {
   if (!supabasePublicConfig) throw new Error('Supabase 尚未配置')
   const headers = await authHeaders()

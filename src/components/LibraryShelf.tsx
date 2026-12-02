@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { useMemo, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import {
   LIBRARY_SOURCE_TYPE_LABELS,
   normalizeLibraryTags,
@@ -17,6 +17,7 @@ type Props = {
   onRebuildVector: (file: LibraryFileStatus) => void
   onClearVector: (file: LibraryFileStatus) => void
   onSaveOrganization: (file: LibraryFileStatus, update: LibraryOrganizationUpdate) => Promise<void>
+  onBatchUpdateTags: (fileIds: string[], tags: string[], mode: 'add' | 'remove') => Promise<void>
   onDelete: (file: LibraryFileStatus) => void
 }
 
@@ -37,6 +38,7 @@ const prettyBytes = (size: number | null) => {
 }
 
 const sourceTypes = Object.entries(LIBRARY_SOURCE_TYPE_LABELS) as Array<[LibrarySourceType, string]>
+const PAGE_SIZES = [12, 24, 48]
 
 const LibraryShelf = ({
   files,
@@ -47,16 +49,24 @@ const LibraryShelf = ({
   onRebuildVector,
   onClearVector,
   onSaveOrganization,
+  onBatchUpdateTags,
   onDelete,
 }: Props) => {
   const ready = files.filter((file) => file.parseStatus === 'ready').length
   const pending = files.length - ready
   const [activeTag, setActiveTag] = useState<string | null>(null)
   const [sourceFilter, setSourceFilter] = useState<LibrarySourceType | 'all'>('all')
+  const [fileQuery, setFileQuery] = useState('')
   const [editingFileId, setEditingFileId] = useState<string | null>(null)
   const [tagDraft, setTagDraft] = useState('')
   const [sourceDraft, setSourceDraft] = useState<LibrarySourceType>('document')
   const [savingMeta, setSavingMeta] = useState(false)
+  const [batchMode, setBatchMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [batchTagDraft, setBatchTagDraft] = useState('')
+  const [batchSaving, setBatchSaving] = useState(false)
+  const [pageSize, setPageSize] = useState(12)
+  const [page, setPage] = useState(1)
 
   const tagStats = useMemo(() => {
     const counts = new Map<string, number>()
@@ -64,11 +74,34 @@ const LibraryShelf = ({
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'))
   }, [files])
 
-  const visibleFiles = useMemo(() => files.filter((file) => {
-    if (activeTag && !file.tags.includes(activeTag)) return false
-    if (sourceFilter !== 'all' && file.sourceType !== sourceFilter) return false
-    return true
-  }), [files, activeTag, sourceFilter])
+  const visibleFiles = useMemo(() => {
+    const query = fileQuery.trim().toLocaleLowerCase('zh-CN')
+    return files.filter((file) => {
+      if (activeTag && !file.tags.includes(activeTag)) return false
+      if (sourceFilter !== 'all' && file.sourceType !== sourceFilter) return false
+      if (query) {
+        const matched = file.fileName.toLocaleLowerCase('zh-CN').includes(query)
+          || file.tags.some((tag) => tag.toLocaleLowerCase('zh-CN').includes(query))
+        if (!matched) return false
+      }
+      return true
+    })
+  }, [files, activeTag, sourceFilter, fileQuery])
+
+  const pageCount = Math.max(1, Math.ceil(visibleFiles.length / pageSize))
+  const safePage = Math.min(page, pageCount)
+  const pagedFiles = useMemo(
+    () => visibleFiles.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [visibleFiles, safePage, pageSize],
+  )
+
+  useEffect(() => {
+    setPage(1)
+  }, [activeTag, sourceFilter, fileQuery, pageSize])
+
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount)
+  }, [page, pageCount])
 
   const handleUpload = (event: ChangeEvent<HTMLInputElement>) => {
     if (event.target.files?.length) onUpload(Array.from(event.target.files))
@@ -97,6 +130,36 @@ const LibraryShelf = ({
     }
   }
 
+  const toggleSelected = (id: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const selectCurrentPage = () => {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      pagedFiles.forEach((file) => next.add(file.id))
+      return next
+    })
+  }
+
+  const runBatchTags = async (mode: 'add' | 'remove') => {
+    const tags = normalizeLibraryTags(batchTagDraft)
+    if (!selectedIds.size || !tags.length) return
+    setBatchSaving(true)
+    try {
+      await onBatchUpdateTags([...selectedIds], tags, mode)
+      setBatchTagDraft('')
+      setSelectedIds(new Set())
+    } finally {
+      setBatchSaving(false)
+    }
+  }
+
   return (
     <section className="stash-library" aria-label="资料库">
       <div className="stash-section__top">
@@ -104,16 +167,38 @@ const LibraryShelf = ({
           <strong>资料库 · {files.length}</strong>
           <p className="stash-library__summary">机器读取层 · 全文可搜 {ready}{pending > 0 ? ` · 待处理 ${pending}` : ''}</p>
         </div>
-        <label className={busy ? 'stash-inline-btn stash-inline-btn--accent stash-library__upload is-disabled' : 'stash-inline-btn stash-inline-btn--accent stash-library__upload'}>
-          + 上传文件
-          <input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.epub,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip" multiple disabled={busy} onChange={handleUpload} />
-        </label>
+        <div className="stash-library__top-actions">
+          <button
+            type="button"
+            className={batchMode ? 'stash-inline-btn stash-inline-btn--accent' : 'stash-inline-btn'}
+            onClick={() => {
+              setBatchMode((value) => !value)
+              setSelectedIds(new Set())
+            }}
+            disabled={busy}
+          >
+            {batchMode ? '退出批量' : '批量管理'}
+          </button>
+          <label className={busy ? 'stash-inline-btn stash-inline-btn--accent stash-library__upload is-disabled' : 'stash-inline-btn stash-inline-btn--accent stash-library__upload'}>
+            + 上传文件
+            <input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.epub,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip" multiple disabled={busy} onChange={handleUpload} />
+          </label>
+        </div>
       </div>
+
       <p className="stash-library__hint">
-        标签只管检索范围，不改文件位置。直接点文件上的「标签」就能改；常用标签会自动出现在快速筛选里。来源类型单独保存，找原文时可以避开摘要和 Skill。
+        每本文件卡片底部的「编辑标签 / 来源」可以直接填标签。某个标签若只对应一本书，「查库 海魂…」这类明确指令可把它当作短名；同标签对应多本时只作为检索范围，不会偷偷挑一本。
       </p>
 
       <div className="stash-library-filterbar" aria-label="资料库标签筛选">
+        <input
+          type="search"
+          className="stash-library-file-search"
+          value={fileQuery}
+          onChange={(event) => setFileQuery(event.target.value)}
+          placeholder="搜书名 / 标签"
+          aria-label="搜索资料库文件"
+        />
         <div className="stash-library-tagstrip">
           <button type="button" className={activeTag === null ? 'stash-library-tag is-active' : 'stash-library-tag'} onClick={() => setActiveTag(null)}>全部</button>
           {tagStats.slice(0, 20).map(([tag, count]) => (
@@ -128,106 +213,153 @@ const LibraryShelf = ({
         </select>
       </div>
 
+      {batchMode ? (
+        <div className="stash-library-batch">
+          <div className="stash-library-batch__top">
+            <strong>已选 {selectedIds.size} 本</strong>
+            <button type="button" className="stash-inline-btn" onClick={selectCurrentPage}>选中本页</button>
+            <button type="button" className="stash-inline-btn" onClick={() => setSelectedIds(new Set())}>清空选择</button>
+          </div>
+          <div className="stash-library-batch__controls">
+            <input
+              type="text"
+              value={batchTagDraft}
+              onChange={(event) => setBatchTagDraft(event.target.value)}
+              placeholder="标签，逗号分隔，例如：海魂, 40K"
+            />
+            <button type="button" className="stash-inline-btn stash-inline-btn--accent" disabled={batchSaving || !selectedIds.size || !normalizeLibraryTags(batchTagDraft).length} onClick={() => void runBatchTags('add')}>
+              批量添加
+            </button>
+            <button type="button" className="stash-inline-btn" disabled={batchSaving || !selectedIds.size || !normalizeLibraryTags(batchTagDraft).length} onClick={() => void runBatchTags('remove')}>
+              批量移除
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {files.length === 0 ? (
         <p className="stash-section__empty">机器资料库还是空的。可以上传 TXT / Markdown / PDF / DOCX / EPUB，或把有正文的收藏提升进来。</p>
       ) : visibleFiles.length === 0 ? (
-        <p className="stash-section__empty">这个标签 / 来源组合暂时没有文件。</p>
+        <p className="stash-section__empty">这个搜索 / 标签 / 来源组合暂时没有文件。</p>
       ) : (
-        <div className="stash-library__list">
-          {visibleFiles.map((file) => {
-            const canContinue = Boolean(file.latestParseJobId) && ['pending', 'partial', 'failed', 'parsing'].includes(file.parseStatus)
-            const vectorLabel = !file.activeProfileId
-              ? '向量未配置'
-              : file.chunkCount === 0
-                ? '等待全文解析'
-                : file.missingVectorCount === 0 && file.staleVectorCount === 0
-                  ? `向量 ${file.vectorCount}/${file.chunkCount}`
-                  : `向量 ${file.vectorCount}/${file.chunkCount} · 缺 ${file.missingVectorCount} · 旧 ${file.staleVectorCount}`
-            const canBuildVector = Boolean(file.activeProfileId) && file.chunkCount > 0 && (file.missingVectorCount > 0 || file.staleVectorCount > 0)
-            const editing = editingFileId === file.id
-            return (
-              <article key={file.id} className="stash-library-file">
-                <div className="stash-library-file__main">
-                  <strong>{file.fileName}</strong>
-                  <span>{prettyBytes(file.sizeBytes)} · {file.parser || 'unknown'}</span>
-                </div>
-                <div className="stash-library-file__status">
-                  <span className={`stash-chip stash-chip--library stash-chip--library-${file.parseStatus}`}>{parseLabel[file.parseStatus]}</span>
-                  <span className="stash-chip">{LIBRARY_SOURCE_TYPE_LABELS[file.sourceType]}</span>
-                  <span className="stash-chip">chunks {file.chunkCount}</span>
-                  <span className="stash-chip">{vectorLabel}</span>
-                </div>
-                {file.tags.length ? (
-                  <div className="stash-library-file__tags">
-                    {file.tags.map((tag) => (
-                      <button type="button" key={tag} className="stash-library-tag" onClick={() => setActiveTag(tag)}>#{tag}</button>
-                    ))}
-                  </div>
-                ) : <span className="stash-library-file__untagged">还没标签</span>}
-
-                {editing ? (
-                  <div className="stash-library-meta-editor">
-                    <label>
-                      来源类型
-                      <select value={sourceDraft} onChange={(event) => setSourceDraft(event.target.value as LibrarySourceType)}>
-                        {sourceTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      标签
-                      <input
-                        type="text"
-                        value={tagDraft}
-                        onChange={(event) => setTagDraft(event.target.value)}
-                        placeholder="例如：Vern, 30K, 洛嘉"
-                        enterKeyHint="done"
-                      />
-                    </label>
-                    {tagStats.length ? (
-                      <div className="stash-library-suggestions" aria-label="已有标签，点一下加入或移除">
-                        {tagStats.slice(0, 16).map(([tag]) => {
-                          const selected = normalizeLibraryTags(tagDraft).includes(tag)
-                          return (
-                            <button type="button" key={tag} className={selected ? 'stash-library-tag is-active' : 'stash-library-tag'} onClick={() => toggleSuggestedTag(tag)}>
-                              {selected ? '✓ ' : '+'}{tag}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ) : null}
-                    <div className="stash-library-meta-editor__actions">
-                      <button type="button" className="stash-inline-btn stash-inline-btn--accent" disabled={busy || savingMeta} onClick={() => void saveOrganization(file)}>
-                        {savingMeta ? '保存中…' : '保存标签'}
-                      </button>
-                      <button type="button" className="stash-inline-btn" disabled={savingMeta} onClick={() => setEditingFileId(null)}>取消</button>
+        <>
+          <div className="stash-library__list">
+            {pagedFiles.map((file) => {
+              const canContinue = Boolean(file.latestParseJobId) && ['pending', 'partial', 'failed', 'parsing'].includes(file.parseStatus)
+              const vectorLabel = !file.activeProfileId
+                ? '向量未配置'
+                : file.chunkCount === 0
+                  ? '等待全文解析'
+                  : file.missingVectorCount === 0 && file.staleVectorCount === 0
+                    ? `向量 ${file.vectorCount}/${file.chunkCount}`
+                    : `向量 ${file.vectorCount}/${file.chunkCount} · 缺 ${file.missingVectorCount} · 旧 ${file.staleVectorCount}`
+              const canBuildVector = Boolean(file.activeProfileId) && file.chunkCount > 0 && (file.missingVectorCount > 0 || file.staleVectorCount > 0)
+              const editing = editingFileId === file.id
+              return (
+                <article key={file.id} className="stash-library-file">
+                  <div className="stash-library-file__main">
+                    <div className="stash-library-file__title">
+                      {batchMode ? (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(file.id)}
+                          onChange={() => toggleSelected(file.id)}
+                          aria-label={`选择 ${file.fileName}`}
+                        />
+                      ) : null}
+                      <strong>{file.fileName}</strong>
                     </div>
+                    <span>{prettyBytes(file.sizeBytes)} · {file.parser || 'unknown'}</span>
                   </div>
-                ) : null}
+                  <div className="stash-library-file__status">
+                    <span className={`stash-chip stash-chip--library stash-chip--library-${file.parseStatus}`}>{parseLabel[file.parseStatus]}</span>
+                    <span className="stash-chip">{LIBRARY_SOURCE_TYPE_LABELS[file.sourceType]}</span>
+                    <span className="stash-chip">chunks {file.chunkCount}</span>
+                    <span className="stash-chip">{vectorLabel}</span>
+                  </div>
+                  {file.tags.length ? (
+                    <div className="stash-library-file__tags">
+                      {file.tags.map((tag) => (
+                        <button type="button" key={tag} className="stash-library-tag" onClick={() => setActiveTag(tag)}>#{tag}</button>
+                      ))}
+                    </div>
+                  ) : <span className="stash-library-file__untagged">还没标签</span>}
 
-                {file.latestParseError ? <p className="stash-library-file__error">{file.latestParseError}</p> : null}
-                <div className="stash-library-file__actions">
-                  <button type="button" className="stash-inline-btn" disabled={busy} onClick={() => startEdit(file)}>标签</button>
-                  {file.chunkCount > 0 ? <Link className="stash-inline-btn" to={`/library/${file.id}`}>阅读</Link> : null}
-                  {canContinue ? (
-                    <button type="button" className="stash-inline-btn" disabled={busy} onClick={() => onContinue(file)}>
-                      {file.latestParseJobStatus === 'paused'
-                        ? '继续 OCR / 解析'
-                        : file.parseStatus === 'failed' ? '重试解析' : '继续解析'}
-                    </button>
+                  {editing ? (
+                    <div className="stash-library-meta-editor">
+                      <label>
+                        来源类型
+                        <select value={sourceDraft} onChange={(event) => setSourceDraft(event.target.value as LibrarySourceType)}>
+                          {sourceTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                        </select>
+                      </label>
+                      <label>
+                        标签 / 短名
+                        <input
+                          type="text"
+                          value={tagDraft}
+                          onChange={(event) => setTagDraft(event.target.value)}
+                          placeholder="例如：海魂, 40K, 小说"
+                          enterKeyHint="done"
+                        />
+                      </label>
+                      {tagStats.length ? (
+                        <div className="stash-library-suggestions" aria-label="已有标签，点一下加入或移除">
+                          {tagStats.slice(0, 16).map(([tag]) => {
+                            const selected = normalizeLibraryTags(tagDraft).includes(tag)
+                            return (
+                              <button type="button" key={tag} className={selected ? 'stash-library-tag is-active' : 'stash-library-tag'} onClick={() => toggleSuggestedTag(tag)}>
+                                {selected ? '✓ ' : '+'}{tag}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      ) : null}
+                      <div className="stash-library-meta-editor__actions">
+                        <button type="button" className="stash-inline-btn stash-inline-btn--accent" disabled={busy || savingMeta} onClick={() => void saveOrganization(file)}>
+                          {savingMeta ? '保存中…' : '保存标签'}
+                        </button>
+                        <button type="button" className="stash-inline-btn" disabled={savingMeta} onClick={() => setEditingFileId(null)}>取消</button>
+                      </div>
+                    </div>
                   ) : null}
-                  {canBuildVector ? <button type="button" className="stash-inline-btn" disabled={busy} onClick={() => onBuildVector(file)}>补建向量</button> : null}
-                  {file.activeProfileId && file.chunkCount > 0 ? (
-                    <>
-                      <button type="button" className="stash-inline-btn" disabled={busy} onClick={() => onRebuildVector(file)}>重建向量</button>
-                      {file.vectorCount > 0 ? <button type="button" className="stash-inline-btn" disabled={busy} onClick={() => onClearVector(file)}>清空向量</button> : null}
-                    </>
-                  ) : null}
-                  <button type="button" className="stash-inline-btn stash-inline-btn--danger" disabled={busy} onClick={() => onDelete(file)}>移出资料库</button>
-                </div>
-              </article>
-            )
-          })}
-        </div>
+
+                  {file.latestParseError ? <p className="stash-library-file__error">{file.latestParseError}</p> : null}
+                  <div className="stash-library-file__actions">
+                    <button type="button" className="stash-inline-btn" disabled={busy} onClick={() => startEdit(file)}>编辑标签 / 来源</button>
+                    {file.chunkCount > 0 ? <Link className="stash-inline-btn" to={`/library/${file.id}`}>阅读</Link> : null}
+                    {canContinue ? (
+                      <button type="button" className="stash-inline-btn" disabled={busy} onClick={() => onContinue(file)}>
+                        {file.latestParseJobStatus === 'paused'
+                          ? '继续 OCR / 解析'
+                          : file.parseStatus === 'failed' ? '重试解析' : '继续解析'}
+                      </button>
+                    ) : null}
+                    {canBuildVector ? <button type="button" className="stash-inline-btn" disabled={busy} onClick={() => onBuildVector(file)}>补建向量</button> : null}
+                    {file.activeProfileId && file.chunkCount > 0 ? (
+                      <>
+                        <button type="button" className="stash-inline-btn" disabled={busy} onClick={() => onRebuildVector(file)}>重建向量</button>
+                        {file.vectorCount > 0 ? <button type="button" className="stash-inline-btn" disabled={busy} onClick={() => onClearVector(file)}>清空向量</button> : null}
+                      </>
+                    ) : null}
+                    <button type="button" className="stash-inline-btn stash-inline-btn--danger" disabled={busy} onClick={() => onDelete(file)}>移出资料库</button>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+
+          <div className="stash-library-pagination" aria-label="资料库分页">
+            <span>共 {visibleFiles.length} 本 · 第 {safePage}/{pageCount} 页</span>
+            <div>
+              <button type="button" className="stash-inline-btn" disabled={safePage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>← 上一页</button>
+              <button type="button" className="stash-inline-btn" disabled={safePage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>下一页 →</button>
+              <select value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))} aria-label="每页显示数量">
+                {PAGE_SIZES.map((size) => <option key={size} value={size}>每页 {size}</option>)}
+              </select>
+            </div>
+          </div>
+        </>
       )}
     </section>
   )
