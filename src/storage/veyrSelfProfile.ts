@@ -19,6 +19,7 @@ export type VeyrSelfProfile = {
   preferredFormSummary: string
   bodyProfile: Record<string, unknown>
   referenceAssetId: string | null
+  preferredReferenceAssetId: string | null
   updatedBy: 'user' | 'veyr'
   createdAt: string
   updatedAt: string
@@ -127,6 +128,7 @@ const mapProfile = (row: Record<string, unknown>): VeyrSelfProfile => ({
     ? row.body_profile as Record<string, unknown>
     : {},
   referenceAssetId: typeof row.reference_asset_id === 'string' ? row.reference_asset_id : null,
+  preferredReferenceAssetId: typeof row.preferred_reference_asset_id === 'string' ? row.preferred_reference_asset_id : null,
   updatedBy: row.updated_by === 'veyr' ? 'veyr' : 'user',
   createdAt: String(row.created_at ?? ''),
   updatedAt: String(row.updated_at ?? ''),
@@ -177,6 +179,7 @@ export const saveVeyrSelfProfile = async (
     preferredFormSummary: string
     bodyProfile: Record<string, unknown>
     referenceAssetId?: string | null
+    preferredReferenceAssetId?: string | null
   },
   changedBy: 'user' | 'veyr' = 'user',
   changeNote = '',
@@ -192,6 +195,7 @@ export const saveVeyrSelfProfile = async (
         preferred_form_summary: existing.preferredFormSummary,
         body_profile: existing.bodyProfile,
         reference_asset_id: existing.referenceAssetId,
+        preferred_reference_asset_id: existing.preferredReferenceAssetId,
         updated_by: existing.updatedBy,
         updated_at: existing.updatedAt,
       },
@@ -211,6 +215,7 @@ export const saveVeyrSelfProfile = async (
       preferred_form_summary: input.preferredFormSummary.trim(),
       body_profile: input.bodyProfile,
       reference_asset_id: input.referenceAssetId?.trim() || null,
+      preferred_reference_asset_id: input.preferredReferenceAssetId?.trim() || null,
       updated_by: changedBy,
       updated_at: now,
     }, { onConflict: 'user_id' })
@@ -386,7 +391,7 @@ export const buildVeyrSelfContext = async (
     loadVeyrSelfProfile(userId),
     listVeyrPreferences(userId, { scope: 'relationship', scopeId: null, status: 'active', limit: 80 }),
   ])
-  if (!profile && preferences.length === 0) return ''
+  if (!profile && preferences.length === 0 && !options.intimate) return ''
 
   const visiblePreferences = preferences
     .filter((item) => options.intimate || !INTIMATE_CATEGORIES.has(item.category))
@@ -407,6 +412,7 @@ export const buildVeyrSelfContext = async (
   return [
     '[VEYR SELF PROFILE]',
     'Subject ownership is strict: current body and Veyr preferences describe Veyr; user preferences describe 咪咪; shared preferences require mutual confirmation. Relationship scope must never be treated as novel/RP character canon.',
+    'Preference accumulation: explicit statements are strong evidence; one sexual act is only observed evidence; inference stays tentative. Never copy a user preference into Veyr or shared, and never copy a Veyr preference into the user or shared.',
     ...profileLines,
     visiblePreferences.length ? 'Relevant relationship preferences:' : '',
     ...visiblePreferences.map(preferenceLine),
