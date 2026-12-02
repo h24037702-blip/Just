@@ -178,6 +178,7 @@ approved_migrations=(
   20261203040000_veyr_self_profile_seed.sql
   20261203050000_veyr_cultural_symbols.sql
   20261203060000_veyr_warhammer_rpg_characters.sql
+  20261203070000_veyr_lifestyle_preferences.sql
 )
 
 release_dir=".veyr-release"
