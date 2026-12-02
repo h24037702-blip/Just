@@ -14,7 +14,7 @@ test('chat route revisits preserve cached messages while remote sessions refresh
 test('load older recovers even when the in-memory session window is temporarily empty', () => {
   const app = read('src/App.tsx')
   assert.match(app, /const oldest = existing\[0\] \?\? null/u)
-  assert.match(app, /: session\?\.currentMessageId[\s\S]*fetchRemoteBranchSegment\(sessionId, session\.currentMessageId, 100\)/u)
+  assert.match(app, /: session\?\.currentMessageId[\s\S]*fetchRemoteBranchSegment\(sessionId, session\.currentMessageId, 50\)/u)
   assert.doesNotMatch(app, /if \(!oldest\) \{\s*return\s*\}/u)
 })
 
