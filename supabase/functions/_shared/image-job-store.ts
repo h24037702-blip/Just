@@ -1,7 +1,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.110.8'
 import type { ImageGenerationResult } from './image-provider.ts'
 
-type ImageJobClient = SupabaseClient<any, 'public', 'public', any, any>
+type ImageJobClient = SupabaseClient
 
 const VEYR_ASSET_BUCKET = 'veyr-chat-assets'
 
