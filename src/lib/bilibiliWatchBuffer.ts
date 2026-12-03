@@ -59,6 +59,20 @@ export const parseBilibiliSubtitleTranscript = (raw: string): BilibiliSubtitleCu
   return cues.sort((left, right) => left.second - right.second)
 }
 
+export const parseBilibiliDanmakuTranscript = (raw: string): BilibiliSubtitleCue[] => {
+  try {
+    const parsed = JSON.parse(raw) as { lines?: unknown }
+    if (Array.isArray(parsed.lines)) {
+      return parseBilibiliSubtitleTranscript(
+        parsed.lines.filter((line): line is string => typeof line === 'string').join('\n'),
+      )
+    }
+  } catch {
+    // Some compatible MCPs may return plain timestamped lines instead of JSON.
+  }
+  return parseBilibiliSubtitleTranscript(raw)
+}
+
 export const buildBilibiliWatchBatch = (
   cues: BilibiliSubtitleCue[],
   cursorSecond: number,
