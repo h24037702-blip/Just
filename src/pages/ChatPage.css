@@ -1803,3 +1803,49 @@
   border-color: rgba(180, 120, 110, 0.34);
   opacity: 0.9;
 }
+
+
+.voss-advice-exposure {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0 6px;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel-bg, #1d211f) 88%, #5d634f 12%);
+}
+
+.voss-advice-exposure__copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.voss-advice-exposure__copy strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.voss-advice-exposure__copy span {
+  opacity: 0.72;
+}
+
+.voss-advice-exposure button {
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.voss-advice-exposure button:active {
+  transform: translateY(1px);
+}
