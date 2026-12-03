@@ -9,10 +9,13 @@ import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 import {
   ADULT_KINKS,
   ADULT_SCENE_PACKS,
+  combineAdultPlayKinks,
   createAdultPlayParticipant,
   runAdultPlayRounds,
+  type AdultPlayKinkDefinition,
   type AdultPlayMetricKey,
   type AdultPlayParticipant,
+  type AdultPlayScenePack,
 } from '../lib/adultPlaygroundEngine'
 import {
   appendAdultPlayEvent,
@@ -26,6 +29,7 @@ import {
   type AdultPlayStoredEvent,
 } from '../storage/adultPlayground'
 import { listVeyrPreferences, loadVeyrSelfProfile } from '../storage/veyrSelfProfile'
+import { listSkillTemplates, type SkillTemplate } from '../storage/skills'
 import { fetchRpNpcCards, fetchRpSessions } from '../storage/supabaseSync'
 import './AdultPlaygroundPage.css'
 
@@ -79,6 +83,22 @@ const cloneParticipant = (item: AdultPlayParticipant): AdultPlayParticipant => (
   kinkWeights: { ...item.kinkWeights },
 })
 
+const parseCustomKinks = (value: unknown): AdultPlayKinkDefinition[] => {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return []
+    const row = item as Record<string, unknown>
+    const key = typeof row.key === 'string' ? row.key.trim() : ''
+    const label = typeof row.label === 'string' ? row.label.trim() : ''
+    if (!key || !label) return []
+    const rawWeight = typeof row.defaultWeight === 'number' ? row.defaultWeight : 0.5
+    return [{ key, label, defaultWeight: Math.max(0, Math.min(1, rawWeight)) }]
+  })
+}
+
+const readStringArraySetting = (value: unknown) =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+
 const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const navigate = useNavigate()
   const { enabledModelOptions, allEnabledModelRecords, defaultModelId } = useEnabledModels(user)
@@ -90,8 +110,15 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     createAdultPlayParticipant('mimi', '咪咪', 'user', { metrics: { arousal: 45, sensitivity: 68 } }),
   ])
   const [scenePack, setScenePack] = useState('bedroom')
+  const [customSceneName, setCustomSceneName] = useState('自定义场景')
+  const [customSceneDescription, setCustomSceneDescription] = useState('')
   const [intensity, setIntensity] = useState(2)
+  const [customKinks, setCustomKinks] = useState<AdultPlayKinkDefinition[]>([])
+  const [newKinkLabel, setNewKinkLabel] = useState('')
   const [kinkPool, setKinkPool] = useState<string[]>(ADULT_KINKS.map((item) => item.key))
+  const [skillTemplates, setSkillTemplates] = useState<SkillTemplate[]>([])
+  const [selectedSkillNames, setSelectedSkillNames] = useState<string[]>([])
+  const [sessionPrompt, setSessionPrompt] = useState('')
   const [providerId, setProviderId] = useState('')
   const [modelId, setModelId] = useState('')
   const [title, setTitle] = useState('咪咪 × 维尔')
@@ -105,6 +132,37 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
 
   const effectiveModel = modelId || defaultModelId || enabledModelOptions[0]?.id || 'openrouter/auto'
   const selectedModelRoute = providerId && modelId ? providerId + '::' + modelId : ''
+  const allKinks = useMemo(() => combineAdultPlayKinks(customKinks), [customKinks])
+  const selectedSkills = useMemo(
+    () => selectedSkillNames
+      .map((name) => skillTemplates.find((skill) => skill.name === name))
+      .filter((skill): skill is SkillTemplate => Boolean(skill)),
+    [selectedSkillNames, skillTemplates],
+  )
+  const customScene = useMemo<AdultPlayScenePack | null>(() => {
+    if (scenePack !== 'custom') return null
+    return {
+      id: 'custom',
+      name: customSceneName.trim() || '自定义场景',
+      description: customSceneDescription.trim(),
+      favoredKinks: [],
+      allowedKinks: allKinks.map((item) => item.key),
+      intensityBias: 0,
+    }
+  }, [scenePack, customSceneName, customSceneDescription, allKinks])
+
+  const buildSessionSettings = (base: Record<string, unknown> = {}) => ({
+    ...base,
+    relationship_preferences_seeded: true,
+    writes_back_to_preferences: false,
+    adult_skill_names: selectedSkillNames,
+    adult_custom_scene: {
+      name: customSceneName.trim() || '自定义场景',
+      description: customSceneDescription.trim(),
+    },
+    adult_custom_kinks: customKinks,
+    adult_narration_prompt: sessionPrompt.trim(),
+  })
 
   const reloadSessions = async () => {
     if (!user) return
@@ -119,6 +177,9 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       return
     }
     let cancelled = false
+    void listSkillTemplates()
+      .then((rows) => { if (!cancelled) setSkillTemplates(rows) })
+      .catch((cause) => console.warn('读取成人游戏 Skills 失败', cause))
     void Promise.all([
       fetchRpSessions(user.id, false),
       fetchRpSessions(user.id, true),
@@ -142,8 +203,23 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     setActive(session)
     setTitle(session.title)
     setScenePack(session.scenePack)
+    const storedScene = session.settings.adult_custom_scene
+    if (storedScene && typeof storedScene === 'object' && !Array.isArray(storedScene)) {
+      const scene = storedScene as Record<string, unknown>
+      setCustomSceneName(typeof scene.name === 'string' ? scene.name : '自定义场景')
+      setCustomSceneDescription(typeof scene.description === 'string' ? scene.description : '')
+    } else {
+      setCustomSceneName('自定义场景')
+      setCustomSceneDescription('')
+    }
+    const storedCustomKinks = parseCustomKinks(session.settings.adult_custom_kinks)
+    setCustomKinks(storedCustomKinks)
     setIntensity(session.intensity)
-    setKinkPool(session.kinkPool.length ? session.kinkPool : ADULT_KINKS.map((item) => item.key))
+    setKinkPool(session.kinkPool.length
+      ? session.kinkPool
+      : combineAdultPlayKinks(storedCustomKinks).map((item) => item.key))
+    setSelectedSkillNames(readStringArraySetting(session.settings.adult_skill_names))
+    setSessionPrompt(typeof session.settings.adult_narration_prompt === 'string' ? session.settings.adult_narration_prompt : '')
     setParticipants(session.participants.map(cloneParticipant))
     const hasExplicitRoute = Boolean(session.providerId && session.modelId)
     setProviderId(hasExplicitRoute ? session.providerId ?? '' : '')
@@ -189,7 +265,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         participants: seeded,
         providerId: providerId || null,
         modelId: modelId || null,
-        settings: { relationship_preferences_seeded: true, writes_back_to_preferences: false },
+        settings: buildSessionSettings(),
       })
       setParticipants(created.participants)
       setActive(created)
@@ -214,6 +290,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       participants,
       providerId: providerId || null,
       modelId: modelId || null,
+      settings: buildSessionSettings(active.settings),
       ...patch,
     })
     setActive(saved)
@@ -237,7 +314,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           participants: seeded,
           providerId: providerId || null,
         modelId: modelId || null,
-          settings: { relationship_preferences_seeded: true, writes_back_to_preferences: false },
+          settings: buildSessionSettings(),
         })
         setActive(session)
         setParticipants(session.participants)
@@ -250,6 +327,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         scenePackId: scenePack,
         kinkPool,
         baseIntensity: intensity,
+        customKinks,
+        customScene,
       })
       for (const event of generated) {
         await appendAdultPlayEvent(user.id, session.id, event)
@@ -263,6 +342,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         participants: last.stateAfter,
         providerId: providerId || null,
         modelId: modelId || null,
+        settings: buildSessionSettings(session.settings),
         roundNo: last.roundNo,
       })
       setActive(saved)
@@ -297,13 +377,27 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       const veyrProfile = narrationParticipants.some((item) => item.sourceType === 'veyr')
         ? await loadVeyrSelfProfile(user.id).catch(() => null)
         : null
+      const activeSceneName = customScene?.name ?? ADULT_SCENE_PACKS.find((item) => item.id === scenePack)?.name ?? scenePack
+      const activeSceneDescription = customScene?.description
+        || ADULT_SCENE_PACKS.find((item) => item.id === scenePack)?.description
+        || ''
+      const skillPrompt = selectedSkills.length
+        ? [
+            '[USER-SELECTED ADULT PLAY SKILLS]',
+            '以下 Skill 由用户明确选给这一局。把它们作为本局叙述与成人玩法的高优先级写作/互动约束；与已经跑出的机械结果冲突时保留机械结果。',
+            ...selectedSkills.map((skill) => `[Skill: ${skill.name} v${skill.version}]\n${skill.content.trim()}`),
+            '[/USER-SELECTED ADULT PLAY SKILLS]',
+          ].join('\n')
+        : ''
       const prompt = [
         '[ADULT PLAYGROUND NARRATION]',
         '这是独立成人小游戏的日志叙述层。所有参与者均为成年人，游戏配置中的互动均为参与者事先同意的成人玩法。',
         '严格依据已经由本地规则引擎选出的 actor、target、kink、强度和数值状态叙述，不自行修改长期 relationship 偏好，不把本局状态写成小说/RP角色正典。',
         '可以使用明确的成人身体和性行为词汇，不用“私处”“那里”等模糊代称。',
         '保持参与者各自名字与现有状态。多轮时写成连续的小场景，避免把数值逐条复读成报告。',
-        '【场景】' + (ADULT_SCENE_PACKS.find((item) => item.id === scenePack)?.name ?? scenePack),
+        '【场景】' + activeSceneName,
+        activeSceneDescription ? '【场景补充】\n' + activeSceneDescription : '',
+        sessionPrompt.trim() ? '【咪咪给这一局的附加提示词】\n' + sessionPrompt.trim() : '',
         '【Veyr 当前身体】',
         veyrProfile ? JSON.stringify({
           current_form_name: veyrProfile.currentFormName,
@@ -331,7 +425,10 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           providerId: providerId || undefined,
           module: 'adult-play',
           stream: false,
-          messages: [{ role: 'user', content: prompt }],
+          messages: [
+            ...(skillPrompt ? [{ role: 'system', content: skillPrompt }] : []),
+            { role: 'user', content: prompt },
+          ],
         }),
       })
       if (!response.ok) throw new Error('AI 叙述失败: ' + response.status + ' ' + (await response.text().catch(() => '')))
@@ -362,6 +459,30 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     } finally {
       setNarrating(false)
     }
+  }
+
+  const addCustomKink = () => {
+    const label = newKinkLabel.trim()
+    if (!label) return
+    const key = 'custom_' + Date.now().toString(36)
+    const definition: AdultPlayKinkDefinition = { key, label, defaultWeight: 0.5 }
+    setCustomKinks((current) => [...current, definition])
+    setKinkPool((current) => [...current, key])
+    setParticipants((current) => current.map((item) => ({
+      ...item,
+      kinkWeights: { ...item.kinkWeights, [key]: 0.5 },
+    })))
+    setNewKinkLabel('')
+  }
+
+  const removeCustomKink = (key: string) => {
+    setCustomKinks((current) => current.filter((item) => item.key !== key))
+    setKinkPool((current) => current.filter((item) => item !== key))
+    setParticipants((current) => current.map((item) => {
+      const nextWeights = { ...item.kinkWeights }
+      delete nextWeights[key]
+      return { ...item, kinkWeights: nextWeights }
+    }))
   }
 
   const updateParticipantMetric = (id: string, key: AdultPlayMetricKey, value: number) => {
@@ -457,6 +578,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           <label><span>标题</span><input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
           <label><span>场景</span><select value={scenePack} onChange={(event) => setScenePack(event.target.value)}>
             {ADULT_SCENE_PACKS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            <option value="custom">✍️ 自定义场景</option>
           </select></label>
           <label><span>基础强度 {intensity}/4</span><input type="range" min="1" max="4" value={intensity} onChange={(event) => setIntensity(Number(event.target.value))} /></label>
           <label><span>成人游戏模型 / Provider</span><select value={selectedModelRoute} onChange={(event) => {
@@ -478,21 +600,65 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
             ))}
           </select></label>
         </div>
-        <p className="adult-play-scene-note">{ADULT_SCENE_PACKS.find((item) => item.id === scenePack)?.description}</p>
+        <p className="adult-play-scene-note">
+          {customScene?.description || ADULT_SCENE_PACKS.find((item) => item.id === scenePack)?.description}
+        </p>
+        {scenePack === 'custom' ? (
+          <div className="adult-play-custom-scene">
+            <label><span>自定义场景名</span><input value={customSceneName} onChange={(event) => setCustomSceneName(event.target.value)} placeholder="例如：旅馆、圣所、舰桥休息室…" /></label>
+            <label><span>场景描述</span><textarea value={customSceneDescription} onChange={(event) => setCustomSceneDescription(event.target.value)} rows={3} placeholder="这一局发生在哪里、环境是什么样、有什么特殊条件。会直接进入 AI 叙述提示词。" /></label>
+          </div>
+        ) : null}
+        <label className="adult-play-wide-field">
+          <span>本局附加提示词</span>
+          <textarea value={sessionPrompt} onChange={(event) => setSessionPrompt(event.target.value)} rows={4} placeholder="只作用于这一局的叙述要求、节奏、视角、禁忌、角色互动习惯等。" />
+        </label>
+        <details open>
+          <summary>本局 Skills · {selectedSkillNames.length} 个</summary>
+          <p className="adult-play-scene-note">直接读取同一套 Skill Library。勾选后，Skill 正文会作为 system prompt 送进 AI 叙述。</p>
+          {skillTemplates.length === 0 ? <p className="adult-play-scene-note">Skill Library 里目前没有可用 Skill。</p> : (
+            <div className="adult-play-kinks">
+              {skillTemplates.map((skill) => {
+                const checked = selectedSkillNames.includes(skill.name)
+                return <label key={skill.id} className="adult-play-kink-check" title={skill.description}>
+                  <input type="checkbox" checked={checked} onChange={(event) => setSelectedSkillNames((current) =>
+                    event.target.checked
+                      ? Array.from(new Set([...current, skill.name]))
+                      : current.filter((name) => name !== skill.name)
+                  )} />
+                  {skill.name.replace(/^skill_/, '')} · v{skill.version}
+                </label>
+              })}
+            </div>
+          )}
+        </details>
         <details>
           <summary>kink 池 · {kinkPool.length} 项</summary>
           <div className="adult-play-kinks">
-            {ADULT_KINKS.map((item) => {
+            {allKinks.map((item) => {
               const checked = kinkPool.includes(item.key)
-              return <label key={item.key} className="adult-play-kink-check">
-                <input type="checkbox" checked={checked} onChange={(event) => setKinkPool((current) =>
-                  event.target.checked
-                    ? Array.from(new Set([...current, item.key]))
-                    : current.filter((key) => key !== item.key)
-                )} />
-                {item.label}
-              </label>
+              const custom = customKinks.some((row) => row.key === item.key)
+              return <div key={item.key} className="adult-play-kink-row">
+                <label className="adult-play-kink-check">
+                  <input type="checkbox" checked={checked} onChange={(event) => setKinkPool((current) =>
+                    event.target.checked
+                      ? Array.from(new Set([...current, item.key]))
+                      : current.filter((key) => key !== item.key)
+                  )} />
+                  {item.label}
+                </label>
+                {custom ? <button type="button" onClick={() => removeCustomKink(item.key)}>移除</button> : null}
+              </div>
             })}
+          </div>
+          <div className="adult-play-add adult-play-custom-kink-add">
+            <input value={newKinkLabel} onChange={(event) => setNewKinkLabel(event.target.value)} placeholder="自定义 kink / 玩法名称" onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                addCustomKink()
+              }
+            }} />
+            <button type="button" onClick={addCustomKink} disabled={!newKinkLabel.trim()}>加入本局</button>
           </div>
         </details>
         <div className="adult-play-actions">
@@ -541,7 +707,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
               <details>
                 <summary>kink 权重</summary>
                 <div className="adult-play-weight-list">
-                  {ADULT_KINKS.filter((item) => kinkPool.includes(item.key)).map((kink) => (
+                  {allKinks.filter((item) => kinkPool.includes(item.key)).map((kink) => (
                     <label key={kink.key}>
                       <span>{kink.label} {Math.round((participant.kinkWeights[kink.key] ?? 0) * 100)}%</span>
                       <input type="range" min="0" max="100" value={Math.round((participant.kinkWeights[kink.key] ?? 0) * 100)} onChange={(event) => updateParticipantKink(participant.id, kink.key, Number(event.target.value) / 100)} />
