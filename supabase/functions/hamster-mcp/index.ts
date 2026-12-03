@@ -1,7 +1,7 @@
 import { readDeviceSnapshot, type Client } from '../_shared/device-sync.ts'
 import { z } from 'npm:zod@^4.1.13'
 import { clampLimit, errorResult, jsonResult, serveMcp, supabase, USER_ID } from '../_shared/mcp_common.ts'
-import { callImageProvider, type ImageGenerationRequest, type ImageProviderRuntime } from '../_shared/image-provider.ts'
+import { callImageProvider, materializeImageTaskPayload, type ImageGenerationRequest, type ImageProviderRuntime } from '../_shared/image-provider.ts'
 import { failImageJob, persistImageJobResult, updateImageJobState } from '../_shared/image-job-store.ts'
 import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
 import {
@@ -312,6 +312,22 @@ const imageCallbackUrl = (jobId: string, callbackToken: string) => {
   const root = Deno.env.get('SUPABASE_URL')?.trim().replace(/\/+$/u, '') ?? ''
   if (!root) return undefined
   return `${root}/functions/v1/veyr-image-callback?job=${encodeURIComponent(jobId)}&token=${encodeURIComponent(callbackToken)}`
+}
+
+const resolveHiapiTaskListEndpoint = (baseUrl: string) => {
+  const parsed = new URL(baseUrl)
+  const host = parsed.hostname.toLowerCase()
+  if (!(host === 'api.hiapi.ai' || host === 'api.hiapi.sh')) {
+    throw new Error('当前 Provider 不是 HiAPI，无法使用 HiAPI 最近任务补漏。')
+  }
+  parsed.search = ''
+  parsed.hash = ''
+  parsed.pathname = parsed.pathname.replace(/\/+$/u, '')
+  if (!/\/tasks$/u.test(parsed.pathname)) {
+    if (/\/v1$/u.test(parsed.pathname)) parsed.pathname += '/tasks'
+    else parsed.pathname = '/v1/tasks'
+  }
+  return parsed
 }
 
 const detachImageJob = (promise: Promise<unknown>) => {
@@ -1049,6 +1065,127 @@ serveMcp('hamster-mcp', (server) => {
         status: job.status,
         model: runtime.modelId,
         instruction: '图片任务已独立提交。最终回复不要等待成品；Veyr 前端会继续追踪这个 job，并在完成后把图片挂回本条消息。',
+      })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('recover_recent_image_jobs', {
+    title: 'Recover Recent Image Jobs',
+    description: '从支持任务列表的生图 Provider 补回已经生成成功但因客户端/轮询超时没有进入 Veyr 图库的近期图片；只读取旧任务，不重新下单。',
+    annotations: { readOnlyHint: false },
+    inputSchema: {
+      session_id: z.string().uuid().optional().describe('把补回图片归到当前聊天；Veyr 客户端会自动填入，不要猜。'),
+      model_id: z.string().max(240).optional().describe('可选：只补回这个 Provider 模型；默认使用当前生图模型。'),
+      limit: z.number().int().min(1).max(50).optional().describe('检查最近多少个任务，默认20。'),
+      since_minutes: z.number().int().min(1).max(10080).optional().describe('只检查最近多少分钟，默认180分钟。'),
+    },
+  }, async ({ session_id, model_id, limit, since_minutes }) => {
+    try {
+      const runtime = await resolveImageRuntime()
+      const endpoint = resolveHiapiTaskListEndpoint(runtime.baseUrl)
+      endpoint.searchParams.set('page', '1')
+      endpoint.searchParams.set('size', String(Math.min(50, Math.max(1, limit ?? 20))))
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${runtime.apiKey}`,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(20_000),
+        redirect: 'error',
+      })
+      const raw = await response.text()
+      if (!response.ok) {
+        throw new Error(`HiAPI 最近任务读取失败 HTTP ${response.status}: ${raw.slice(0, 500)}`)
+      }
+      const payload = JSON.parse(raw) as Record<string, unknown>
+      const data = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+        ? payload.data as Record<string, unknown>
+        : {}
+      const tasks = Array.isArray(data.tasks)
+        ? data.tasks.filter((task): task is Record<string, unknown> => Boolean(task && typeof task === 'object' && !Array.isArray(task)))
+        : []
+      const cutoffSeconds = Math.floor(Date.now() / 1000) - (since_minutes ?? 180) * 60
+      const wantedModel = (model_id?.trim() || runtime.modelId).toLowerCase()
+
+      const candidates = tasks.filter((task) => {
+        const taskId = String(task.taskId ?? task.task_id ?? '').trim()
+        const taskModel = String(task.model ?? '').trim().toLowerCase()
+        const status = String(task.status ?? '').trim().toLowerCase()
+        const created = Number(task.created ?? 0)
+        const outputs = Array.isArray(task.output) ? task.output : []
+        const hasImageOutput = outputs.some((item) => {
+          if (!item || typeof item !== 'object' || Array.isArray(item)) return false
+          const row = item as Record<string, unknown>
+          const type = String(row.type ?? '').toLowerCase()
+          const url = String(row.url ?? '')
+          return type === 'image' || /^https:\/\//iu.test(url)
+        })
+        return Boolean(taskId)
+          && status === 'success'
+          && (!wantedModel || taskModel === wantedModel || taskModel.startsWith(`${wantedModel}@`))
+          && (!created || created >= cutoffSeconds)
+          && hasImageOutput
+      })
+
+      const taskIds = candidates.map((task) => String(task.taskId ?? task.task_id))
+      const { data: existingRows, error: existingError } = taskIds.length
+        ? await supabase.from('veyr_image_jobs')
+            .select('provider_task_id,asset_id,status')
+            .eq('user_id', USER_ID)
+            .eq('provider_id', runtime.provider.id)
+            .in('provider_task_id', taskIds)
+        : { data: [], error: null }
+      if (existingError) throw existingError
+      const existingTaskIds = new Set((existingRows ?? []).map((row) => String(row.provider_task_id ?? '')).filter(Boolean))
+
+      const recovered: Array<{ task_id: string; job_id: string; asset_id: string }> = []
+      const skipped: string[] = []
+      for (const task of candidates) {
+        const taskId = String(task.taskId ?? task.task_id)
+        if (existingTaskIds.has(taskId)) {
+          skipped.push(taskId)
+          continue
+        }
+        const callbackToken = randomImageCallbackToken()
+        const { data: job, error: jobError } = await supabase.from('veyr_image_jobs').insert({
+          user_id: USER_ID,
+          session_id: session_id ?? null,
+          provider_id: runtime.provider.id,
+          model_id: String(task.model ?? model_id ?? runtime.modelId),
+          protocol: 'task',
+          prompt: '（从 Provider 最近任务补回；任务列表不包含原始 prompt）',
+          aspect_ratio: runtime.settings.default_aspect_ratio || '1:1',
+          reference_asset_ids: [],
+          status: 'processing',
+          provider_status: 'success',
+          provider_task_id: taskId,
+          callback_token: callbackToken,
+          started_at: task.created ? new Date(Number(task.created) * 1000).toISOString() : new Date().toISOString(),
+        }).select('id').single()
+        if (jobError || !job) throw jobError ?? new Error('登记补回生图任务失败。')
+
+        const generated = await materializeImageTaskPayload(task)
+        if (!generated) {
+          await failImageJob(supabase, String(job.id), 'Provider 任务成功但无法读取图片结果。', {
+            terminal: true,
+            providerStatus: 'success',
+          })
+          skipped.push(taskId)
+          continue
+        }
+        const saved = await persistImageJobResult(supabase, String(job.id), generated)
+        recovered.push({ task_id: taskId, job_id: String(job.id), asset_id: saved.assetId })
+      }
+
+      return jsonResult({
+        recovered,
+        skipped_existing_or_unreadable: skipped,
+        inspected: tasks.length,
+        matched_successful_images: candidates.length,
+        note: '补漏只读取 Provider 已存在任务，不会重新提交生图。',
       })
     } catch (err) {
       return errorResult(err)
