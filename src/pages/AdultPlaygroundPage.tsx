@@ -989,6 +989,23 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     return raw ? applyAdultPlayRegexScripts(raw, regexScripts, 'assistant', 'display') : null
   }, [events, regexScripts])
 
+  const updateRegexScripts = async (next: AdultPlayRegexScript[], message?: string) => {
+    setRegexScripts(next)
+    if (!active || !user) {
+      if (message) setRegexNotice(message + ' 建立这一局时会一起保存。')
+      return
+    }
+    try {
+      const saved = await saveAdultPlaySession(user.id, active.id, {
+        settings: buildSessionSettings(active.settings, { adult_regex_scripts: next }),
+      })
+      setActive(saved)
+      if (message) setRegexNotice(message + ' 已自动保存到本局。')
+    } catch (cause) {
+      setRegexNotice(cause instanceof Error ? cause.message : 'Regex 已载入当前页面，但自动保存失败')
+    }
+  }
+
   const importRegexFile = async (file: File | null) => {
     if (!file) return
     try {
@@ -997,9 +1014,9 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         setRegexNotice(parsed.warnings[0] ?? '这个 JSON 里没有找到可用的酒馆 Regex。')
         return
       }
-      setRegexScripts((current) => mergeAdultPlayRegexScripts(current, parsed.scripts))
+      const next = mergeAdultPlayRegexScripts(regexScripts, parsed.scripts)
       const suffix = parsed.warnings.length ? `；另有 ${parsed.warnings.length} 条跳过` : ''
-      setRegexNotice(`已导入 ${parsed.scripts.length} 条本局 Regex${suffix}。保存本局设置后会跟这局一起保存。`)
+      await updateRegexScripts(next, `已导入 ${parsed.scripts.length} 条本局 Regex${suffix}。`)
     } catch (cause) {
       setRegexNotice(cause instanceof Error ? cause.message : 'Regex JSON 读取失败')
     }
@@ -1163,16 +1180,16 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
                 event.currentTarget.value = ''
               }} />
             </label>
-            {regexScripts.length ? <button type="button" onClick={() => { setRegexScripts([]); setRegexNotice('本局 Regex 已清空；尚未保存的改动不会影响其他存档。') }}>清空本局 Regex</button> : null}
+            {regexScripts.length ? <button type="button" onClick={() => void updateRegexScripts([], '本局 Regex 已清空。')}>清空本局 Regex</button> : null}
           </div>
           {regexNotice ? <p className="adult-play-scene-note">{regexNotice}</p> : null}
           {regexScripts.length ? <div className="adult-play-regex-list">
             {regexScripts.map((script) => <div key={script.id} className="adult-play-regex-row">
               <label className="adult-play-kink-check">
-                <input type="checkbox" checked={!script.disabled} onChange={(event) => setRegexScripts((current) => current.map((item) => item.id === script.id ? { ...item, disabled: !event.target.checked } : item))} />
-                <span><strong>{script.name}</strong><small>placement {script.placement.join(',') || '无'} · {script.promptOnly ? 'prompt-only' : script.markdownOnly ? 'display-only' : 'prompt+display'}</small></span>
+                <input type="checkbox" checked={!script.disabled} onChange={(event) => void updateRegexScripts(regexScripts.map((item) => item.id === script.id ? { ...item, disabled: !event.target.checked } : item), `${script.name} 已${event.target.checked ? '启用' : '停用'}。`)} />
+                <span><strong>{script.name}</strong><small>placement {script.placement.join(',') || '无'} · {script.promptOnly && script.markdownOnly ? 'prompt+display（临时）' : script.promptOnly ? 'prompt-only' : script.markdownOnly ? 'display-only' : 'prompt+display'}</small></span>
               </label>
-              <button type="button" onClick={() => setRegexScripts((current) => current.filter((item) => item.id !== script.id))}>移除</button>
+              <button type="button" onClick={() => void updateRegexScripts(regexScripts.filter((item) => item.id !== script.id), `${script.name} 已从本局移除。`)}>移除</button>
             </div>)}
           </div> : <p className="adult-play-scene-note">当前没有本局 Regex。导入后会随本局 settings 保存，不进入普通 Chat。</p>}
         </details>
