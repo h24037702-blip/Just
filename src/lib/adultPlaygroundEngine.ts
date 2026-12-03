@@ -30,6 +30,11 @@ export type AdultPlayKinkDefinition = {
   defaultWeight: number
 }
 
+export type AdultPlayPositionDefinition = {
+  key: string
+  label: string
+}
+
 export type AdultPlayScenePack = {
   id: string
   name: string
@@ -73,6 +78,29 @@ export const ADULT_KINKS: AdultPlayKinkDefinition[] = [
   { key: 'group_attention', label: '多人围绕同一目标', defaultWeight: 0.25 },
   { key: 'double_team', label: '多人协同', defaultWeight: 0.2 },
 ]
+
+export const ADULT_POSITIONS: AdultPlayPositionDefinition[] = [
+  { key: 'face_to_face', label: '面对面' },
+  { key: 'from_behind', label: '从后' },
+  { key: 'standing', label: '站立' },
+  { key: 'seated', label: '坐姿' },
+  { key: 'kneeling', label: '跪姿' },
+  { key: 'side_lying', label: '侧卧' },
+  { key: 'against_wall', label: '靠墙' },
+  { key: 'group_rotation', label: '多人轮换 / 排队' },
+]
+
+export const combineAdultPlayPositions = (
+  customPositions: AdultPlayPositionDefinition[] = [],
+): AdultPlayPositionDefinition[] => {
+  const byKey = new Map<string, AdultPlayPositionDefinition>()
+  for (const item of [...ADULT_POSITIONS, ...customPositions]) {
+    const key = item.key.trim()
+    if (!key) continue
+    byKey.set(key, { key, label: item.label.trim() || key })
+  }
+  return [...byKey.values()]
+}
 
 export const ADULT_SCENE_PACKS: AdultPlayScenePack[] = [
   {
@@ -255,6 +283,9 @@ export const runAdultPlayRound = (
     random?: () => number
     customKinks?: AdultPlayKinkDefinition[]
     customScene?: AdultPlayScenePack | null
+    positionPool?: string[]
+    customPositions?: AdultPlayPositionDefinition[]
+    forcedPositionKey?: string | null
   },
 ): AdultPlayEvent => {
   if (participants.length < 2) throw new Error('成人小游戏至少需要两名成年参与者。')
@@ -311,6 +342,12 @@ export const runAdultPlayRound = (
   }
 
   const intensity = Math.min(4, Math.max(1, Math.round(options.baseIntensity + scene.intensityBias + (random() - 0.5) * 1.2)))
+  const positions = combineAdultPlayPositions(options.customPositions ?? [])
+  const availablePositions = positions.filter((item) => (options.positionPool ?? positions.map((row) => row.key)).includes(item.key))
+  const forcedPosition = options.forcedPositionKey
+    ? availablePositions.find((item) => item.key === options.forcedPositionKey) ?? null
+    : null
+  const position = forcedPosition ?? (availablePositions.length ? availablePositions[Math.floor(random() * availablePositions.length)] : null)
   const targets = targetIds.map((id) => after.find((item) => item.id === id)).filter(Boolean) as AdultPlayParticipant[]
 
   applyActorEffect(actor, kinkKey, intensity)
@@ -336,7 +373,8 @@ export const runAdultPlayRound = (
   const actorName = actor.name
   const targetNames = targets.map((item) => item.name).join('、')
   const label = kinkDefinitions.find((item) => item.key === kinkKey)?.label ?? kinkKey
-  const mechanicalLog = '第 ' + options.roundNo + ' 轮：' + actorName + ' → ' + targetNames + '｜' + label + '｜强度 ' + intensity + '/4'
+  const positionLabel = position?.label ? '｜体位 ' + position.label : ''
+  const mechanicalLog = '第 ' + options.roundNo + ' 轮：' + actorName + ' → ' + targetNames + '｜' + label + positionLabel + '｜强度 ' + intensity + '/4'
 
   return {
     roundNo: options.roundNo,
@@ -364,6 +402,9 @@ export const runAdultPlayRounds = (
       random: options.random,
       customKinks: options.customKinks,
       customScene: options.customScene,
+      positionPool: options.positionPool,
+      customPositions: options.customPositions,
+      forcedPositionKey: options.forcedPositionKey,
       roundNo: options.startRound + index,
     })
     events.push(event)
