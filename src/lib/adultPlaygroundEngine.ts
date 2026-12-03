@@ -24,6 +24,12 @@ export type AdultPlayParticipant = {
   ejaculationCount: number
 }
 
+export type AdultPlayKinkDefinition = {
+  key: string
+  label: string
+  defaultWeight: number
+}
+
 export type AdultPlayScenePack = {
   id: string
   name: string
@@ -44,7 +50,7 @@ export type AdultPlayEvent = {
   stateAfter: AdultPlayParticipant[]
 }
 
-export const ADULT_KINKS: Array<{ key: string; label: string; defaultWeight: number }> = [
+export const ADULT_KINKS: AdultPlayKinkDefinition[] = [
   { key: 'kissing', label: '接吻', defaultWeight: 0.45 },
   { key: 'body_worship', label: '身体崇拜', defaultWeight: 0.55 },
   { key: 'oral', label: '口交', defaultWeight: 0.65 },
@@ -122,8 +128,22 @@ export const createAdultPlayMetrics = (overrides: Partial<AdultPlayMetrics> = {}
   ...overrides,
 })
 
-export const createAdultPlayKinkWeights = () =>
-  Object.fromEntries(ADULT_KINKS.map((item) => [item.key, item.defaultWeight]))
+export const combineAdultPlayKinks = (customKinks: AdultPlayKinkDefinition[] = []): AdultPlayKinkDefinition[] => {
+  const byKey = new Map<string, AdultPlayKinkDefinition>()
+  for (const item of [...ADULT_KINKS, ...customKinks]) {
+    const key = item.key.trim()
+    if (!key) continue
+    byKey.set(key, {
+      key,
+      label: item.label.trim() || key,
+      defaultWeight: Math.max(0, Math.min(1, Number.isFinite(item.defaultWeight) ? item.defaultWeight : 0.5)),
+    })
+  }
+  return [...byKey.values()]
+}
+
+export const createAdultPlayKinkWeights = (customKinks: AdultPlayKinkDefinition[] = []) =>
+  Object.fromEntries(combineAdultPlayKinks(customKinks).map((item) => [item.key, item.defaultWeight]))
 
 type AdultPlayParticipantOverrides =
   Omit<Partial<AdultPlayParticipant>, 'metrics' | 'kinkWeights'> & {
@@ -233,12 +253,15 @@ export const runAdultPlayRound = (
     kinkPool: string[]
     baseIntensity: number
     random?: () => number
+    customKinks?: AdultPlayKinkDefinition[]
+    customScene?: AdultPlayScenePack | null
   },
 ): AdultPlayEvent => {
   if (participants.length < 2) throw new Error('成人小游戏至少需要两名成年参与者。')
   const random = options.random ?? Math.random
-  const scene = ADULT_SCENE_PACKS.find((item) => item.id === options.scenePackId) ?? ADULT_SCENE_PACKS[0]
-  const pool = options.kinkPool.filter((key) => scene.allowedKinks.includes(key) && ADULT_KINKS.some((item) => item.key === key))
+  const kinkDefinitions = combineAdultPlayKinks(options.customKinks ?? [])
+  const scene = options.customScene ?? ADULT_SCENE_PACKS.find((item) => item.id === options.scenePackId) ?? ADULT_SCENE_PACKS[0]
+  const pool = options.kinkPool.filter((key) => scene.allowedKinks.includes(key) && kinkDefinitions.some((item) => item.key === key))
   if (pool.length === 0) throw new Error('当前场景没有可用 kink。')
 
   const before = cloneParticipants(participants)
@@ -310,7 +333,7 @@ export const runAdultPlayRound = (
 
   const actorName = actor.name
   const targetNames = targets.map((item) => item.name).join('、')
-  const label = ADULT_KINKS.find((item) => item.key === kinkKey)?.label ?? kinkKey
+  const label = kinkDefinitions.find((item) => item.key === kinkKey)?.label ?? kinkKey
   const mechanicalLog = '第 ' + options.roundNo + ' 轮：' + actorName + ' → ' + targetNames + '｜' + label + '｜强度 ' + intensity + '/4'
 
   return {
@@ -337,6 +360,8 @@ export const runAdultPlayRounds = (
       kinkPool: options.kinkPool,
       baseIntensity: options.baseIntensity,
       random: options.random,
+      customKinks: options.customKinks,
+      customScene: options.customScene,
       roundNo: options.startRound + index,
     })
     events.push(event)
