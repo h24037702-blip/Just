@@ -1,12 +1,6 @@
-type VossAdviceExposureMessage = {
-  role: string
-  content: string
-  pending?: boolean
-  meta?: {
-    continuityDrift?: { categories?: string[] } | null
-    responsePatternState?: { scores?: Record<string, number> } | null
-  } | null
-}
+import type { ChatMessage } from '../types'
+
+type VossAdviceExposureMessage = Pick<ChatMessage, 'role' | 'content' | 'pending' | 'meta'>
 
 export type VossAdviceExposure = {
   exposed: boolean
