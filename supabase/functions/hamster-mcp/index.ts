@@ -260,17 +260,6 @@ const fetchChatSessionTitleMap = async (sessionIds: string[]) => {
 const VEYR_ASSET_BUCKET = 'veyr-chat-assets'
 const MAX_REFERENCE_IMAGE_BYTES = 12 * 1024 * 1024
 const MAX_TOTAL_REFERENCE_BYTES = 24 * 1024 * 1024
-const MAX_GENERATED_IMAGE_BASE64_CHARS = 32 * 1024 * 1024
-
-const extensionForMediaType = (mediaType: string) => {
-  const normalized = mediaType.toLowerCase()
-  if (normalized.includes('jpeg') || normalized.includes('jpg')) return 'jpg'
-  if (normalized.includes('webp')) return 'webp'
-  if (normalized.includes('gif')) return 'gif'
-  if (normalized.includes('svg')) return 'svg'
-  return 'png'
-}
-
 const resolveImageRuntime = async () => {
   const { data: settings, error: settingsError } = await supabase
     .from('veyr_image_settings')
@@ -663,7 +652,7 @@ serveMcp('hamster-mcp', (server) => {
         throw new Error('shared_explicit 只能写 subject=shared。')
       }
 
-      let query = supabase
+      const query = supabase
         .from('veyr_preferences')
         .select('*')
         .eq('user_id', USER_ID)
