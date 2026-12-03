@@ -4,6 +4,7 @@ import type { ImageGenerationResult } from './image-provider.ts'
 type ImageJobClient = SupabaseClient
 
 const VEYR_ASSET_BUCKET = 'veyr-chat-assets'
+const MAX_GENERATED_IMAGE_BASE64_CHARS = 32 * 1024 * 1024
 
 const extensionForMediaType = (mediaType: string) => {
   const normalized = mediaType.toLowerCase()
@@ -74,6 +75,10 @@ export const persistImageJobResult = async (
   if (!job) throw new Error('找不到生图任务。')
   if (job.asset_id && job.status === 'success') {
     return { assetId: job.asset_id, job }
+  }
+
+  if (generated.bytes.byteLength * 4 / 3 > MAX_GENERATED_IMAGE_BASE64_CHARS) {
+    throw new Error('生图结果超过 32MB base64 安全上限，请降低输出分辨率后重试。')
   }
 
   const assetId = job.id
