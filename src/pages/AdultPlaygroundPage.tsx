@@ -158,7 +158,11 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const [narrationDraft, setNarrationDraft] = useState('')
   const [skillTemplates, setSkillTemplates] = useState<SkillTemplate[]>([])
   const [selectedSkillNames, setSelectedSkillNames] = useState<string[]>([])
+  const [sessionSystemPrompt, setSessionSystemPrompt] = useState('')
   const [sessionPrompt, setSessionPrompt] = useState('')
+  const [rollingSummary, setRollingSummary] = useState('')
+  const [summaryThroughRound, setSummaryThroughRound] = useState(0)
+  const [autoSummary, setAutoSummary] = useState(true)
   const [providerId, setProviderId] = useState('')
   const [modelId, setModelId] = useState('')
   const [title, setTitle] = useState('咪咪 × 维尔')
@@ -208,7 +212,11 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     adult_custom_positions: customPositions,
     adult_position_pool: positionPool,
     adult_turn_log: turnLog,
+    adult_system_prompt: sessionSystemPrompt.trim(),
     adult_narration_prompt: sessionPrompt.trim(),
+    adult_rolling_summary: rollingSummary,
+    adult_summary_through_round: summaryThroughRound,
+    adult_auto_summary: autoSummary,
     ...overrides,
   })
 
@@ -278,7 +286,11 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     setEditingNarrationId(null)
     setNarrationDraft('')
     setSelectedSkillNames(readStringArraySetting(session.settings.adult_skill_names))
+    setSessionSystemPrompt(typeof session.settings.adult_system_prompt === 'string' ? session.settings.adult_system_prompt : '')
     setSessionPrompt(typeof session.settings.adult_narration_prompt === 'string' ? session.settings.adult_narration_prompt : '')
+    setRollingSummary(typeof session.settings.adult_rolling_summary === 'string' ? session.settings.adult_rolling_summary : '')
+    setSummaryThroughRound(Math.max(0, Number(session.settings.adult_summary_through_round ?? 0) || 0))
+    setAutoSummary(session.settings.adult_auto_summary !== false)
     const customDefaults = Object.fromEntries(storedCustomKinks.map((item) => [item.key, item.defaultWeight]))
     setParticipants(session.participants.map((item) => ({
       ...cloneParticipant(item),
@@ -761,6 +773,11 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           setTurnLog([])
           setEditingNarrationId(null)
           setNarrationDraft('')
+          setSessionSystemPrompt('')
+          setSessionPrompt('')
+          setRollingSummary('')
+          setSummaryThroughRound(0)
+          setAutoSummary(true)
           setParticipants([
             createAdultPlayParticipant('veyr', '维尔', 'veyr', { metrics: { arousal: 45, initiative: 68 } }),
             createAdultPlayParticipant('mimi', '咪咪', 'user', { metrics: { arousal: 45, sensitivity: 68 } }),
