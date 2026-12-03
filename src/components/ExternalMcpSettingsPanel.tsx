@@ -27,6 +27,7 @@ const externalMcpPresets = [
   { name: 'GitHub MCP', slug: 'github', endpointUrl: '', hint: '填写 GitHub MCP 的 HTTPS Streamable HTTP endpoint。' },
   { name: 'Scrapling MCP', slug: 'scrapling', endpointUrl: '', hint: 'VPS 或独立服务侧运行 Scrapling；这里只登记 HTTPS endpoint。' },
   { name: 'Bilibili MCP', slug: 'bilibili', endpointUrl: '', hint: '推荐 Gsxcheng/Bilibili-Agent-mcp 的远程 HTTP 模式；只读评论、字幕、弹幕和视频信息。' },
+  { name: 'Fantasy Grounds MCP', slug: 'fantasygrounds', endpointUrl: '', hint: 'Windows 本机运行 Fantasy Grounds MCP Bridge 官方 server.py，经 Supergateway + 反向 SSH 暴露 HTTPS；Veyr 直接调用工具，不依赖 Codex listener。' },
   { name: 'Xiaohongshu 本机浏览器（优先）', slug: 'xiaohongshu_local', endpointUrl: '', hint: '免费开源：电脑本机 Chrome/Edge 执行站内搜索；通过 Supergateway + 反向 SSH 暴露 HTTPS。在线时优先于 VPS 版。' },
   { name: 'Xiaohongshu VPS（备用）', slug: 'xiaohongshu', endpointUrl: '', hint: '备用路线。只有本机浏览器离线时才暴露；仍经过 30 分钟临时授权、限频和风控熔断。' },
 ] as const
