@@ -180,6 +180,7 @@ approved_migrations=(
   20261203060000_veyr_warhammer_rpg_characters.sql
   20261203070000_veyr_lifestyle_preferences.sql
   20261203080000_veyr_game_character_taxonomy_fix.sql
+  20261203100000_veyr_image_jobs.sql
 )
 
 release_dir=".veyr-release"
