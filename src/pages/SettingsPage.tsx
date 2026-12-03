@@ -315,6 +315,8 @@ const SettingsPage = ({
   const [modelError, setModelError] = useState<string | null>(null)
   const [generationStatus, setGenerationStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [generationError, setGenerationError] = useState<string | null>(null)
+  const [reasoningStatus, setReasoningStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [reasoningError, setReasoningError] = useState<string | null>(null)
   const [extractModelStatus, setExtractModelStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [extractModelError, setExtractModelError] = useState<string | null>(null)
   const [draftSystemPrompt, setDraftSystemPrompt] = useState('')
@@ -1028,6 +1030,12 @@ const SettingsPage = ({
       settings.chatReasoningEffort !== draftChatReasoningEffort ||
       settings.rpReasoningEffort !== draftRpReasoningEffort
     : false
+  const hasUnsavedReasoning = settings
+    ? settings.chatReasoningEnabled !== draftChatReasoning ||
+      settings.rpReasoningEnabled !== draftRpReasoning ||
+      settings.chatReasoningEffort !== draftChatReasoningEffort ||
+      settings.rpReasoningEffort !== draftRpReasoningEffort
+    : false
   const hasUnsavedSystemPrompt = settings ? draftSystemPrompt !== settings.systemPrompt : false
   const hasUnsavedSnackOverlay = settings
     ? draftSnackSystemPrompt !== resolveSnackSystemOverlay(settings.snackSystemOverlay)
@@ -1577,21 +1585,25 @@ const SettingsPage = ({
   const handleChatReasoningToggle = (enabled: boolean) => {
     setDraftChatReasoning(enabled)
     setGenerationStatus('idle')
+    setReasoningStatus('idle')
   }
 
   const handleRpReasoningToggle = (enabled: boolean) => {
     setDraftRpReasoning(enabled)
     setGenerationStatus('idle')
+    setReasoningStatus('idle')
   }
 
   const handleChatReasoningEffortChange = (effort: ReasoningEffort) => {
     setDraftChatReasoningEffort(effort)
     setGenerationStatus('idle')
+    setReasoningStatus('idle')
   }
 
   const handleRpReasoningEffortChange = (effort: ReasoningEffort) => {
     setDraftRpReasoningEffort(effort)
     setGenerationStatus('idle')
+    setReasoningStatus('idle')
   }
 
   const handleCompressionRatioChange = (value: string) => {
@@ -1800,6 +1812,31 @@ const SettingsPage = ({
     } catch (error) {
       setGenerationStatus('error')
       setGenerationError(error instanceof Error ? error.message : '保存摘要模型失败。')
+    }
+  }
+
+  const handleSaveReasoningSettings = async () => {
+    if (!settings || !hasUnsavedReasoning) {
+      return
+    }
+    const nextSettings = buildNextSettings({
+      chatReasoningEnabled: draftChatReasoning,
+      rpReasoningEnabled: draftRpReasoning,
+      chatReasoningEffort: draftChatReasoningEffort,
+      rpReasoningEffort: draftRpReasoningEffort,
+    })
+    if (!nextSettings) {
+      return
+    }
+    setReasoningStatus('saving')
+    setReasoningError(null)
+    try {
+      await onSaveSettings(nextSettings)
+      setReasoningStatus('saved')
+    } catch (error) {
+      console.warn('保存思考设置失败', error)
+      setReasoningStatus('error')
+      setReasoningError('保存失败，请稍后重试。')
     }
   }
 
@@ -3798,7 +3835,7 @@ const SettingsPage = ({
                   当前：
                   <strong>{REASONING_EFFORT_OPTIONS.find((option) => option.value === draftChatReasoningEffort)?.label ?? draftChatReasoningEffort}</strong>
                 </span>
-                {settings?.chatReasoningEffort !== draftChatReasoningEffort ? (
+                {settings && settings.chatReasoningEffort !== draftChatReasoningEffort ? (
                   <span className="reasoning-effort-save-state is-unsaved">未保存</span>
                 ) : (
                   <span className="reasoning-effort-save-state">已保存</span>
@@ -3832,7 +3869,7 @@ const SettingsPage = ({
                   当前：
                   <strong>{REASONING_EFFORT_OPTIONS.find((option) => option.value === draftRpReasoningEffort)?.label ?? draftRpReasoningEffort}</strong>
                 </span>
-                {settings?.rpReasoningEffort !== draftRpReasoningEffort ? (
+                {settings && settings.rpReasoningEffort !== draftRpReasoningEffort ? (
                   <span className="reasoning-effort-save-state is-unsaved">未保存</span>
                 ) : (
                   <span className="reasoning-effort-save-state">已保存</span>
@@ -3858,6 +3895,19 @@ const SettingsPage = ({
                 })}
               </div>
               <p className="field-hint">XHigh 会在支持它的上游原样发送；其余协议保守降到可安全表达的最高档。</p>
+            </div>
+            <div className="system-prompt-actions">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void handleSaveReasoningSettings()}
+                disabled={!hasUnsavedReasoning || reasoningStatus === 'saving'}
+              >
+                {reasoningStatus === 'saving' ? '保存中…' : '保存思考设置'}
+              </button>
+              {hasUnsavedReasoning ? <span className="system-prompt-status">思考设置有未保存修改</span> : null}
+              {reasoningStatus === 'saved' ? <span className="system-prompt-status">思考设置已保存</span> : null}
+              {reasoningStatus === 'error' ? <span className="field-error">{reasoningError}</span> : null}
             </div>
           </div>
         ) : null}
