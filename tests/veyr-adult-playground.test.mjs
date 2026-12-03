@@ -161,6 +161,19 @@ test('Adult Playground isolates context by participant source', () => {
   assert.doesNotMatch(page, /buildVeyrSelfContext\(user\.id/u)
 })
 
+test('Adult Playground defaults the adult continuity skill and reviews generic refusal drafts once', () => {
+  const page = read('src/pages/AdultPlaygroundPage.tsx')
+  assert.match(page, /DEFAULT_ADULT_PLAY_SKILL_NAMES = \['skill_adult_intimacy'\]/u)
+  assert.match(page, /useState<string\[]>\(\[\.\.\.DEFAULT_ADULT_PLAY_SKILL_NAMES\]\)/u)
+  assert.match(page, /hasStoredSkillSelection/u)
+  assert.match(page, /ADULT PLAYGROUND RUNTIME GUARD/u)
+  assert.match(page, /不赋予任何参与者 Veyr 人格/u)
+  assert.match(page, /ADULT PLAYGROUND RESPONSE REVIEW/u)
+  assert.match(page, /isLikelyGenericAdultPlayRefusal/u)
+  assert.match(page, /requestNarration\(ADULT_PLAY_REFUSAL_REVIEW\)/u)
+  assert.match(page, /自动做一次范围复核/u)
+})
+
 test('Adult Playground remains isolated from Novel and RP storage scopes', () => {
   const page = read('src/pages/AdultPlaygroundPage.tsx')
   const migration = read('supabase/migrations/20261203020000_veyr_adult_playground.sql')
