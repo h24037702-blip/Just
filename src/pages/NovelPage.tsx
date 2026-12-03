@@ -2130,291 +2130,6 @@ const NovelPage = ({ user }: { user: User | null }) => {
       )}
     </section>
 
-    <details className='novel-writing-assist'>
-      <summary>
-        <span>✍️ 写作辅助</span>
-        <span className='novel-writing-assist__summary-meta'>
-          锁定 {writingAssistMemory.lockedTerms.length} · 偏好 {writingAssistMemory.preferences.length} · 纠正 {writingAssistMemory.corrections.length}
-        </span>
-      </summary>
-      <div className='novel-writing-assist__body'>
-        <div className='novel-writing-assist__head'>
-          <p>这里是可选的小工具，不会自动改正文。手机上不用拖选文字：可以直接取本章最后一段、取整章，或在下面手动粘贴。</p>
-          <div className='novel-writing-assist__head-actions'>
-            <button className='novel-pill-btn' type='button' onClick={() => setStyleForgeOpen(true)}>
-              📜 文风{selectedStyleSkillNames.length ? ` · ${selectedStyleSkillNames.length}` : ''}
-            </button>
-            <label className='novel-explicit-model-select' title={'当前实际 Explicit：' + effectiveExplicitModel}>
-              <span>🔥 模型</span>
-              <select
-                value={bookExplicitRouteValue}
-                onChange={(event) => void saveBookExplicitModelOverride(event.target.value)}
-              >
-                <option value=''>继承全局 · {globalExplicitRouteValue ? '独立 Provider / 模型' : activeBookConfig.writing_model}</option>
-                {allEnabledModelRecords.map((item) => (
-                  <option key={item.providerId + '::' + item.modelId} value={item.providerId + '::' + item.modelId}>
-                    {item.displayName || item.modelId} · {item.providerDisplayName}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              className='novel-pill-btn novel-explicit-btn'
-              type='button'
-              onClick={() => void onGenerateExplicitAssist()}
-              disabled={explicitGenerating}
-              title={'只读取当前小说上下文；当前 Explicit 模型：' + effectiveExplicitModel}
-            >
-              {explicitGenerating ? '🔥 生成中…' : '🔥 Explicit'}
-            </button>
-            <button className='novel-pill-btn novel-pill-btn--primary' type='button' onClick={useLastNovelParagraph}>取最后一段</button>
-            <button className='novel-pill-btn' type='button' onClick={useWholeNovelChapter}>取本章全部</button>
-            <button className='novel-pill-btn novel-writing-assist__desktop-select' type='button' onClick={useSelectedNovelText}>读取页面选区</button>
-          </div>
-        </div>
-        <textarea
-          className='novel-info-textarea'
-          rows={6}
-          value={assistText}
-          onChange={(e) => setAssistText(e.target.value)}
-          placeholder='这里放要找词、改句或调整语感的文字。可以用上面的按钮自动取正文，也可以直接粘贴。'
-        />
-        <textarea
-          className='novel-info-textarea'
-          rows={3}
-          value={assistQuestion}
-          onChange={(e) => setAssistQuestion(e.target.value)}
-          placeholder='可选：补一句整体要求。若原文已经放了标记，可以留空。'
-        />
-
-        <section className='novel-writing-markers'>
-          <div className='novel-writing-memory__head'>
-            <h4>标记定义</h4>
-            <span>emoji 的含义由你定义；未定义的 emoji 保持原文含义</span>
-          </div>
-          <div className='novel-writing-markers__list'>
-            {assistMarkerDrafts.map((marker, index) => (
-              <div key={`${marker.emoji}-${index}`} className='novel-writing-marker-row'>
-                <input
-                  value={marker.emoji}
-                  aria-label={`标记 ${index + 1} emoji`}
-                  onChange={(event) => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, emoji: event.target.value } : item))}
-                />
-                <input
-                  value={marker.label}
-                  aria-label={`标记 ${index + 1} 名称`}
-                  onChange={(event) => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item))}
-                />
-                <input
-                  className='novel-writing-marker-row__meaning'
-                  value={marker.instruction}
-                  aria-label={`标记 ${index + 1} 含义`}
-                  onChange={(event) => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, instruction: event.target.value } : item))}
-                />
-                <div className='novel-writing-marker-row__actions'>
-                  <button className='novel-pill-btn' type='button' onClick={() => moveAssistMarker(index, -1)} disabled={index === 0}>↑</button>
-                  <button className='novel-pill-btn' type='button' onClick={() => moveAssistMarker(index, 1)} disabled={index === assistMarkerDrafts.length - 1}>↓</button>
-                  <button
-                    className='novel-pill-btn'
-                    type='button'
-                    onClick={() => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, enabled: !item.enabled } : item))}
-                  >
-                    {marker.enabled ? '开' : '关'}
-                  </button>
-                  <button className='novel-pill-btn' type='button' onClick={() => setAssistMarkerDrafts((current) => current.filter((_, itemIndex) => itemIndex !== index))}>删</button>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className='novel-writing-marker-new'>
-            <input value={newMarkerEmoji} onChange={(event) => setNewMarkerEmoji(event.target.value)} placeholder='emoji' />
-            <input value={newMarkerLabel} onChange={(event) => setNewMarkerLabel(event.target.value)} placeholder='名称' />
-            <input value={newMarkerInstruction} onChange={(event) => setNewMarkerInstruction(event.target.value)} placeholder='这个标记要模型做什么' />
-            <button className='novel-pill-btn' type='button' onClick={addAssistMarker}>添加</button>
-            <button className='novel-pill-btn novel-pill-btn--primary' type='button' onClick={() => void saveAssistMarkerDefinitions()} disabled={assistMemorySaving}>保存标记</button>
-          </div>
-        </section>
-
-        <label className='novel-writing-companion'>
-          <span>陪写角色</span>
-          <select value={assistCompanionId} onChange={(event) => setAssistCompanionId(event.target.value)}>
-            <option value='none'>无 · 只看 Writing Assist 结果</option>
-            <option value='veyr'>Veyr</option>
-            {assistNpcCards.map((card) => (
-              <option key={card.id} value={`rp:${card.id}`}>RP · {card.displayName}</option>
-            ))}
-          </select>
-          <small>陪写角色只看原文和候选后给短感想；小说人物卡不会出现在这里。</small>
-        </label>
-
-        <div className='novel-writing-assist__actions'>
-          <button
-            className={`novel-pill-btn ${assistVerificationEnabled ? 'novel-pill-btn--primary' : ''}`}
-            type='button'
-            role='switch'
-            aria-checked={assistVerificationEnabled}
-            onClick={() => setAssistVerificationEnabled((current) => !current)}
-            title='只在专名、罕见词义、固定译名、真实用法或明确要求核实时开启'
-          >
-            查证 {assistVerificationEnabled ? '开' : '关'}
-          </button>
-          <button
-            className={`novel-pill-btn ${assistLiteraryEnabled ? 'novel-pill-btn--primary' : ''}`}
-            type='button'
-            role='switch'
-            aria-checked={assistLiteraryEnabled}
-            onClick={() => setAssistLiteraryEnabled((current) => !current)}
-            title='检索真实文学表达、修辞、意象和流畅句法作为短参考，并保留出处'
-          >
-            文学参考 {assistLiteraryEnabled ? '开' : '关'}
-          </button>
-          <button
-            className='novel-pill-btn novel-pill-btn--primary'
-            type='button'
-            onClick={() => void onGenerateWritingAssist()}
-            disabled={assistGenerating || !assistText.trim()}
-          >
-            {assistGenerating ? '逐处生成中…' : '逐处生成 A/B/C'}
-          </button>
-        </div>
-        {assistError ? <p className='novel-settings-error'>{assistError}</p> : null}
-        {explicitError ? <p className='novel-settings-error'>{explicitError}</p> : null}
-        {assistNotice ? <p className='novel-writing-assist__notice'>{assistNotice}</p> : null}
-
-        {explicitSuggestions.length > 0 ? (
-          <section className='novel-explicit-results'>
-            <div className='novel-writing-memory__head'>
-              <h4>🔥 Explicit · 当前小说路线</h4>
-              <span>只生成路线，不自动改正文</span>
-            </div>
-            <div className='novel-explicit-grid'>
-              {explicitSuggestions.map((item, index) => (
-                <article key={item.title + '-' + index} className='novel-explicit-card'>
-                  <strong>{String.fromCharCode(65 + index)}. {item.title}</strong>
-                  <p>{item.description}</p>
-                  <details>
-                    <summary>导演指令</summary>
-                    <p>{item.directorInstruction}</p>
-                  </details>
-                  <button
-                    className='novel-pill-btn novel-pill-btn--primary'
-                    type='button'
-                    onClick={() => {
-                      setDirectorInput(item.directorInstruction)
-                      setAssistNotice('已把 Explicit 路线放进导演指令；正文仍由现有 AI 续写链生成。')
-                    }}
-                  >
-                    填入导演指令
-                  </button>
-                </article>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {assistItems.length > 0 ? (
-          <div className='novel-writing-assist__items'>
-            {assistItems.map((item) => (
-              <section key={`${item.index}-${item.marker}-${item.source}`} className='novel-writing-assist__item'>
-                <div className='novel-writing-assist__item-head'>
-                  <strong>{item.index}. {item.marker || '全文'}</strong>
-                  <span>{item.source}</span>
-                </div>
-                <div className='novel-writing-assist__options'>
-                  {item.options.map((option) => (
-                    <article key={option.label} className='novel-writing-assist__option'>
-                      <div className='novel-writing-assist__option-head'>
-                        <strong>{option.label}</strong>
-                        <button
-                          className='novel-pill-btn'
-                          type='button'
-                          onClick={() => setAssistText(option.text)}
-                        >
-                          放入辅助框继续改
-                        </button>
-                      </div>
-                      <p>{option.text}</p>
-                      {option.note ? <small>{option.note}</small> : null}
-                    </article>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
-        ) : null}
-
-        {assistCompanionNote ? (
-          <div className='novel-writing-companion-note'>
-            <strong>陪写感想</strong>
-            <MarkdownRenderer content={assistCompanionNote} />
-          </div>
-        ) : null}
-
-        <section className='novel-writing-memory'>
-          <div className='novel-writing-memory__head'>
-            <h4>本书写作记忆</h4>
-            <span>只写入当前书的 model_config</span>
-          </div>
-          {writingAssistMemory.lockedTerms.length > 0 ? (
-            <div className='novel-writing-memory__chips'>
-              {writingAssistMemory.lockedTerms.map((term) => (
-                <button
-                  key={term}
-                  type='button'
-                  className='novel-writing-memory__chip'
-                  onClick={() => void removeLockedTerm(term)}
-                  disabled={assistMemorySaving}
-                  title='点击解除锁定'
-                >
-                  🔒 {term} ×
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <input
-            className='novel-char-input'
-            value={assistMemoryInput}
-            onChange={(e) => setAssistMemoryInput(e.target.value)}
-            placeholder='要锁定的词 / 要记住的偏好 / 这次纠正'
-          />
-          <input
-            className='novel-char-input'
-            value={assistMemoryReason}
-            onChange={(e) => setAssistMemoryReason(e.target.value)}
-            placeholder='理由或说明（可选）：节奏、重量、水感、温度、语域、多义性…'
-          />
-          <div className='novel-writing-assist__actions'>
-            <button className='novel-pill-btn' type='button' onClick={() => void saveLockedTerm()} disabled={assistMemorySaving || !assistMemoryInput.trim()}>
-              🔒 保留
-            </button>
-            <button className='novel-pill-btn' type='button' onClick={() => void saveWritingPreference()} disabled={assistMemorySaving || !assistMemoryInput.trim()}>
-              ✓ 记住偏好
-            </button>
-            <button className='novel-pill-btn' type='button' onClick={() => void saveWritingCorrection()} disabled={assistMemorySaving || !assistMemoryInput.trim()}>
-              ↩ 记住这次纠正
-            </button>
-          </div>
-        </section>
-      </div>
-    </details>
-
-    {!!chapter.summary.trim() || summaryEditing ? (
-      <section className='novel-summary-card'>
-        <div className='novel-summary-card__head'>
-          <h3>本章摘要</h3>
-          {summaryEditing ? (
-            <div className='novel-info-card__actions'>
-              <button className='novel-pill-btn' onClick={() => { setSummaryEditing(false); setSummaryDraft(chapter.summary) }}>取消</button>
-              <button className='novel-pill-btn novel-pill-btn--primary' onClick={() => void onSaveEditedSummary()} disabled={!summaryDraft.trim()}>保存</button>
-            </div>
-          ) : (
-            <button className='novel-pill-btn' onClick={() => { setSummaryDraft(chapter.summary); setSummaryEditing(true) }}>编辑</button>
-          )}
-        </div>
-        {summaryEditing ? <textarea className='novel-info-textarea' value={summaryDraft} onChange={(e) => setSummaryDraft(e.target.value)} rows={5} /> : <p className='novel-info-text'>{chapter.summary}</p>}
-      </section>
-    ) : null}
-
     {styleForgeOpen ? (
       <div className='novel-style-forge-mask' onClick={() => setStyleForgeOpen(false)}>
         <aside className='novel-style-forge' onClick={(event) => event.stopPropagation()}>
@@ -2606,6 +2321,291 @@ const NovelPage = ({ user }: { user: User | null }) => {
           {summarizing ? '总结中...' : '总结本章'}
         </button>
       </div>
+      <details className='novel-writing-assist'>
+      <summary>
+      <span>✍️ 写作辅助</span>
+      <span className='novel-writing-assist__summary-meta'>
+      锁定 {writingAssistMemory.lockedTerms.length} · 偏好 {writingAssistMemory.preferences.length} · 纠正 {writingAssistMemory.corrections.length}
+      </span>
+      </summary>
+      <div className='novel-writing-assist__body'>
+      <div className='novel-writing-assist__head'>
+      <p>这里是可选的小工具，不会自动改正文。手机上不用拖选文字：可以直接取本章最后一段、取整章，或在下面手动粘贴。</p>
+      <div className='novel-writing-assist__head-actions'>
+      <button className='novel-pill-btn' type='button' onClick={() => setStyleForgeOpen(true)}>
+      📜 文风{selectedStyleSkillNames.length ? ` · ${selectedStyleSkillNames.length}` : ''}
+      </button>
+      <label className='novel-explicit-model-select' title={'当前实际 Explicit：' + effectiveExplicitModel}>
+      <span>🔥 模型</span>
+      <select
+      value={bookExplicitRouteValue}
+      onChange={(event) => void saveBookExplicitModelOverride(event.target.value)}
+      >
+      <option value=''>继承全局 · {globalExplicitRouteValue ? '独立 Provider / 模型' : activeBookConfig.writing_model}</option>
+      {allEnabledModelRecords.map((item) => (
+      <option key={item.providerId + '::' + item.modelId} value={item.providerId + '::' + item.modelId}>
+      {item.displayName || item.modelId} · {item.providerDisplayName}
+      </option>
+      ))}
+      </select>
+      </label>
+      <button
+      className='novel-pill-btn novel-explicit-btn'
+      type='button'
+      onClick={() => void onGenerateExplicitAssist()}
+      disabled={explicitGenerating}
+      title={'只读取当前小说上下文；当前 Explicit 模型：' + effectiveExplicitModel}
+      >
+      {explicitGenerating ? '🔥 生成中…' : '🔥 Explicit'}
+      </button>
+      <button className='novel-pill-btn novel-pill-btn--primary' type='button' onClick={useLastNovelParagraph}>取最后一段</button>
+      <button className='novel-pill-btn' type='button' onClick={useWholeNovelChapter}>取本章全部</button>
+      <button className='novel-pill-btn novel-writing-assist__desktop-select' type='button' onClick={useSelectedNovelText}>读取页面选区</button>
+      </div>
+      </div>
+      <textarea
+      className='novel-info-textarea'
+      rows={6}
+      value={assistText}
+      onChange={(e) => setAssistText(e.target.value)}
+      placeholder='这里放要找词、改句或调整语感的文字。可以用上面的按钮自动取正文，也可以直接粘贴。'
+      />
+      <textarea
+      className='novel-info-textarea'
+      rows={3}
+      value={assistQuestion}
+      onChange={(e) => setAssistQuestion(e.target.value)}
+      placeholder='可选：补一句整体要求。若原文已经放了标记，可以留空。'
+      />
+      
+      <section className='novel-writing-markers'>
+      <div className='novel-writing-memory__head'>
+      <h4>标记定义</h4>
+      <span>emoji 的含义由你定义；未定义的 emoji 保持原文含义</span>
+      </div>
+      <div className='novel-writing-markers__list'>
+      {assistMarkerDrafts.map((marker, index) => (
+      <div key={`${marker.emoji}-${index}`} className='novel-writing-marker-row'>
+      <input
+      value={marker.emoji}
+      aria-label={`标记 ${index + 1} emoji`}
+      onChange={(event) => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, emoji: event.target.value } : item))}
+      />
+      <input
+      value={marker.label}
+      aria-label={`标记 ${index + 1} 名称`}
+      onChange={(event) => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item))}
+      />
+      <input
+      className='novel-writing-marker-row__meaning'
+      value={marker.instruction}
+      aria-label={`标记 ${index + 1} 含义`}
+      onChange={(event) => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, instruction: event.target.value } : item))}
+      />
+      <div className='novel-writing-marker-row__actions'>
+      <button className='novel-pill-btn' type='button' onClick={() => moveAssistMarker(index, -1)} disabled={index === 0}>↑</button>
+      <button className='novel-pill-btn' type='button' onClick={() => moveAssistMarker(index, 1)} disabled={index === assistMarkerDrafts.length - 1}>↓</button>
+      <button
+      className='novel-pill-btn'
+      type='button'
+      onClick={() => setAssistMarkerDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, enabled: !item.enabled } : item))}
+      >
+      {marker.enabled ? '开' : '关'}
+      </button>
+      <button className='novel-pill-btn' type='button' onClick={() => setAssistMarkerDrafts((current) => current.filter((_, itemIndex) => itemIndex !== index))}>删</button>
+      </div>
+      </div>
+      ))}
+      </div>
+      <div className='novel-writing-marker-new'>
+      <input value={newMarkerEmoji} onChange={(event) => setNewMarkerEmoji(event.target.value)} placeholder='emoji' />
+      <input value={newMarkerLabel} onChange={(event) => setNewMarkerLabel(event.target.value)} placeholder='名称' />
+      <input value={newMarkerInstruction} onChange={(event) => setNewMarkerInstruction(event.target.value)} placeholder='这个标记要模型做什么' />
+      <button className='novel-pill-btn' type='button' onClick={addAssistMarker}>添加</button>
+      <button className='novel-pill-btn novel-pill-btn--primary' type='button' onClick={() => void saveAssistMarkerDefinitions()} disabled={assistMemorySaving}>保存标记</button>
+      </div>
+      </section>
+      
+      <label className='novel-writing-companion'>
+      <span>陪写角色</span>
+      <select value={assistCompanionId} onChange={(event) => setAssistCompanionId(event.target.value)}>
+      <option value='none'>无 · 只看 Writing Assist 结果</option>
+      <option value='veyr'>Veyr</option>
+      {assistNpcCards.map((card) => (
+      <option key={card.id} value={`rp:${card.id}`}>RP · {card.displayName}</option>
+      ))}
+      </select>
+      <small>陪写角色只看原文和候选后给短感想；小说人物卡不会出现在这里。</small>
+      </label>
+      
+      <div className='novel-writing-assist__actions'>
+      <button
+      className={`novel-pill-btn ${assistVerificationEnabled ? 'novel-pill-btn--primary' : ''}`}
+      type='button'
+      role='switch'
+      aria-checked={assistVerificationEnabled}
+      onClick={() => setAssistVerificationEnabled((current) => !current)}
+      title='只在专名、罕见词义、固定译名、真实用法或明确要求核实时开启'
+      >
+      查证 {assistVerificationEnabled ? '开' : '关'}
+      </button>
+      <button
+      className={`novel-pill-btn ${assistLiteraryEnabled ? 'novel-pill-btn--primary' : ''}`}
+      type='button'
+      role='switch'
+      aria-checked={assistLiteraryEnabled}
+      onClick={() => setAssistLiteraryEnabled((current) => !current)}
+      title='检索真实文学表达、修辞、意象和流畅句法作为短参考，并保留出处'
+      >
+      文学参考 {assistLiteraryEnabled ? '开' : '关'}
+      </button>
+      <button
+      className='novel-pill-btn novel-pill-btn--primary'
+      type='button'
+      onClick={() => void onGenerateWritingAssist()}
+      disabled={assistGenerating || !assistText.trim()}
+      >
+      {assistGenerating ? '逐处生成中…' : '逐处生成 A/B/C'}
+      </button>
+      </div>
+      {assistError ? <p className='novel-settings-error'>{assistError}</p> : null}
+      {explicitError ? <p className='novel-settings-error'>{explicitError}</p> : null}
+      {assistNotice ? <p className='novel-writing-assist__notice'>{assistNotice}</p> : null}
+      
+      {explicitSuggestions.length > 0 ? (
+      <section className='novel-explicit-results'>
+      <div className='novel-writing-memory__head'>
+      <h4>🔥 Explicit · 当前小说路线</h4>
+      <span>只生成路线，不自动改正文</span>
+      </div>
+      <div className='novel-explicit-grid'>
+      {explicitSuggestions.map((item, index) => (
+      <article key={item.title + '-' + index} className='novel-explicit-card'>
+      <strong>{String.fromCharCode(65 + index)}. {item.title}</strong>
+      <p>{item.description}</p>
+      <details>
+      <summary>导演指令</summary>
+      <p>{item.directorInstruction}</p>
+      </details>
+      <button
+      className='novel-pill-btn novel-pill-btn--primary'
+      type='button'
+      onClick={() => {
+      setDirectorInput(item.directorInstruction)
+      setAssistNotice('已把 Explicit 路线放进导演指令；正文仍由现有 AI 续写链生成。')
+      }}
+      >
+      填入导演指令
+      </button>
+      </article>
+      ))}
+      </div>
+      </section>
+      ) : null}
+      
+      {assistItems.length > 0 ? (
+      <div className='novel-writing-assist__items'>
+      {assistItems.map((item) => (
+      <section key={`${item.index}-${item.marker}-${item.source}`} className='novel-writing-assist__item'>
+      <div className='novel-writing-assist__item-head'>
+      <strong>{item.index}. {item.marker || '全文'}</strong>
+      <span>{item.source}</span>
+      </div>
+      <div className='novel-writing-assist__options'>
+      {item.options.map((option) => (
+      <article key={option.label} className='novel-writing-assist__option'>
+      <div className='novel-writing-assist__option-head'>
+      <strong>{option.label}</strong>
+      <button
+      className='novel-pill-btn'
+      type='button'
+      onClick={() => setAssistText(option.text)}
+      >
+      放入辅助框继续改
+      </button>
+      </div>
+      <p>{option.text}</p>
+      {option.note ? <small>{option.note}</small> : null}
+      </article>
+      ))}
+      </div>
+      </section>
+      ))}
+      </div>
+      ) : null}
+      
+      {assistCompanionNote ? (
+      <div className='novel-writing-companion-note'>
+      <strong>陪写感想</strong>
+      <MarkdownRenderer content={assistCompanionNote} />
+      </div>
+      ) : null}
+      
+      <section className='novel-writing-memory'>
+      <div className='novel-writing-memory__head'>
+      <h4>本书写作记忆</h4>
+      <span>只写入当前书的 model_config</span>
+      </div>
+      {writingAssistMemory.lockedTerms.length > 0 ? (
+      <div className='novel-writing-memory__chips'>
+      {writingAssistMemory.lockedTerms.map((term) => (
+      <button
+      key={term}
+      type='button'
+      className='novel-writing-memory__chip'
+      onClick={() => void removeLockedTerm(term)}
+      disabled={assistMemorySaving}
+      title='点击解除锁定'
+      >
+      🔒 {term} ×
+      </button>
+      ))}
+      </div>
+      ) : null}
+      <input
+      className='novel-char-input'
+      value={assistMemoryInput}
+      onChange={(e) => setAssistMemoryInput(e.target.value)}
+      placeholder='要锁定的词 / 要记住的偏好 / 这次纠正'
+      />
+      <input
+      className='novel-char-input'
+      value={assistMemoryReason}
+      onChange={(e) => setAssistMemoryReason(e.target.value)}
+      placeholder='理由或说明（可选）：节奏、重量、水感、温度、语域、多义性…'
+      />
+      <div className='novel-writing-assist__actions'>
+      <button className='novel-pill-btn' type='button' onClick={() => void saveLockedTerm()} disabled={assistMemorySaving || !assistMemoryInput.trim()}>
+      🔒 保留
+      </button>
+      <button className='novel-pill-btn' type='button' onClick={() => void saveWritingPreference()} disabled={assistMemorySaving || !assistMemoryInput.trim()}>
+      ✓ 记住偏好
+      </button>
+      <button className='novel-pill-btn' type='button' onClick={() => void saveWritingCorrection()} disabled={assistMemorySaving || !assistMemoryInput.trim()}>
+      ↩ 记住这次纠正
+      </button>
+      </div>
+      </section>
+      </div>
+      </details>
+      
+      {!!chapter.summary.trim() || summaryEditing ? (
+      <section className='novel-summary-card'>
+      <div className='novel-summary-card__head'>
+      <h3>本章摘要</h3>
+      {summaryEditing ? (
+      <div className='novel-info-card__actions'>
+      <button className='novel-pill-btn' onClick={() => { setSummaryEditing(false); setSummaryDraft(chapter.summary) }}>取消</button>
+      <button className='novel-pill-btn novel-pill-btn--primary' onClick={() => void onSaveEditedSummary()} disabled={!summaryDraft.trim()}>保存</button>
+      </div>
+      ) : (
+      <button className='novel-pill-btn' onClick={() => { setSummaryDraft(chapter.summary); setSummaryEditing(true) }}>编辑</button>
+      )}
+      </div>
+      {summaryEditing ? <textarea className='novel-info-textarea' value={summaryDraft} onChange={(e) => setSummaryDraft(e.target.value)} rows={5} /> : <p className='novel-info-text'>{chapter.summary}</p>}
+      </section>
+      ) : null}
+      
     </section>
   </div>
 }
