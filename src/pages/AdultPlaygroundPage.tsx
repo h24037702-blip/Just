@@ -546,6 +546,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           module: 'adult-play',
           stream: false,
           messages: [
+            ...(sessionSystemPrompt.trim() ? [{ role: 'system', content: sessionSystemPrompt.trim() }] : []),
             ...(skillPrompt ? [{ role: 'system', content: skillPrompt }] : []),
             { role: 'user', content: prompt },
           ],
@@ -830,11 +831,26 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
             <label><span>场景描述</span><textarea value={customSceneDescription} onChange={(event) => setCustomSceneDescription(event.target.value)} rows={3} placeholder="这一局发生在哪里、环境是什么样、有什么特殊条件。会直接进入 AI 叙述提示词。" /></label>
           </div>
         ) : null}
-        <label className="adult-play-wide-field">
-          <span>本局附加提示词</span>
-          <textarea value={sessionPrompt} onChange={(event) => setSessionPrompt(event.target.value)} rows={4} placeholder="只作用于这一局的叙述要求、节奏、视角、禁忌、角色互动习惯等。" />
-        </label>
-        <details open>
+        <details className="adult-play-prompt-stack">
+          <summary>🧾 AI 实际读取的 Prompt</summary>
+          <p className="adult-play-scene-note"><strong>普通 Chat Prompt Suite：</strong>成人游戏是独立链，不自动继承 Chat 的 CORE / Rules / Style / user_background。</p>
+          <p className="adult-play-scene-note"><strong>本局会读取：</strong>成人游戏基础规则 + 本局 System Prompt + 已选 Skills + 本局附加要求 + 场景/参与者状态 + 滚动摘要 + 最近 8 轮原文 + 咪咪本轮输入 + 机械结果。</p>
+          <label className="adult-play-wide-field">
+            <span>本局 System Prompt</span>
+            <textarea value={sessionSystemPrompt} onChange={(event) => setSessionSystemPrompt(event.target.value)} rows={5} placeholder="这一局最高优先级的固定写法、角色约束、模型兼容提示等。会作为 system message 发送。" />
+          </label>
+          <label className="adult-play-wide-field">
+            <span>本局附加要求</span>
+            <textarea value={sessionPrompt} onChange={(event) => setSessionPrompt(event.target.value)} rows={4} placeholder="节奏、视角、本轮长期偏好、场景习惯等。会放进叙述上下文。" />
+          </label>
+          <label className="adult-play-inline-check">
+            <input type="checkbox" checked={autoSummary} onChange={(event) => setAutoSummary(event.target.checked)} />
+            <span>长局自动滚动摘要</span>
+          </label>
+          <p className="adult-play-scene-note">当前摘要截至 R{summaryThroughRound}。最近 8 轮保留原文，更早内容达到一批后压缩到这里。</p>
+          <textarea value={rollingSummary} onChange={(event) => setRollingSummary(event.target.value)} rows={5} placeholder="长局摘要会出现在这里；也可以手动修订后保存设置。" />
+        </details>
+        <details>
           <summary>本局 Skills · {selectedSkillNames.length} 个</summary>
           <p className="adult-play-scene-note">直接读取同一套 Skill Library。勾选后，Skill 正文会作为 system prompt 送进 AI 叙述。</p>
           {skillTemplates.length === 0 ? <p className="adult-play-scene-note">Skill Library 里目前没有可用 Skill。</p> : (
