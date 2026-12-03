@@ -170,6 +170,12 @@ const MemoryVaultPage = ({
   const [threadExtracting, setThreadExtracting] = useState<'summary' | 'chapters' | null>(null)
   const [chapterTurnsInput, setChapterTurnsInput] = useState(String(DEFAULT_MEMORY_CHAPTER_TURNS))
   const [threadExtractNotice, setThreadExtractNotice] = useState<string | null>(null)
+  const [chapterResume, setChapterResume] = useState<{
+    threadId: string
+    turns: number
+    chapterIndex: number
+    messageOffset: number
+  } | null>(null)
 
   useEffect(() => {
     setCooldownInput(String(autoExtractCooldownMinutes))
@@ -522,14 +528,28 @@ const MemoryVaultPage = ({
       let skipped = 0
       let calls = 0
       let stoppedAtChapter: number | null = null
-      for (let chapterIndex = 0; chapterIndex < chapters.length; chapterIndex += 1) {
+      const resume = chapterResume
+        && chapterResume.threadId === selectedThread.id
+        && chapterResume.turns === parsedTurns
+        ? chapterResume
+        : null
+      const startChapterIndex = resume?.chapterIndex ?? 0
+
+      for (let chapterIndex = startChapterIndex; chapterIndex < chapters.length; chapterIndex += 1) {
         const chapter = chapters[chapterIndex]
-        for (let offset = 0; offset < chapter.length; offset += MEMORY_EXTRACT_BATCH_MESSAGES) {
+        const firstOffset = chapterIndex === startChapterIndex ? resume?.messageOffset ?? 0 : 0
+        for (let offset = firstOffset; offset < chapter.length; offset += MEMORY_EXTRACT_BATCH_MESSAGES) {
           const result = await invokeMemoryExtraction(chapter.slice(offset, offset + MEMORY_EXTRACT_BATCH_MESSAGES), mergeEnabled, selectedThread.id)
           inserted += result.inserted
           skipped += result.skipped
           calls += 1
           if (result.pendingFull) {
+            const nextOffset = offset + MEMORY_EXTRACT_BATCH_MESSAGES
+            setChapterResume(
+              nextOffset < chapter.length
+                ? { threadId: selectedThread.id, turns: parsedTurns, chapterIndex, messageOffset: nextOffset }
+                : { threadId: selectedThread.id, turns: parsedTurns, chapterIndex: chapterIndex + 1, messageOffset: 0 },
+            )
             stoppedAtChapter = chapterIndex + 1
             break
           }
@@ -538,8 +558,9 @@ const MemoryVaultPage = ({
         if (stoppedAtChapter !== null) break
       }
       if (stoppedAtChapter !== null) {
-        setThreadExtractNotice(`分章节记忆暂停在第 ${stoppedAtChapter}/${chapters.length} 章：Pending 已到审阅阈值。已新增 ${inserted} 条，旧候选没有被删除；审阅后可重新继续。`)
+        setThreadExtractNotice(`分章节记忆暂停在第 ${stoppedAtChapter}/${chapters.length} 章：Pending 已到审阅阈值。已新增 ${inserted} 条；审阅后再次点击会从暂停位置继续。`)
       } else {
+        setChapterResume(null)
         setThreadExtractNotice(`分章节记忆完成：${chapters.length} 章，${calls} 次提取调用；新增 ${inserted} 条，跳过 ${skipped} 条，全部进入 Pending。`)
       }
       await loadMemories()
@@ -721,7 +742,11 @@ const MemoryVaultPage = ({
           <div className="memory-chapter-control">
             <label><span>每章轮数</span><input type="number" min="1" max={MAX_MEMORY_CHAPTER_TURNS} value={chapterTurnsInput} disabled={threadExtracting !== null} onChange={(event) => setChapterTurnsInput(event.target.value)} /></label>
             <button type="button" className="ghost" disabled={!selectedThread || threadExtracting !== null} onClick={() => void handleExtractThreadChapters()}>
-              {threadExtracting === 'chapters' ? '分章提取中…' : '分章节记忆（原文）'}
+              {threadExtracting === 'chapters'
+                ? '分章提取中…'
+                : chapterResume && chapterResume.threadId === selectedThread?.id && chapterResume.turns === Number.parseInt(chapterTurnsInput, 10)
+                  ? '继续分章节记忆（原文）'
+                  : '分章节记忆（原文）'}
             </button>
           </div>
         </div>
