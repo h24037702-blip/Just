@@ -31,7 +31,7 @@ import {
   type AdultPlaySessionRecord,
   type AdultPlayStoredEvent,
 } from '../storage/adultPlayground'
-import { listVeyrPreferences, loadVeyrSelfProfile } from '../storage/veyrSelfProfile'
+import { buildVeyrSelfContext, listVeyrPreferences, loadVeyrSelfProfile } from '../storage/veyrSelfProfile'
 import { listSkillTemplates, type SkillTemplate } from '../storage/skills'
 import { fetchRpNpcCards, fetchRpSessions } from '../storage/supabaseSync'
 import './AdultPlaygroundPage.css'
@@ -583,9 +583,11 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       }).join('\n\n')
 
       const narrationParticipants = selected[selected.length - 1]?.stateAfter ?? participants
-      const veyrProfile = narrationParticipants.some((item) => item.sourceType === 'veyr')
-        ? await loadVeyrSelfProfile(user.id).catch(() => null)
-        : null
+      const hasVeyrParticipant = narrationParticipants.some((item) => item.sourceType === 'veyr')
+      const [veyrProfile, veyrSelfContext] = await Promise.all([
+        hasVeyrParticipant ? loadVeyrSelfProfile(user.id).catch(() => null) : Promise.resolve(null),
+        buildVeyrSelfContext(user.id, { intimate: true }).catch(() => ''),
+      ])
       const activeSceneName = customScene?.name ?? ADULT_SCENE_PACKS.find((item) => item.id === scenePack)?.name ?? scenePack
       const activeSceneDescription = customScene?.description
         || ADULT_SCENE_PACKS.find((item) => item.id === scenePack)?.description
@@ -641,6 +643,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           stream: false,
           messages: [
             ...(sessionSystemPrompt.trim() ? [{ role: 'system', content: sessionSystemPrompt.trim() }] : []),
+            ...(veyrSelfContext ? [{ role: 'system', content: veyrSelfContext }] : []),
             ...(skillPrompt ? [{ role: 'system', content: skillPrompt }] : []),
             { role: 'user', content: prompt },
           ],
@@ -919,7 +922,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         <details className="adult-play-prompt-stack">
           <summary>🧾 AI 实际读取的 Prompt</summary>
           <p className="adult-play-scene-note"><strong>普通 Chat Prompt Suite：</strong>成人游戏是独立链，不自动继承 Chat 的 CORE / Rules / Style / user_background。</p>
-          <p className="adult-play-scene-note"><strong>本局会读取：</strong>成人游戏基础规则 + 本局 System Prompt + 已选 Skills + 本局附加要求 + 场景/参与者状态 + 滚动摘要 + 最近 8 轮原文 + 咪咪本轮输入 + 机械结果。</p>
+          <p className="adult-play-scene-note"><strong>本局会读取：</strong>成人游戏基础规则 + 本局 System Prompt + Veyr Self Context（当前身体 + 最多 24 条高优先级关系偏好）+ 已选 Skills + 本局附加要求 + 场景/参与者状态 + 滚动摘要 + 最近 8 轮原文 + 咪咪本轮输入 + 机械结果。</p>
+          <p className="adult-play-scene-note"><strong>调用时机：</strong>“发送并推进”“AI 重写本轮”“AI叙述最近5轮”会真正调用模型并注入上述内容；“只跑1轮”“自动5轮”只跑本地规则，不发送 Prompt。</p>
           <label className="adult-play-wide-field">
             <span>本局 System Prompt</span>
             <textarea value={sessionSystemPrompt} onChange={(event) => setSessionSystemPrompt(event.target.value)} rows={5} placeholder="这一局最高优先级的固定写法、角色约束、模型兼容提示等。会作为 system message 发送。" />
