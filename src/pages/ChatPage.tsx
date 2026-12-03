@@ -20,6 +20,7 @@ import { readSkillImportFile, readVeyrSkillBundleFile } from '../lib/skillImport
 import { fetchSessionCheckpoints, type SessionCheckpoint } from '../storage/sessionCheckpoints'
 import { fetchChatSummaryStatus, restoreChatSummary, saveChatSummaryText, setChatSummaryPaused, summarizeChatNow, type ChatSummaryStatus } from '../storage/chatSummary'
 import { invokeMemoryExtraction } from '../storage/memoryExtraction'
+import { detectVossAdviceExposure } from '../lib/vossAdviceExposure'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -461,6 +462,10 @@ const ChatPage = ({
   const injectionButtonRef = useRef<HTMLButtonElement | null>(null)
   const { handleTtsClick, ttsStates, ttsErrors, ttsTextLimit } = useTtsPlayback()
   const navigate = useNavigate()
+  const vossAdviceExposure = useMemo(
+    () => detectVossAdviceExposure(messages),
+    [messages],
+  )
 
   useEffect(() => {
     const pending = sessionStorage.getItem('veyr.chat.pending-draft.v1')
@@ -1980,6 +1985,17 @@ const ChatPage = ({
           当前模式：{selectedConversationProfileLabel} · 当前模型：{selectedModel}
           {hasOverride ? '（会话覆盖）' : '（默认）'}
         </span>
+        {vossAdviceExposure.exposed ? (
+          <div className="voss-advice-exposure" role="status">
+            <div className="voss-advice-exposure__copy">
+              <strong>🌳 橡父建议</strong>
+              <span>这几轮出现了重复纠正，入口临时展开。</span>
+            </div>
+            <button type="button" onClick={() => navigate('/voss-advice')}>
+              打开
+            </button>
+          </div>
+        ) : null}
         {(pendingAssets.length > 0 || referenceAssets.length > 0) ? (
           <div className="composer-asset-chips">
             {pendingAssets.map((asset) => (
