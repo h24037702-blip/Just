@@ -1052,3 +1052,26 @@
   }
   .novel-writing-assist__desktop-select{display:none}
 }
+
+
+/* Writing Assist is a compact sibling drawer of Director Notes. */
+.novel-page--writer>.novel-writing-assist{
+  border-radius:12px;
+  min-width:0;
+}
+.novel-page--writer>.novel-writing-assist>summary{
+  min-height:34px;
+  box-sizing:border-box;
+  padding:8px 12px;
+  font-size:12px;
+  font-weight:500;
+  justify-content:flex-start;
+}
+.novel-page--writer>.novel-writing-assist>summary::before{
+  font-size:10px;
+}
+.novel-page--writer>.novel-writing-assist .novel-writing-assist__summary-meta{
+  margin-left:auto;
+  font-size:11px;
+  font-weight:400;
+}
