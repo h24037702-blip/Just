@@ -893,3 +893,89 @@
   .novel-explicit-model-select{width:100%;padding:0}
   .novel-explicit-model-select select{flex:1;max-width:none}
 }
+
+
+/* Mobile writer repair: chapter titles and body must never be clipped by desktop header geometry. */
+@media (max-width:760px){
+  .novel-page--writer{
+    width:100%;
+    max-width:100%;
+    padding-left:8px;
+    padding-right:8px;
+    overflow-x:hidden;
+  }
+  .novel-page--writer .novel-header{
+    grid-template-columns:auto minmax(0,1fr);
+    gap:8px;
+    align-items:start;
+    overflow:visible;
+    padding:10px;
+  }
+  .novel-page--writer .novel-header-spacer{display:none}
+  .novel-page--writer .novel-header::after{display:none}
+  .novel-page--writer .novel-header>.novel-pill-btn{
+    max-width:118px;
+    padding:7px 9px;
+    white-space:nowrap;
+    font-size:12px;
+  }
+  .novel-page--writer .novel-title-wrap{
+    min-width:0;
+    width:100%;
+    text-align:left;
+    padding-top:1px;
+  }
+  .novel-page--writer .novel-kicker{
+    max-width:100%;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    font-size:10px;
+    line-height:1.35;
+  }
+  .novel-page--writer .novel-title-wrap .ui-title{
+    max-width:100%;
+    margin-top:3px;
+    font-size:18px;
+    line-height:1.35;
+    white-space:normal;
+    overflow:visible;
+    text-overflow:clip;
+    overflow-wrap:anywhere;
+    word-break:break-word;
+  }
+  .novel-page--writer .novel-director-note,
+  .novel-page--writer .novel-reader-paper,
+  .novel-page--writer .novel-writing-assist,
+  .novel-page--writer .novel-prompt-layers,
+  .novel-page--writer .novel-director-input-card,
+  .novel-page--writer .novel-summary-card{
+    min-width:0;
+    max-width:100%;
+    box-sizing:border-box;
+  }
+  .novel-page--writer .novel-reader-paper{
+    padding:12px 12px;
+    overflow:visible;
+  }
+  .novel-page--writer .novel-reader-content,
+  .novel-page--writer .novel-reader-content p,
+  .novel-page--writer .novel-reader-editor{
+    max-width:100%;
+    min-width:0;
+    overflow-wrap:anywhere;
+    word-break:break-word;
+    box-sizing:border-box;
+  }
+  .novel-page--writer .novel-reader-content{
+    font-size:15px;
+    line-height:1.88;
+  }
+  .novel-page--writer .novel-writing-assist__summary-meta{
+    max-width:46%;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  .novel-page--writer .novel-writing-assist__desktop-select{display:none}
+}
