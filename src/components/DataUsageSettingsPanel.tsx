@@ -2,13 +2,11 @@ import { useEffect, useState } from 'react'
 import {
   DATA_SAVER_CHANGE_EVENT,
   getDataSaverEnabled,
-  requestAppUpdateCheck,
   setDataSaverEnabled,
 } from '../lib/dataSaver'
 
 const DataUsageSettingsPanel = () => {
   const [enabled, setEnabled] = useState(() => getDataSaverEnabled())
-  const [checking, setChecking] = useState(false)
 
   useEffect(() => {
     const handleChange = (event: Event) => {
@@ -41,19 +39,6 @@ const DataUsageSettingsPanel = () => {
         开启后，已下载的 JS / CSS / 字体 / 同源图片优先使用本地缓存；App 页面入口最多每天联网校验一次新版本。
         图片库继续优先显示 512px WebP 缩略图，点开时才读取原图。
       </p>
-      <div className="catalog-actions">
-        <button
-          type="button"
-          className="ghost small"
-          disabled={checking}
-          onClick={() => {
-            setChecking(true)
-            void requestAppUpdateCheck().finally(() => setChecking(false))
-          }}
-        >
-          {checking ? '正在检查…' : '立即检查 Veyr 更新'}
-        </button>
-      </div>
     </div>
   )
 }
