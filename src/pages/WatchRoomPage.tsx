@@ -5,6 +5,7 @@ import { callMcpTool, listMcpTools, type McpAuth, type McpToolDefinition } from 
 import {
   buildBilibiliWatchBatch,
   formatWatchSecond,
+  parseBilibiliDanmakuTranscript,
   parseBilibiliSubtitleTranscript,
   parseWatchSecond,
   type BilibiliSubtitleCue,
@@ -132,6 +133,7 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
   const [biliSyncInput, setBiliSyncInput] = useState('00:00')
   const [biliPreparing, setBiliPreparing] = useState(false)
   const [biliBatchCopied, setBiliBatchCopied] = useState(false)
+  const [biliCacheKind, setBiliCacheKind] = useState<'字幕' | '弹幕' | ''>('')
 
   const source = useMemo(() => detectSource(url), [url])
   const externalTools = useMemo(
@@ -198,25 +200,57 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
       setError('先贴一个 B 站视频链接，再准备连续共看。')
       return
     }
-    const tool = toolFor('text')
-    if (!tool) {
-      setError('Bilibili MCP 还没有提供字幕工具。先到 External MCP Registry 启用 Bilibili MCP，再刷新连接。')
-      return
-    }
 
     setBiliPreparing(true)
     setError(null)
     setBiliBatchCopied(false)
     try {
-      const auth = await readAuth()
-      const args = buildArguments(tool, 'bilibili', 'text', clean)
-      const response = await callMcpTool(auth, tool.function.name, JSON.stringify(args))
-      if (!response.ok) throw new Error(response.text)
-      const cues = parseBilibiliSubtitleTranscript(response.text)
-      if (!cues.length) {
-        throw new Error('字幕接口已经返回内容，但没有识别到带时间戳的字幕。这个视频可能没有可用字幕。')
+      let cues: BilibiliSubtitleCue[] = []
+      let cacheKind: '字幕' | '弹幕' | '' = ''
+      let subtitleFailure = ''
+
+      const subtitleTool = toolFor('text')
+      if (subtitleTool) {
+        const auth = await readAuth()
+        const args = buildArguments(subtitleTool, 'bilibili', 'text', clean)
+        const response = await callMcpTool(auth, subtitleTool.function.name, JSON.stringify(args))
+        if (response.ok) {
+          cues = parseBilibiliSubtitleTranscript(response.text)
+          if (cues.length) cacheKind = '字幕'
+        } else {
+          subtitleFailure = response.text
+        }
       }
+
+      if (!cues.length) {
+        const danmakuTool = findTool(externalTools, ['__bili_danmaku'])
+        if (danmakuTool) {
+          const properties = schemaProperties(danmakuTool)
+          const args: Record<string, unknown> = {}
+          if ('input' in properties) args.input = clean
+          if ('mode' in properties) args.mode = 'lines'
+          if ('limit' in properties) args.limit = 5000
+          const auth = await readAuth()
+          const response = await callMcpTool(auth, danmakuTool.function.name, JSON.stringify(args))
+          if (response.ok) {
+            cues = parseBilibiliDanmakuTranscript(response.text)
+            if (cues.length) cacheKind = '弹幕'
+          } else if (!subtitleFailure) {
+            subtitleFailure = response.text
+          }
+        }
+      }
+
+      if (!cues.length) {
+        throw new Error(
+          subtitleFailure
+            ? `这个视频没有得到可缓存的带时间文本：${subtitleFailure}`
+            : '这个视频没有得到可缓存的字幕或弹幕时间线。',
+        )
+      }
+
       setBiliCues(cues)
+      setBiliCacheKind(cacheKind)
       setBiliPreparedUrl(clean)
       showBilibiliBatchAt(0, cues)
     } catch (prepareError) {
@@ -252,8 +286,8 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
       '【B站连续共看批次】',
       `链接：${url.trim()}`,
       `时间：${formatWatchSecond(biliBatch.fromSecond)}–${formatWatchSecond(biliBatch.toSecond)}`,
-      `字幕：${biliBatch.cueCount} 条，约 ${biliBatch.charCount} 字符`,
-      '说明：整条字幕已经在共看页一次缓存；这一批是本地按时间切出的片段。请像一起看到这里一样回应刚刚这段，不需要重新总结整条视频。',
+      `${biliCacheKind || '时间文本'}：${biliBatch.cueCount} 条，约 ${biliBatch.charCount} 字符`,
+      `说明：${biliCacheKind || '时间文本'}已经在共看页一次缓存；这一批是本地按时间切出的片段。请像一起看到这里一样回应刚刚这段，不需要重新总结整条视频。`,
       '',
       biliBatch.text,
     ].join('\n')
@@ -380,8 +414,9 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
           <div className="watch-room-policy">
             <strong>连续共看 · 低调用</strong>
             <p>
-              第一次只请求一次完整字幕；之后按 15–45 秒的自适应窗口在本地切批，目标约 1200 字符，
-              翻到下一批不会再次请求 B站。移动端后台计时容易被系统暂停，所以这里用播放时间手动同步，更稳。
+              第一次优先只请求一次完整字幕；拿不到字幕时再单次缓存弹幕时间线。之后按 15–45 秒的自适应窗口
+              在本地切批，目标约 1200 字符，翻到下一批不会再次请求 B站。移动端后台计时容易被系统暂停，
+              所以这里用播放时间手动同步，更稳。
             </p>
             <div className="watch-room-actions watch-room-actions--batch">
               <button type="button" onClick={() => void prepareBilibiliWatch()} disabled={!biliReady || biliPreparing}>
@@ -410,7 +445,7 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
               <>
                 <p className="watch-room-batch-meta">
                   当前批次 {formatWatchSecond(biliBatch.fromSecond)}–{formatWatchSecond(biliBatch.toSecond)}
-                  · {biliBatch.cueCount} 条字幕 · 约 {biliBatch.charCount} 字符
+                  · {biliBatch.cueCount} 条{biliCacheKind || '时间文本'} · 约 {biliBatch.charCount} 字符
                   {biliBatch.done ? ' · 字幕已到末尾' : ''}
                 </p>
                 <pre className="watch-room-batch-preview">{biliBatch.text || '这一时间窗没有字幕，可以直接下一批。'}</pre>
