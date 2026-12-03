@@ -76,11 +76,21 @@
 .adult-play-log strong{font-size:13px}
 .adult-play-narration{margin-top:8px;padding-top:8px;border-top:1px solid rgba(192,194,184,.1)}
 .adult-play-latest{margin-top:12px}
+.adult-play-turn-card textarea{margin-top:10px}
+.adult-play-turn-options{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;margin-top:10px}
+.adult-play-turn-options button{min-height:40px}
+.adult-play-player-turn{margin-top:8px;padding:9px 10px;border-radius:10px;background:rgba(58,64,57,.42);white-space:pre-wrap;line-height:1.55}
+.adult-play-player-turn b{margin-right:6px}
+.adult-play-event-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}
+.adult-play-event-actions button{padding:6px 9px;font-size:12px}
+.adult-play-edit-narration{margin-top:8px}
+.adult-play-edit-narration textarea{min-height:140px}
 @media(max-width:760px){
   .adult-play-grid,.adult-play-participants,.adult-play-meters,.adult-play-weight-list,.adult-play-custom-scene{grid-template-columns:1fr}
   .adult-play-section-head{flex-direction:column}
   .adult-play-add{width:100%;min-width:0}
   .adult-play-person-head{grid-template-columns:1fr}
+  .adult-play-turn-options{grid-template-columns:1fr}
 }
 .adult-play-rp-import{
   display:grid;
