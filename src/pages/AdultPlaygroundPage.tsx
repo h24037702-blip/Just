@@ -220,7 +220,11 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       : combineAdultPlayKinks(storedCustomKinks).map((item) => item.key))
     setSelectedSkillNames(readStringArraySetting(session.settings.adult_skill_names))
     setSessionPrompt(typeof session.settings.adult_narration_prompt === 'string' ? session.settings.adult_narration_prompt : '')
-    setParticipants(session.participants.map(cloneParticipant))
+    const customDefaults = Object.fromEntries(storedCustomKinks.map((item) => [item.key, item.defaultWeight]))
+    setParticipants(session.participants.map((item) => ({
+      ...cloneParticipant(item),
+      kinkWeights: { ...customDefaults, ...item.kinkWeights },
+    })))
     const hasExplicitRoute = Boolean(session.providerId && session.modelId)
     setProviderId(hasExplicitRoute ? session.providerId ?? '' : '')
     setModelId(hasExplicitRoute ? session.modelId ?? '' : '')
