@@ -58,7 +58,7 @@ test('WeChat Reading integration keeps key server-side and exposes read-only cha
   assert.match(migration, /revoke all on table public\.veyr_weread_settings from public, anon, authenticated/u)
   assert.match(edge, /https:\/\/i\.weread\.qq\.com\/api\/agent\/gateway/u)
   assert.match(edge, /Authorization: `Bearer \$\{apiKey\}`/u)
-  assert.match(edge, /SKILL_VERSION = '1\\.0\\.7'/u)
+  assert.match(edge, /SKILL_VERSION = '1\.0\.7'/u)
   assert.match(edge, /weread_search/u)
   assert.match(edge, /weread_shelf/u)
   assert.match(edge, /weread_notebooks/u)
