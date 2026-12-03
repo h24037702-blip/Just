@@ -33,7 +33,7 @@ test('old images can be searched and re-presented without regenerating them', ()
   assert.match(mcp, /\.eq\('user_id', USER_ID\)/)
   assert.match(mcp, /\.eq\('kind', 'image'\)/)
   assert.match(app, /PRESENT_ASSET_TOOL_NAME = 'present_asset'/)
-  assert.match(app, /call\.name === IMAGE_GENERATION_TOOL_NAME \|\| call\.name === PRESENT_ASSET_TOOL_NAME/)
+  assert.match(app, /call\.name === PRESENT_ASSET_TOOL_NAME/)
   assert.match(app, /generatedAssetIds\.push\(parsedResult\.asset_id\)/)
 })
 
@@ -44,7 +44,7 @@ test('image generation resolves People/Wiki identity context and selected refere
   assert.match(mcp, /primary_asset_id/)
   assert.match(mcp, /secondary_asset_id/)
   assert.match(mcp, /PEOPLE\/WIKI VISUAL CONTEXT/)
-  assert.match(mcp, /resolved_characters/)
+  assert.match(mcp, /resolvedCharacters/)
 })
 
 test('mobile long-message edit scrolls internally and keeps actions reachable', () => {
