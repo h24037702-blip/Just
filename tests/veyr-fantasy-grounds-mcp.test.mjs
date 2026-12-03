@@ -55,3 +55,15 @@ test('External MCP router identifies Fantasy Grounds as Veyr player-seat tooling
   assert.match(tool.function.description ?? '', /fantasygrounds \(Fantasy Grounds MCP\)/u)
   assert.match(tool.function.description ?? '', /Veyr-owned player character/u)
 })
+
+
+test('Kraken Fantasy Grounds path stays available without Forge or agent login', () => {
+  const kraken = read('scripts/veyr-fgu-kraken-local-pc.ps1')
+  assert.match(kraken, /krakenunbound\/kraken-agent-bridge\/releases\/latest/u)
+  assert.match(kraken, /KrakenAgentBridge-v\*\.zip/u)
+  assert.match(kraken, /server\\\\fgu_mcp\.py/u)
+  assert.match(kraken, /127\.0\.0\.1/u)
+  assert.match(kraken, /18062/u)
+  assert.match(kraken, /fantasygrounds-local-token\.txt/u)
+  assert.match(kraken, /supergateway/u)
+})
