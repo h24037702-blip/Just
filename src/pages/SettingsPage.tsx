@@ -3793,35 +3793,69 @@ const SettingsPage = ({
             </div>
             <div className="field-group">
               <span className="reasoning-effort-label">日常聊天思考强度</span>
+              <div className="reasoning-effort-current" aria-live="polite">
+                <span>
+                  当前：
+                  <strong>{REASONING_EFFORT_OPTIONS.find((option) => option.value === draftChatReasoningEffort)?.label ?? draftChatReasoningEffort}</strong>
+                </span>
+                {settings?.chatReasoningEffort !== draftChatReasoningEffort ? (
+                  <span className="reasoning-effort-save-state is-unsaved">未保存</span>
+                ) : (
+                  <span className="reasoning-effort-save-state">已保存</span>
+                )}
+              </div>
               <div className="reasoning-effort-control" role="radiogroup" aria-label="日常聊天思考强度">
-                {REASONING_EFFORT_OPTIONS.map((option) => (
-                  <button
-                    key={`chat-${option.value}`}
-                    type="button"
-                    className={draftChatReasoningEffort === option.value ? 'reasoning-effort-button is-active' : 'reasoning-effort-button'}
-                    aria-pressed={draftChatReasoningEffort === option.value}
-                    onClick={() => handleChatReasoningEffortChange(option.value)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
+                {REASONING_EFFORT_OPTIONS.map((option) => {
+                  const isActive = draftChatReasoningEffort === option.value
+                  return (
+                    <button
+                      key={`chat-${option.value}`}
+                      type="button"
+                      role="radio"
+                      className={isActive ? 'reasoning-effort-button is-active' : 'reasoning-effort-button'}
+                      aria-checked={isActive}
+                      title={isActive ? `当前：${option.label}` : `切换为：${option.label}`}
+                      onClick={() => handleChatReasoningEffortChange(option.value)}
+                    >
+                      <span className="reasoning-effort-check" aria-hidden="true">{isActive ? '✓' : ''}</span>
+                      <span>{option.label}</span>
+                    </button>
+                  )
+                })}
               </div>
               <p className="field-hint">自动：不发送固定 effort，由当前 Provider / 模型使用自己的默认强度。</p>
             </div>
             <div className="field-group">
               <span className="reasoning-effort-label">RP 思考强度</span>
+              <div className="reasoning-effort-current" aria-live="polite">
+                <span>
+                  当前：
+                  <strong>{REASONING_EFFORT_OPTIONS.find((option) => option.value === draftRpReasoningEffort)?.label ?? draftRpReasoningEffort}</strong>
+                </span>
+                {settings?.rpReasoningEffort !== draftRpReasoningEffort ? (
+                  <span className="reasoning-effort-save-state is-unsaved">未保存</span>
+                ) : (
+                  <span className="reasoning-effort-save-state">已保存</span>
+                )}
+              </div>
               <div className="reasoning-effort-control" role="radiogroup" aria-label="RP 思考强度">
-                {REASONING_EFFORT_OPTIONS.map((option) => (
-                  <button
-                    key={`rp-${option.value}`}
-                    type="button"
-                    className={draftRpReasoningEffort === option.value ? 'reasoning-effort-button is-active' : 'reasoning-effort-button'}
-                    aria-pressed={draftRpReasoningEffort === option.value}
-                    onClick={() => handleRpReasoningEffortChange(option.value)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
+                {REASONING_EFFORT_OPTIONS.map((option) => {
+                  const isActive = draftRpReasoningEffort === option.value
+                  return (
+                    <button
+                      key={`rp-${option.value}`}
+                      type="button"
+                      role="radio"
+                      className={isActive ? 'reasoning-effort-button is-active' : 'reasoning-effort-button'}
+                      aria-checked={isActive}
+                      title={isActive ? `当前：${option.label}` : `切换为：${option.label}`}
+                      onClick={() => handleRpReasoningEffortChange(option.value)}
+                    >
+                      <span className="reasoning-effort-check" aria-hidden="true">{isActive ? '✓' : ''}</span>
+                      <span>{option.label}</span>
+                    </button>
+                  )
+                })}
               </div>
               <p className="field-hint">XHigh 会在支持它的上游原样发送；其余协议保守降到可安全表达的最高档。</p>
             </div>
