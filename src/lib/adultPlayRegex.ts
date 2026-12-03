@@ -171,8 +171,8 @@ const applyOne = (text: string, script: AdultPlayRegexScript) => {
   if (!regex) return text
   return text.replace(regex, (...args: unknown[]) => {
     const match = String(args[0] ?? '')
-    const maybeGroups = args.at(-1)
-    const hasGroups = maybeGroups && typeof maybeGroups === 'object'
+    const maybeGroups = args[args.length - 1]
+    const hasGroups = Boolean(maybeGroups && typeof maybeGroups === 'object')
     const captureEnd = hasGroups ? args.length - 3 : args.length - 2
     const captures = args.slice(1, Math.max(1, captureEnd)).map((item) => typeof item === 'string' ? item : undefined)
     const trimmedMatch = script.trimStrings.reduce(
