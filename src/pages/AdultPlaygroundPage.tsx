@@ -35,6 +35,7 @@ import { listVeyrPreferences, loadVeyrSelfProfile } from '../storage/veyrSelfPro
 import { loadActiveRuntimePrompts } from '../storage/runtimePrompts'
 import { listSkillTemplates, type SkillTemplate } from '../storage/skills'
 import { fetchRpNpcCards, fetchRpSessions } from '../storage/supabaseSync'
+import { applyAdultPlayRegexScripts, mergeAdultPlayRegexScripts, normalizeAdultPlayRegexScripts, parseAdultPlayRegexImport, type AdultPlayRegexScript } from '../lib/adultPlayRegex'
 import './AdultPlaygroundPage.css'
 
 const ADULT_PLAY_PREFERENCE_CATEGORIES = new Set([
@@ -222,6 +223,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const [narrationDraft, setNarrationDraft] = useState('')
   const [skillTemplates, setSkillTemplates] = useState<SkillTemplate[]>([])
   const [selectedSkillNames, setSelectedSkillNames] = useState<string[]>([...DEFAULT_ADULT_PLAY_SKILL_NAMES])
+  const [regexScripts, setRegexScripts] = useState<AdultPlayRegexScript[]>([])
+  const [regexNotice, setRegexNotice] = useState<string | null>(null)
   const [sessionSystemPrompt, setSessionSystemPrompt] = useState('')
   const [sessionPrompt, setSessionPrompt] = useState('')
   const [rollingSummary, setRollingSummary] = useState('')
@@ -269,6 +272,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     relationship_preferences_seeded: true,
     writes_back_to_preferences: false,
     adult_skill_names: selectedSkillNames,
+    adult_regex_scripts: regexScripts,
     adult_custom_scene: {
       name: customSceneName.trim() || '自定义场景',
       description: customSceneDescription.trim(),
@@ -357,6 +361,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     setSelectedSkillNames(hasStoredSkillSelection
       ? readStringArraySetting(session.settings.adult_skill_names)
       : [...DEFAULT_ADULT_PLAY_SKILL_NAMES])
+    setRegexScripts(normalizeAdultPlayRegexScripts(session.settings.adult_regex_scripts))
+    setRegexNotice(null)
     setSessionSystemPrompt(typeof session.settings.adult_system_prompt === 'string' ? session.settings.adult_system_prompt : '')
     setSessionPrompt(typeof session.settings.adult_narration_prompt === 'string' ? session.settings.adult_narration_prompt : '')
     setRollingSummary(typeof session.settings.adult_rolling_summary === 'string' ? session.settings.adult_rolling_summary : '')
@@ -578,9 +584,9 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         const summarySource = compressible.map((item) => {
           const playerEntry = sourceTurnLog.find((turn) => turn.roundNo === item.roundNo)
           return [
-            playerEntry ? `R${item.roundNo} 咪咪：${playerEntry.text}` : '',
+            playerEntry ? `R${item.roundNo} 咪咪：${applyAdultPlayRegexScripts(playerEntry.text, regexScripts, 'user', 'prompt')}` : '',
             item.mechanicalLog,
-            item.narration ? `R${item.roundNo} AI：${item.narration}` : '',
+            item.narration ? `R${item.roundNo} AI：${applyAdultPlayRegexScripts(item.narration, regexScripts, 'assistant', 'prompt')}` : '',
           ].filter(Boolean).join('\n')
         }).join('\n\n')
         const summaryPrompt = [
@@ -647,9 +653,9 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       const recentHistory = historyEvents.map((item) => {
         const playerEntry = sourceTurnLog.find((turn) => turn.roundNo === item.roundNo)
         return [
-          playerEntry ? `R${item.roundNo} 咪咪：${playerEntry.text}` : '',
+          playerEntry ? `R${item.roundNo} 咪咪：${applyAdultPlayRegexScripts(playerEntry.text, regexScripts, 'user', 'prompt')}` : '',
           item.mechanicalLog,
-          item.narration ? `R${item.roundNo} AI：${item.narration}` : '',
+          item.narration ? `R${item.roundNo} AI：${applyAdultPlayRegexScripts(item.narration, regexScripts, 'assistant', 'prompt')}` : '',
         ].filter(Boolean).join('\n')
       }).join('\n\n')
 
@@ -743,7 +749,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         effectiveSummary ? `【较早轮次滚动摘要｜截至 R${effectiveSummaryThrough}】\n${effectiveSummary}` : '',
         recentHistory ? '【最近轮次原文】\n' + recentHistory : '',
         relevantTurns.length
-          ? '【咪咪的本轮输入】\n' + relevantTurns.map((item) => `R${item.roundNo}: ${item.text}`).join('\n')
+          ? '【咪咪的本轮输入】\n' + relevantTurns.map((item) => `R${item.roundNo}: ${applyAdultPlayRegexScripts(item.text, regexScripts, 'user', 'prompt')}`).join('\n')
           : '',
         '【参与者身份资料】',
         '每个 PARTICIPANT_CONTEXT 只属于对应 id。禁止把某个参与者的身体、偏好、背景复制到另一个参与者。',
@@ -978,10 +984,26 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     setParticipants((current) => current.filter((item) => item.id !== id))
   }
 
-  const latestNarration = useMemo(
-    () => [...events].reverse().find((item) => item.narration)?.narration ?? null,
-    [events],
-  )
+  const latestNarration = useMemo(() => {
+    const raw = [...events].reverse().find((item) => item.narration)?.narration ?? null
+    return raw ? applyAdultPlayRegexScripts(raw, regexScripts, 'assistant', 'display') : null
+  }, [events, regexScripts])
+
+  const importRegexFile = async (file: File | null) => {
+    if (!file) return
+    try {
+      const parsed = parseAdultPlayRegexImport(await file.text())
+      if (parsed.scripts.length === 0) {
+        setRegexNotice(parsed.warnings[0] ?? '这个 JSON 里没有找到可用的酒馆 Regex。')
+        return
+      }
+      setRegexScripts((current) => mergeAdultPlayRegexScripts(current, parsed.scripts))
+      const suffix = parsed.warnings.length ? `；另有 ${parsed.warnings.length} 条跳过` : ''
+      setRegexNotice(`已导入 ${parsed.scripts.length} 条本局 Regex${suffix}。保存本局设置后会跟这局一起保存。`)
+    } catch (cause) {
+      setRegexNotice(cause instanceof Error ? cause.message : 'Regex JSON 读取失败')
+    }
+  }
 
   if (!user) return null
 
@@ -1026,6 +1048,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           setEditingNarrationId(null)
           setNarrationDraft('')
           setSelectedSkillNames([...DEFAULT_ADULT_PLAY_SKILL_NAMES])
+          setRegexScripts([])
+          setRegexNotice(null)
           setSessionSystemPrompt('')
           setSessionPrompt('')
           setRollingSummary('')
@@ -1043,6 +1067,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           setActive(null)
           setEvents([])
           setSelectedSkillNames([...DEFAULT_ADULT_PLAY_SKILL_NAMES])
+          setRegexScripts([])
+          setRegexNotice(null)
           await reloadSessions()
         }}>删除本局</button> : null}
       </section>
@@ -1089,7 +1115,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           <p className="adult-play-scene-note"><strong>普通 Chat Prompt Suite：</strong>成人游戏是独立链，不自动继承 Chat 的 CORE / Rules / Style 或普通 Memory。</p>
           <p className="adult-play-scene-note"><strong>固定运行时保护：</strong>每次 AI 叙述都会带一层独立的成人游戏交互保护，不包含 Veyr 身份，不会灌进 RP / 自定义角色人格；若输出以泛化拒绝开头，前端会自动做一次范围复核。</p>
           <p className="adult-play-scene-note"><strong>角色资料按人分开：</strong>Veyr → 当前身体 + 成人/身体/边界类 Veyr 偏好；咪咪 → user_background + 成人/身体/边界类咪咪偏好；RP角色 → 自己的 RP 角色卡；自定义角色 → 本局角色设定。Veyr 与咪咪同时在场时才追加成人相关 shared 偏好。动画、游戏、乐器、气味等文化与日常偏好不会注入成人游戏。</p>
-          <p className="adult-play-scene-note"><strong>本局还会读取：</strong>成人游戏基础规则 + 本局 System Prompt + 已选 Skills + 本局附加要求 + 场景/机械状态 + 滚动摘要 + 最近 8 轮原文 + 咪咪本轮输入 + 机械结果。</p>
+          <p className="adult-play-scene-note"><strong>本局还会读取：</strong>成人游戏基础规则 + 本局 System Prompt + 已选 Skills + 本局附加要求 + 场景/机械状态 + 滚动摘要 + 最近 8 轮原文 + 咪咪本轮输入 + 机械结果。若本局导入酒馆 Regex，placement 1/2 会按 promptOnly / markdownOnly 临时作用于送模文本或显示文本，不改角色卡、Memory、Veyr Self。</p>
           <p className="adult-play-scene-note"><strong>调用时机：</strong>“发送并推进”“AI 重写本轮”“AI叙述最近5轮”会真正调用模型并重新读取当前参与者资料；“只跑1轮”“自动5轮”只跑本地规则，不发送 Prompt。</p>
           <label className="adult-play-wide-field">
             <span>本局 System Prompt</span>
@@ -1124,6 +1150,31 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
               })}
             </div>
           )}
+        </details>
+        <details>
+          <summary>🧩 酒馆 Regex · {regexScripts.length} 条</summary>
+          <p className="adult-play-scene-note">只属于当前成人游戏存档。兼容常见 SillyTavern 导出 JSON 的 findRegex / replaceString / trimStrings / placement / promptOnly / markdownOnly。placement 1=玩家输入，2=AI 输出；3/4/5 在这个页面保留但不执行。replace_file 外部 HTML 会跳过。</p>
+          <div className="adult-play-regex-actions">
+            <label className="adult-play-regex-import">
+              <span>导入 JSON</span>
+              <input type="file" accept=".json,application/json" onChange={(event) => {
+                const file = event.target.files?.[0] ?? null
+                void importRegexFile(file)
+                event.currentTarget.value = ''
+              }} />
+            </label>
+            {regexScripts.length ? <button type="button" onClick={() => { setRegexScripts([]); setRegexNotice('本局 Regex 已清空；尚未保存的改动不会影响其他存档。') }}>清空本局 Regex</button> : null}
+          </div>
+          {regexNotice ? <p className="adult-play-scene-note">{regexNotice}</p> : null}
+          {regexScripts.length ? <div className="adult-play-regex-list">
+            {regexScripts.map((script) => <div key={script.id} className="adult-play-regex-row">
+              <label className="adult-play-kink-check">
+                <input type="checkbox" checked={!script.disabled} onChange={(event) => setRegexScripts((current) => current.map((item) => item.id === script.id ? { ...item, disabled: !event.target.checked } : item))} />
+                <span><strong>{script.name}</strong><small>placement {script.placement.join(',') || '无'} · {script.promptOnly ? 'prompt-only' : script.markdownOnly ? 'display-only' : 'prompt+display'}</small></span>
+              </label>
+              <button type="button" onClick={() => setRegexScripts((current) => current.filter((item) => item.id !== script.id))}>移除</button>
+            </div>)}
+          </div> : <p className="adult-play-scene-note">当前没有本局 Regex。导入后会随本局 settings 保存，不进入普通 Chat。</p>}
         </details>
         <details>
           <summary>kink 池 · {kinkPool.length} 项</summary>
@@ -1322,7 +1373,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
                     </div>
                   </div>
                 ) : event.narration ? (
-                  <div className="adult-play-narration"><MarkdownRenderer content={event.narration} /></div>
+                  <div className="adult-play-narration"><MarkdownRenderer content={applyAdultPlayRegexScripts(event.narration, regexScripts, 'assistant', 'display')} /></div>
                 ) : (
                   <p className="adult-play-scene-note">这一轮还没有 AI 叙述。</p>
                 )}
