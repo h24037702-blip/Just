@@ -6,6 +6,7 @@ const EXTERNAL_MCP_ROUTER_HINTS: Record<string, string> = {
   brightdata: 'public web search/scraping and remote browser extraction; prefer for JS-heavy, anti-bot, or ordinary-fetch/Scrapling failures',
   scrapling: 'general-purpose page extraction and browser rendering',
   veyr_gateway: 'low-cost Veyr source gateway for public pages and structured sources',
+  fantasygrounds: 'Fantasy Grounds Unity table state and actions; use for Veyr-owned player character only, respect FG permission dialogs for writes',
 }
 
 const externalToolSlug = (name: string) => {
