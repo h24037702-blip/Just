@@ -399,32 +399,92 @@
   font-size: 13px;
   color: #ded9da;
 }
+.reasoning-effort-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  color: #c9c4ce;
+  font-size: 12px;
+}
+.reasoning-effort-current strong {
+  color: #f0eee7;
+  font-weight: 700;
+}
+.reasoning-effort-save-state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 1px 7px;
+  border: 1px solid #686183;
+  border-radius: 999px;
+  background: #333044;
+  color: #c9c4ce;
+  font-size: 11px;
+  font-weight: 600;
+}
+.reasoning-effort-save-state.is-unsaved {
+  border-color: #817866;
+  background: #39352f;
+  color: #ded4c1;
+}
 .reasoning-effort-control {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
   width: min(100%, 520px);
 }
-.reasoning-effort-button {
+.settings-page .reasoning-effort-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   border: 1px solid #514b63;
   border-radius: 10px;
   min-width: 0;
-  padding: 9px 4px;
+  min-height: 38px;
+  padding: 8px 4px;
   background: #24222f;
-  color: #bdb8c4;
+  color: #aaa5b2;
+  box-shadow: none;
   font: inherit;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
-.reasoning-effort-button.is-active {
-  border-color: #77708f;
-  background: #3f3951;
+.settings-page .reasoning-effort-button.is-active {
+  border-color: #9a93ad;
+  background: #4a465d;
   color: #f0eee7;
-  font-weight: 600;
+  box-shadow: inset 0 0 0 1px #77708f;
+  font-weight: 700;
+}
+.reasoning-effort-check {
+  display: inline-flex;
+  width: 11px;
+  justify-content: center;
+  color: #f0eee7;
+  font-size: 11px;
+  line-height: 1;
+}
+.settings-page .reasoning-effort-button:not(.is-active) .reasoning-effort-check {
+  visibility: hidden;
+}
+.settings-page .reasoning-effort-button:focus-visible {
+  outline: 2px solid #9a93ad;
+  outline-offset: 2px;
 }
 @media (max-width: 420px) {
   .reasoning-effort-control { gap: 4px; }
-  .reasoning-effort-button { padding-inline: 2px; font-size: 11px; }
+  .settings-page .reasoning-effort-button {
+    gap: 2px;
+    padding-inline: 2px;
+    font-size: 11px;
+  }
+  .reasoning-effort-current {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
 }
 
 .toggle-control {
