@@ -158,6 +158,27 @@ test('Novel Writing Assist keeps correction memory inside the current book and l
   assert.doesNotMatch(contract, /payload\.module === 'novel'/u)
 })
 
+test('Novel mobile writer keeps compact drawers above the body and exposes the real prompt stack', () => {
+  const page = read('src/pages/NovelPage.tsx')
+  const css = read('src/pages/NovelPage.css')
+
+  const director = page.indexOf("className='novel-director-note'")
+  const assist = page.indexOf("className='novel-writing-assist'")
+  const body = page.indexOf("className='novel-reader-paper'")
+  assert.ok(director >= 0 && assist > director && body > assist)
+  assert.doesNotMatch(page, /<details className='novel-writing-assist' open/u)
+  assert.match(page, /取最后一段/u)
+  assert.match(page, /取本章全部/u)
+  assert.match(page, /本章实际使用的 Prompt/u)
+  assert.match(page, /普通 Chat Prompt Suite/u)
+  assert.match(page, /本书附加 Prompt/u)
+
+  assert.match(css, /box-sizing:border-box/u)
+  assert.match(css, /Mobile layout hardening: every Novel surface/u)
+  assert.match(css, /Writing Assist is a compact sibling drawer of Director Notes/u)
+  assert.match(css, /novel-writing-assist__desktop-select\{display:none\}/u)
+})
+
 test('Nightmist override retires the legacy white/pink Snacks appearance without changing the compatible route', () => {
   const css = read('src/pages/SnacksPage.css')
   const home = read('src/pages/HomePage.tsx')
