@@ -20,7 +20,7 @@ test('Fantasy Grounds preset is wired through External MCP with local-only bridg
   assert.match(docs, /Python 3\.12/u)
   assert.match(docs, /\/fgmcp start/u)
   assert.match(docs, /127\.0\.0\.1:18062/u)
-  assert.match(docs, /轮到 Veyr 角色就自行唤醒/u)
+  assert.match(docs, /Combat Tracker 一轮到 Veyr → Veyr 自动醒来并完整行动.*属于第二阶段/su)
 })
 
 test('Fantasy Grounds Windows helper keeps the stdio MCP private and API-key protected', () => {
