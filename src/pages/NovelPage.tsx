@@ -316,6 +316,10 @@ const clampStyleForgeToolArgs = (
 
 const NovelPage = ({ user }: { user: User | null }) => {
   const navigate = useNavigate()
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+  }, [])
   const { enabledModelIds, allEnabledModelRecords, defaultModelId } = useEnabledModels(user)
   const [books, setBooks] = useState<NovelBook[]>([])
   const [globalConfigBook, setGlobalConfigBook] = useState<NovelBook | null>(null)
