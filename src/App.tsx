@@ -3048,11 +3048,35 @@ const App = () => {
                   // Keep the gate conservative if a provider emits malformed arguments.
                 }
               }
-              if (result.ok && (call.name === IMAGE_GENERATION_TOOL_NAME || call.name === PRESENT_ASSET_TOOL_NAME)) {
+              if (
+                result.ok
+                && (
+                  call.name === IMAGE_GENERATION_TOOL_NAME
+                  || call.name === PRESENT_ASSET_TOOL_NAME
+                  || call.name === IMAGE_JOB_RECOVERY_TOOL_NAME
+                )
+              ) {
                 try {
-                  const parsedResult = JSON.parse(result.text) as { asset_id?: unknown; job_id?: unknown; submitted?: unknown }
+                  const parsedResult = JSON.parse(result.text) as {
+                    asset_id?: unknown
+                    job_id?: unknown
+                    submitted?: unknown
+                    recovered?: unknown
+                  }
                   if (typeof parsedResult.asset_id === 'string' && !generatedAssetIds.includes(parsedResult.asset_id)) {
                     generatedAssetIds.push(parsedResult.asset_id)
+                  }
+                  if (Array.isArray(parsedResult.recovered)) {
+                    for (const item of parsedResult.recovered) {
+                      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+                      const row = item as Record<string, unknown>
+                      if (typeof row.asset_id === 'string' && !generatedAssetIds.includes(row.asset_id)) {
+                        generatedAssetIds.push(row.asset_id)
+                      }
+                      if (typeof row.job_id === 'string' && !imageJobIds.includes(row.job_id)) {
+                        imageJobIds.push(row.job_id)
+                      }
+                    }
                   }
                   if (
                     call.name === IMAGE_GENERATION_TOOL_NAME
