@@ -1,8 +1,12 @@
 .veyr-self-page{
   min-height:100%;
-  padding:18px 14px 48px;
+  width:100%;
+  min-width:0;
   max-width:980px;
+  box-sizing:border-box;
+  padding:18px 14px 48px;
   margin:0 auto;
+  overflow-x:hidden;
   color:var(--text-primary,#e7e7e2);
 }
 .veyr-self-header{display:flex;gap:12px;align-items:flex-start;margin-bottom:14px}
@@ -80,3 +84,52 @@
   cursor:pointer;
 }
 .veyr-self-pref-title-actions{display:flex;gap:6px;align-items:center}
+
+
+.veyr-self-page>*{min-width:0;max-width:100%;box-sizing:border-box}
+.veyr-self-card,.veyr-self-pref-editor,.veyr-self-pref-list,.veyr-self-pref-card,.veyr-self-history{min-width:0;max-width:100%;box-sizing:border-box}
+.veyr-self-card{overflow:hidden}
+.veyr-self-header>div,.veyr-self-section-head>div,.veyr-self-pref-title>strong{min-width:0}
+.veyr-self-header p,.veyr-self-section-head p,.veyr-self-pref-card p,.veyr-self-pref-title strong,.veyr-self-history summary{
+  overflow-wrap:anywhere;
+  word-break:break-word;
+}
+.veyr-self-pref-title{flex-wrap:wrap}
+.veyr-self-pref-title-actions{flex:0 0 auto}
+.veyr-self-page textarea,.veyr-self-page input,.veyr-self-page select{min-width:0;max-width:100%}
+.veyr-self-call-guide{
+  border:1px solid rgba(190,194,184,.16);
+  border-radius:14px;
+  background:rgba(27,29,27,.72);
+  overflow:hidden;
+}
+.veyr-self-call-guide>summary{
+  cursor:pointer;
+  padding:10px 12px;
+  color:var(--text-secondary,#a9aaa4);
+  font-size:13px;
+}
+.veyr-self-call-guide__body{
+  border-top:1px solid rgba(190,194,184,.10);
+  padding:8px 12px 12px;
+}
+.veyr-self-call-guide__body p{
+  margin:7px 0 0;
+  line-height:1.6;
+  overflow-wrap:anywhere;
+}
+
+@media(max-width:700px){
+  .veyr-self-page{
+    width:100%;
+    max-width:100%;
+    min-width:0;
+    box-sizing:border-box;
+    overflow-x:hidden;
+    padding:12px 10px 42px;
+  }
+  .veyr-self-header{min-width:0}
+  .veyr-self-card{width:100%;max-width:100%;min-width:0}
+  .veyr-self-pref-title{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+  .veyr-self-pref-meta{max-width:100%}
+}
