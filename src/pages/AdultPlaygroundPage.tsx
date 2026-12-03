@@ -472,9 +472,107 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       const selected = sourceEvents.slice(-Math.max(1, count))
       const selectedRounds = new Set(selected.map((item) => item.roundNo))
       const relevantTurns = sourceTurnLog.filter((item) => selectedRounds.has(item.roundNo))
+      const { data: authData } = await supabase.auth.getSession()
+      const accessToken = authData.session?.access_token
+      const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+      const baseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
+      if (!accessToken || !anonKey || !baseUrl) throw new Error('模型调用配置不完整')
+
+      const parseResponse = async (response: Response) => {
+        const rawText = await response.text()
+        let payload: Record<string, unknown> | null = null
+        try { payload = JSON.parse(rawText) as Record<string, unknown> } catch { payload = null }
+        const choices = Array.isArray(payload?.choices) ? payload?.choices as Array<Record<string, unknown>> : []
+        const choice = choices[0] ?? null
+        const message = choice?.message && typeof choice.message === 'object'
+          ? choice.message as Record<string, unknown>
+          : null
+        const text = typeof message?.content === 'string'
+          ? message.content.trim()
+          : typeof choice?.text === 'string'
+            ? choice.text.trim()
+            : rawText.trim()
+        return { text, payload }
+      }
+
+      let effectiveSummary = rollingSummary
+      let effectiveSummaryThrough = summaryThroughRound
+      const latestRound = sourceEvents[sourceEvents.length - 1]?.roundNo ?? 0
+      const rawWindowStart = Math.max(0, latestRound - 8)
+      const compressible = sourceEvents.filter(
+        (item) => item.roundNo > effectiveSummaryThrough && item.roundNo <= rawWindowStart,
+      )
+
+      if (autoSummary && compressible.length >= 4) {
+        const summarySource = compressible.map((item) => {
+          const playerEntry = sourceTurnLog.find((turn) => turn.roundNo === item.roundNo)
+          return [
+            playerEntry ? `R${item.roundNo} 咪咪：${playerEntry.text}` : '',
+            item.mechanicalLog,
+            item.narration ? `R${item.roundNo} AI：${item.narration}` : '',
+          ].filter(Boolean).join('\n')
+        }).join('\n\n')
+        const summaryPrompt = [
+          '[ADULT PLAYGROUND ROLLING SUMMARY]',
+          '把下面较早轮次压缩成连续性摘要。保留人物关系与位置变化、已经说过或做过的重要动作、场景变化、持续状态、未完成动作、重要偏好/拒绝、已经确立的称呼和当前局势。',
+          '不要写文学评论，不新增事实，不把机制数值逐项复读。控制在 300–650 中文字。',
+          effectiveSummary ? '【已有摘要】\n' + effectiveSummary : '',
+          '【新增旧轮次】\n' + summarySource,
+          '[/ADULT PLAYGROUND ROLLING SUMMARY]',
+        ].filter(Boolean).join('\n\n')
+        const summaryResponse = await fetch(baseUrl.replace(/\/+$/u, '') + '/functions/v1/openrouter-chat', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + accessToken,
+            apikey: anonKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: effectiveModel,
+            modelId: effectiveModel,
+            providerId: providerId || undefined,
+            module: 'adult-play',
+            stream: false,
+            messages: [{ role: 'user', content: summaryPrompt }],
+          }),
+        })
+        if (summaryResponse.ok) {
+          const parsedSummary = await parseResponse(summaryResponse)
+          if (parsedSummary.text) {
+            effectiveSummary = parsedSummary.text
+            effectiveSummaryThrough = compressible[compressible.length - 1].roundNo
+            setRollingSummary(effectiveSummary)
+            setSummaryThroughRound(effectiveSummaryThrough)
+            if (parsedSummary.payload) {
+              logLlmUsage(
+                { module: 'adult-play-summary', conversationId: sessionId, model: typeof parsedSummary.payload.model === 'string' ? parsedSummary.payload.model : effectiveModel },
+                extractLlmUsage(parsedSummary.payload),
+              )
+            }
+            const lastState = sourceEvents[sourceEvents.length - 1]?.stateAfter ?? participants
+            const saved = await saveAdultPlaySession(user.id, sessionId, {
+              title,
+              scenePack,
+              intensity,
+              kinkPool,
+              participants: lastState,
+              providerId: providerId || null,
+              modelId: modelId || null,
+              settings: buildSessionSettings(active?.settings ?? {}, {
+                adult_rolling_summary: effectiveSummary,
+                adult_summary_through_round: effectiveSummaryThrough,
+              }),
+              roundNo: latestRound,
+            })
+            setActive(saved)
+          }
+        }
+      }
+
+      const firstSelectedRound = selected[0]?.roundNo ?? latestRound
       const historyEvents = sourceEvents
-        .slice(0, Math.max(0, sourceEvents.length - selected.length))
-        .slice(-6)
+        .filter((item) => item.roundNo > effectiveSummaryThrough && item.roundNo < firstSelectedRound)
+        .slice(-8)
       const recentHistory = historyEvents.map((item) => {
         const playerEntry = sourceTurnLog.find((turn) => turn.roundNo === item.roundNo)
         return [
@@ -483,11 +581,6 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           item.narration ? `R${item.roundNo} AI：${item.narration}` : '',
         ].filter(Boolean).join('\n')
       }).join('\n\n')
-      const { data: authData } = await supabase.auth.getSession()
-      const accessToken = authData.session?.access_token
-      const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
-      const baseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
-      if (!accessToken || !anonKey || !baseUrl) throw new Error('模型调用配置不完整')
 
       const narrationParticipants = selected[selected.length - 1]?.stateAfter ?? participants
       const veyrProfile = narrationParticipants.some((item) => item.sourceType === 'veyr')
@@ -513,8 +606,9 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         '保持参与者各自名字与现有状态。多轮时写成连续的小场景，避免把数值逐条复读成报告。',
         '【场景】' + activeSceneName,
         activeSceneDescription ? '【场景补充】\n' + activeSceneDescription : '',
-        sessionPrompt.trim() ? '【咪咪给这一局的附加提示词】\n' + sessionPrompt.trim() : '',
-        recentHistory ? '【最近几轮连续剧情】\n' + recentHistory : '',
+        sessionPrompt.trim() ? '【咪咪给这一局的附加要求】\n' + sessionPrompt.trim() : '',
+        effectiveSummary ? `【较早轮次滚动摘要｜截至 R${effectiveSummaryThrough}】\n${effectiveSummary}` : '',
+        recentHistory ? '【最近轮次原文】\n' + recentHistory : '',
         relevantTurns.length
           ? '【咪咪的本轮输入】\n' + relevantTurns.map((item) => `R${item.roundNo}: ${item.text}`).join('\n')
           : '',
@@ -530,7 +624,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         '【已经发生的机械日志】',
         selected.map((item) => item.mechanicalLog).join('\n'),
         '[/ADULT PLAYGROUND NARRATION]',
-      ].join('\n')
+      ].filter(Boolean).join('\n')
 
       const response = await fetch(baseUrl.replace(/\/+$/u, '') + '/functions/v1/openrouter-chat', {
         method: 'POST',
@@ -553,22 +647,13 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         }),
       })
       if (!response.ok) throw new Error('AI 叙述失败: ' + response.status + ' ' + (await response.text().catch(() => '')))
-      const rawText = await response.text()
-      let payload: Record<string, unknown> | null = null
-      try { payload = JSON.parse(rawText) as Record<string, unknown> } catch { payload = null }
-      const choices = Array.isArray(payload?.choices) ? payload?.choices as Array<Record<string, unknown>> : []
-      const choice = choices[0] ?? null
-      const message = choice?.message && typeof choice.message === 'object' ? choice.message as Record<string, unknown> : null
-      const narration = typeof message?.content === 'string'
-        ? message.content.trim()
-        : typeof choice?.text === 'string'
-          ? choice.text.trim()
-          : rawText.trim()
+      const parsed = await parseResponse(response)
+      const narration = parsed.text
       if (!narration) throw new Error('AI 叙述返回空内容')
-      if (payload) {
+      if (parsed.payload) {
         logLlmUsage(
-          { module: 'adult-play', conversationId: sessionId, model: typeof payload.model === 'string' ? payload.model : effectiveModel },
-          extractLlmUsage(payload),
+          { module: 'adult-play', conversationId: sessionId, model: typeof parsed.payload.model === 'string' ? parsed.payload.model : effectiveModel },
+          extractLlmUsage(parsed.payload),
         )
       }
       const last = selected[selected.length - 1]
