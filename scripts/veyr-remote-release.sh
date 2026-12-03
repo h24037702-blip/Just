@@ -181,6 +181,7 @@ approved_migrations=(
   20261203070000_veyr_lifestyle_preferences.sql
   20261203080000_veyr_game_character_taxonomy_fix.sql
   20261203100000_veyr_image_jobs.sql
+  20261203101000_veyr_service_role_grants_repair.sql
 )
 
 release_dir=".veyr-release"
