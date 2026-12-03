@@ -727,7 +727,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         <button type="button" className="adult-play-back" onClick={() => navigate('/')}>←</button>
         <div>
           <h1>🔥 成人游戏</h1>
-          <p>本地规则先决定场景、对象、kink、强度和数值；模型只负责可选叙述。</p>
+          <p>咪咪可以亲自写每一轮；规则负责骰人、玩法、体位和数值，AI负责承接并继续场景。</p>
         </div>
       </header>
 
