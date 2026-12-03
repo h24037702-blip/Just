@@ -37,6 +37,31 @@ import { listSkillTemplates, type SkillTemplate } from '../storage/skills'
 import { fetchRpNpcCards, fetchRpSessions } from '../storage/supabaseSync'
 import './AdultPlaygroundPage.css'
 
+const ADULT_PLAY_PREFERENCE_CATEGORIES = new Set([
+  'kink',
+  'sexual_act',
+  'body_focus',
+  'genital_preference',
+  'oral',
+  'penetration',
+  'masturbation',
+  'ejaculation',
+  'semen',
+  'position',
+  'initiative',
+  'dominance',
+  'submission',
+  'pace',
+  'language',
+  'visual',
+  'sensory',
+  'clothing',
+  'body_form',
+  'scenario',
+  'aftercare',
+  'boundary',
+])
+
 const METRICS: Array<{ key: AdultPlayMetricKey; label: string }> = [
   { key: 'arousal', label: '欲望' },
   { key: 'pleasure', label: '快感' },
@@ -609,14 +634,16 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           : Promise.resolve(new Map()),
       ])
       const userBackground = userPromptRows.get('user_background')?.content ?? ''
-      const veyrPreferences = relationshipPreferences
+      const adultRelationshipPreferences = relationshipPreferences
+        .filter((item) => ADULT_PLAY_PREFERENCE_CATEGORIES.has(item.category))
+      const veyrPreferences = adultRelationshipPreferences
         .filter((item) => item.subject === 'veyr')
         .slice(0, 24)
-      const userPreferences = relationshipPreferences
+      const userPreferences = adultRelationshipPreferences
         .filter((item) => item.subject === 'user')
         .slice(0, 24)
       const sharedPreferences = hasVeyrParticipant && hasUserParticipant
-        ? relationshipPreferences.filter((item) => item.subject === 'shared').slice(0, 16)
+        ? adultRelationshipPreferences.filter((item) => item.subject === 'shared').slice(0, 16)
         : []
       const participantContexts = narrationParticipants.map((participant) => {
         const header = [
@@ -1005,7 +1032,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         <details className="adult-play-prompt-stack">
           <summary>🧾 AI 实际读取的 Prompt</summary>
           <p className="adult-play-scene-note"><strong>普通 Chat Prompt Suite：</strong>成人游戏是独立链，不自动继承 Chat 的 CORE / Rules / Style / user_background。</p>
-          <p className="adult-play-scene-note"><strong>角色资料按人分开：</strong>Veyr → 当前身体 + Veyr 偏好；咪咪 → user_background + 咪咪偏好；RP角色 → 自己的 RP 角色卡；自定义角色 → 本局角色设定。Veyr 与咪咪同时在场时才追加 shared 偏好。</p>
+          <p className="adult-play-scene-note"><strong>角色资料按人分开：</strong>Veyr → 当前身体 + 成人/身体/边界类 Veyr 偏好；咪咪 → user_background + 成人/身体/边界类咪咪偏好；RP角色 → 自己的 RP 角色卡；自定义角色 → 本局角色设定。Veyr 与咪咪同时在场时才追加成人相关 shared 偏好。动画、游戏、乐器、气味等文化与日常偏好不会注入成人游戏。</p>
           <p className="adult-play-scene-note"><strong>本局还会读取：</strong>成人游戏基础规则 + 本局 System Prompt + 已选 Skills + 本局附加要求 + 场景/机械状态 + 滚动摘要 + 最近 8 轮原文 + 咪咪本轮输入 + 机械结果。</p>
           <p className="adult-play-scene-note"><strong>调用时机：</strong>“发送并推进”“AI 重写本轮”“AI叙述最近5轮”会真正调用模型并重新读取当前参与者资料；“只跑1轮”“自动5轮”只跑本地规则，不发送 Prompt。</p>
           <label className="adult-play-wide-field">
