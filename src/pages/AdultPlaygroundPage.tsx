@@ -8,13 +8,16 @@ import { supabase } from '../supabase/client'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 import {
   ADULT_KINKS,
+  ADULT_POSITIONS,
   ADULT_SCENE_PACKS,
   combineAdultPlayKinks,
+  combineAdultPlayPositions,
   createAdultPlayParticipant,
   runAdultPlayRounds,
   type AdultPlayKinkDefinition,
   type AdultPlayMetricKey,
   type AdultPlayParticipant,
+  type AdultPlayPositionDefinition,
   type AdultPlayScenePack,
 } from '../lib/adultPlaygroundEngine'
 import {
@@ -99,6 +102,35 @@ const parseCustomKinks = (value: unknown): AdultPlayKinkDefinition[] => {
 const readStringArraySetting = (value: unknown) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
+const parseCustomPositions = (value: unknown): AdultPlayPositionDefinition[] => {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return []
+    const row = item as Record<string, unknown>
+    const key = typeof row.key === 'string' ? row.key.trim() : ''
+    const label = typeof row.label === 'string' ? row.label.trim() : ''
+    return key && label ? [{ key, label }] : []
+  })
+}
+
+type AdultPlayTurnEntry = {
+  roundNo: number
+  text: string
+  createdAt: string
+}
+
+const parseTurnLog = (value: unknown): AdultPlayTurnEntry[] => {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return []
+    const row = item as Record<string, unknown>
+    const roundNo = Number(row.roundNo)
+    const text = typeof row.text === 'string' ? row.text.trim() : ''
+    const createdAt = typeof row.createdAt === 'string' ? row.createdAt : ''
+    return Number.isFinite(roundNo) && roundNo >= 0 && text ? [{ roundNo, text, createdAt }] : []
+  })
+}
+
 const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const navigate = useNavigate()
   const { enabledModelOptions, allEnabledModelRecords, defaultModelId } = useEnabledModels(user)
@@ -116,6 +148,14 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const [customKinks, setCustomKinks] = useState<AdultPlayKinkDefinition[]>([])
   const [newKinkLabel, setNewKinkLabel] = useState('')
   const [kinkPool, setKinkPool] = useState<string[]>(ADULT_KINKS.map((item) => item.key))
+  const [customPositions, setCustomPositions] = useState<AdultPlayPositionDefinition[]>([])
+  const [newPositionLabel, setNewPositionLabel] = useState('')
+  const [positionPool, setPositionPool] = useState<string[]>(ADULT_POSITIONS.map((item) => item.key))
+  const [forcedPositionKey, setForcedPositionKey] = useState('')
+  const [playerTurn, setPlayerTurn] = useState('')
+  const [turnLog, setTurnLog] = useState<AdultPlayTurnEntry[]>([])
+  const [editingNarrationId, setEditingNarrationId] = useState<string | null>(null)
+  const [narrationDraft, setNarrationDraft] = useState('')
   const [skillTemplates, setSkillTemplates] = useState<SkillTemplate[]>([])
   const [selectedSkillNames, setSelectedSkillNames] = useState<string[]>([])
   const [sessionPrompt, setSessionPrompt] = useState('')
@@ -133,6 +173,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const effectiveModel = modelId || defaultModelId || enabledModelOptions[0]?.id || 'openrouter/auto'
   const selectedModelRoute = providerId && modelId ? providerId + '::' + modelId : ''
   const allKinks = useMemo(() => combineAdultPlayKinks(customKinks), [customKinks])
+  const allPositions = useMemo(() => combineAdultPlayPositions(customPositions), [customPositions])
   const selectedSkills = useMemo(
     () => selectedSkillNames
       .map((name) => skillTemplates.find((skill) => skill.name === name))
@@ -151,7 +192,10 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     }
   }, [scenePack, customSceneName, customSceneDescription, allKinks])
 
-  const buildSessionSettings = (base: Record<string, unknown> = {}) => ({
+  const buildSessionSettings = (
+    base: Record<string, unknown> = {},
+    overrides: Record<string, unknown> = {},
+  ) => ({
     ...base,
     relationship_preferences_seeded: true,
     writes_back_to_preferences: false,
@@ -161,7 +205,11 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       description: customSceneDescription.trim(),
     },
     adult_custom_kinks: customKinks,
+    adult_custom_positions: customPositions,
+    adult_position_pool: positionPool,
+    adult_turn_log: turnLog,
     adult_narration_prompt: sessionPrompt.trim(),
+    ...overrides,
   })
 
   const reloadSessions = async () => {
