@@ -259,9 +259,11 @@ export const runAdultPlayRound = (
 ): AdultPlayEvent => {
   if (participants.length < 2) throw new Error('成人小游戏至少需要两名成年参与者。')
   const random = options.random ?? Math.random
-  const kinkDefinitions = combineAdultPlayKinks(options.customKinks ?? [])
+  const customKinks = options.customKinks ?? []
+  const kinkDefinitions = combineAdultPlayKinks(customKinks)
   const scene = options.customScene ?? ADULT_SCENE_PACKS.find((item) => item.id === options.scenePackId) ?? ADULT_SCENE_PACKS[0]
-  const pool = options.kinkPool.filter((key) => scene.allowedKinks.includes(key) && kinkDefinitions.some((item) => item.key === key))
+  const allowedKinks = new Set([...scene.allowedKinks, ...customKinks.map((item) => item.key)])
+  const pool = options.kinkPool.filter((key) => allowedKinks.has(key) && kinkDefinitions.some((item) => item.key === key))
   if (pool.length === 0) throw new Error('当前场景没有可用 kink。')
 
   const before = cloneParticipants(participants)
