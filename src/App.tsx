@@ -379,6 +379,7 @@ const CHAT_ARCHIVE_TOOL_NAMES = new Set([
 const ALWAYS_ON_VOSS_TOOL_NAMES = new Set(['consult_voss', 'leave_voss_question'])
 const ALWAYS_ON_DIARY_WRITE_TOOL_NAME = 'add_diary_entry'
 const IMAGE_GENERATION_TOOL_NAME = 'generate_image'
+const IMAGE_JOB_RECOVERY_TOOL_NAME = 'recover_recent_image_jobs'
 const IMAGE_ASSET_SEARCH_TOOL_NAME = 'search_image_assets'
 const PRESENT_ASSET_TOOL_NAME = 'present_asset'
 const CHAT_ASSET_TEXT_TOOL_NAME = 'read_chat_asset_text'
@@ -414,7 +415,7 @@ const requestsVossTool = (text: string) =>
   /(?:\bVoss\b|橡父|consult_voss|leave_voss_question)/iu.test(text)
 
 const requestsImageTool = (text: string) =>
-  /(?:(?:生成|生|画|绘制|重画|改图|修图|编辑|修改).{0,12}(?:图|图片|图像|照片)|(?:图|图片|图像|照片|图库|画廊).{0,12}(?:生成|画|绘制|重画|修改|编辑|查找|搜索)|generate\s+image|image\s+generation|\bdraw\b|\brender\b)/iu.test(text)
+  /(?:(?:生成|生|画|绘制|重画|改图|修图|编辑|修改|恢复|找回|补回).{0,12}(?:图|图片|图像|照片)|(?:图|图片|图像|照片|图库|画廊).{0,12}(?:生成|画|绘制|重画|修改|编辑|查找|搜索|恢复|找回|补回)|generate\s+image|image\s+generation|recover\s+image|\bdraw\b|\brender\b)/iu.test(text)
 
 const requestsExternalMcpTool = (text: string) =>
   /(?:\bMCP\b|Scrapling|浏览器渲染|动态浏览器|external\s+mcp|browser\s+(?:tool|rendering))/iu.test(text)
@@ -2258,6 +2259,7 @@ const App = () => {
               if (!minimalConversationProfile || imageToolRequested) {
                 alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
                 alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
+                if (imageToolRequested) alwaysOnNames.add(IMAGE_JOB_RECOVERY_TOOL_NAME)
               }
               if (minimalConversationProfile && vossToolRequested) {
                 for (const name of ALWAYS_ON_VOSS_TOOL_NAMES) alwaysOnNames.add(name)
@@ -2775,7 +2777,11 @@ const App = () => {
               let result: McpToolCallResult
               let effectiveArgumentsText = call.argumentsText
               try {
-                if (call.name === 'leave_voss_question' || call.name === IMAGE_GENERATION_TOOL_NAME) {
+                if (
+                  call.name === 'leave_voss_question'
+                  || call.name === IMAGE_GENERATION_TOOL_NAME
+                  || call.name === IMAGE_JOB_RECOVERY_TOOL_NAME
+                ) {
                   try {
                     const parsed = effectiveArgumentsText.trim()
                       ? JSON.parse(effectiveArgumentsText) as Record<string, unknown>
