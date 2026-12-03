@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
-import type { RpNpcCard } from '../types'
+import type { RpNpcCard, RpSession } from '../types'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import { useEnabledModels } from '../hooks/useEnabledModels'
 import { supabase } from '../supabase/client'
@@ -178,6 +178,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const [title, setTitle] = useState('咪咪 × 维尔')
   const [newParticipantName, setNewParticipantName] = useState('')
   const [rpCards, setRpCards] = useState<RpNpcCard[]>([])
+  const [rpSessionsById, setRpSessionsById] = useState<Record<string, RpSession>>({})
   const [rpCardId, setRpCardId] = useState('')
   const [busy, setBusy] = useState(false)
   const [narrating, setNarrating] = useState(false)
@@ -250,14 +251,17 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       fetchRpSessions(user.id, false),
       fetchRpSessions(user.id, true),
     ])
-      .then(([activeRooms, archivedRooms]) =>
-        Promise.all([...activeRooms, ...archivedRooms].map((room) => fetchRpNpcCards(room.id, user.id))),
-      )
-      .then((groups) => {
+      .then(async ([activeRooms, archivedRooms]) => {
+        const rooms = [...activeRooms, ...archivedRooms]
+        const groups = await Promise.all(rooms.map((room) => fetchRpNpcCards(room.id, user.id)))
+        return { rooms, groups }
+      })
+      .then(({ rooms, groups }) => {
         if (cancelled) return
         const byId = new Map<string, RpNpcCard>()
         groups.flat().forEach((card) => byId.set(card.id, card))
         setRpCards([...byId.values()].sort((a, b) => a.displayName.localeCompare(b.displayName)))
+        setRpSessionsById(Object.fromEntries(rooms.map((room) => [room.id, room])))
       })
       .catch((cause) => console.warn('读取 RP 角色卡失败，成人游戏仍可使用自定义参与者', cause))
     return () => { cancelled = true }
@@ -875,10 +879,16 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
   const addRpParticipant = () => {
     const card = rpCards.find((item) => item.id === rpCardId)
     if (!card || participants.length >= 8 || participants.some((item) => item.sourceType === 'rp' && item.sourceId === card.id)) return
+    const room = rpSessionsById[card.sessionId]
+    const profileText = [
+      '[RP CHARACTER CARD]',
+      card.systemPrompt.trim(),
+      room?.worldbookText?.trim() ? '[RP ROOM WORLDBOOK]\n' + room.worldbookText.trim() : '',
+    ].filter(Boolean).join('\n\n')
     const id = 'rp-' + card.id
     setParticipants((current) => [...current, createAdultPlayParticipant(id, card.displayName, 'rp', {
       sourceId: card.id,
-      profileText: card.systemPrompt.slice(0, 5000),
+      profileText,
     })])
     setRpCardId('')
   }
