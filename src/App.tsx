@@ -125,6 +125,7 @@ import { buildInputDecoderPrompt } from './lib/inputDecoder'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
 import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
+import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { fetchChatSummaryStatus } from './storage/chatSummary'
@@ -1356,6 +1357,8 @@ const App = () => {
       )
       const affectPrompt = buildVeyrAffectPrompt(previousAssistantAffect)
       const responsePatternPrompt = buildVeyrResponsePatternPrompt(previousResponsePatternState)
+      const vossAdviceExposure = detectVossAdviceExposure(currentSessionMessages, content)
+      const vossAdviceExposurePrompt = buildVossAdviceExposurePrompt(vossAdviceExposure)
       const inferredParentId = currentSessionMessages[currentSessionMessages.length - 1]?.id
         ?? sessionsRef.current.find((session) => session.id === sessionId)?.currentMessageId
         ?? null
@@ -1903,6 +1906,7 @@ const App = () => {
             memoInjectionBlock,
             affectPrompt,
             responsePatternPrompt,
+            vossAdviceExposurePrompt,
             continuityTurnContract,
             continuityRepairPrompt,
           ]
@@ -2221,7 +2225,7 @@ const App = () => {
             }
           }
           const modelToolFused = isModelToolFused(effectiveModel)
-          const vossToolRequested = requestsVossTool(content)
+          const vossToolRequested = requestsVossTool(content) || vossAdviceExposure.exposed
           const imageToolRequested = requestsImageTool(content)
             || (currentTurnImageAssetIds.length > 0
               && /(?:改|编辑|重画|生成|继续|变成|换成|做成|修)/u.test(content))
