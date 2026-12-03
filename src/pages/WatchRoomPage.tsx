@@ -2,6 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { Link } from 'react-router-dom'
 import { callMcpTool, listMcpTools, type McpAuth, type McpToolDefinition } from '../lib/mcpTools'
+import {
+  buildBilibiliWatchBatch,
+  formatWatchSecond,
+  parseBilibiliSubtitleTranscript,
+  parseWatchSecond,
+  type BilibiliSubtitleCue,
+  type BilibiliWatchBatch,
+} from '../lib/bilibiliWatchBuffer'
 import { supabase } from '../supabase/client'
 import './WatchRoomPage.css'
 
@@ -118,6 +126,12 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
   const [result, setResult] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [biliCues, setBiliCues] = useState<BilibiliSubtitleCue[]>([])
+  const [biliBatch, setBiliBatch] = useState<BilibiliWatchBatch | null>(null)
+  const [biliPreparedUrl, setBiliPreparedUrl] = useState('')
+  const [biliSyncInput, setBiliSyncInput] = useState('00:00')
+  const [biliPreparing, setBiliPreparing] = useState(false)
+  const [biliBatchCopied, setBiliBatchCopied] = useState(false)
 
   const source = useMemo(() => detectSource(url), [url])
   const externalTools = useMemo(
@@ -168,6 +182,83 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
       return findTool(externalTools, ['__get_feed_detail', '__xiaohongshu_detail', '__detail', '__comments'])
     }
     return null
+  }
+
+  const showBilibiliBatchAt = (second: number, cues = biliCues) => {
+    const batch = buildBilibiliWatchBatch(cues, second)
+    setBiliBatch(batch)
+    setBiliSyncInput(formatWatchSecond(batch.fromSecond))
+    setBiliBatchCopied(false)
+    return batch
+  }
+
+  const prepareBilibiliWatch = async () => {
+    const clean = url.trim()
+    if (!clean || source !== 'bilibili') {
+      setError('先贴一个 B 站视频链接，再准备连续共看。')
+      return
+    }
+    const tool = toolFor('text')
+    if (!tool) {
+      setError('Bilibili MCP 还没有提供字幕工具。先到 External MCP Registry 启用 Bilibili MCP，再刷新连接。')
+      return
+    }
+
+    setBiliPreparing(true)
+    setError(null)
+    setBiliBatchCopied(false)
+    try {
+      const auth = await readAuth()
+      const args = buildArguments(tool, 'bilibili', 'text', clean)
+      const response = await callMcpTool(auth, tool.function.name, JSON.stringify(args))
+      if (!response.ok) throw new Error(response.text)
+      const cues = parseBilibiliSubtitleTranscript(response.text)
+      if (!cues.length) {
+        throw new Error('字幕接口已经返回内容，但没有识别到带时间戳的字幕。这个视频可能没有可用字幕。')
+      }
+      setBiliCues(cues)
+      setBiliPreparedUrl(clean)
+      showBilibiliBatchAt(0, cues)
+    } catch (prepareError) {
+      setError(prepareError instanceof Error ? prepareError.message : String(prepareError))
+    } finally {
+      setBiliPreparing(false)
+    }
+  }
+
+  const syncBilibiliBatch = () => {
+    const second = parseWatchSecond(biliSyncInput)
+    if (second === null) {
+      setError('播放时间可以填 12:34、01:12:34，或者直接填秒数。')
+      return
+    }
+    if (!biliCues.length || biliPreparedUrl !== url.trim()) {
+      setError('当前链接还没有缓存字幕。先点「准备连续共看」。')
+      return
+    }
+    setError(null)
+    showBilibiliBatchAt(second)
+  }
+
+  const nextBilibiliBatch = () => {
+    if (!biliBatch || !biliCues.length) return
+    setError(null)
+    showBilibiliBatchAt(biliBatch.nextSecond)
+  }
+
+  const copyBilibiliBatchForChat = async () => {
+    if (!biliBatch?.text.trim()) return
+    const payload = [
+      '【B站连续共看批次】',
+      `链接：${url.trim()}`,
+      `时间：${formatWatchSecond(biliBatch.fromSecond)}–${formatWatchSecond(biliBatch.toSecond)}`,
+      `字幕：${biliBatch.cueCount} 条，约 ${biliBatch.charCount} 字符`,
+      '说明：整条字幕已经在共看页一次缓存；这一批是本地按时间切出的片段。请像一起看到这里一样回应刚刚这段，不需要重新总结整条视频。',
+      '',
+      biliBatch.text,
+    ].join('\n')
+    await navigator.clipboard.writeText(payload)
+    setBiliBatchCopied(true)
   }
 
   const run = async (action: WatchAction) => {
@@ -284,6 +375,51 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
           <strong>共看顺序</strong>
           <p>评论区 → 字幕 / 正文 → 需要核对时才看关键帧。VPS 不承担视频转码，手机仍直接播放原站视频。</p>
         </div>
+
+        {source === 'bilibili' ? (
+          <div className="watch-room-policy">
+            <strong>连续共看 · 低调用</strong>
+            <p>
+              第一次只请求一次完整字幕；之后按 15–45 秒的自适应窗口在本地切批，目标约 1200 字符，
+              翻到下一批不会再次请求 B站。移动端后台计时容易被系统暂停，所以这里用播放时间手动同步，更稳。
+            </p>
+            <div className="watch-room-actions watch-room-actions--batch">
+              <button type="button" onClick={() => void prepareBilibiliWatch()} disabled={!biliReady || biliPreparing}>
+                {biliPreparing ? '正在缓存整条字幕…' : biliCues.length && biliPreparedUrl === url.trim() ? '重新缓存字幕' : '准备连续共看'}
+              </button>
+              <button type="button" onClick={nextBilibiliBatch} disabled={!biliBatch || biliBatch.done}>
+                {biliBatch?.done ? '已经到字幕末尾' : '下一批'}
+              </button>
+              <button type="button" onClick={() => void copyBilibiliBatchForChat()} disabled={!biliBatch?.text.trim()}>
+                {biliBatchCopied ? '这一批已复制' : '复制这一批给维尔'}
+              </button>
+            </div>
+            <label className="watch-room-url watch-room-sync">
+              <span>同步到咪咪现在看到的播放时间</span>
+              <div className="watch-room-sync__row">
+                <input
+                  value={biliSyncInput}
+                  onChange={(event) => setBiliSyncInput(event.target.value)}
+                  placeholder="例如 12:34"
+                  inputMode="numeric"
+                />
+                <button type="button" onClick={syncBilibiliBatch} disabled={!biliCues.length}>同步到这里</button>
+              </div>
+            </label>
+            {biliBatch ? (
+              <>
+                <p className="watch-room-batch-meta">
+                  当前批次 {formatWatchSecond(biliBatch.fromSecond)}–{formatWatchSecond(biliBatch.toSecond)}
+                  · {biliBatch.cueCount} 条字幕 · 约 {biliBatch.charCount} 字符
+                  {biliBatch.done ? ' · 字幕已到末尾' : ''}
+                </p>
+                <pre className="watch-room-batch-preview">{biliBatch.text || '这一时间窗没有字幕，可以直接下一批。'}</pre>
+              </>
+            ) : (
+              <p className="watch-room-batch-meta">还没缓存字幕。准备后，后续翻批次只在本机处理，不继续调用 B站 MCP。</p>
+            )}
+          </div>
+        ) : null}
 
         {error ? <p className="watch-room-error">{error}</p> : null}
       </section>
