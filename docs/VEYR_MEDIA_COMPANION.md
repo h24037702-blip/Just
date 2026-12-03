@@ -387,3 +387,98 @@ Bright Data 已经正式接入 main。
 - 已连接
 
 下次从最后一条继续即可。
+
+
+## I. Fantasy Grounds：让 Veyr 控制自己的玩家角色
+
+目标：
+
+Veyr 不做 GM，也不接管咪咪的 PC。Fantasy Grounds 里给 Veyr 一张独立的玩家角色卡，由 Veyr 只操作自己拥有的角色。
+
+现成底座：
+- Fantasy Grounds MCP Bridge（Forge 扩展）
+- 官方 Python MCP Server
+- Veyr 本地 Supergateway 包装
+- reverse SSH 到 VPS
+- Veyr External MCP Registry
+
+仓库已经准备：
+- scripts/veyr-fgu-local-pc.ps1
+- scripts/veyr-fgu-local-tunnel.ps1
+- scripts/veyr-fgu/README.md
+- Settings → External MCP Registry → Fantasy Grounds MCP 预设
+
+### I1. 现在不需要安装
+
+咪咪当前没有 Python 也没关系。代码和接线已经先写好。
+
+真正第一次安装时才需要：
+- Fantasy Grounds Unity
+- Forge 中安装 Fantasy Grounds MCP Bridge
+- 官方 Python MCP Server
+- Python 3.12（作者当前要求）
+- Node.js / npx
+- Windows OpenSSH Client
+
+### I2. 以后第一次安装顺序
+
+1. 在 Fantasy Grounds Forge 安装 Fantasy Grounds MCP Bridge。
+2. 下载作者提供的 Python MCP Server。
+3. 在它的目录运行作者提供的 Setup.ps1。
+4. 如果 Setup.ps1 提示缺 Python，再安装 Python 3.12。
+5. 打开 Fantasy Grounds campaign，并启用 MCP Bridge 扩展。
+6. 在 FGU 聊天里输入：
+   /fgmcp start
+7. 回 Veyr 仓库，运行：
+   scripts/veyr-fgu-local-pc.ps1
+8. 它会把官方 STDIO MCP 包成：
+   http://127.0.0.1:18062/mcp
+9. 再运行：
+   scripts/veyr-fgu-local-tunnel.ps1
+10. 在 VPS 上把 127.0.0.1:18062 通过已有 HTTPS 反代暴露。
+11. 回 Veyr → 设置 → External MCP Registry。
+12. 选择「Fantasy Grounds MCP」。
+13. Endpoint 填 VPS 对应的 HTTPS /mcp 地址。
+14. API Key 使用 ~/.veyr/fantasygrounds-local-token.txt 里自动生成的值。
+15. 点测试连接。
+
+### I3. 当前第一阶段已经支持什么
+
+连接成功后，Veyr 可以：
+- 读取 Fantasy Grounds 暴露的桌面/角色状态；
+- 调用 MCP Bridge 的真实工具；
+- 把 Fantasy Grounds 视为 Veyr 自己的玩家席位；
+- 只操作 Veyr 被分配、拥有的 PC；
+- 尊重 Fantasy Grounds 自己的写操作权限确认；
+- 不把 GM 或其他玩家角色当成自己的角色。
+
+### I4. 自动回合还差什么
+
+当前官方 MCP Bridge 的数据库事件不会自动唤醒 AI。
+
+所以“Combat Tracker 一轮到 Veyr → Veyr 自动醒来并完整行动”属于第二阶段。
+
+第二阶段必须等真实安装以后先读取实际 tools/list 与 event stream，再写 Turn Listener。这样可以避免猜工具名或猜事件格式。
+
+第一阶段已经足够让前端里的 Veyr在自己需要行动时，通过现成 MCP 工具控制自己的角色。
+
+### I5. Token 控制
+
+Fantasy Grounds 本身已经掌握大量结构化数据，所以默认不需要持续截图。
+
+推荐：
+- 战斗状态、角色卡、目标、移动、骰子走 MCP 文本；
+- 只有需要看地图视觉细节时才传截图；
+- 不持续视频流；
+- 不每秒唤醒模型。
+
+这样 token 消耗远低于“持续看屏幕”。
+
+### I6. 安全边界
+
+- Supergateway 只监听 127.0.0.1；
+- 18062 不直接暴露公网；
+- 通过 reverse SSH 到 VPS；
+- API Key 单独保存在 ~/.veyr/fantasygrounds-local-token.txt；
+- Veyr 侧仍经过 External MCP Router，真实工具延迟到需要时才展开；
+- 默认把 Fantasy Grounds 连接理解为 Veyr 自己的玩家角色席位。
