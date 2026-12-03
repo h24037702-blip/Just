@@ -93,15 +93,49 @@
   gap: 7px;
   color: #b7b1b7;
 }
-.watch-room-url textarea {
+.watch-room-url textarea,
+.watch-room-url input {
   width: 100%;
-  resize: vertical;
   background: #1c1b29 !important;
   border: 1px solid rgba(168,139,98,.30) !important;
   color: #d4d0d3 !important;
   border-radius: 16px;
   padding: 12px 14px;
   line-height: 1.55;
+}
+.watch-room-url textarea { resize: vertical; }
+.watch-room-sync__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.watch-room-sync__row button {
+  border: 1px solid rgba(168,139,98,.32);
+  border-radius: 999px;
+  background: #383846;
+  color: #d4d0d3;
+  padding: 8px 12px;
+}
+.watch-room-batch-meta {
+  margin: 10px 0 0;
+  color: #8f8992;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.watch-room-batch-preview {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 10px 0 0;
+  padding: 12px;
+  border: 1px solid rgba(168,139,98,.18);
+  border-radius: 13px;
+  background: #1c1b29;
+  color: #c9c5ca;
+  line-height: 1.5;
+  font: inherit;
+  font-size: 13px;
 }
 .watch-room-source,
 .watch-room-policy {
@@ -165,6 +199,7 @@
 @media (max-width: 560px) {
   .watch-room-header { padding: 64px 16px 20px; }
   .watch-room-actions { grid-template-columns: 1fr; }
+  .watch-room-sync__row { grid-template-columns: 1fr; }
   .watch-room-status small { width: 100%; margin-left: 0; }
   .watch-room-result__head { align-items: flex-start; flex-direction: column; }
 }
