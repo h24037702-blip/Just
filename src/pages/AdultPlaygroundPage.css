@@ -19,7 +19,7 @@
 .adult-play-card h2{margin:0 0 10px;font-size:18px}
 .adult-play-notice{margin:10px 0;padding:10px 12px;border-radius:12px;background:rgba(54,68,54,.5);border:1px solid rgba(172,190,165,.18)}
 .adult-play-notice--error{background:rgba(80,54,54,.45);border-color:rgba(190,150,150,.2)}
-.adult-play-page input,.adult-play-page select{
+.adult-play-page input,.adult-play-page select,.adult-play-page textarea{
   width:100%;
   box-sizing:border-box;
   border:1px solid rgba(192,194,184,.16);
@@ -30,6 +30,12 @@
   font:inherit;
 }
 .adult-play-page input[type=range]{padding:0;border:0;background:transparent}
+.adult-play-page textarea{resize:vertical;min-height:76px;line-height:1.5}
+.adult-play-custom-scene{display:grid;grid-template-columns:minmax(160px,.55fr) minmax(0,1.45fr);gap:10px;margin:10px 0}
+.adult-play-wide-field{margin:10px 0}
+.adult-play-kink-row{display:flex;align-items:center;gap:5px}
+.adult-play-kink-row>button{padding:5px 8px;border-radius:999px}
+.adult-play-custom-kink-add{margin-top:10px}
 .adult-play-page button{
   border:1px solid rgba(192,194,184,.18);
   border-radius:11px;
@@ -71,7 +77,7 @@
 .adult-play-narration{margin-top:8px;padding-top:8px;border-top:1px solid rgba(192,194,184,.1)}
 .adult-play-latest{margin-top:12px}
 @media(max-width:760px){
-  .adult-play-grid,.adult-play-participants,.adult-play-meters,.adult-play-weight-list{grid-template-columns:1fr}
+  .adult-play-grid,.adult-play-participants,.adult-play-meters,.adult-play-weight-list,.adult-play-custom-scene{grid-template-columns:1fr}
   .adult-play-section-head{flex-direction:column}
   .adult-play-add{width:100%;min-width:0}
   .adult-play-person-head{grid-template-columns:1fr}
