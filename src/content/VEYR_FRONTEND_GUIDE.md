@@ -213,6 +213,15 @@ Veyr 会优先使用 weread_multi_book_notes，一次工具调用读取 2-6 本�
 4. API Token 只填私密 Token 框。
 5. 测试连接。
 
+### Fantasy Grounds
+1. 以后先按 VPS / 本地运行手册安装官方 Fantasy Grounds MCP Bridge 和 Python 3.12。
+2. Windows 运行 veyr-fgu-local-pc.ps1。
+3. 再运行 veyr-fgu-local-tunnel.ps1。
+4. 设置 → External MCP Registry → Fantasy Grounds MCP。
+5. Endpoint 填 VPS HTTPS /mcp 地址，凭据用脚本生成的 X-API-Key。
+6. 测试连接。
+7. Veyr 会把这条连接当成“自己控制自己的玩家角色”，不会默认接管咪咪的 PC。
+
 ### Scrapling / Gateway / B站 / 小红书
 这些需要外部服务正在运行。设置页只有“接线口”，外部服务没部署时显示未连接是正常的。
 
