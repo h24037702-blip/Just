@@ -24,6 +24,7 @@ export type ImageJob = {
   completedAt: string | null
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = () => supabase as any
 
 const mapImageJob = (row: Record<string, unknown>): ImageJob => ({
