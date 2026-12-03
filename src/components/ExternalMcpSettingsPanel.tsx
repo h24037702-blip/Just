@@ -34,6 +34,12 @@ const externalMcpPresets = [
 
 type ExternalMcpCredentialHeader = 'Authorization' | 'X-API-Key' | 'X-Auth-Token'
 
+const defaultCredentialHeaderForSlug = (slug: string): ExternalMcpCredentialHeader => {
+  if (slug === 'brightdata') return 'X-Auth-Token'
+  if (slug === 'fantasygrounds') return 'X-API-Key'
+  return 'Authorization'
+}
+
 const emptyDraft = {
   id: null as string | null,
   name: '',
@@ -129,7 +135,7 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
       slug: server.slug,
       endpointUrl: server.endpointUrl,
       enabled: server.enabled,
-      credentialHeader: server.slug === 'brightdata' ? 'X-Auth-Token' : 'Authorization',
+      credentialHeader: defaultCredentialHeaderForSlug(server.slug),
       credentialValue: '',
       clearCredential: false,
     })
@@ -142,7 +148,7 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
       name: preset.name,
       slug: preset.slug,
       endpointUrl: preset.endpointUrl,
-      credentialHeader: preset.slug === 'brightdata' ? 'X-Auth-Token' : 'Authorization',
+      credentialHeader: defaultCredentialHeaderForSlug(preset.slug),
     })
     setMessage(`${preset.name}：${preset.hint}`)
   }
