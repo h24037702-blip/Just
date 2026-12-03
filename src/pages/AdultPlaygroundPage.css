@@ -110,3 +110,17 @@
 .adult-play-prompt-stack textarea{width:100%;box-sizing:border-box}
 .adult-play-inline-check{display:flex!important;grid-template-columns:auto 1fr!important;align-items:center;gap:8px;margin:10px 0}
 .adult-play-inline-check input{width:auto!important;margin:0}
+
+
+.adult-play-regex-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.adult-play-regex-import{display:inline-flex!important;grid-template-columns:1fr!important;gap:5px!important;align-items:start}
+.adult-play-regex-import input{max-width:100%}
+.adult-play-regex-list{display:grid;gap:8px;margin-top:10px}
+.adult-play-regex-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 10px;border:1px solid rgba(192,194,184,.12);border-radius:10px;background:rgba(42,46,42,.34)}
+.adult-play-regex-row .adult-play-kink-check{min-width:0}
+.adult-play-regex-row .adult-play-kink-check>span{display:grid;gap:2px;min-width:0}
+.adult-play-regex-row small{font-size:11px;color:var(--text-secondary);overflow-wrap:anywhere}
+@media(max-width:760px){
+  .adult-play-regex-row{grid-template-columns:1fr}
+  .adult-play-regex-row>button{width:100%}
+}
