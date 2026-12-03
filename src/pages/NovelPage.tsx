@@ -1378,10 +1378,31 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const useSelectedNovelText = () => {
     const selected = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() ?? '' : ''
     if (!selected) {
-      setAssistError('当前页面没有选中文字，也可以直接粘贴到辅助文本框。')
+      setAssistError('手机上选中文字很容易丢失。可以改用“取最后一段”“取本章全部”，或者直接在下面粘贴。')
       return
     }
     setAssistText(selected)
+    setAssistError(null)
+  }
+
+  const useLastNovelParagraph = () => {
+    const content = chapter?.content.trim() ?? ''
+    if (!content) {
+      setAssistError('本章还没有正文。')
+      return
+    }
+    const paragraphs = content.split(/\n\s*\n/u).map((item) => item.trim()).filter(Boolean)
+    setAssistText(paragraphs[paragraphs.length - 1] ?? content)
+    setAssistError(null)
+  }
+
+  const useWholeNovelChapter = () => {
+    const content = chapter?.content.trim() ?? ''
+    if (!content) {
+      setAssistError('本章还没有正文。')
+      return
+    }
+    setAssistText(content)
     setAssistError(null)
   }
 
@@ -2060,16 +2081,16 @@ const NovelPage = ({ user }: { user: User | null }) => {
       )}
     </section>
 
-    <details className='novel-writing-assist' open>
+    <details className='novel-writing-assist'>
       <summary>
-        <span>Writing Assist</span>
+        <span>✍️ 写作辅助</span>
         <span className='novel-writing-assist__summary-meta'>
           锁定 {writingAssistMemory.lockedTerms.length} · 偏好 {writingAssistMemory.preferences.length} · 纠正 {writingAssistMemory.corrections.length}
         </span>
       </summary>
       <div className='novel-writing-assist__body'>
         <div className='novel-writing-assist__head'>
-          <p>选一段正文或直接粘贴。可以在原文里放自定义标记；例如 📜 会找真实文学表达作参照，📐 会核词义/用法。每个标记位置分别给 A/B/C，不自动改正文。</p>
+          <p>这里是可选的小工具，不会自动改正文。手机上不用拖选文字：可以直接取本章最后一段、取整章，或在下面手动粘贴。</p>
           <div className='novel-writing-assist__head-actions'>
             <button className='novel-pill-btn' type='button' onClick={() => setStyleForgeOpen(true)}>
               📜 文风{selectedStyleSkillNames.length ? ` · ${selectedStyleSkillNames.length}` : ''}
@@ -2097,7 +2118,9 @@ const NovelPage = ({ user }: { user: User | null }) => {
             >
               {explicitGenerating ? '🔥 生成中…' : '🔥 Explicit'}
             </button>
-            <button className='novel-pill-btn' type='button' onClick={useSelectedNovelText}>读取当前选中</button>
+            <button className='novel-pill-btn novel-pill-btn--primary' type='button' onClick={useLastNovelParagraph}>取最后一段</button>
+            <button className='novel-pill-btn' type='button' onClick={useWholeNovelChapter}>取本章全部</button>
+            <button className='novel-pill-btn novel-writing-assist__desktop-select' type='button' onClick={useSelectedNovelText}>读取页面选区</button>
           </div>
         </div>
         <textarea
@@ -2105,7 +2128,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
           rows={6}
           value={assistText}
           onChange={(e) => setAssistText(e.target.value)}
-          placeholder='要找词、改句或调整语感的原文…'
+          placeholder='这里放要找词、改句或调整语感的文字。可以用上面的按钮自动取正文，也可以直接粘贴。'
         />
         <textarea
           className='novel-info-textarea'
