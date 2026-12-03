@@ -243,6 +243,15 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
       {notice ? <div className="veyr-self-notice">{notice}</div> : null}
       {loading ? <div className="veyr-self-card">正在读取…</div> : null}
 
+      <details className="veyr-self-call-guide">
+        <summary>🧾 这些资料什么时候会被模型读取？</summary>
+        <div className="veyr-self-call-guide__body">
+          <p><strong>普通 Chat：</strong>每次发送消息都会重新构建一次 Veyr Self Context。普通话题最多带 10 条高优先级偏好；成人/亲密语境最多带 24 条，并带当前身体资料。</p>
+          <p><strong>成人游戏：</strong>建立新局时，relationship 偏好用于初始化 kink 权重；真正调用 AI 叙述时，再读取当前身体和最多 24 条高优先级关系偏好。“只跑骰”不会调用模型。</p>
+          <p><strong>这个页面本身：</strong>打开、浏览、编辑卡片不会调用模型。列表里的每一条也不会无条件全部塞进上下文，运行时会按用途筛选和截取。</p>
+        </div>
+      </details>
+
       <section className="veyr-self-card">
         <div className="veyr-self-section-head">
           <div>
