@@ -651,6 +651,21 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     }))
   }
 
+  const addCustomPosition = () => {
+    const label = newPositionLabel.trim()
+    if (!label) return
+    const key = 'position_' + Date.now().toString(36)
+    setCustomPositions((current) => [...current, { key, label }])
+    setPositionPool((current) => [...current, key])
+    setNewPositionLabel('')
+  }
+
+  const removeCustomPosition = (key: string) => {
+    setCustomPositions((current) => current.filter((item) => item.key !== key))
+    setPositionPool((current) => current.filter((item) => item !== key))
+    setForcedPositionKey((current) => current === key ? '' : current)
+  }
+
   const updateParticipantMetric = (id: string, key: AdultPlayMetricKey, value: number) => {
     setParticipants((current) => current.map((item) => item.id === id
       ? { ...item, metrics: { ...item.metrics, [key]: value } }
@@ -838,6 +853,36 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
             <button type="button" onClick={addCustomKink} disabled={!newKinkLabel.trim()}>加入本局</button>
           </div>
         </details>
+        <details>
+          <summary>体位 / 站位池 · {positionPool.length} 项</summary>
+          <p className="adult-play-scene-note">体位与 kink 分开抽。可以保留常用项，也可以加入任意自定义站位、队形或复合体位。</p>
+          <div className="adult-play-kinks">
+            {allPositions.map((item) => {
+              const checked = positionPool.includes(item.key)
+              const custom = customPositions.some((row) => row.key === item.key)
+              return <div key={item.key} className="adult-play-kink-row">
+                <label className="adult-play-kink-check">
+                  <input type="checkbox" checked={checked} onChange={(event) => setPositionPool((current) =>
+                    event.target.checked
+                      ? Array.from(new Set([...current, item.key]))
+                      : current.filter((key) => key !== item.key)
+                  )} />
+                  {item.label}
+                </label>
+                {custom ? <button type="button" onClick={() => removeCustomPosition(item.key)}>移除</button> : null}
+              </div>
+            })}
+          </div>
+          <div className="adult-play-add adult-play-custom-kink-add">
+            <input value={newPositionLabel} onChange={(event) => setNewPositionLabel(event.target.value)} placeholder="自定义体位 / 站位 / 队形" onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                addCustomPosition()
+              }
+            }} />
+            <button type="button" onClick={addCustomPosition} disabled={!newPositionLabel.trim()}>加入本局</button>
+          </div>
+        </details>
         <div className="adult-play-actions">
           {!active ? <button className="adult-play-primary" type="button" disabled={busy} onClick={() => void startNewSession()}>建立这一局</button> : (
             <button type="button" disabled={busy} onClick={() => void persistConfig().then(() => setNotice('当前设置已保存。'))}>保存设置</button>
@@ -897,24 +942,81 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         </div>
       </section>
 
+      <section className="adult-play-card adult-play-turn-card">
+        <div className="adult-play-section-head">
+          <div>
+            <h2>咪咪的回合</h2>
+            <p>这里可以直接写对白、动作、改变场景、指定本轮发生什么。发送后先跑规则，再让 AI 承接咪咪写下的内容。</p>
+          </div>
+          <span>下一轮 R{(active?.roundNo ?? 0) + 1}</span>
+        </div>
+        <textarea
+          value={playerTurn}
+          onChange={(event) => setPlayerTurn(event.target.value)}
+          rows={5}
+          placeholder="咪咪这一轮说什么、做什么、想把场景推进到哪里……"
+        />
+        <div className="adult-play-turn-options">
+          <label>
+            <span>本轮体位 / 站位</span>
+            <select value={forcedPositionKey} onChange={(event) => setForcedPositionKey(event.target.value)}>
+              <option value="">🎲 从体位池随机</option>
+              {allPositions.filter((item) => positionPool.includes(item.key)).map((item) => (
+                <option key={item.key} value={item.key}>{item.label}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="adult-play-primary"
+            type="button"
+            disabled={busy || narrating || !playerTurn.trim() || participants.length < 2 || kinkPool.length === 0}
+            onClick={() => void playPlayerTurn()}
+          >
+            💬 发送并推进
+          </button>
+        </div>
+      </section>
+
       <section className="adult-play-card">
         <div className="adult-play-section-head">
-          <div><h2>推进</h2><p>规则引擎自己抽人、抽 kink、算数值；叙述是独立可选层。</p></div>
+          <div><h2>推进与后悔药</h2><p>咪咪可以手动跑骰，也可以把不喜欢的最后一轮重骰、重写或直接编辑。</p></div>
           <span>当前 R{active?.roundNo ?? 0}</span>
         </div>
         <div className="adult-play-actions">
-          <button className="adult-play-primary" type="button" disabled={busy || participants.length < 2 || kinkPool.length === 0} onClick={() => void runRounds(1)}>🎲 跑 1 轮</button>
+          <button type="button" disabled={busy || participants.length < 2 || kinkPool.length === 0} onClick={() => void runRounds(1)}>🎲 只跑 1 轮</button>
           <button type="button" disabled={busy || participants.length < 2 || kinkPool.length === 0} onClick={() => void runRounds(5)}>⚡ 自动 5 轮</button>
-          <button type="button" disabled={narrating || !active || events.length === 0} onClick={() => void narrateRecent(1)}>AI叙述本轮</button>
+          <button type="button" disabled={busy || !active || events.length === 0} onClick={() => void rerollLatestRound()}>🎲 重骰本轮</button>
+          <button type="button" disabled={narrating || !active || events.length === 0} onClick={() => void narrateRecent(1)}>↻ AI 重写本轮</button>
           <button type="button" disabled={narrating || !active || events.length === 0} onClick={() => void narrateRecent(5)}>AI叙述最近5轮</button>
         </div>
         <div className="adult-play-log">
-          {events.length === 0 ? <p>还没有事件。</p> : events.slice(-20).map((event) => (
-            <article key={event.id}>
-              <strong>{event.mechanicalLog}</strong>
-              {event.narration ? <div className="adult-play-narration"><MarkdownRenderer content={event.narration} /></div> : null}
-            </article>
-          ))}
+          {events.length === 0 ? <p>还没有事件。</p> : events.slice(-20).map((event) => {
+            const playerEntry = turnLog.find((item) => item.roundNo === event.roundNo)
+            const isLatest = event.id === events[events.length - 1]?.id
+            return (
+              <article key={event.id}>
+                <strong>{event.mechanicalLog}</strong>
+                {playerEntry ? <div className="adult-play-player-turn"><b>咪咪：</b>{playerEntry.text}</div> : null}
+                {editingNarrationId === event.id ? (
+                  <div className="adult-play-edit-narration">
+                    <textarea value={narrationDraft} onChange={(changeEvent) => setNarrationDraft(changeEvent.target.value)} rows={7} />
+                    <div className="adult-play-actions">
+                      <button className="adult-play-primary" type="button" onClick={() => void saveNarrationEdit(event.id)}>保存修改</button>
+                      <button type="button" onClick={() => { setEditingNarrationId(null); setNarrationDraft('') }}>取消</button>
+                    </div>
+                  </div>
+                ) : event.narration ? (
+                  <div className="adult-play-narration"><MarkdownRenderer content={event.narration} /></div>
+                ) : (
+                  <p className="adult-play-scene-note">这一轮还没有 AI 叙述。</p>
+                )}
+                <div className="adult-play-event-actions">
+                  <button type="button" onClick={() => beginEditNarration(event)}>✏️ 编辑叙述</button>
+                  {isLatest ? <button type="button" disabled={narrating} onClick={() => void narrateRecent(1)}>↻ 重写这轮</button> : null}
+                </div>
+              </article>
+            )
+          })}
         </div>
         {latestNarration ? <details className="adult-play-latest"><summary>最近一次 AI 叙述</summary><MarkdownRenderer content={latestNarration} /></details> : null}
       </section>
