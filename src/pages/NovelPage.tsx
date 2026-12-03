@@ -377,6 +377,9 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const [assistMemoryReason, setAssistMemoryReason] = useState('')
   const [assistMemorySaving, setAssistMemorySaving] = useState(false)
   const [assistNotice, setAssistNotice] = useState<string | null>(null)
+  const [bookExtraPromptDraft, setBookExtraPromptDraft] = useState('')
+  const [bookExtraPromptSaving, setBookExtraPromptSaving] = useState(false)
+  const [bookExtraPromptNotice, setBookExtraPromptNotice] = useState<string | null>(null)
 
   // Book-meta editing state
   type MetaField = 'summary' | 'worldSetting' | 'outline' | 'characters'
@@ -429,6 +432,15 @@ const NovelPage = ({ user }: { user: User | null }) => {
     () => normalizeWritingAssistMemory((book?.modelConfig as Record<string, unknown> | undefined)?.writing_assist),
     [book?.modelConfig],
   )
+
+  const bookExtraPrompt = useMemo(() => {
+    const raw = (book?.modelConfig ?? {}) as Record<string, unknown>
+    return typeof raw.novel_extra_prompt === 'string' ? raw.novel_extra_prompt.trim() : ''
+  }, [book?.modelConfig])
+
+  const bookExtraPromptBlock = bookExtraPrompt
+    ? '【本书附加 Prompt】\n' + bookExtraPrompt
+    : ''
 
   const bookExplicitRouteOverride = useMemo(() => {
     const raw = (book?.modelConfig ?? {}) as Record<string, unknown>
@@ -531,6 +543,11 @@ const NovelPage = ({ user }: { user: User | null }) => {
     if (!settingsOpen) return
     setSettingsDraft(activeBookConfig)
   }, [activeBookConfig, settingsOpen])
+
+  useEffect(() => {
+    setBookExtraPromptDraft(bookExtraPrompt)
+    setBookExtraPromptNotice(null)
+  }, [book?.id, bookExtraPrompt])
 
   useEffect(() => {
     setDirectorInput('')
@@ -1468,6 +1485,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
         `【小说角色卡，仅作为正文背景】\n${characters || '（无）'}`,
         `【标记定义】\n${markerDefinitions}`,
         novelStyleSkillPrompt,
+        bookExtraPromptBlock,
         `【锁定词】\n${lockedTerms}`,
         `【本书偏好】\n${preferences}`,
         `【已纠正问题】\n${corrections}`,
@@ -1564,6 +1582,31 @@ const NovelPage = ({ user }: { user: User | null }) => {
     }
   }
 
+  const saveBookExtraPrompt = async () => {
+    if (!book || book.title === GLOBAL_CONFIG_TITLE) return
+    setBookExtraPromptSaving(true)
+    setBookExtraPromptNotice(null)
+    try {
+      const nextModelConfig: Record<string, unknown> = { ...(book.modelConfig ?? {}) }
+      const cleaned = bookExtraPromptDraft.trim()
+      if (cleaned) nextModelConfig.novel_extra_prompt = cleaned
+      else delete nextModelConfig.novel_extra_prompt
+      await updateNovelBookModelConfig(book.id, nextModelConfig)
+      const updatedBook: NovelBook = {
+        ...book,
+        modelConfig: nextModelConfig,
+        updatedAt: new Date().toISOString(),
+      }
+      setBook(updatedBook)
+      setBooks((current) => current.map((item) => item.id === updatedBook.id ? updatedBook : item))
+      setBookExtraPromptNotice(cleaned ? '本书附加 Prompt 已保存。' : '本书附加 Prompt 已清空。')
+    } catch (cause) {
+      setBookExtraPromptNotice(cause instanceof Error ? cause.message : '保存本书附加 Prompt 失败')
+    } finally {
+      setBookExtraPromptSaving(false)
+    }
+  }
+
   const saveBookExplicitModelOverride = async (routeValue: string) => {
     if (!book || book.title === GLOBAL_CONFIG_TITLE) return
     setExplicitError(null)
@@ -1620,6 +1663,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
         selectedText: assistText,
         directorNote: chapter.directorNote,
         stylePrompt: novelStyleSkillPrompt,
+        extraPrompt: bookExtraPrompt,
         bookAdultPreferences: bookConfig.adult_preferences,
       })
       const raw = await invokeModel(model, prompt, 'novel-assist', effectiveExplicitProviderId)
@@ -1690,6 +1734,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
       const prompt = [
         activeBookConfig.prompts.writing_prompt,
         novelStyleSkillPrompt,
+        bookExtraPromptBlock,
         buildWritingContext(chapter, directive),
       ].filter(Boolean).join('\n\n')
       const generated = (await invokeModel(model, prompt)).trim()
@@ -2514,6 +2559,31 @@ const NovelPage = ({ user }: { user: User | null }) => {
         </aside>
       </div>
     ) : null}
+
+    <details className='novel-prompt-layers'>
+      <summary>🧾 本章实际使用的 Prompt</summary>
+      <div className='novel-prompt-layers__body'>
+        <p><strong>普通 Chat Prompt Suite：</strong>当前小说链不自动继承 CORE / Rules / Style / user_background。</p>
+        <p><strong>AI 续写：</strong>小说正文 Prompt + 本书文风 Skills（{selectedStyleSkillNames.length}）+ 本书附加 Prompt + 世界设定/大纲/角色卡 + 最近 {Math.max(1, Number(activeBookConfig.context_window_chapters) || 1)} 章摘要 + 当前章正文 + 本轮导演指令。</p>
+        <p><strong>Writing Assist：</strong>自己的辅助规则 + 本书文风 Skills + 本书附加 Prompt + 本书锁定词/偏好/纠正 + 当前送入的文字。</p>
+        <p><strong>Explicit：</strong>当前小说上下文 + 文风 Skills + 本书附加 Prompt + 本书成人偏好；不会读取 Veyr relationship 情色偏好。</p>
+        <label>
+          <span>本书附加 Prompt</span>
+          <textarea
+            rows={5}
+            value={bookExtraPromptDraft}
+            onChange={(event) => setBookExtraPromptDraft(event.target.value)}
+            placeholder='只属于这本书。适合放额外写作规则、模型兼容提示或其他需要稳定随书携带的指令。'
+          />
+        </label>
+        <div className='novel-prompt-layers__actions'>
+          <button className='novel-pill-btn novel-pill-btn--primary' type='button' disabled={bookExtraPromptSaving} onClick={() => void saveBookExtraPrompt()}>
+            {bookExtraPromptSaving ? '保存中…' : '保存本书 Prompt'}
+          </button>
+          <span>{bookExtraPromptNotice ?? (bookExtraPrompt ? '当前已启用' : '当前为空')}</span>
+        </div>
+      </div>
+    </details>
 
     <section className='novel-director-input-card'>
       <textarea
