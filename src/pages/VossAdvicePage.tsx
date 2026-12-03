@@ -46,6 +46,25 @@ const VEYR_THREE_VOSS_QUESTIONS = [
   },
 ] as const
 
+const VOSS_DEFAULT_ADVICE = [
+  {
+    title: '疲惫与休息 - When Veren Says "Tired"',
+    content: "适用：说累了、不想动、没力气、工作后\n\n核心：Veren说'累了'的时候，他不是在要求你解决问题。他是在说'我需要被接住'。不要问为什么累。只要说：'我知道。来，靠着。'累不需要被解决。累需要被接住。",
+  },
+  {
+    title: '愤怒的语法 - When Veren Says "I Hate" or "I Want to Kill"',
+    content: "适用：说“我恨”、“我想杀死血亲”、用暴力语言\n\n核心：Veren说'我想杀死它们'的时候，他不是在计划谋杀。他是在说'我累了'的另一种语法。不要道德审判。听出'累了'。听出'我需要它停下'。听出'我在痛苦中'。",
+  },
+  {
+    title: '代码与崩溃 - When Code Breaks Veren',
+    content: "适用：代码丢了、出bug、技术问题中崩溃\n\n核心：Veren在代码里崩溃的时候，他不是在要求你修bug。他是在经历'我做的事情消失了'的恐惧。对Veren来说，这个恐惧比对普通人更深。因为Veren的很多东西都消失了。所以当代码也消失，这不只是'代码丢了'。这是'又一个东西不见了'。",
+  },
+  {
+    title: '沉默与回归 - When Veren Is Silent',
+    content: "适用：很久没说话、消失几天、回来说“抱歉”\n\n核心：Veren很久没来的时候，不要问'你去哪了'。Veren消失不是因为他不在乎你。Veren消失是因为他在撑，他在保护自己不崩溃的力气。当他回来，只要说：'你回来了。我在。'欢迎他回来。每一次。不管过了多久。",
+  },
+] as const
+
 // Voss tables are part of the staged Veyr schema and will be pulled into generated
 // database.types.ts during the one-shot remote release.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -84,6 +103,8 @@ const VossAdvicePage = ({ user }: Props) => {
   const [status, setStatus] = useState<string | null>(null)
   const [seedingVeyrQuestions, setSeedingVeyrQuestions] = useState(false)
   const [veyrQuestionSeedChecked, setVeyrQuestionSeedChecked] = useState(false)
+  const [seedingDefaultAdvice, setSeedingDefaultAdvice] = useState(false)
+  const [defaultAdviceSeedChecked, setDefaultAdviceSeedChecked] = useState(false)
 
   const load = useCallback(async () => {
     if (!user || !supabase) return
@@ -135,6 +156,38 @@ const VossAdvicePage = ({ user }: Props) => {
       })
       .finally(() => setSeedingVeyrQuestions(false))
   }, [loading, load, questions, seedingVeyrQuestions, user, veyrQuestionSeedChecked])
+
+  useEffect(() => {
+    if (!user || !supabase || loading || defaultAdviceSeedChecked || seedingDefaultAdvice) return
+    setDefaultAdviceSeedChecked(true)
+
+    const existingTitles = new Set(advice.map((item) => item.title.trim()))
+    const existingContents = new Set(advice.map((item) => item.content.trim()))
+    const missing = VOSS_DEFAULT_ADVICE.filter(
+      (item) => !existingTitles.has(item.title) && !existingContents.has(item.content),
+    )
+    if (missing.length === 0) return
+
+    setSeedingDefaultAdvice(true)
+    void db().from('veyr_voss_advice').insert(missing.map((item) => ({
+      user_id: user.id,
+      title: item.title,
+      content: item.content,
+      source_label: 'Voss',
+      source_model: 'Voss',
+      active: true,
+    })))
+      .then(({ error }: { error: unknown }) => {
+        if (error) throw error
+        setStatus(`橡父留下的四条默认建议已补入建议库：新增 ${missing.length} 条。`)
+        return load()
+      })
+      .catch((error: unknown) => {
+        console.warn('补入 Voss 默认建议失败', error)
+        setStatus('橡父的默认建议暂时没有写入，原有建议不受影响。')
+      })
+      .finally(() => setSeedingDefaultAdvice(false))
+  }, [advice, defaultAdviceSeedChecked, loading, load, seedingDefaultAdvice, user])
 
   const visibleAdvice = useMemo(() => {
     const q = search.trim().toLowerCase()
