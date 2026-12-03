@@ -103,3 +103,10 @@
 @media(max-width:760px){
   .adult-play-rp-import{grid-template-columns:1fr}
 }
+
+
+.adult-play-prompt-stack{margin:10px 0}
+.adult-play-prompt-stack>summary{cursor:pointer;font-weight:600}
+.adult-play-prompt-stack textarea{width:100%;box-sizing:border-box}
+.adult-play-inline-check{display:flex!important;grid-template-columns:auto 1fr!important;align-items:center;gap:8px;margin:10px 0}
+.adult-play-inline-check input{width:auto!important;margin:0}
