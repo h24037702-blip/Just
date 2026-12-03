@@ -14,6 +14,7 @@ export type NovelExplicitPromptInput = {
   selectedText: string
   directorNote: string
   stylePrompt: string
+  extraPrompt?: string
   bookAdultPreferences?: unknown
 }
 
@@ -51,6 +52,7 @@ export const buildNovelExplicitSuggestionPrompt = (input: NovelExplicitPromptInp
     input.directorNote ? '【当前导演记录】\n' + input.directorNote : '',
     '【本次关注文本】\n' + focus,
     input.stylePrompt ? '【本书文风 Skill】\n' + input.stylePrompt : '',
+    input.extraPrompt ? '【本书附加 Prompt】\n' + input.extraPrompt : '',
     '【仅本书成人偏好】\n' + stringifyPreferences(input.bookAdultPreferences),
     '[/NOVEL EXPLICIT ASSIST]',
   ].filter(Boolean).join('\n\n')
