@@ -147,6 +147,20 @@ test('Adult Playground is wired from Home to route, persistence, model narration
   assert.match(migration, /writes back to preferences|never auto-promotes game events into relationship preferences/u)
 })
 
+test('Adult Playground isolates context by participant source', () => {
+  const page = read('src/pages/AdultPlaygroundPage.tsx')
+  assert.match(page, /sourceType === 'veyr'/u)
+  assert.match(page, /sourceType === 'user'/u)
+  assert.match(page, /local_character_profile/u)
+  assert.match(page, /user_background/u)
+  assert.match(page, /Veyr preferences:/u)
+  assert.match(page, /User preferences:/u)
+  assert.match(page, /SHARED_VEYR_USER_PREFERENCES/u)
+  assert.match(page, /RP ROOM WORLDBOOK/u)
+  assert.match(page, /本局角色设定/u)
+  assert.doesNotMatch(page, /buildVeyrSelfContext\(user\.id/u)
+})
+
 test('Adult Playground remains isolated from Novel and RP storage scopes', () => {
   const page = read('src/pages/AdultPlaygroundPage.tsx')
   const migration = read('supabase/migrations/20261203020000_veyr_adult_playground.sql')
