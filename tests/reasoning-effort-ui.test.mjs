@@ -7,6 +7,11 @@ test('Settings exposes all five reasoning effort controls',()=>{
   const source=read('src/pages/SettingsPage.tsx')
   for(const label of ['自动','低','中','高','XHigh']) assert.match(source,new RegExp(label,'u'))
   assert.match(source,/reasoning-effort-button/u)
+  assert.match(source,/reasoning-effort-current/u)
+  assert.match(source,/reasoning-effort-save-state/u)
+  assert.match(source,/role="radio"/u)
+  assert.match(source,/aria-checked=\{isActive\}/u)
+  assert.match(source,/isActive \? '✓' : ''/u)
   assert.doesNotMatch(source,/draftChatHighThinking|draftRpHighThinking|高触发 Thinking/u)
 })
 
