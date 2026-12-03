@@ -7,6 +7,7 @@ import WebSearchSettingsPanel from '../components/WebSearchSettingsPanel'
 import WeReadSettingsPanel from '../components/WeReadSettingsPanel'
 import ExternalMcpSettingsPanel from '../components/ExternalMcpSettingsPanel'
 import DataUsageSettingsPanel from '../components/DataUsageSettingsPanel'
+import AppUpdateSettingsPanel from '../components/AppUpdateSettingsPanel'
 import ScraplingPrefilterSettingsPanel from '../components/ScraplingPrefilterSettingsPanel'
 import TtsSettingsPanel from '../components/TtsSettingsPanel'
 import RoleProviderQuickAdd from '../components/RoleProviderQuickAdd'
@@ -4320,6 +4321,9 @@ const SettingsPage = ({
       </section>
 
         </div>
+        <section className="settings-section app-update-settings-section" role="listitem">
+          <AppUpdateSettingsPanel />
+        </section>
       </div>
 
       <ConfirmDialog
