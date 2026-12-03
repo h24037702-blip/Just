@@ -63,7 +63,7 @@ export const fetchImageJobs = async (ids: string[]): Promise<ImageJob[]> => {
     .select('id,user_id,session_id,origin_message_id,provider_id,model_id,protocol,prompt,aspect_ratio,reference_asset_ids,status,provider_status,provider_task_id,asset_id,error,created_at,updated_at,completed_at')
     .in('id', unique)
   if (error) throw error
-  const byId = new Map((data ?? []).map((row: Record<string, unknown>) => {
+  const byId = new Map<string, ImageJob>((data ?? []).map((row: Record<string, unknown>) => {
     const job = mapImageJob(row)
     return [job.id, job] as const
   }))
