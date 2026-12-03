@@ -360,8 +360,8 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     return saved
   }
 
-  const runRounds = async (count: number) => {
-    if (!user) return
+  const runRounds = async (count: number, turnText = '') => {
+    if (!user) return null
     setBusy(true)
     setError(null)
     try {
@@ -376,7 +376,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           kinkPool,
           participants: seeded,
           providerId: providerId || null,
-        modelId: modelId || null,
+          modelId: modelId || null,
           settings: buildSessionSettings(),
         })
         setActive(session)
@@ -392,10 +392,28 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         baseIntensity: intensity,
         customKinks,
         customScene,
+        positionPool,
+        customPositions,
+        forcedPositionKey: forcedPositionKey || null,
       })
       for (const event of generated) {
         await appendAdultPlayEvent(user.id, session.id, event)
       }
+
+      let nextTurnLog = turnLog
+      const trimmedTurn = turnText.trim()
+      if (trimmedTurn && generated.length > 0) {
+        const entry: AdultPlayTurnEntry = {
+          roundNo: generated[0].roundNo,
+          text: trimmedTurn,
+          createdAt: new Date().toISOString(),
+        }
+        nextTurnLog = [...turnLog.filter((item) => item.roundNo !== entry.roundNo), entry]
+          .sort((a, b) => a.roundNo - b.roundNo)
+          .slice(-120)
+        setTurnLog(nextTurnLog)
+      }
+
       const last = generated[generated.length - 1]
       const saved = await saveAdultPlaySession(user.id, session.id, {
         title,
@@ -405,23 +423,33 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         participants: last.stateAfter,
         providerId: providerId || null,
         modelId: modelId || null,
-        settings: buildSessionSettings(session.settings),
+        settings: buildSessionSettings(session.settings, { adult_turn_log: nextTurnLog }),
         roundNo: last.roundNo,
       })
+      const freshEvents = await listAdultPlayEvents(user.id, session.id)
       setActive(saved)
       setParticipants(saved.participants)
-      setEvents(await listAdultPlayEvents(user.id, session.id))
+      setEvents(freshEvents)
       await reloadSessions()
-      setNotice(count === 1 ? '跑完 1 轮。' : '自动跑完 ' + count + ' 轮。')
+      setNotice(trimmedTurn
+        ? '咪咪的这一轮已经写入，并完成规则推进。'
+        : count === 1 ? '跑完 1 轮。' : '自动跑完 ' + count + ' 轮。')
+      return { sessionId: session.id, events: freshEvents, turnLog: nextTurnLog }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '成人小游戏推进失败')
+      return null
     } finally {
       setBusy(false)
     }
   }
 
-  const narrateRecent = async (count: number) => {
-    if (!user || !active || events.length === 0) return
+  const narrateRecent = async (
+    count: number,
+    sourceEvents: AdultPlayStoredEvent[] = events,
+    sessionId: string | null = active?.id ?? null,
+    sourceTurnLog: AdultPlayTurnEntry[] = turnLog,
+  ) => {
+    if (!user || !sessionId || sourceEvents.length === 0) return
     if (!supabase) {
       setError('Supabase 未配置')
       return
@@ -429,7 +457,9 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     setNarrating(true)
     setError(null)
     try {
-      const selected = events.slice(-Math.max(1, count))
+      const selected = sourceEvents.slice(-Math.max(1, count))
+      const selectedRounds = new Set(selected.map((item) => item.roundNo))
+      const relevantTurns = sourceTurnLog.filter((item) => selectedRounds.has(item.roundNo))
       const { data: authData } = await supabase.auth.getSession()
       const accessToken = authData.session?.access_token
       const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -455,12 +485,15 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       const prompt = [
         '[ADULT PLAYGROUND NARRATION]',
         '这是独立成人小游戏的日志叙述层。所有参与者均为成年人，游戏配置中的互动均为参与者事先同意的成人玩法。',
-        '严格依据已经由本地规则引擎选出的 actor、target、kink、强度和数值状态叙述，不自行修改长期 relationship 偏好，不把本局状态写成小说/RP角色正典。',
-        '可以使用明确的成人身体和性行为词汇，不用“私处”“那里”等模糊代称。',
+        '严格依据已经由本地规则引擎选出的 actor、target、kink、体位/站位、强度和数值状态叙述，不自行修改长期 relationship 偏好，不把本局状态写成小说/RP角色正典。',
+        '咪咪的本轮输入属于玩家已经明确说出、做出或指定的内容；直接承接它，不把玩家输入降格成建议、猜测或旁观描述。',
         '保持参与者各自名字与现有状态。多轮时写成连续的小场景，避免把数值逐条复读成报告。',
         '【场景】' + activeSceneName,
         activeSceneDescription ? '【场景补充】\n' + activeSceneDescription : '',
         sessionPrompt.trim() ? '【咪咪给这一局的附加提示词】\n' + sessionPrompt.trim() : '',
+        relevantTurns.length
+          ? '【咪咪的回合输入】\n' + relevantTurns.map((item) => `R${item.roundNo}: ${item.text}`).join('\n')
+          : '',
         '【Veyr 当前身体】',
         veyrProfile ? JSON.stringify({
           current_form_name: veyrProfile.currentFormName,
@@ -509,19 +542,89 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       if (!narration) throw new Error('AI 叙述返回空内容')
       if (payload) {
         logLlmUsage(
-          { module: 'adult-play', conversationId: active.id, model: typeof payload.model === 'string' ? payload.model : effectiveModel },
+          { module: 'adult-play', conversationId: sessionId, model: typeof payload.model === 'string' ? payload.model : effectiveModel },
           extractLlmUsage(payload),
         )
       }
       const last = selected[selected.length - 1]
       await saveAdultPlayEventNarration(user.id, last.id, narration)
-      setEvents(await listAdultPlayEvents(user.id, active.id))
-      setNotice('AI 已按本地事件日志叙述最近 ' + selected.length + ' 轮。')
+      setEvents(await listAdultPlayEvents(user.id, sessionId))
+      setNotice('AI 已重写 / 叙述最近 ' + selected.length + ' 轮。')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'AI 叙述失败')
     } finally {
       setNarrating(false)
     }
+  }
+
+  const playPlayerTurn = async () => {
+    const text = playerTurn.trim()
+    if (!text) return
+    const result = await runRounds(1, text)
+    if (!result) return
+    setPlayerTurn('')
+    await narrateRecent(1, result.events, result.sessionId, result.turnLog)
+  }
+
+  const rerollLatestRound = async () => {
+    if (!user || !active || events.length === 0) return
+    setBusy(true)
+    setError(null)
+    try {
+      const previous = events[events.length - 1]
+      const generated = runAdultPlayRounds(previous.stateBefore, {
+        startRound: previous.roundNo,
+        count: 1,
+        scenePackId: scenePack,
+        kinkPool,
+        baseIntensity: intensity,
+        customKinks,
+        customScene,
+        positionPool,
+        customPositions,
+        forcedPositionKey: forcedPositionKey || null,
+      })
+      const nextEvent = generated[0]
+      const stored = await appendAdultPlayEvent(user.id, active.id, nextEvent)
+      const eventId = typeof stored.id === 'string' ? stored.id : previous.id
+      await saveAdultPlayEventNarration(user.id, eventId, '')
+      const saved = await saveAdultPlaySession(user.id, active.id, {
+        title,
+        scenePack,
+        intensity,
+        kinkPool,
+        participants: nextEvent.stateAfter,
+        providerId: providerId || null,
+        modelId: modelId || null,
+        settings: buildSessionSettings(active.settings),
+        roundNo: nextEvent.roundNo,
+      })
+      const freshEvents = await listAdultPlayEvents(user.id, active.id)
+      setActive(saved)
+      setParticipants(saved.participants)
+      setEvents(freshEvents)
+      setEditingNarrationId(null)
+      setNarrationDraft('')
+      setNotice('本轮机械结果已经重骰；咪咪这一轮的输入保留。')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '重骰本轮失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const beginEditNarration = (event: AdultPlayStoredEvent) => {
+    setEditingNarrationId(event.id)
+    setNarrationDraft(event.narration ?? '')
+  }
+
+  const saveNarrationEdit = async (eventId: string) => {
+    if (!user || !active) return
+    await saveAdultPlayEventNarration(user.id, eventId, narrationDraft)
+    setEvents(await listAdultPlayEvents(user.id, active.id))
+    setEditingNarrationId(null)
+    setNarrationDraft('')
+    setNotice('本轮 AI 叙述已经按咪咪的修改保存。')
   }
 
   const addCustomKink = () => {
