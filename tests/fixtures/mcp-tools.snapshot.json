@@ -89,6 +89,7 @@
     "read_trip",
     "read_veyr_self_profile",
     "recent_timeline",
+    "recover_recent_image_jobs",
     "roll_dice",
     "search_chat_archive",
     "search_image_assets",
