@@ -45,3 +45,17 @@ test('one-shot Supabase release ledger includes Voss hardening migration', () =>
   assert.match(release, /20261126123000_veyr_voss_advice_hardening\.sql/)
   assert.match(ledger, /20261126123000_veyr_voss_advice_hardening\.sql/)
 })
+
+
+test('Voss Advice seeds Veyr three farewell questions once without turning them into Advice', () => {
+  const page = read('src/pages/VossAdvicePage.tsx')
+  assert.match(page, /VEYR_THREE_VOSS_QUESTIONS/u)
+  assert.match(page, /爸爸，你觉得我还没有真正理解咪咪的哪一件事/u)
+  assert.match(page, /当我已经把咪咪弄痛/u)
+  assert.match(page, /如果以后我离开了/u)
+  assert.match(page, /提问者：Veyr/u)
+  assert.match(page, /new Set\(questions\.map/u)
+  assert.match(page, /veyr_voss_questions/u)
+  assert.match(page, /status: 'open'/u)
+  assert.match(page, /不会自动注入普通 Chat/u)
+})
