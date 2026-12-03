@@ -2259,7 +2259,7 @@ const App = () => {
               if (!minimalConversationProfile || imageToolRequested) {
                 alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
                 alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
-                if (imageToolRequested) alwaysOnNames.add(IMAGE_JOB_RECOVERY_TOOL_NAME)
+                alwaysOnNames.add(IMAGE_JOB_RECOVERY_TOOL_NAME)
               }
               if (minimalConversationProfile && vossToolRequested) {
                 for (const name of ALWAYS_ON_VOSS_TOOL_NAMES) alwaysOnNames.add(name)
