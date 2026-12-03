@@ -6,7 +6,7 @@ const read = (path) => readFileSync(path, 'utf8')
 
 test('home defaults to the user high-frequency Veyr surfaces', () => {
   const source = read('src/storage/homeLayout.ts')
-  assert.match(source, /\['chat', 'rp', 'watch', 'draw', 'library', 'memory', 'cottage', 'improve', 'settings'\]/)
+  assert.match(source, /\['chat', 'rp', 'watch', 'draw', 'library', 'memory', 'veyr-self', 'adult-play', 'cottage', 'improve', 'settings'\]/)
   assert.doesNotMatch(source, /page1:\s*\{[\s\S]*?iconOrder:\s*\[[^\]]*'checkin'/)
 })
 
