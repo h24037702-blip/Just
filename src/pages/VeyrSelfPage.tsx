@@ -246,9 +246,9 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
       <details className="veyr-self-call-guide">
         <summary>🧾 这些资料什么时候会被模型读取？</summary>
         <div className="veyr-self-call-guide__body">
-          <p><strong>普通 Chat：</strong>每次发送消息都会重新构建一次 Veyr Self Context。普通话题最多带 10 条高优先级偏好；成人/亲密语境最多带 24 条，并带当前身体资料。</p>
-          <p><strong>成人游戏：</strong>建立新局时，relationship 偏好用于初始化 kink 权重；真正调用 AI 叙述时，再读取当前身体和最多 24 条高优先级关系偏好。“只跑骰”不会调用模型。</p>
-          <p><strong>这个页面本身：</strong>打开、浏览、编辑卡片不会调用模型。列表里的每一条也不会无条件全部塞进上下文，运行时会按用途筛选和截取。</p>
+          <p><strong>普通 Chat：</strong>默认不自动读取这里的身体、文化、游戏、动画、乐器、气味或其他偏好，也不会把这份档案固定塞进每轮上下文。这些资料保留为可查看、搜索和编辑的自我档案。</p>
+          <p><strong>成人游戏：</strong>只有当前参与者包含对应主体、并真正调用 AI 叙述时，才读取成人 / 身体 / 边界相关类别。Veyr、咪咪、RP 角色与自定义角色按各自来源隔离；动画、游戏、乐器、气味等日常与文化偏好不会进入成人游戏。“只跑骰”不会调用模型。</p>
+          <p><strong>这个页面本身：</strong>打开、浏览、搜索、编辑卡片不会调用模型，也不会因为资料存在就自动取得普通 Chat 的注入权。</p>
         </div>
       </details>
 
