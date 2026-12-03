@@ -58,6 +58,9 @@ export type ImageProviderRuntime = {
   protocolOptions?: Record<string, unknown> | null
   taskPollIntervalMs?: number
   taskMaxPollAttempts?: number
+  callbackUrl?: string
+  idempotencyKey?: string
+  onTaskCreated?: (taskId: string, status: string) => void | Promise<void>
 }
 
 export type ImageGenerationRequest = {
@@ -703,6 +706,18 @@ const parseFlexibleImagePayload = async (
   }
 }
 
+export const materializeImageTaskPayload = async (
+  payload: Record<string, unknown>,
+): Promise<ImageGenerationResult | null> => parseFlexibleImagePayload(
+  payload,
+  'task-media',
+  {
+    endpoint: 'provider-callback',
+    status: 200,
+    contentType: 'application/json',
+  },
+)
+
 const safePathSegments = (path: string) => path
   .split('.')
   .map((segment) => segment.trim())
@@ -895,6 +910,7 @@ const hydrateImageRequestTemplate = async (
 const buildJsonImageBody = async (
   target: ReturnType<typeof resolveImageProviderTarget>,
   request: ImageGenerationRequest,
+  runtime?: ImageProviderRuntime,
 ) => {
   const options = target.options
   const templated = options.requestTemplate
@@ -916,6 +932,14 @@ const buildJsonImageBody = async (
     if (options.aspectRatioField || options.widthField || options.heightField) {
       applyAspectFields(body, options, request.aspectRatio)
     }
+  }
+
+  if (
+    target.protocol === 'task-media'
+    && runtime?.callbackUrl
+    && !Object.prototype.hasOwnProperty.call(body, 'callback')
+  ) {
+    body.callback = { url: runtime.callbackUrl, when: 'final' }
   }
 
   if (request.references.length > 0 && !options.requestTemplate) {
@@ -1109,6 +1133,7 @@ const readFlexibleImageResponse = async (
 const buildGenericRequestBody = async (
   target: ReturnType<typeof resolveImageProviderTarget>,
   request: ImageGenerationRequest,
+  runtime?: ImageProviderRuntime,
 ) => {
   if (target.options.requestMode === 'multipart') {
     return {
@@ -1117,7 +1142,7 @@ const buildGenericRequestBody = async (
     }
   }
   return {
-    body: JSON.stringify(await buildJsonImageBody(target, request)) as BodyInit,
+    body: JSON.stringify(await buildJsonImageBody(target, request, runtime)) as BodyInit,
     multipart: false,
   }
 }
@@ -1206,9 +1231,10 @@ const callJsonTaskProvider = async (
   request: ImageGenerationRequest,
 ): Promise<ImageGenerationResult> => {
   let effectiveTarget = target
-  let requestBody = await buildGenericRequestBody(effectiveTarget, request)
+  let requestBody = await buildGenericRequestBody(effectiveTarget, request, runtime)
   const createHeaders = buildAuthHeaders(runtime, effectiveTarget.options)
   if (!requestBody.multipart) createHeaders['Content-Type'] = 'application/json'
+  if (runtime.idempotencyKey) createHeaders['Idempotency-Key'] = runtime.idempotencyKey.slice(0, 255)
 
   let createResponse = await fetch(effectiveTarget.endpoint, {
     method: 'POST',
@@ -1238,9 +1264,10 @@ const callJsonTaskProvider = async (
           referenceField: 'input.image_urls',
         },
       }
-      requestBody = await buildGenericRequestBody(effectiveTarget, request)
+      requestBody = await buildGenericRequestBody(effectiveTarget, request, runtime)
       const retryHeaders = buildAuthHeaders(runtime, effectiveTarget.options)
       if (!requestBody.multipart) retryHeaders['Content-Type'] = 'application/json'
+      if (runtime.idempotencyKey) retryHeaders['Idempotency-Key'] = runtime.idempotencyKey.slice(0, 255)
       createResponse = await fetch(effectiveTarget.endpoint, {
         method: 'POST',
         headers: retryHeaders,
@@ -1271,6 +1298,10 @@ const callJsonTaskProvider = async (
     effectiveTarget.options.statusPaths ?? [],
     ['status', 'state'],
   ).toLowerCase()
+
+  if (taskId && runtime.onTaskCreated) {
+    await runtime.onTaskCreated(taskId, initialStatus || 'submitted')
+  }
 
   if (!taskId || successStates.has(initialStatus) || !initialStatus) {
     const immediate = await parseFlexibleImagePayload(
