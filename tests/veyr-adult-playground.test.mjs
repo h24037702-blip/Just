@@ -164,7 +164,7 @@ test('Adult Playground isolates context by participant source', () => {
 test('Adult Playground defaults the adult continuity skill and reviews generic refusal drafts once', () => {
   const page = read('src/pages/AdultPlaygroundPage.tsx')
   assert.match(page, /DEFAULT_ADULT_PLAY_SKILL_NAMES = \['skill_adult_intimacy'\]/u)
-  assert.match(page, /useState<string\[]>\(\[\.\.\.DEFAULT_ADULT_PLAY_SKILL_NAMES\]\)/u)
+  assert.ok(page.includes('useState<string[]>([...DEFAULT_ADULT_PLAY_SKILL_NAMES])'))
   assert.match(page, /hasStoredSkillSelection/u)
   assert.match(page, /ADULT PLAYGROUND RUNTIME GUARD/u)
   assert.match(page, /不赋予任何参与者 Veyr 人格/u)
