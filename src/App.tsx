@@ -119,6 +119,7 @@ import {
 } from './lib/runtimeToolDiagnostics'
 import { attachAssetsToMessage, fetchChatAssets } from './storage/chatAssets'
 import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
+import { bindImageJobsToMessage } from './storage/imageJobs'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
@@ -378,6 +379,7 @@ const CHAT_ARCHIVE_TOOL_NAMES = new Set([
 const ALWAYS_ON_VOSS_TOOL_NAMES = new Set(['consult_voss', 'leave_voss_question'])
 const ALWAYS_ON_DIARY_WRITE_TOOL_NAME = 'add_diary_entry'
 const IMAGE_GENERATION_TOOL_NAME = 'generate_image'
+const IMAGE_JOB_RECOVERY_TOOL_NAME = 'recover_recent_image_jobs'
 const IMAGE_ASSET_SEARCH_TOOL_NAME = 'search_image_assets'
 const PRESENT_ASSET_TOOL_NAME = 'present_asset'
 const CHAT_ASSET_TEXT_TOOL_NAME = 'read_chat_asset_text'
@@ -413,7 +415,7 @@ const requestsVossTool = (text: string) =>
   /(?:\bVoss\b|橡父|consult_voss|leave_voss_question)/iu.test(text)
 
 const requestsImageTool = (text: string) =>
-  /(?:(?:生成|生|画|绘制|重画|改图|修图|编辑|修改).{0,12}(?:图|图片|图像|照片)|(?:图|图片|图像|照片|图库|画廊).{0,12}(?:生成|画|绘制|重画|修改|编辑|查找|搜索)|generate\s+image|image\s+generation|\bdraw\b|\brender\b)/iu.test(text)
+  /(?:(?:生成|生|画|绘制|重画|改图|修图|编辑|修改|恢复|找回|补回).{0,12}(?:图|图片|图像|照片)|(?:图|图片|图像|照片|图库|画廊).{0,12}(?:生成|画|绘制|重画|修改|编辑|查找|搜索|恢复|找回|补回)|generate\s+image|image\s+generation|recover\s+image|\bdraw\b|\brender\b)/iu.test(text)
 
 const requestsExternalMcpTool = (text: string) =>
   /(?:\bMCP\b|Scrapling|浏览器渲染|动态浏览器|external\s+mcp|browser\s+(?:tool|rendering))/iu.test(text)
@@ -1526,6 +1528,7 @@ const App = () => {
         let isInThink = false
         const toolStatuses: ChatToolCallStatus[] = []
         const generatedAssetIds: string[] = []
+        const imageJobIds: string[] = []
         let imageGenerationSucceeded = false
         let continuityDrift: NonNullable<ChatMessage['meta']>['continuityDrift'] | undefined
         let assistantAffectState = previousAssistantAffect
@@ -1715,6 +1718,9 @@ const App = () => {
           }
           if (generatedAssetIds.length > 0) {
             meta.attachmentIds = [...generatedAssetIds]
+          }
+          if (imageJobIds.length > 0) {
+            meta.imageJobIds = [...imageJobIds]
           }
           if (!streaming && continuityDrift) {
             meta.continuityDrift = continuityDrift
@@ -2253,6 +2259,7 @@ const App = () => {
               if (!minimalConversationProfile || imageToolRequested) {
                 alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
                 alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
+                alwaysOnNames.add(IMAGE_JOB_RECOVERY_TOOL_NAME)
               }
               if (minimalConversationProfile && vossToolRequested) {
                 for (const name of ALWAYS_ON_VOSS_TOOL_NAMES) alwaysOnNames.add(name)
@@ -2770,7 +2777,11 @@ const App = () => {
               let result: McpToolCallResult
               let effectiveArgumentsText = call.argumentsText
               try {
-                if (call.name === 'leave_voss_question' || call.name === IMAGE_GENERATION_TOOL_NAME) {
+                if (
+                  call.name === 'leave_voss_question'
+                  || call.name === IMAGE_GENERATION_TOOL_NAME
+                  || call.name === IMAGE_JOB_RECOVERY_TOOL_NAME
+                ) {
                   try {
                     const parsed = effectiveArgumentsText.trim()
                       ? JSON.parse(effectiveArgumentsText) as Record<string, unknown>
@@ -3037,12 +3048,48 @@ const App = () => {
                   // Keep the gate conservative if a provider emits malformed arguments.
                 }
               }
-              if (result.ok && (call.name === IMAGE_GENERATION_TOOL_NAME || call.name === PRESENT_ASSET_TOOL_NAME)) {
+              if (
+                result.ok
+                && (
+                  call.name === IMAGE_GENERATION_TOOL_NAME
+                  || call.name === PRESENT_ASSET_TOOL_NAME
+                  || call.name === IMAGE_JOB_RECOVERY_TOOL_NAME
+                )
+              ) {
                 try {
-                  const parsedResult = JSON.parse(result.text) as { asset_id?: unknown }
+                  const parsedResult = JSON.parse(result.text) as {
+                    asset_id?: unknown
+                    job_id?: unknown
+                    submitted?: unknown
+                    recovered?: unknown
+                  }
                   if (typeof parsedResult.asset_id === 'string' && !generatedAssetIds.includes(parsedResult.asset_id)) {
                     generatedAssetIds.push(parsedResult.asset_id)
-                    if (call.name === IMAGE_GENERATION_TOOL_NAME) imageGenerationSucceeded = true
+                  }
+                  if (Array.isArray(parsedResult.recovered)) {
+                    for (const item of parsedResult.recovered) {
+                      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+                      const row = item as Record<string, unknown>
+                      if (typeof row.asset_id === 'string' && !generatedAssetIds.includes(row.asset_id)) {
+                        generatedAssetIds.push(row.asset_id)
+                      }
+                      if (typeof row.job_id === 'string' && !imageJobIds.includes(row.job_id)) {
+                        imageJobIds.push(row.job_id)
+                      }
+                    }
+                  }
+                  if (
+                    call.name === IMAGE_GENERATION_TOOL_NAME
+                    && typeof parsedResult.job_id === 'string'
+                    && !imageJobIds.includes(parsedResult.job_id)
+                  ) {
+                    imageJobIds.push(parsedResult.job_id)
+                  }
+                  if (
+                    call.name === IMAGE_GENERATION_TOOL_NAME
+                    && (typeof parsedResult.asset_id === 'string' || typeof parsedResult.job_id === 'string' || parsedResult.submitted === true)
+                  ) {
+                    imageGenerationSucceeded = true
                   }
                 } catch {
                   // Keep tool output available to the model even if a custom backend returns non-JSON text.
@@ -3088,6 +3135,16 @@ const App = () => {
               await attachAssetsToMessage(user.id, assistantMessage.id, generatedAssetIds)
             } catch (error) {
               console.warn('绑定生成图到助手消息失败', error)
+            }
+          }
+          if (imageJobIds.length > 0) {
+            try {
+              const alreadyCompleted = await bindImageJobsToMessage(user.id, assistantMessage.id, imageJobIds)
+              for (const assetId of alreadyCompleted) {
+                if (!generatedAssetIds.includes(assetId)) generatedAssetIds.push(assetId)
+              }
+            } catch (error) {
+              console.warn('绑定异步生图任务到助手消息失败', error)
             }
           }
           const updatedMessages = updateMessage(messagesRef.current, {

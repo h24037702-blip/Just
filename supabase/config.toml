@@ -114,3 +114,6 @@ verify_jwt = false
 
 [functions.veyr-scrapling-prefilter]
 verify_jwt = false
+
+[functions.veyr-image-callback]
+verify_jwt = false

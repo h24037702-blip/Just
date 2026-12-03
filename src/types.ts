@@ -44,6 +44,7 @@ export type ChatMessage = {
     reasoning_type?: 'reasoning' | 'thinking'
     toolCalls?: ChatToolCallStatus[]
     attachmentIds?: string[]
+    imageJobIds?: string[]
     referenceAssetIds?: string[]
     contextExcluded?: boolean
     skillPolicy?: {

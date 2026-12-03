@@ -1,7 +1,8 @@
 import { readDeviceSnapshot, type Client } from '../_shared/device-sync.ts'
 import { z } from 'npm:zod@^4.1.13'
 import { clampLimit, errorResult, jsonResult, serveMcp, supabase, USER_ID } from '../_shared/mcp_common.ts'
-import { callImageProvider } from '../_shared/image-provider.ts'
+import { callImageProvider, materializeImageTaskPayload, type ImageGenerationRequest, type ImageProviderRuntime } from '../_shared/image-provider.ts'
+import { failImageJob, persistImageJobResult, updateImageJobState } from '../_shared/image-job-store.ts'
 import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
 import {
   MAX_TRAVEL_COMMENT_LENGTH,
@@ -259,17 +260,6 @@ const fetchChatSessionTitleMap = async (sessionIds: string[]) => {
 const VEYR_ASSET_BUCKET = 'veyr-chat-assets'
 const MAX_REFERENCE_IMAGE_BYTES = 12 * 1024 * 1024
 const MAX_TOTAL_REFERENCE_BYTES = 24 * 1024 * 1024
-const MAX_GENERATED_IMAGE_BASE64_CHARS = 32 * 1024 * 1024
-
-const extensionForMediaType = (mediaType: string) => {
-  const normalized = mediaType.toLowerCase()
-  if (normalized.includes('jpeg') || normalized.includes('jpg')) return 'jpg'
-  if (normalized.includes('webp')) return 'webp'
-  if (normalized.includes('gif')) return 'gif'
-  if (normalized.includes('svg')) return 'svg'
-  return 'png'
-}
-
 const resolveImageRuntime = async () => {
   const { data: settings, error: settingsError } = await supabase
     .from('veyr_image_settings')
@@ -301,6 +291,83 @@ const resolveImageRuntime = async () => {
     baseUrl: visibleApiKey
       ? assertSafeProviderBaseUrl(rawBaseUrl)
       : assertProviderCredentialBinding(rawBaseUrl, secretName),
+  }
+}
+
+const randomImageCallbackToken = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+
+const imageCallbackUrl = (jobId: string, callbackToken: string) => {
+  const root = Deno.env.get('SUPABASE_URL')?.trim().replace(/\/+$/u, '') ?? ''
+  if (!root) return undefined
+  return `${root}/functions/v1/veyr-image-callback?job=${encodeURIComponent(jobId)}&token=${encodeURIComponent(callbackToken)}`
+}
+
+const resolveHiapiTaskListEndpoint = (baseUrl: string) => {
+  const parsed = new URL(baseUrl)
+  const host = parsed.hostname.toLowerCase()
+  if (!(host === 'api.hiapi.ai' || host === 'api.hiapi.sh')) {
+    throw new Error('当前 Provider 不是 HiAPI，无法使用 HiAPI 最近任务补漏。')
+  }
+  parsed.search = ''
+  parsed.hash = ''
+  parsed.pathname = parsed.pathname.replace(/\/+$/u, '')
+  if (!/\/tasks$/u.test(parsed.pathname)) {
+    if (/\/v1$/u.test(parsed.pathname)) parsed.pathname += '/tasks'
+    else parsed.pathname = '/v1/tasks'
+  }
+  return parsed
+}
+
+const detachImageJob = (promise: Promise<unknown>) => {
+  const edgeRuntime = (globalThis as typeof globalThis & {
+    EdgeRuntime?: { waitUntil?: (work: Promise<unknown>) => void }
+  }).EdgeRuntime
+  if (edgeRuntime?.waitUntil) {
+    edgeRuntime.waitUntil(promise)
+    return
+  }
+  void promise.catch((error) => console.error('[image-job] detached task failed', error))
+}
+
+const runImageJob = async (
+  jobId: string,
+  runtime: ImageProviderRuntime,
+  request: ImageGenerationRequest,
+  callbackToken: string,
+) => {
+  let providerTaskCreated = false
+  let hiapiNativeAsync = false
+  try {
+    try {
+      const host = new URL(runtime.baseUrl).hostname.toLowerCase()
+      hiapiNativeAsync = host === 'api.hiapi.ai' || host === 'api.hiapi.sh'
+    } catch {
+      hiapiNativeAsync = false
+    }
+    await updateImageJobState(supabase, jobId, {
+      status: 'submitting',
+      started_at: new Date().toISOString(),
+      error: null,
+    })
+    const generated = await callImageProvider({
+      ...runtime,
+      callbackUrl: hiapiNativeAsync ? imageCallbackUrl(jobId, callbackToken) : undefined,
+      idempotencyKey: hiapiNativeAsync ? `veyr-image-${jobId}` : undefined,
+      onTaskCreated: async (taskId, status) => {
+        providerTaskCreated = true
+        await updateImageJobState(supabase, jobId, {
+          status: 'processing',
+          provider_task_id: taskId,
+          provider_status: status || 'submitted',
+        })
+      },
+    }, request)
+    await persistImageJobResult(supabase, jobId, generated)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const uncertain = providerTaskCreated || /timeout|timed out|AbortError|wall clock|handling|processing/iu.test(message)
+    await failImageJob(supabase, jobId, error, { terminal: !uncertain })
   }
 }
 
@@ -585,7 +652,7 @@ serveMcp('hamster-mcp', (server) => {
         throw new Error('shared_explicit 只能写 subject=shared。')
       }
 
-      let query = supabase
+      const query = supabase
         .from('veyr_preferences')
         .select('*')
         .eq('user_id', USER_ID)
@@ -946,70 +1013,175 @@ serveMcp('hamster-mcp', (server) => {
         ? `${prompt.trim()}\n\nPEOPLE/WIKI VISUAL CONTEXT (preserve identity; do not invent conflicting features):\n${characterContext}`
         : prompt.trim()
       const inputReferences = await loadReferenceImageUrls(parentAssetIds, maxReferences)
-      const generated = await callImageProvider({
-        providerName: String(runtime.provider.name ?? ''),
-        baseUrl: runtime.baseUrl,
-        apiKey: runtime.apiKey,
-        modelId: runtime.modelId,
-        protocol: runtime.settings.image_protocol === 'openrouter'
-          || runtime.settings.image_protocol === 'openai'
-          || runtime.settings.image_protocol === 'task'
-          || runtime.settings.image_protocol === 'gemini'
-          || runtime.settings.image_protocol === 'generic'
-          ? runtime.settings.image_protocol
-          : 'auto',
-        protocolOptions: runtime.settings.image_protocol_options && typeof runtime.settings.image_protocol_options === 'object'
-          ? runtime.settings.image_protocol_options as Record<string, unknown>
-          : {},
-      }, {
-        prompt: compiledPrompt,
-        aspectRatio: aspect_ratio?.trim() || runtime.settings.default_aspect_ratio || '1:1',
-        references: inputReferences,
-      })
-      const bytes = generated.bytes
-      if (bytes.byteLength * 4 / 3 > MAX_GENERATED_IMAGE_BASE64_CHARS) {
-        throw new Error('生图结果超过 32MB base64 安全上限，请降低输出分辨率后重试。')
-      }
-      const mediaType = generated.mediaType
-      const assetId = crypto.randomUUID()
-      const ext = extensionForMediaType(mediaType)
-      const filename = `generated-${assetId}.${ext}`
-      const storagePath = `${USER_ID}/${session_id ?? 'unassigned'}/${assetId}/original.${ext}`
-      const { error: uploadError } = await supabase.storage.from(VEYR_ASSET_BUCKET).upload(storagePath, bytes, {
-        contentType: mediaType,
-        upsert: false,
-      })
-      if (uploadError) throw uploadError
-      const { data: asset, error: insertError } = await supabase.from('veyr_chat_assets').insert({
-        id: assetId,
+      const protocol = runtime.settings.image_protocol === 'openrouter'
+        || runtime.settings.image_protocol === 'openai'
+        || runtime.settings.image_protocol === 'task'
+        || runtime.settings.image_protocol === 'gemini'
+        || runtime.settings.image_protocol === 'generic'
+        ? runtime.settings.image_protocol
+        : 'auto'
+      const callbackToken = randomImageCallbackToken()
+      const { data: job, error: jobError } = await supabase.from('veyr_image_jobs').insert({
         user_id: USER_ID,
         session_id: session_id ?? null,
-        kind: 'image',
-        source: 'generated',
-        filename,
-        mime_type: mediaType,
-        size_bytes: bytes.byteLength,
-        storage_path: storagePath,
-        prompt: compiledPrompt,
         provider_id: runtime.provider.id,
         model_id: runtime.modelId,
-        parent_asset_ids: parentAssetIds,
-      }).select('id,kind,source,filename,mime_type,model_id,parent_asset_ids,created_at').single()
-      if (insertError) {
-        await supabase.storage.from(VEYR_ASSET_BUCKET).remove([storagePath])
-        throw insertError
-      }
-      const usage = generated.usage
+        protocol,
+        prompt: compiledPrompt,
+        aspect_ratio: aspect_ratio?.trim() || runtime.settings.default_aspect_ratio || '1:1',
+        reference_asset_ids: parentAssetIds,
+        status: 'queued',
+        callback_token: callbackToken,
+      }).select('id,status').single()
+      if (jobError || !job) throw jobError ?? new Error('创建生图任务失败。')
+
+      detachImageJob(runImageJob(
+        String(job.id),
+        {
+          providerName: String(runtime.provider.name ?? ''),
+          baseUrl: runtime.baseUrl,
+          apiKey: runtime.apiKey,
+          modelId: runtime.modelId,
+          protocol,
+          protocolOptions: runtime.settings.image_protocol_options && typeof runtime.settings.image_protocol_options === 'object'
+            ? runtime.settings.image_protocol_options as Record<string, unknown>
+            : {},
+        },
+        {
+          prompt: compiledPrompt,
+          aspectRatio: aspect_ratio?.trim() || runtime.settings.default_aspect_ratio || '1:1',
+          references: inputReferences,
+        },
+        callbackToken,
+      ))
+
       return jsonResult({
-        generated: true,
-        asset_id: asset.id,
-        filename: asset.filename,
-        mime_type: asset.mime_type,
-        model: asset.model_id,
-        reference_asset_ids: asset.parent_asset_ids,
-        resolved_characters: resolvedCharacters.map((row) => String(row.title ?? '')).filter(Boolean),
-        usage,
-        instruction: '图片已持久化到 Veyr 私有附件库。最终回复可以简短说明结果，不要输出 base64 或临时 URL。',
+        submitted: true,
+        job_id: job.id,
+        status: job.status,
+        model: runtime.modelId,
+        instruction: '图片任务已独立提交。最终回复不要等待成品；Veyr 前端会继续追踪这个 job，并在完成后把图片挂回本条消息。',
+      })
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
+  server.registerTool('recover_recent_image_jobs', {
+    title: 'Recover Recent Image Jobs',
+    description: '从支持任务列表的生图 Provider 补回已经生成成功但因客户端/轮询超时没有进入 Veyr 图库的近期图片；只读取旧任务，不重新下单。',
+    annotations: { readOnlyHint: false },
+    inputSchema: {
+      session_id: z.string().uuid().optional().describe('把补回图片归到当前聊天；Veyr 客户端会自动填入，不要猜。'),
+      model_id: z.string().max(240).optional().describe('可选：只补回这个 Provider 模型；默认使用当前生图模型。'),
+      limit: z.number().int().min(1).max(50).optional().describe('检查最近多少个任务，默认20。'),
+      since_minutes: z.number().int().min(1).max(10080).optional().describe('只检查最近多少分钟，默认180分钟。'),
+    },
+  }, async ({ session_id, model_id, limit, since_minutes }) => {
+    try {
+      const runtime = await resolveImageRuntime()
+      const endpoint = resolveHiapiTaskListEndpoint(runtime.baseUrl)
+      endpoint.searchParams.set('page', '1')
+      endpoint.searchParams.set('size', String(Math.min(50, Math.max(1, limit ?? 20))))
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${runtime.apiKey}`,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(20_000),
+        redirect: 'error',
+      })
+      const raw = await response.text()
+      if (!response.ok) {
+        throw new Error(`HiAPI 最近任务读取失败 HTTP ${response.status}: ${raw.slice(0, 500)}`)
+      }
+      const payload = JSON.parse(raw) as Record<string, unknown>
+      const data = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+        ? payload.data as Record<string, unknown>
+        : {}
+      const tasks = Array.isArray(data.tasks)
+        ? data.tasks.filter((task): task is Record<string, unknown> => Boolean(task && typeof task === 'object' && !Array.isArray(task)))
+        : []
+      const cutoffSeconds = Math.floor(Date.now() / 1000) - (since_minutes ?? 180) * 60
+      const wantedModel = (model_id?.trim() || runtime.modelId).toLowerCase()
+
+      const candidates = tasks.filter((task) => {
+        const taskId = String(task.taskId ?? task.task_id ?? '').trim()
+        const taskModel = String(task.model ?? '').trim().toLowerCase()
+        const status = String(task.status ?? '').trim().toLowerCase()
+        const created = Number(task.created ?? 0)
+        const outputs = Array.isArray(task.output) ? task.output : []
+        const hasImageOutput = outputs.some((item) => {
+          if (!item || typeof item !== 'object' || Array.isArray(item)) return false
+          const row = item as Record<string, unknown>
+          const type = String(row.type ?? '').toLowerCase()
+          const url = String(row.url ?? '')
+          return type === 'image' || /^https:\/\//iu.test(url)
+        })
+        return Boolean(taskId)
+          && status === 'success'
+          && (!wantedModel || taskModel === wantedModel || taskModel.startsWith(`${wantedModel}@`))
+          && (!created || created >= cutoffSeconds)
+          && hasImageOutput
+      })
+
+      const taskIds = candidates.map((task) => String(task.taskId ?? task.task_id))
+      const { data: existingRows, error: existingError } = taskIds.length
+        ? await supabase.from('veyr_image_jobs')
+            .select('provider_task_id,asset_id,status')
+            .eq('user_id', USER_ID)
+            .eq('provider_id', runtime.provider.id)
+            .in('provider_task_id', taskIds)
+        : { data: [], error: null }
+      if (existingError) throw existingError
+      const existingTaskIds = new Set((existingRows ?? []).map((row) => String(row.provider_task_id ?? '')).filter(Boolean))
+
+      const recovered: Array<{ task_id: string; job_id: string; asset_id: string }> = []
+      const skipped: string[] = []
+      for (const task of candidates) {
+        const taskId = String(task.taskId ?? task.task_id)
+        if (existingTaskIds.has(taskId)) {
+          skipped.push(taskId)
+          continue
+        }
+        const callbackToken = randomImageCallbackToken()
+        const { data: job, error: jobError } = await supabase.from('veyr_image_jobs').insert({
+          user_id: USER_ID,
+          session_id: session_id ?? null,
+          provider_id: runtime.provider.id,
+          model_id: String(task.model ?? model_id ?? runtime.modelId),
+          protocol: 'task',
+          prompt: '（从 Provider 最近任务补回；任务列表不包含原始 prompt）',
+          aspect_ratio: runtime.settings.default_aspect_ratio || '1:1',
+          reference_asset_ids: [],
+          status: 'processing',
+          provider_status: 'success',
+          provider_task_id: taskId,
+          callback_token: callbackToken,
+          started_at: task.created ? new Date(Number(task.created) * 1000).toISOString() : new Date().toISOString(),
+        }).select('id').single()
+        if (jobError || !job) throw jobError ?? new Error('登记补回生图任务失败。')
+
+        const generated = await materializeImageTaskPayload(task)
+        if (!generated) {
+          await failImageJob(supabase, String(job.id), 'Provider 任务成功但无法读取图片结果。', {
+            terminal: true,
+            providerStatus: 'success',
+          })
+          skipped.push(taskId)
+          continue
+        }
+        const saved = await persistImageJobResult(supabase, String(job.id), generated)
+        recovered.push({ task_id: taskId, job_id: String(job.id), asset_id: saved.assetId })
+      }
+
+      return jsonResult({
+        recovered,
+        skipped_existing_or_unreadable: skipped,
+        inspected: tasks.length,
+        matched_successful_images: candidates.length,
+        note: '补漏只读取 Provider 已存在任务，不会重新提交生图。',
       })
     } catch (err) {
       return errorResult(err)

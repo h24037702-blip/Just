@@ -1,22 +1,24 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import ChatAssetGallery from '../components/ChatAssetGallery'
 import { callMcpTool } from '../lib/mcpTools'
 import { supabase } from '../supabase/client'
+import { fetchImageJobs } from '../storage/imageJobs'
 import './DrawingStudioPage.css'
 
 type DrawingTurn = {
   id: string
   prompt: string
   assetId: string | null
+  jobId: string | null
   error: string | null
   createdAt: string
 }
 
 const MAX_RENDERED_TURNS = 6
 
-const readGeneratedAssetId = (text: string) => {
+const readGeneratedResult = (text: string) => {
   const raw = text.trim()
   let payload: unknown
   try {
@@ -31,10 +33,12 @@ const readGeneratedAssetId = (text: string) => {
   if (typeof record.error === 'string' && record.error.trim()) {
     throw new Error(record.error.trim())
   }
-  if (typeof record.asset_id !== 'string' || !record.asset_id.trim()) {
-    throw new Error(`生图工具没有返回 asset id：${raw.slice(0, 500)}`)
+  const assetId = typeof record.asset_id === 'string' && record.asset_id.trim() ? record.asset_id.trim() : null
+  const jobId = typeof record.job_id === 'string' && record.job_id.trim() ? record.job_id.trim() : null
+  if (!assetId && !jobId) {
+    throw new Error(`生图工具没有返回 asset id 或 job id：${raw.slice(0, 500)}`)
   }
-  return record.asset_id.trim()
+  return { assetId, jobId }
 }
 
 const DrawingStudioPage = ({ user }: { user: User | null }) => {
@@ -47,6 +51,47 @@ const DrawingStudioPage = ({ user }: { user: User | null }) => {
   const [notice, setNotice] = useState<string | null>(null)
 
   const visibleTurns = useMemo(() => turns.slice(-MAX_RENDERED_TURNS), [turns])
+  const pendingJobIds = useMemo(
+    () => [...new Set(turns.flatMap((turn) => turn.jobId && !turn.assetId && !turn.error ? [turn.jobId] : []))],
+    [turns],
+  )
+  const pendingJobKey = pendingJobIds.join('|')
+
+  useEffect(() => {
+    if (!pendingJobIds.length) return
+    let active = true
+    let timer: number | null = null
+
+    const refresh = async () => {
+      try {
+        const jobs = await fetchImageJobs(pendingJobIds)
+        if (!active) return
+        setTurns((current) => current.map((turn) => {
+          if (!turn.jobId) return turn
+          const job = jobs.find((item) => item.id === turn.jobId)
+          if (!job) return turn
+          if (job.status === 'success' && job.assetId) return { ...turn, assetId: job.assetId, error: null }
+          if (job.status === 'fail') return { ...turn, error: job.error || job.providerStatus || '生图任务失败' }
+          return turn
+        }))
+        if (jobs.some((job) => ['queued', 'submitting', 'processing', 'interrupted'].includes(job.status))) {
+          timer = window.setTimeout(() => void refresh(), 3000)
+        } else if (jobs.some((job) => job.status === 'success')) {
+          setNotice('成图已保存到图库。')
+        }
+      } catch (error) {
+        console.warn('刷新绘图任务失败', error)
+        if (active) timer = window.setTimeout(() => void refresh(), 7000)
+      }
+    }
+
+    void refresh()
+    return () => {
+      active = false
+      if (timer !== null) window.clearTimeout(timer)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingJobKey])
 
   const generate = async () => {
     const prompt = draft.trim()
@@ -54,7 +99,7 @@ const DrawingStudioPage = ({ user }: { user: User | null }) => {
     setGenerating(true)
     setNotice(null)
     const turnId = crypto.randomUUID()
-    setTurns((current) => [...current, { id: turnId, prompt, assetId: null, error: null, createdAt: new Date().toISOString() }])
+    setTurns((current) => [...current, { id: turnId, prompt, assetId: null, jobId: null, error: null, createdAt: new Date().toISOString() }])
     setDraft('')
     try {
       const { data } = await supabase.auth.getSession()
@@ -71,9 +116,13 @@ const DrawingStudioPage = ({ user }: { user: User | null }) => {
         }),
       )
       if (!result.ok) throw new Error(result.text || '生成失败')
-      const assetId = readGeneratedAssetId(result.text)
-      setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, assetId } : turn))
-      setNotice('成图已保存到图库。画布回合可以随时清理，图片资产不会跟着消失。')
+      const generated = readGeneratedResult(result.text)
+      setTurns((current) => current.map((turn) => turn.id === turnId
+        ? { ...turn, assetId: generated.assetId, jobId: generated.jobId }
+        : turn))
+      setNotice(generated.assetId
+        ? '成图已保存到图库。画布回合可以随时清理，图片资产不会跟着消失。'
+        : '图片任务已经提交，可以继续做别的；成品回来后会自动出现在这一轮。')
     } catch (error) {
       const message = error instanceof Error ? error.message : '生成失败'
       setTurns((current) => current.map((turn) => turn.id === turnId ? { ...turn, error: message } : turn))
@@ -129,7 +178,7 @@ const DrawingStudioPage = ({ user }: { user: User | null }) => {
             </select>
           </label>
           <button type="button" className="primary" disabled={generating || !draft.trim()} onClick={() => void generate()}>
-            {generating ? '生成中…' : '生成这一轮'}
+            {generating ? '提交中…' : '生成这一轮'}
           </button>
         </div>
         {pinnedAssetIds.length ? <p className="drawing-note">已钉住 {pinnedAssetIds.length} 张参考图，只会把这些图继续带入下一轮。</p> : null}
@@ -154,6 +203,7 @@ const DrawingStudioPage = ({ user }: { user: User | null }) => {
             </div>
             <p className="drawing-prompt">{turn.prompt}</p>
             {turn.error ? <p className="field-error">{turn.error}</p> : null}
+            {turn.jobId && !turn.assetId && !turn.error ? <p className="drawing-note">🎨 生成中…</p> : null}
             {turn.assetId ? (
               <>
                 <ChatAssetGallery assetIds={[turn.assetId]} />
