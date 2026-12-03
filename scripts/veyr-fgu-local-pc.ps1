@@ -1,5 +1,5 @@
 param(
-  [string]$ServerDir = "$HOME\SmiteWorks\FG-MCP-Server",
+  [string]$ServerDir = "$HOME\Documents\FG-MCP-Server",
   [int]$Port = 18062
 )
 
