@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   ADULT_KINKS,
+  ADULT_POSITIONS,
   ADULT_SCENE_PACKS,
   createAdultPlayParticipant,
   runAdultPlayRound,
@@ -23,6 +24,7 @@ const fixedRandom = (...values) => {
 test('Adult Playground has a substantial preset kink pool and scene packs', () => {
   assert.ok(ADULT_KINKS.length >= 20)
   assert.ok(ADULT_SCENE_PACKS.length >= 5)
+  assert.ok(ADULT_POSITIONS.length >= 6)
   assert.ok(ADULT_KINKS.some((item) => item.key === 'oral'))
   assert.ok(ADULT_KINKS.some((item) => item.key === 'penetration'))
   assert.ok(ADULT_KINKS.some((item) => item.key === 'ejaculation'))
@@ -57,6 +59,24 @@ test('kink weight zero is a hard boundary and cannot be selected', () => {
     baseIntensity: 2,
     random: fixedRandom(0.2),
   }), /没有共同允许的 kink/u)
+})
+
+test('position is an independent roll layer and custom positions can be forced', () => {
+  const a = createAdultPlayParticipant('a', 'A', 'custom', { kinkWeights: { custom_play: 1 } })
+  const b = createAdultPlayParticipant('b', 'B', 'custom', { kinkWeights: { custom_play: 1 } })
+  const event = runAdultPlayRound([a, b], {
+    roundNo: 2,
+    scenePackId: 'bedroom',
+    kinkPool: ['custom_play'],
+    customKinks: [{ key: 'custom_play', label: '自定义玩法', defaultWeight: 1 }],
+    customPositions: [{ key: 'custom_position', label: '自定义复合体位' }],
+    positionPool: ['custom_position'],
+    forcedPositionKey: 'custom_position',
+    baseIntensity: 2,
+    random: fixedRandom(0.2, 0.7, 0.4, 0.5),
+  })
+  assert.match(event.mechanicalLog, /自定义玩法/u)
+  assert.match(event.mechanicalLog, /体位 自定义复合体位/u)
 })
 
 test('five-round auto mode chains the previous round state into the next', () => {
@@ -105,6 +125,13 @@ test('Adult Playground is wired from Home to route, persistence, model narration
   assert.match(page, /fetchRpSessions/u)
   assert.match(page, /fetchRpNpcCards/u)
   assert.match(page, /只复制到本局，不改原 RP/u)
+  assert.match(page, /咪咪的回合/u)
+  assert.match(page, /发送并推进/u)
+  assert.match(page, /重骰本轮/u)
+  assert.match(page, /编辑叙述/u)
+  assert.match(page, /adult_turn_log/u)
+  assert.match(page, /adult_custom_positions/u)
+  assert.match(page, /最近几轮连续剧情/u)
   assert.doesNotMatch(page, /upsertVeyrPreference|saveVeyrSelfProfile|updateRp/u)
   assert.match(storage, /adult_play_sessions/u)
   assert.match(storage, /adult_play_events/u)
