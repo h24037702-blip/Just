@@ -1050,7 +1050,6 @@ serveMcp('hamster-mcp', (server) => {
         model: runtime.modelId,
         instruction: '图片任务已独立提交。最终回复不要等待成品；Veyr 前端会继续追踪这个 job，并在完成后把图片挂回本条消息。',
       })
-      })
     } catch (err) {
       return errorResult(err)
     }
