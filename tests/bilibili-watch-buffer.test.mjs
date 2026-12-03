@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   buildBilibiliWatchBatch,
   formatWatchSecond,
+  parseBilibiliDanmakuTranscript,
   parseBilibiliSubtitleTranscript,
   parseWatchSecond,
 } from '../src/lib/bilibiliWatchBuffer.ts'
@@ -21,6 +22,20 @@ test('Bilibili transcript parser keeps timestamped subtitle cues', () => {
     [1, '第一行'],
     [4, '第二行'],
     [3723, '长视频字幕'],
+  ])
+})
+
+test('Bilibili danmaku lines can replace missing subtitles with the same timestamp parser', () => {
+  const cues = parseBilibiliDanmakuTranscript(JSON.stringify({
+    matched: 2,
+    returned: 2,
+    sampled: false,
+    lines: ['[00:03] 第一条弹幕', '[00:09] 第二条弹幕'],
+  }))
+
+  assert.deepEqual(cues.map((cue) => [cue.second, cue.text]), [
+    [3, '第一条弹幕'],
+    [9, '第二条弹幕'],
   ])
 })
 
