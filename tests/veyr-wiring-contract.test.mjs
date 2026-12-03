@@ -63,8 +63,9 @@ test('critical Veyr state surfaces have both persistence and runtime consumers',
 
   assert.match(app, /assistantAffectDiagnostic = parsedAffect\.diagnostic/u)
   assert.match(affect, /inferVeyrAffectEventFromReply/u)
-  assert.match(app, /buildVeyrSelfContext/u)
+  assert.doesNotMatch(app, /buildVeyrSelfContext|shouldUseIntimateContext/u)
   assert.match(self, /shouldUseIntimateContext/u)
+  assert.match(adult, /ADULT_PLAY_PREFERENCE_CATEGORIES/u)
   assert.match(adult, /appendAdultPlayEvent/u)
   assert.match(adult, /saveAdultPlaySession/u)
   assert.match(novel, /effectiveExplicitProviderId/u)
