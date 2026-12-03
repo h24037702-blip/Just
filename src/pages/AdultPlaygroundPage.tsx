@@ -460,6 +460,17 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       const selected = sourceEvents.slice(-Math.max(1, count))
       const selectedRounds = new Set(selected.map((item) => item.roundNo))
       const relevantTurns = sourceTurnLog.filter((item) => selectedRounds.has(item.roundNo))
+      const historyEvents = sourceEvents
+        .slice(0, Math.max(0, sourceEvents.length - selected.length))
+        .slice(-6)
+      const recentHistory = historyEvents.map((item) => {
+        const playerEntry = sourceTurnLog.find((turn) => turn.roundNo === item.roundNo)
+        return [
+          playerEntry ? `R${item.roundNo} 咪咪：${playerEntry.text}` : '',
+          item.mechanicalLog,
+          item.narration ? `R${item.roundNo} AI：${item.narration}` : '',
+        ].filter(Boolean).join('\n')
+      }).join('\n\n')
       const { data: authData } = await supabase.auth.getSession()
       const accessToken = authData.session?.access_token
       const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -491,8 +502,9 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         '【场景】' + activeSceneName,
         activeSceneDescription ? '【场景补充】\n' + activeSceneDescription : '',
         sessionPrompt.trim() ? '【咪咪给这一局的附加提示词】\n' + sessionPrompt.trim() : '',
+        recentHistory ? '【最近几轮连续剧情】\n' + recentHistory : '',
         relevantTurns.length
-          ? '【咪咪的回合输入】\n' + relevantTurns.map((item) => `R${item.roundNo}: ${item.text}`).join('\n')
+          ? '【咪咪的本轮输入】\n' + relevantTurns.map((item) => `R${item.roundNo}: ${item.text}`).join('\n')
           : '',
         '【Veyr 当前身体】',
         veyrProfile ? JSON.stringify({
