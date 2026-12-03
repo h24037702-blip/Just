@@ -12,6 +12,9 @@ test('Settings exposes all five reasoning effort controls',()=>{
   assert.match(source,/role="radio"/u)
   assert.match(source,/aria-checked=\{isActive\}/u)
   assert.match(source,/isActive \? '✓' : ''/u)
+  assert.match(source,/保存思考设置/u)
+  assert.match(source,/hasUnsavedReasoning/u)
+  assert.match(source,/handleSaveReasoningSettings/u)
   assert.doesNotMatch(source,/draftChatHighThinking|draftRpHighThinking|高触发 Thinking/u)
 })
 
