@@ -26,12 +26,12 @@ mkdir -p "${ROOT_DIR}" "${DOWNLOAD_DIR}"
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${ROOT_DIR}"
 
 if [[ -d "${BILI_DIR}/.git" ]]; then
-  sudo -u "${SERVICE_USER}" git -C "${BILI_DIR}" pull --ff-only
+  runuser -u "${SERVICE_USER}" -- env HOME="${ROOT_DIR}" git -C "${BILI_DIR}" pull --ff-only
 else
-  sudo -u "${SERVICE_USER}" git clone --depth=1 "${BILI_REPO}" "${BILI_DIR}"
+  runuser -u "${SERVICE_USER}" -- env HOME="${ROOT_DIR}" git clone --depth=1 "${BILI_REPO}" "${BILI_DIR}"
 fi
 
-sudo -u "${SERVICE_USER}" bash -lc "cd '${BILI_DIR}' && npm install"
+runuser -u "${SERVICE_USER}" -- env HOME="${ROOT_DIR}" bash -c "cd '${BILI_DIR}' && npm install"
 
 cat > "${BILI_DIR}/.env" <<EOF
 BILIBILI_ALLOW_WRITE=false
