@@ -40,12 +40,14 @@ test('image provider keeps malformed-upstream diagnostics useful', () => {
   assert.doesNotMatch(adapter, /parseImagePayload\(await response\.json\(\)/u)
 })
 
-test('Drawing Studio preserves original image-tool failures instead of blindly JSON parsing them', () => {
+test('Drawing Studio preserves tool failures and follows async image jobs', () => {
   const page = read('src/pages/DrawingStudioPage.tsx')
-  assert.match(page, /const readGeneratedAssetId/u)
+  assert.match(page, /const readGeneratedResult/u)
   assert.match(page, /if \(!result\.ok\) throw new Error\(result\.text/u)
   assert.match(page, /throw new Error\(raw \|\| '生图工具返回了空结果'\)/u)
-  assert.match(page, /readGeneratedAssetId\(result\.text\)/u)
+  assert.match(page, /readGeneratedResult\(result\.text\)/u)
+  assert.match(page, /fetchImageJobs/u)
+  assert.match(page, /jobId/u)
 })
 
 test('Image Settings keeps diagnostics non-persistent and non-billable for async/native transports', () => {
