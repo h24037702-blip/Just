@@ -22,6 +22,22 @@ test('Watch Room is a first-class Veyr surface and survives Home migration', () 
   assert.match(page, /xsec_token/u)
 })
 
+test('Bilibili continuous watch batches subtitles locally without polling the MCP', () => {
+  const page = read('src/pages/WatchRoomPage.tsx')
+  const buffer = read('src/lib/bilibiliWatchBuffer.ts')
+
+  assert.match(page, /连续共看 · 低调用/u)
+  assert.match(page, /prepareBilibiliWatch/u)
+  assert.match(page, /parseBilibiliSubtitleTranscript/u)
+  assert.match(page, /buildBilibiliWatchBatch/u)
+  assert.match(page, /翻到下一批不会再次请求 B站/u)
+  assert.match(buffer, /BILI_WATCH_MIN_WINDOW_SECONDS = 15/u)
+  assert.match(buffer, /BILI_WATCH_MAX_WINDOW_SECONDS = 45/u)
+  assert.match(buffer, /BILI_WATCH_TARGET_CHARS = 1200/u)
+  assert.match(buffer, /BILI_WATCH_MAX_CHARS = 1800/u)
+  assert.match(buffer, /\[\$\{cue\.timestamp\}\] \$\{cue\.text\}/u)
+})
+
 test('media MCP presets stay read-only inside Veyr', () => {
   const panel = read('src/components/ExternalMcpSettingsPanel.tsx')
   const mcp = read('src/lib/mcpTools.ts')
