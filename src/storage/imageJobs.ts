@@ -68,7 +68,7 @@ export const fetchImageJobs = async (ids: string[]): Promise<ImageJob[]> => {
     const job = mapImageJob(row)
     return [job.id, job] as const
   }))
-  return unique.flatMap((id) => byId.get(id) ? [byId.get(id)!] : [])
+  return unique.map((id) => byId.get(id)).filter((job): job is ImageJob => Boolean(job))
 }
 
 export const bindImageJobsToMessage = async (
