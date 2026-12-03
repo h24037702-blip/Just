@@ -261,11 +261,22 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       setCustomSceneDescription('')
     }
     const storedCustomKinks = parseCustomKinks(session.settings.adult_custom_kinks)
+    const storedCustomPositions = parseCustomPositions(session.settings.adult_custom_positions)
     setCustomKinks(storedCustomKinks)
+    setCustomPositions(storedCustomPositions)
     setIntensity(session.intensity)
     setKinkPool(session.kinkPool.length
       ? session.kinkPool
       : combineAdultPlayKinks(storedCustomKinks).map((item) => item.key))
+    const storedPositionPool = readStringArraySetting(session.settings.adult_position_pool)
+    setPositionPool(storedPositionPool.length
+      ? storedPositionPool
+      : combineAdultPlayPositions(storedCustomPositions).map((item) => item.key))
+    setForcedPositionKey('')
+    setPlayerTurn('')
+    setTurnLog(parseTurnLog(session.settings.adult_turn_log))
+    setEditingNarrationId(null)
+    setNarrationDraft('')
     setSelectedSkillNames(readStringArraySetting(session.settings.adult_skill_names))
     setSessionPrompt(typeof session.settings.adult_narration_prompt === 'string' ? session.settings.adult_narration_prompt : '')
     const customDefaults = Object.fromEntries(storedCustomKinks.map((item) => [item.key, item.defaultWeight]))
@@ -609,6 +620,17 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           setEvents([])
           setProviderId('')
           setModelId('')
+          setCustomSceneName('自定义场景')
+          setCustomSceneDescription('')
+          setCustomKinks([])
+          setKinkPool(ADULT_KINKS.map((item) => item.key))
+          setCustomPositions([])
+          setPositionPool(ADULT_POSITIONS.map((item) => item.key))
+          setForcedPositionKey('')
+          setPlayerTurn('')
+          setTurnLog([])
+          setEditingNarrationId(null)
+          setNarrationDraft('')
           setParticipants([
             createAdultPlayParticipant('veyr', '维尔', 'veyr', { metrics: { arousal: 45, initiative: 68 } }),
             createAdultPlayParticipant('mimi', '咪咪', 'user', { metrics: { arousal: 45, sensitivity: 68 } }),
