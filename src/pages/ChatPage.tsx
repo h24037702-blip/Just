@@ -8,6 +8,7 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ChatAssetGallery from '../components/ChatAssetGallery'
 import { fetchChatAssets, uploadChatAsset, type ChatAsset } from '../storage/chatAssets'
+import { fetchImageJobs, type ImageJob } from '../storage/imageJobs'
 import ReasoningPanel from '../components/ReasoningPanel'
 import FileArtifactDialog from '../components/FileArtifactDialog'
 import { chatTranscriptMarkdown } from '../lib/fileArtifacts'
@@ -326,6 +327,43 @@ const ChatPage = ({
   const [rpBridgeNotice, setRpBridgeNotice] = useState<string | null>(null)
   const [pendingAssets, setPendingAssets] = useState<ChatAsset[]>([])
   const [referenceAssets, setReferenceAssets] = useState<ChatAsset[]>([])
+  const [imageJobsById, setImageJobsById] = useState<Record<string, ImageJob>>({})
+  const visibleImageJobIds = useMemo(
+    () => [...new Set(messages.flatMap((message) => message.meta?.imageJobIds ?? []))],
+    [messages],
+  )
+  const visibleImageJobKey = visibleImageJobIds.join('|')
+
+  useEffect(() => {
+    if (!visibleImageJobIds.length) {
+      setImageJobsById({})
+      return
+    }
+    let active = true
+    let timer: number | null = null
+
+    const refresh = async () => {
+      try {
+        const rows = await fetchImageJobs(visibleImageJobIds)
+        if (!active) return
+        setImageJobsById(Object.fromEntries(rows.map((job) => [job.id, job])))
+        if (rows.some((job) => ['queued', 'submitting', 'processing', 'interrupted'].includes(job.status))) {
+          timer = window.setTimeout(() => void refresh(), 3000)
+        }
+      } catch (error) {
+        console.warn('读取异步生图任务失败', error)
+        if (active) timer = window.setTimeout(() => void refresh(), 7000)
+      }
+    }
+
+    void refresh()
+    return () => {
+      active = false
+      if (timer !== null) window.clearTimeout(timer)
+    }
+  // The joined key is intentional: polling restarts only when the visible job set changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.id, visibleImageJobKey])
   useEffect(() => {
     const raw = sessionStorage.getItem('veyr.chat.pending-reference-assets.v1')
     if (!raw) return
@@ -1553,11 +1591,26 @@ const ChatPage = ({
             }
 
             const message = item.message
+            const messageImageJobs = (message.meta?.imageJobIds ?? [])
+              .flatMap((jobId) => imageJobsById[jobId] ? [imageJobsById[jobId]] : [])
+            const completedImageJobAssetIds = messageImageJobs
+              .filter((job) => job.status === 'success' && Boolean(job.assetId))
+              .map((job) => job.assetId as string)
+            const messageGalleryAssetIds = [...new Set([
+              ...(message.meta?.attachmentIds ?? []),
+              ...completedImageJobAssetIds,
+            ])]
+            const activeImageJobs = messageImageJobs.filter((job) =>
+              job.status === 'queued' || job.status === 'submitting' || job.status === 'processing'
+            )
+            const interruptedImageJobs = messageImageJobs.filter((job) => job.status === 'interrupted')
+            const failedImageJobs = messageImageJobs.filter((job) => job.status === 'fail')
             const hasPendingVisibleState = Boolean(
               message.meta?.reasoning_text?.trim()
               || message.meta?.reasoning?.trim()
               || message.meta?.toolCalls?.length
-              || message.meta?.attachmentIds?.length
+              || messageGalleryAssetIds.length
+              || message.meta?.imageJobIds?.length
               || message.meta?.referenceAssetIds?.length,
             )
             if (
@@ -1580,8 +1633,19 @@ const ChatPage = ({
                 ) : null}
                 <div className="bubble">
                   <MessageContent message={message} />
-                  {message.meta?.attachmentIds?.length ? (
-                    <ChatAssetGallery assetIds={message.meta.attachmentIds} onReference={handleReferenceAsset} />
+                  {messageGalleryAssetIds.length ? (
+                    <ChatAssetGallery assetIds={messageGalleryAssetIds} onReference={handleReferenceAsset} />
+                  ) : null}
+                  {activeImageJobs.length ? (
+                    <div className="message-image-job-status">🎨 生成中…</div>
+                  ) : null}
+                  {interruptedImageJobs.length ? (
+                    <div className="message-image-job-status">🎨 任务已提交，正在等待后台结果…</div>
+                  ) : null}
+                  {failedImageJobs.length ? (
+                    <div className="message-image-job-status message-image-job-status--error">
+                      生图失败：{failedImageJobs[0]?.error || failedImageJobs[0]?.providerStatus || '上游任务失败'}
+                    </div>
                   ) : null}
                   {message.meta?.referenceAssetIds?.length ? (
                     <div className="message-reference-assets">
