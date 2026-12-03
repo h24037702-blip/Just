@@ -91,7 +91,7 @@ const parseCustomKinks = (value: unknown): AdultPlayKinkDefinition[] => {
     const key = typeof row.key === 'string' ? row.key.trim() : ''
     const label = typeof row.label === 'string' ? row.label.trim() : ''
     if (!key || !label) return []
-    const rawWeight = typeof row.defaultWeight === 'number' ? row.defaultWeight : 0.5
+    const rawWeight = typeof row.defaultWeight === 'number' && Number.isFinite(row.defaultWeight) ? row.defaultWeight : 0.5
     return [{ key, label, defaultWeight: Math.max(0, Math.min(1, rawWeight)) }]
   })
 }
