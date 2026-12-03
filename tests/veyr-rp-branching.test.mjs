@@ -64,3 +64,13 @@ test('RP dashboard summary actions follow the selected branch tip', () => {
   assert.match(page, /summarizeRpNow\(room\.id, room\.currentMessageId\)/u)
   assert.match(page, /restoreRpSummary\(room\.id, room\.currentMessageId\)/u)
 })
+
+
+test('RP collapsed summary can reveal its covered old chat without changing branch context', () => {
+  const page = read('src/pages/RpRoomPage.tsx')
+  assert.match(page, /展开这段旧聊天/u)
+  assert.match(page, /rpSummaryBoundaryMessageId/u)
+  assert.match(page, /rpCompressedHistory/u)
+  assert.match(page, /rpTimelineMessages/u)
+  assert.match(page, /加载更早/u)
+})

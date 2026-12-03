@@ -64,6 +64,7 @@ const RP_ROOM_CONTEXT_TOKEN_LIMIT_MIN = 8000
 const RP_ROOM_CONTEXT_TOKEN_LIMIT_MAX = 128000
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
 const MESSAGE_ACTIONS_MENU_HEIGHT = 264
+const RP_HISTORY_REVEAL_STEP = 40
 const POPOVER_GAP = 6
 const VIEWPORT_MARGIN = 8
 
@@ -136,6 +137,9 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
   const [rpSummaryNote, setRpSummaryNote] = useState<string | null>(null)
   const [rpSummaryPreviousAvailable, setRpSummaryPreviousAvailable] = useState(false)
   const [rpSummaryPreviousSavedAt, setRpSummaryPreviousSavedAt] = useState<string | null>(null)
+  const [rpSummaryBoundaryMessageId, setRpSummaryBoundaryMessageId] = useState<string | null>(null)
+  const [rpOldHistoryExpanded, setRpOldHistoryExpanded] = useState(false)
+  const [rpOldHistoryVisibleCount, setRpOldHistoryVisibleCount] = useState(RP_HISTORY_REVEAL_STEP)
   const [savingRoomSettings, setSavingRoomSettings] = useState(false)
   const [savingWorldbook, setSavingWorldbook] = useState(false)
   const [npcCards, setNpcCards] = useState<RpNpcCard[]>([])
@@ -286,7 +290,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
   }, [room])
 
   useEffect(() => {
-    if (!room || !isDashboardPage) return
+    if (!room) return
     let active = true
     setRpSummaryLoading(true)
     setRpSummaryNote(null)
@@ -299,20 +303,23 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
         setRpCanonStateInput(status.canonState)
         setRpSummaryPreviousAvailable(status.previousAvailable)
         setRpSummaryPreviousSavedAt(status.previousSavedAt)
+        setRpSummaryBoundaryMessageId(status.compressedUpToMessageId)
         setRpSummaryNote(status.note)
       })
       .catch((summaryError) => {
         if (!active) return
         console.warn('读取 RP 连续摘要失败', summaryError)
+        setRpSummaryBoundaryMessageId(null)
         setRpSummaryNote(summaryError instanceof Error ? summaryError.message : '读取 RP 连续摘要失败')
       })
-      .finally(() => {
-        if (active) setRpSummaryLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [room, isDashboardPage])
+      .finally(() => { if (active) setRpSummaryLoading(false) })
+    return () => { active = false }
+  }, [room?.id, room?.currentMessageId])
+
+  useEffect(() => {
+    setRpOldHistoryExpanded(false)
+    setRpOldHistoryVisibleCount(RP_HISTORY_REVEAL_STEP)
+  }, [room?.id, room?.currentMessageId, rpSummaryBoundaryMessageId])
 
   useEffect(() => {
     const loadMessages = async () => {
@@ -556,6 +563,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     try {
       const status = await saveRpSummaryText(room.id, rpSummaryText, room.currentMessageId)
       setRpSummaryText(status.summaryText)
+      setRpSummaryBoundaryMessageId(status.compressedUpToMessageId)
       setRpSummaryPreviousAvailable(status.previousAvailable)
       setRpSummaryPreviousSavedAt(status.previousSavedAt)
       setRpSummaryNote(status.note ?? 'RP 摘要已保存。')
@@ -581,6 +589,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       })
       const status = await summarizeRpNow(room.id, room.currentMessageId)
       setRpSummaryText(status.summaryText)
+      setRpSummaryBoundaryMessageId(status.compressedUpToMessageId)
       setRpSummaryPreviousAvailable(status.previousAvailable)
       setRpSummaryPreviousSavedAt(status.previousSavedAt)
       setRpSummaryNote(status.note ?? (status.updated ? 'RP 摘要已更新。' : '当前没有需要更新的摘要内容。'))
@@ -599,6 +608,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     try {
       const status = await restoreRpSummary(room.id, room.currentMessageId)
       setRpSummaryText(status.summaryText)
+      setRpSummaryBoundaryMessageId(status.compressedUpToMessageId)
       setRpSummaryPreviousAvailable(status.previousAvailable)
       setRpSummaryPreviousSavedAt(status.previousSavedAt)
       setRpSummaryNote(status.note ?? '已恢复上一版剧情摘要。')
@@ -2170,6 +2180,14 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     </>
   )
 
+  const rpSummaryBoundaryIndex = rpSummaryBoundaryMessageId ? messages.findIndex((message) => message.id === rpSummaryBoundaryMessageId) : -1
+  const rpCompressedHistory = rpSummaryBoundaryIndex >= 0 ? messages.slice(0, rpSummaryBoundaryIndex + 1) : []
+  const rpCurrentHistory = rpSummaryBoundaryIndex >= 0 ? messages.slice(rpSummaryBoundaryIndex + 1) : messages
+  const rpVisibleOldHistory = rpOldHistoryExpanded ? rpCompressedHistory.slice(Math.max(0, rpCompressedHistory.length - rpOldHistoryVisibleCount)) : []
+  const rpTimelineMessages = rpOldHistoryExpanded ? [...rpVisibleOldHistory, ...rpCurrentHistory] : rpCurrentHistory
+  const rpVisibleOldIds = new Set(rpVisibleOldHistory.map((message) => message.id))
+  const rpCurrentStartId = rpCurrentHistory[0]?.id ?? null
+
   return (
     <div className={`rp-room-page ${isDashboardPage ? 'rp-room-dashboard-page chat-polka-dots' : 'rp-room-chat-page chat-polka-dots'}`}>
       <header className={`rp-room-header ${!isDashboardPage ? 'chat-header top-nav' : 'top-nav rp-room-header-dashboard'}`}>
@@ -2212,11 +2230,30 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
                 <div className="empty-state"><p>还没有消息，先说点什么吧。</p></div>
               ) : null}
 
-              {messages.map((message) => {
+              {!messagesLoading && rpSummaryText.trim() && rpCompressedHistory.length > 0 ? (
+                <article className="rp-inline-summary">
+                  <div className="rp-inline-summary__head"><strong>剧情摘要</strong><span>已压缩 {rpCompressedHistory.length} 条消息</span></div>
+                  <div className="assistant-markdown"><MarkdownRenderer content={rpSummaryText.trim()} /></div>
+                  <button type="button" className="ghost rp-inline-summary__toggle" onClick={() => { setRpOldHistoryExpanded((current) => !current); setRpOldHistoryVisibleCount(RP_HISTORY_REVEAL_STEP) }}>
+                    {rpOldHistoryExpanded ? '收起旧聊天' : '展开这段旧聊天'}
+                  </button>
+                </article>
+              ) : null}
+
+              {rpOldHistoryExpanded && rpCompressedHistory.length > rpVisibleOldHistory.length ? (
+                <button type="button" className="ghost rp-load-old-history" onClick={() => setRpOldHistoryVisibleCount((current) => Math.min(rpCompressedHistory.length, current + RP_HISTORY_REVEAL_STEP))}>
+                  加载更早 {Math.min(RP_HISTORY_REVEAL_STEP, rpCompressedHistory.length - rpVisibleOldHistory.length)} 条
+                </button>
+              ) : null}
+
+              {rpOldHistoryExpanded && rpVisibleOldHistory.length > 0 ? <div className="rp-history-label">以下是这个摘要对应的旧聊天原文</div> : null}
+
+              {rpTimelineMessages.map((message) => {
                 const isPlayer = message.role === playerName
                 const isNarration = message.role === '旁白' || message.meta?.kind === 'narration'
                 return (
-                  <div key={message.id} className={`message ${isNarration ? 'narration' : isPlayer ? 'out' : 'in'}`}>
+                  <div key={message.id} className={`message ${isNarration ? 'narration' : isPlayer ? 'out' : 'in'} ${rpVisibleOldIds.has(message.id) ? 'rp-history-original' : ''}`}>
+                    {rpOldHistoryExpanded && rpCurrentStartId === message.id && rpVisibleOldHistory.length > 0 ? <div className="rp-history-divider">摘要范围结束 · 以下是当前剧情</div> : null}
                     <div className="bubble">
                       <p className="rp-speaker">{isNarration ? '旁白' : message.role}</p>
                       {isNarration || isPlayer ? (

@@ -4493,11 +4493,6 @@ const App = () => {
           element={
             <RequireAuth ready={authReady} user={user}>
               <MemoryVaultPage
-                recentMessages={buildRecentExtractionMessages(
-                  activeChatSessionId ?? latestSession?.id ?? '',
-                  messages,
-                  MEMORY_EXTRACT_RECENT_MESSAGES,
-                )}
                 autoExtractEnabled={activeSettings.memoryAutoExtractEnabled}
                 autoExtractCooldownMinutes={activeSettings.memoryAutoExtractCooldownMinutes}
                 sessionId={activeChatSessionId ?? latestSession?.id ?? null}

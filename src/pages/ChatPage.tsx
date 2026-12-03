@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { FormEvent } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
-import type { ChatMessage, ChatSession, ChatTimelineItem, LetterEntry, RpSession } from '../types'
+import type { ChatMessage, ChatSession, ChatTimelineItem, ExtractMessageInput, LetterEntry, RpSession } from '../types'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ChatAssetGallery from '../components/ChatAssetGallery'
@@ -18,6 +18,7 @@ import { listSkillTemplates, listSkillTemplateVersions, publishSkillTemplate, re
 import { readSkillImportFile, readVeyrSkillBundleFile } from '../lib/skillImport'
 import { fetchSessionCheckpoints, type SessionCheckpoint } from '../storage/sessionCheckpoints'
 import { fetchChatSummaryStatus, restoreChatSummary, saveChatSummaryText, setChatSummaryPaused, summarizeChatNow, type ChatSummaryStatus } from '../storage/chatSummary'
+import { invokeMemoryExtraction } from '../storage/memoryExtraction'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -117,9 +118,48 @@ const VEYR_VOICE_LABELS: Record<string, string> = {
 const skillDisplayName = (name: string) => VEYR_VOICE_LABELS[name] ?? name
 
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
-const MESSAGE_ACTIONS_MENU_HEIGHT = 420
+const MESSAGE_ACTIONS_MENU_HEIGHT = 450
 const VIEWPORT_MARGIN = 12
 const POPOVER_GAP = 6
+const MEMORY_NEARBY_MAX_TURNS = 20
+const MEMORY_EXTRACT_BATCH_MESSAGES = 30
+
+const selectNearbyMemoryMessages = (
+  messages: ChatMessage[],
+  targetId: string,
+  beforeTurns: number,
+  afterTurns: number,
+): ExtractMessageInput[] => {
+  const clean = messages.filter((message) => !message.pending && message.content.trim().length > 0)
+  const targetIndex = clean.findIndex((message) => message.id === targetId)
+  if (targetIndex < 0) return []
+
+  let startIndex = targetIndex
+  if (beforeTurns > 0) {
+    let seenUsers = 0
+    for (let index = targetIndex - 1; index >= 0; index -= 1) {
+      startIndex = index
+      if (clean[index]?.role === 'user') {
+        seenUsers += 1
+        if (seenUsers >= beforeTurns) break
+      }
+    }
+  }
+
+  let endIndex = targetIndex
+  if (afterTurns > 0) {
+    let seenFollowingUsers = 0
+    for (let index = targetIndex + 1; index < clean.length; index += 1) {
+      if (clean[index]?.role === 'user') {
+        if (seenFollowingUsers >= afterTurns) break
+        seenFollowingUsers += 1
+      }
+      endIndex = index
+    }
+  }
+
+  return clean.slice(startIndex, endIndex + 1).map((message) => ({ role: message.role, content: message.content }))
+}
 
 const contextInspectorPlainText = (result: ContextInspectorResult) => {
   const lines = [
@@ -320,6 +360,11 @@ const ChatPage = ({
   const [archiveToolsToggle, setArchiveToolsToggle] = useState(false)
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
   const [actionsMenuPosition, setActionsMenuPosition] = useState<{ top: number; left: number } | null>(null)
+  const [memoryNearbyMessage, setMemoryNearbyMessage] = useState<ChatMessage | null>(null)
+  const [memoryBeforeTurns, setMemoryBeforeTurns] = useState(3)
+  const [memoryAfterTurns, setMemoryAfterTurns] = useState(3)
+  const [memoryNearbyExtracting, setMemoryNearbyExtracting] = useState(false)
+  const [memoryNearbyNotice, setMemoryNearbyNotice] = useState<string | null>(null)
   const [openHeaderMenu, setOpenHeaderMenu] = useState(false)
   const [headerMenuPosition, setHeaderMenuPosition] = useState({ top: 0, right: 0 })
   const [openInjectionMenu, setOpenInjectionMenu] = useState(false)
@@ -1224,6 +1269,35 @@ const ChatPage = ({
     }
   }
 
+  const handleExtractNearbyMemory = async () => {
+    if (!memoryNearbyMessage || memoryNearbyExtracting) return
+    const selected = selectNearbyMemoryMessages(messages, memoryNearbyMessage.id, memoryBeforeTurns, memoryAfterTurns)
+    if (selected.length === 0) {
+      setMemoryNearbyNotice('这条消息附近没有可提取的原文。')
+      return
+    }
+    setMemoryNearbyExtracting(true)
+    setMemoryNearbyNotice(null)
+    let inserted = 0
+    let skipped = 0
+    try {
+      for (let offset = 0; offset < selected.length; offset += MEMORY_EXTRACT_BATCH_MESSAGES) {
+        const result = await invokeMemoryExtraction(selected.slice(offset, offset + MEMORY_EXTRACT_BATCH_MESSAGES), undefined, session.id)
+        inserted += result.inserted
+        skipped += result.skipped
+        if (result.pendingFull) {
+          setMemoryNearbyNotice(`已提取到 Pending：新增 ${inserted} 条，跳过 ${skipped} 条。Pending 已到审阅阈值，后续批次暂停。`)
+          return
+        }
+      }
+      setMemoryNearbyNotice(`已提取到 Pending：新增 ${inserted} 条，跳过 ${skipped} 条。范围共 ${selected.length} 条消息。`)
+    } catch (error) {
+      setMemoryNearbyNotice(error instanceof Error ? error.message : '记忆提取失败')
+    } finally {
+      setMemoryNearbyExtracting(false)
+    }
+  }
+
   const handleOpenContextInspector = async () => {
     setOpenHeaderMenu(false)
     setContextInspectorOpen(true)
@@ -1615,6 +1689,24 @@ const ChatPage = ({
                 }}
               >
                 保存为文件
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isStreaming}
+                onClick={() => {
+                  const targetMessage = messages.find((message) => message.id === openActionsId)
+                  setOpenActionsId(null)
+                  setActionsMenuPosition(null)
+                  if (targetMessage) {
+                    setMemoryNearbyMessage(targetMessage)
+                    setMemoryBeforeTurns(3)
+                    setMemoryAfterTurns(3)
+                    setMemoryNearbyNotice(null)
+                  }
+                }}
+              >
+                记忆此处附近
               </button>
               <button
                 type="button"
@@ -2419,6 +2511,35 @@ const ChatPage = ({
                     </div>
                   </>
                 ) : null}
+              </section>
+            </div>,
+            document.body,
+          )
+        : null}
+      {memoryNearbyMessage
+        ? createPortal(
+            <div className="checkpoint-backdrop" role="presentation" onClick={() => {
+              if (!memoryNearbyExtracting) setMemoryNearbyMessage(null)
+            }}>
+              <section className="checkpoint-dialog glass-card memory-nearby-dialog" role="dialog" aria-modal="true" aria-label="记忆此处附近" onClick={(event) => event.stopPropagation()}>
+                <div className="checkpoint-dialog__header">
+                  <div>
+                    <h3>记忆此处附近</h3>
+                    <p>以这条消息为中心读取原始聊天。任一侧设为 0，就从本条开始或到本条结束。</p>
+                  </div>
+                  <button type="button" className="ghost" disabled={memoryNearbyExtracting} onClick={() => setMemoryNearbyMessage(null)}>关闭</button>
+                </div>
+                <div className="memory-nearby-grid">
+                  <label>前面几轮<input type="number" min="0" max={MEMORY_NEARBY_MAX_TURNS} value={memoryBeforeTurns} onChange={(event) => setMemoryBeforeTurns(Math.min(MEMORY_NEARBY_MAX_TURNS, Math.max(0, Number.parseInt(event.target.value || '0', 10))))} /></label>
+                  <label>后面几轮<input type="number" min="0" max={MEMORY_NEARBY_MAX_TURNS} value={memoryAfterTurns} onChange={(event) => setMemoryAfterTurns(Math.min(MEMORY_NEARBY_MAX_TURNS, Math.max(0, Number.parseInt(event.target.value || '0', 10))))} /></label>
+                </div>
+                <p className="tips">本条消息始终包含在范围内。提取结果只进入 Pending。</p>
+                {memoryNearbyNotice ? <p className="tips">{memoryNearbyNotice}</p> : null}
+                <div className="context-inspector-actions">
+                  <button type="button" className="btn-primary" disabled={memoryNearbyExtracting} onClick={() => void handleExtractNearbyMemory()}>
+                    {memoryNearbyExtracting ? '提取中…' : '提取到 Pending'}
+                  </button>
+                </div>
               </section>
             </div>,
             document.body,

@@ -590,3 +590,12 @@
   background: var(--veyr-feather-secondary);
   border-color: var(--veyr-feather-secondary);
 }
+
+/* Inline compressed-history review */
+.rp-inline-summary{margin:8px 4px 12px;padding:12px 13px;border:1px solid var(--glass-border);border-radius:14px;background:var(--surface)}
+.rp-inline-summary__head{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-bottom:8px}
+.rp-inline-summary__head span{font-size:12px;color:var(--text-secondary)}
+.rp-inline-summary__toggle,.rp-load-old-history{width:100%;margin-top:8px}
+.rp-history-label,.rp-history-divider{width:100%;box-sizing:border-box;text-align:center;font-size:12px;color:var(--text-secondary);padding:8px 10px}
+.rp-history-original{border-left:2px solid rgba(169,170,164,.22);padding-left:8px}
+.rp-history-divider{margin:10px 0 6px;border-top:1px solid var(--glass-border)}

@@ -12,6 +12,7 @@ type ExtractMemoriesResult = {
   items: string[]
   taskCheckpoints: ExtractTaskCheckpoint[]
   mergeUsed: boolean
+  pendingFull: boolean
 }
 
 type InvokeResponse = {
@@ -20,6 +21,7 @@ type InvokeResponse = {
   items?: unknown
   task_checkpoints?: unknown
   merge_used?: unknown
+  pending_full?: unknown
 }
 
 export const invokeMemoryExtraction = async (
@@ -34,7 +36,7 @@ export const invokeMemoryExtraction = async (
     .map((message) => ({ role: message.role, content: message.content.trim() }))
     .filter((message) => message.content.length > 0)
   if (sanitized.length === 0) {
-    return { inserted: 0, skipped: 0, items: [], taskCheckpoints: [], mergeUsed: false }
+    return { inserted: 0, skipped: 0, items: [], taskCheckpoints: [], mergeUsed: false, pendingFull: false }
   }
 
   const { data: sessionData } = await supabase.auth.getSession()
@@ -81,5 +83,6 @@ export const invokeMemoryExtraction = async (
           .filter((item): item is ExtractTaskCheckpoint => Boolean(item))
       : [],
     mergeUsed: payload.merge_used === true,
+    pendingFull: payload.pending_full === true,
   }
 }

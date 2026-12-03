@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { ExtractMessageInput, MemoryEntry, MemoryStatus } from '../types'
+import type { ChatMessage, ChatSession, ExtractMessageInput, MemoryEntry, MemoryStatus } from '../types'
 import {
   confirmMemory,
   createMemory,
@@ -8,12 +8,41 @@ import {
   importMemories,
   listMemories,
   updateMemory,
+  fetchRemoteBranchSegment,
+  fetchRemoteMessagesPage,
+  fetchRemoteSessions,
   type MemoryImportInput,
 } from '../storage/supabaseSync'
 import { invokeMemoryExtraction } from '../storage/memoryExtraction'
+import { fetchChatSummaryStatus } from '../storage/chatSummary'
 import { loadMemoryMergeEnabled, saveMemoryMergeEnabled } from '../storage/userSettings'
 import { supabase } from '../supabase/client'
 import './MemoryVaultPage.css'
+
+const MEMORY_EXTRACT_BATCH_MESSAGES = 30
+const DEFAULT_MEMORY_CHAPTER_TURNS = 20
+const MAX_MEMORY_CHAPTER_TURNS = 100
+
+const splitMessagesIntoTurnChapters = (
+  messages: ChatMessage[],
+  turnsPerChapter: number,
+): ExtractMessageInput[][] => {
+  const chapters: ExtractMessageInput[][] = []
+  let current: ExtractMessageInput[] = []
+  let userTurns = 0
+  for (const message of messages) {
+    if (!message.content.trim()) continue
+    if (message.role === 'user' && current.length > 0 && userTurns >= turnsPerChapter) {
+      chapters.push(current)
+      current = []
+      userTurns = 0
+    }
+    if (message.role === 'user') userTurns += 1
+    current.push({ role: message.role, content: message.content })
+  }
+  if (current.length > 0) chapters.push(current)
+  return chapters
+}
 
 type MemoryImportPreview = {
   fileName: string
@@ -106,14 +135,12 @@ const parseMemoryImportFile = async (file: File): Promise<MemoryImportPreview> =
 }
 
 const MemoryVaultPage = ({
-  recentMessages,
   autoExtractEnabled,
   autoExtractCooldownMinutes,
   sessionId,
   onToggleAutoExtract,
   onSaveAutoExtractCooldownMinutes,
 }: {
-  recentMessages: ExtractMessageInput[]
   autoExtractEnabled: boolean
   autoExtractCooldownMinutes: number
   sessionId: string | null
@@ -128,8 +155,6 @@ const MemoryVaultPage = ({
   const [editingDraft, setEditingDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const [extracting, setExtracting] = useState(false)
-  const [extractMessage, setExtractMessage] = useState<string | null>(null)
   const [mergeEnabled, setMergeEnabled] = useState(true)
   const [mergeSaving, setMergeSaving] = useState(false)
   const [autoExtractSaving, setAutoExtractSaving] = useState(false)
@@ -139,10 +164,45 @@ const MemoryVaultPage = ({
   const [importDefaultStatus, setImportDefaultStatus] = useState<MemoryStatus>('pending')
   const [importing, setImporting] = useState(false)
   const [importNotice, setImportNotice] = useState<string | null>(null)
+  const [threadSessions, setThreadSessions] = useState<ChatSession[]>([])
+  const [selectedThreadId, setSelectedThreadId] = useState(sessionId ?? '')
+  const [threadLoading, setThreadLoading] = useState(false)
+  const [threadExtracting, setThreadExtracting] = useState<'summary' | 'chapters' | null>(null)
+  const [chapterTurnsInput, setChapterTurnsInput] = useState(String(DEFAULT_MEMORY_CHAPTER_TURNS))
+  const [threadExtractNotice, setThreadExtractNotice] = useState<string | null>(null)
 
   useEffect(() => {
     setCooldownInput(String(autoExtractCooldownMinutes))
   }, [autoExtractCooldownMinutes])
+
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    setThreadLoading(true)
+    void (async () => {
+      const { data: authData, error: authError } = await supabase.auth.getUser()
+      if (authError || !authData.user) throw authError ?? new Error('登录状态异常')
+      const rows = await fetchRemoteSessions(authData.user.id)
+      if (!active) return
+      setThreadSessions(rows)
+      setSelectedThreadId((current) => (
+        current && rows.some((item) => item.id === current)
+          ? current
+          : sessionId && rows.some((item) => item.id === sessionId)
+            ? sessionId
+            : rows.at(-1)?.id ?? ''
+      ))
+    })()
+      .catch((loadError) => {
+        if (!active) return
+        console.warn('加载可提取线程失败', loadError)
+        setThreadExtractNotice(loadError instanceof Error ? loadError.message : '加载线程失败')
+      })
+      .finally(() => {
+        if (active) setThreadLoading(false)
+      })
+    return () => { active = false }
+  }, [sessionId])
 
   const loadMemories = useCallback(async () => {
     try {
@@ -373,26 +433,120 @@ const MemoryVaultPage = ({
     }
   }
 
-  const handleExtractSuggestions = async () => {
-    if (extracting) {
-      return
+  const selectedThread = threadSessions.find((item) => item.id === selectedThreadId) ?? null
+
+  const fetchSelectedThreadMessages = async (): Promise<ChatMessage[]> => {
+    if (!selectedThread || !supabase) return []
+    const { data: authData, error: authError } = await supabase.auth.getUser()
+    if (authError || !authData.user) throw authError ?? new Error('登录状态异常')
+
+    if (selectedThread.currentMessageId) {
+      const pages: ChatMessage[][] = []
+      let tip: string | null = selectedThread.currentMessageId
+      let guard = 0
+      while (tip && guard < 200) {
+        const page = await fetchRemoteBranchSegment(selectedThread.id, tip, 200)
+        if (page.messages.length === 0) break
+        pages.unshift(page.messages)
+        if (!page.hasMore || !page.olderTipMessageId) break
+        tip = page.olderTipMessageId
+        guard += 1
+      }
+      const unique = new Map<string, ChatMessage>()
+      for (const message of pages.flat()) unique.set(message.id, message)
+      return [...unique.values()]
     }
-    setExtracting(true)
-    setExtractMessage(null)
+
+    const pages: ChatMessage[][] = []
+    let before: string | null = null
+    let guard = 0
+    while (guard < 200) {
+      const page = await fetchRemoteMessagesPage(authData.user.id, selectedThread.id, { limit: 200, beforeCreatedAt: before })
+      if (page.messages.length === 0) break
+      pages.unshift(page.messages)
+      if (!page.hasMore || !page.oldestCreatedAt) break
+      before = page.oldestCreatedAt
+      guard += 1
+    }
+    const unique = new Map<string, ChatMessage>()
+    for (const message of pages.flat()) unique.set(message.id, message)
+    return [...unique.values()]
+  }
+
+  const handleExtractThreadSummary = async () => {
+    if (!selectedThread || threadExtracting) return
+    setThreadExtracting('summary')
+    setThreadExtractNotice(null)
     setError(null)
     try {
-      const result = await invokeMemoryExtraction(recentMessages, mergeEnabled, sessionId ?? undefined)
-      const checkpointNote = result.taskCheckpoints.length > 0
-        ? `；更新进度 ${result.taskCheckpoints.length} 条`
-        : ''
-      const mergeNote = result.mergeUsed ? '；复杂候选已调用模型归并' : '；普通重复由程序去重'
-      setExtractMessage(`已抽取建议：新增 ${result.inserted} 条，跳过 ${result.skipped} 条${checkpointNote}${mergeNote}。`)
+      const status = await fetchChatSummaryStatus(selectedThread.id, selectedThread.currentMessageId)
+      if (!status.summaryText.trim()) {
+        setThreadExtractNotice('这条线程还没有摘要。先在聊天里生成摘要；这里不会为了“整个线程记忆”偷偷读取全部原始消息。')
+        return
+      }
+      const result = await invokeMemoryExtraction(
+        [{ role: 'system', content: `【线程摘要：${selectedThread.title || '未命名线程'}】\n${status.summaryText.trim()}` }],
+        mergeEnabled,
+        selectedThread.id,
+      )
+      const coverage = status.compressedUpToMessageId === selectedThread.currentMessageId
+        ? '摘要已覆盖到当前分支末尾'
+        : '按当前已有摘要提取；未摘要的最近原文没有混入'
+      setThreadExtractNotice(`整个线程（摘要）已提取到 Pending：新增 ${result.inserted} 条，跳过 ${result.skipped} 条。 ${coverage}。`)
       await loadMemories()
     } catch (extractError) {
-      console.warn('抽取建议失败', extractError)
-      setError(extractError instanceof Error ? extractError.message : '抽取建议失败，请稍后重试')
+      setThreadExtractNotice(extractError instanceof Error ? extractError.message : '摘要记忆提取失败')
     } finally {
-      setExtracting(false)
+      setThreadExtracting(null)
+    }
+  }
+
+  const handleExtractThreadChapters = async () => {
+    if (!selectedThread || threadExtracting) return
+    const parsedTurns = Number.parseInt(chapterTurnsInput, 10)
+    if (!Number.isFinite(parsedTurns) || parsedTurns < 1 || parsedTurns > MAX_MEMORY_CHAPTER_TURNS) {
+      setThreadExtractNotice(`每章轮数需在 1 到 ${MAX_MEMORY_CHAPTER_TURNS} 之间。`)
+      return
+    }
+    setThreadExtracting('chapters')
+    setThreadExtractNotice('正在读取当前分支原文…')
+    setError(null)
+    try {
+      const rawMessages = await fetchSelectedThreadMessages()
+      const chapters = splitMessagesIntoTurnChapters(rawMessages, parsedTurns)
+      if (chapters.length === 0) {
+        setThreadExtractNotice('这条线程没有可提取的原始消息。')
+        return
+      }
+      let inserted = 0
+      let skipped = 0
+      let calls = 0
+      let stoppedAtChapter: number | null = null
+      for (let chapterIndex = 0; chapterIndex < chapters.length; chapterIndex += 1) {
+        const chapter = chapters[chapterIndex]
+        for (let offset = 0; offset < chapter.length; offset += MEMORY_EXTRACT_BATCH_MESSAGES) {
+          const result = await invokeMemoryExtraction(chapter.slice(offset, offset + MEMORY_EXTRACT_BATCH_MESSAGES), mergeEnabled, selectedThread.id)
+          inserted += result.inserted
+          skipped += result.skipped
+          calls += 1
+          if (result.pendingFull) {
+            stoppedAtChapter = chapterIndex + 1
+            break
+          }
+        }
+        setThreadExtractNotice(`分章节记忆：已完成 ${chapterIndex + 1}/${chapters.length} 章 · 新增 ${inserted} · 跳过 ${skipped}`)
+        if (stoppedAtChapter !== null) break
+      }
+      if (stoppedAtChapter !== null) {
+        setThreadExtractNotice(`分章节记忆暂停在第 ${stoppedAtChapter}/${chapters.length} 章：Pending 已到审阅阈值。已新增 ${inserted} 条，旧候选没有被删除；审阅后可重新继续。`)
+      } else {
+        setThreadExtractNotice(`分章节记忆完成：${chapters.length} 章，${calls} 次提取调用；新增 ${inserted} 条，跳过 ${skipped} 条，全部进入 Pending。`)
+      }
+      await loadMemories()
+    } catch (extractError) {
+      setThreadExtractNotice(extractError instanceof Error ? extractError.message : '分章节记忆失败')
+    } finally {
+      setThreadExtracting(null)
     }
   }
 
@@ -550,6 +704,30 @@ const MemoryVaultPage = ({
         <span className="memory-divider-line" />
       </div>
 
+      <section className="memory-section memory-thread-extract">
+        <div className="memory-section-heading"><h2 className="ui-title">从聊天线程提取</h2></div>
+        <p className="tips">“整个线程”只读取当前保存摘要；“分章节”读取当前分支原文并按轮数分批。两种结果都只进入 Pending。“记忆此处附近”在聊天消息的 ••• 菜单里。</p>
+        <label className="memory-thread-field">
+          <span>选择线程</span>
+          <select value={selectedThreadId} disabled={threadLoading || threadExtracting !== null} onChange={(event) => { setSelectedThreadId(event.target.value); setThreadExtractNotice(null) }}>
+            {threadSessions.length === 0 ? <option value="">暂无线程</option> : null}
+            {threadSessions.map((thread) => <option key={thread.id} value={thread.id}>{thread.title || '未命名线程'}{thread.importSource ? ` · ${thread.importSource}` : ''}</option>)}
+          </select>
+        </label>
+        <div className="memory-thread-actions">
+          <button type="button" className="memory-save-sticker" disabled={!selectedThread || threadExtracting !== null} onClick={() => void handleExtractThreadSummary()}>
+            {threadExtracting === 'summary' ? '提取中…' : '记忆整个线程（摘要）'}
+          </button>
+          <div className="memory-chapter-control">
+            <label><span>每章轮数</span><input type="number" min="1" max={MAX_MEMORY_CHAPTER_TURNS} value={chapterTurnsInput} disabled={threadExtracting !== null} onChange={(event) => setChapterTurnsInput(event.target.value)} /></label>
+            <button type="button" className="ghost" disabled={!selectedThread || threadExtracting !== null} onClick={() => void handleExtractThreadChapters()}>
+              {threadExtracting === 'chapters' ? '分章提取中…' : '分章节记忆（原文）'}
+            </button>
+          </div>
+        </div>
+        {threadExtractNotice ? <p className="tips">{threadExtractNotice}</p> : null}
+      </section>
+
       <section className="memory-section memory-section--pending">
         <div className="memory-section-heading">
           <h2 className="ui-title">候选记忆</h2>
@@ -606,17 +784,7 @@ const MemoryVaultPage = ({
               <span className="ios-toggle-label">智能归并（普通重复本地去重；复杂候选才调用模型）</span>
             </button>
           </div>
-          <button
-            type="button"
-            className="extract-button"
-            onClick={() => void handleExtractSuggestions()}
-            disabled={extracting || recentMessages.length === 0}
-          >
-            ✨ {extracting ? 'Extracting…' : 'Extract suggestions'}
-          </button>
         </div>
-        {recentMessages.length === 0 ? <p className="tips">暂无可抽取的聊天上下文</p> : null}
-        {extractMessage ? <p className="tips">{extractMessage}</p> : null}
         <div className="memory-list memory-list--pending">
           {pending.length === 0 ? <p className="tips">暂无 pending 记忆</p> : null}
           {pending.map((entry) => (

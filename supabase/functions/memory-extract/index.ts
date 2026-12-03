@@ -369,34 +369,15 @@ const saveTaskCheckpoints = async (
   }
 }
 
-const enforcePendingCap = async (supabase: UserClient, userId: string) => {
-  const { data: pendingRows, error: pendingError } = await supabase
+const readPendingCount = async (supabase: UserClient, userId: string) => {
+  const { count, error } = await supabase
     .from('memory_entries')
-    .select('id')
+    .select('id', { count: 'exact', head: true })
     .eq('user_id', userId)
     .eq('status', 'pending')
     .eq('is_deleted', false)
-    .order('updated_at', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false })
 
-  if (pendingError) {
-    return { error: pendingError }
-  }
-
-  const overflowRows = (pendingRows ?? []).slice(PENDING_CAP)
-  if (overflowRows.length === 0) {
-    return { error: null }
-  }
-
-  const idsToDelete = overflowRows.map((row) => row.id)
-  const { error: softDeleteError } = await supabase
-    .from('memory_entries')
-    .update({ is_deleted: true })
-    .eq('user_id', userId)
-    .eq('status', 'pending')
-    .in('id', idsToDelete)
-
-  return { error: softDeleteError }
+  return { count: count ?? 0, error }
 }
 
 const handleRequest = async (req: Request): Promise<Response> => {
@@ -449,7 +430,21 @@ const handleRequest = async (req: Request): Promise<Response> => {
       .filter((message) => message.content.length > 0)
 
     if (recentMessages.length === 0) {
-      return jsonResponse({ inserted: 0, skipped: 0, items: [] })
+      return jsonResponse({ inserted: 0, skipped: 0, items: [], pending_full: false })
+    }
+
+    const pendingState = await readPendingCount(supabase, user.id)
+    if (pendingState.error) {
+      return jsonResponse({ error: '读取待确认记忆数量失败' }, 500)
+    }
+    if (pendingState.count >= PENDING_CAP) {
+      return jsonResponse(
+        {
+          error: `Pending 已有 ${pendingState.count} 条，请先审阅候选记忆；本次没有删除或覆盖旧候选。`,
+          pending_full: true,
+        },
+        409,
+      )
     }
 
     const { data: settings, error: settingsError } = await supabase
@@ -628,17 +623,13 @@ ${JSON.stringify(mergeInput)}`,
       }
     }
 
-    const pendingCapResult = await enforcePendingCap(supabase, user.id)
-    if (pendingCapResult.error) {
-      return jsonResponse({ error: '清理待确认记忆失败' }, 500)
-    }
-
     return jsonResponse({
       inserted: acceptedItems.length,
       skipped,
       items: acceptedItems,
       task_checkpoints: taskCheckpoints,
       merge_used: modelMergeNeeded,
+      pending_full: pendingState.count + acceptedItems.length >= PENDING_CAP,
     })
   } catch {
     return jsonResponse({ error: '服务内部错误' }, 500)

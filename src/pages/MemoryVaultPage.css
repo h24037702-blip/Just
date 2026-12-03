@@ -436,3 +436,11 @@
   opacity:.72;
 }
 .memory-divider-mark{color:#706d86}
+
+/* Manual thread memory extraction */
+.memory-thread-extract{display:grid;gap:12px}
+.memory-thread-field,.memory-chapter-control label{display:grid;gap:6px}
+.memory-thread-field select,.memory-chapter-control input{min-height:40px;border:1px solid var(--glass-border);border-radius:10px;background:var(--surface);color:var(--text-main);padding:8px 10px}
+.memory-thread-actions{display:grid;gap:10px}
+.memory-chapter-control{display:grid;grid-template-columns:minmax(110px,.35fr) minmax(0,1fr);gap:10px;align-items:end}
+@media(max-width:520px){.memory-chapter-control{grid-template-columns:1fr}}
