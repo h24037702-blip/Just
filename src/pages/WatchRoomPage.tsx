@@ -267,7 +267,7 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
       return
     }
     if (!biliCues.length || biliPreparedUrl !== url.trim()) {
-      setError('当前链接还没有缓存字幕。先点「准备连续共看」。')
+      setError('当前链接还没有缓存时间线。先点「准备连续共看」。')
       return
     }
     setError(null)
@@ -420,10 +420,10 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
             </p>
             <div className="watch-room-actions watch-room-actions--batch">
               <button type="button" onClick={() => void prepareBilibiliWatch()} disabled={!biliReady || biliPreparing}>
-                {biliPreparing ? '正在缓存整条字幕…' : biliCues.length && biliPreparedUrl === url.trim() ? '重新缓存字幕' : '准备连续共看'}
+                {biliPreparing ? '正在缓存整条字幕…' : biliCues.length && biliPreparedUrl === url.trim() ? '重新缓存时间线' : '准备连续共看'}
               </button>
               <button type="button" onClick={nextBilibiliBatch} disabled={!biliBatch || biliBatch.done}>
-                {biliBatch?.done ? '已经到字幕末尾' : '下一批'}
+                {biliBatch?.done ? '已经到时间线末尾' : '下一批'}
               </button>
               <button type="button" onClick={() => void copyBilibiliBatchForChat()} disabled={!biliBatch?.text.trim()}>
                 {biliBatchCopied ? '这一批已复制' : '复制这一批给维尔'}
@@ -446,12 +446,12 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
                 <p className="watch-room-batch-meta">
                   当前批次 {formatWatchSecond(biliBatch.fromSecond)}–{formatWatchSecond(biliBatch.toSecond)}
                   · {biliBatch.cueCount} 条{biliCacheKind || '时间文本'} · 约 {biliBatch.charCount} 字符
-                  {biliBatch.done ? ' · 字幕已到末尾' : ''}
+                  {biliBatch.done ? ' · 时间线已到末尾' : ''}
                 </p>
                 <pre className="watch-room-batch-preview">{biliBatch.text || '这一时间窗没有字幕，可以直接下一批。'}</pre>
               </>
             ) : (
-              <p className="watch-room-batch-meta">还没缓存字幕。准备后，后续翻批次只在本机处理，不继续调用 B站 MCP。</p>
+              <p className="watch-room-batch-meta">还没缓存时间线。准备后，后续翻批次只在本机处理，不继续调用 B站 MCP。</p>
             )}
           </div>
         ) : null}
