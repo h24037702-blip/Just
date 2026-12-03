@@ -348,7 +348,14 @@ const runImageJob = async (
   callbackToken: string,
 ) => {
   let providerTaskCreated = false
+  let hiapiNativeAsync = false
   try {
+    try {
+      const host = new URL(runtime.baseUrl).hostname.toLowerCase()
+      hiapiNativeAsync = host === 'api.hiapi.ai' || host === 'api.hiapi.sh'
+    } catch {
+      hiapiNativeAsync = false
+    }
     await updateImageJobState(supabase, jobId, {
       status: 'submitting',
       started_at: new Date().toISOString(),
@@ -356,8 +363,8 @@ const runImageJob = async (
     })
     const generated = await callImageProvider({
       ...runtime,
-      callbackUrl: imageCallbackUrl(jobId, callbackToken),
-      idempotencyKey: `veyr-image-${jobId}`,
+      callbackUrl: hiapiNativeAsync ? imageCallbackUrl(jobId, callbackToken) : undefined,
+      idempotencyKey: hiapiNativeAsync ? `veyr-image-${jobId}` : undefined,
       onTaskCreated: async (taskId, status) => {
         providerTaskCreated = true
         await updateImageJobState(supabase, jobId, {
