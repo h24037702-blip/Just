@@ -245,7 +245,7 @@ const MapLabPage = () => {
           ))}
         </div>
         <p className="map-lab-note">
-          这个开关只决定地图工具是否对普通 Chat / RP / 小说可见，不替换 Veyr 的 system prompt，也不启动另一个聊天模型。
+          这个开关只决定地图工具是否对普通 Chat 可见，不替换 Veyr 的 system prompt，也不启动另一个聊天模型。RP / 小说页后续可复用同一地图层，不另造缩水聊天。
         </p>
       </section>
 
