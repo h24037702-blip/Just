@@ -7,6 +7,7 @@ import {
   parseAzgaarExport,
   summarizeMapScope,
   type MapEntity,
+  type MapEntityType,
   type MapEyeMode,
   type MapScope,
 } from '../lib/mapLab'
@@ -97,7 +98,7 @@ const MapLabPage = () => {
       snapshot,
       splitQueries(batchText),
       8,
-      new Set(['burg', 'state', 'province', 'feature', 'river', 'marker']),
+      new Set<MapEntityType>(['burg', 'state', 'province', 'feature', 'river', 'marker']),
     )
   }, [batchText, snapshot])
 
