@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   buildMultiEntityContext,
   findMapEntities,
@@ -57,7 +57,7 @@ const MapLabPage = () => {
   })
   const fileRef = useRef<HTMLInputElement | null>(null)
 
-  const refresh = async (preferredId?: string | null) => {
+  const refresh = useCallback(async (preferredId?: string | null) => {
     const rows = await listMapWorlds()
     setWorlds(rows)
     const active = preferredId ?? getActiveMapWorldId() ?? rows[0]?.worldId ?? null
@@ -69,11 +69,11 @@ const MapLabPage = () => {
     setActiveMapWorldId(active)
     setWorld(await loadMapWorld(active))
     setLoading(false)
-  }
+  }, [])
 
   useEffect(() => {
     void refresh()
-  }, [])
+  }, [refresh])
 
   const snapshot = world?.snapshot ?? null
   const continents = useMemo(() => snapshot ? listContinents(snapshot) : [], [snapshot])
