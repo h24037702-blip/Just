@@ -9,6 +9,11 @@ import {
   summarizeBurgBatch,
   summarizeMapMacro,
 } from '../src/lib/mapMacro.ts'
+import {
+  buildStateRankings,
+  formatStateRankingsForModel,
+  wantsStateRankings,
+} from '../src/lib/mapRankings.ts'
 
 const fixture = JSON.stringify({
   info: { mapName: 'Macrovia', mapId: 77, seed: 'macro-seed' },
@@ -251,4 +256,20 @@ test('settlement climate bias is precomputed rather than left to model arithmeti
   assert.ok(summary)
   assert.notEqual(summary.society?.settlementClimateBias?.precipitationMm, undefined)
   assert.notEqual(summary.society?.settlementClimateBias?.temperatureC, undefined)
+})
+
+
+test('continent comparison ranks states locally without dumping state arrays', () => {
+  const snapshot = parseAzgaarExport(fixture)
+  const rankingIntent = '这个大陆哪个国家最湿，人口最多？'
+  assert.equal(wantsStateRankings(rankingIntent), true)
+  const focus = detectMapMacroFocus(rankingIntent)
+  const rows = buildStateRankings(snapshot, { kind: 'feature', id: 1 })
+  assert.equal(rows.length, 2)
+  const text = formatStateRankingsForModel(rows, focus)
+  assert.match(text, /较湿/)
+  assert.match(text, /人口较多/)
+  assert.match(text, /Northrealm/)
+  assert.match(text, /Southrealm/)
+  assert.doesNotMatch(text, /"cells"/)
 })
