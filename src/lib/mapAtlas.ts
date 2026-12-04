@@ -431,6 +431,39 @@ const climateForCells = (world: StoredWorld, cells: GenericRecord[]) => {
     .filter((item) => item.samples >= 2)
     .sort((a, b) => b.mean - a.mean)
 
+  const minX = xs.length ? Math.min(...xs) : 0
+  const maxX = xs.length ? Math.max(...xs) : 0
+  const minY = ys.length ? Math.min(...ys) : 0
+  const maxY = ys.length ? Math.max(...ys) : 0
+  const spanX = Math.max(1, maxX - minX)
+  const spanY = Math.max(1, maxY - minY)
+  const rowNames = ['north', 'central', 'south'] as const
+  const colNames = ['west', 'central', 'east'] as const
+  const sectors = new Map<string, number[]>()
+  for (const cell of packCells) {
+    const p = cell.p as unknown[]
+    const x = Number(p[0]), y = Number(p[1])
+    const gridCell = gridById.get(String(cell.g))
+    const prec = Number(gridCell?.prec)
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(prec)) continue
+    const col = Math.min(2, Math.max(0, Math.floor(((x - minX) / spanX) * 3)))
+    const row = Math.min(2, Math.max(0, Math.floor(((y - minY) / spanY) * 3)))
+    const key = rowNames[row] === 'central' && colNames[col] === 'central'
+      ? 'center'
+      : rowNames[row] === 'central'
+        ? colNames[col]
+        : colNames[col] === 'central'
+          ? rowNames[row]
+          : `${rowNames[row]}-${colNames[col]}`
+    const values = sectors.get(key) ?? []
+    values.push(prec)
+    sectors.set(key, values)
+  }
+  const sectorMeans = [...sectors.entries()]
+    .map(([sector, values]) => ({ sector, mean: Math.round((mean(values) ?? 0) * 10) / 10, samples: values.length }))
+    .filter((item) => item.samples >= 2)
+    .sort((a, b) => b.mean - a.mean)
+
   const pSorted = [...precipitation].sort((a, b) => a - b)
   const tSorted = [...temperature].sort((a, b) => a - b)
   const biomeCounts = new Map<string, number>()
@@ -454,6 +487,11 @@ const climateForCells = (world: StoredWorld, cells: GenericRecord[]) => {
       max: pSorted[pSorted.length - 1],
       wettestDirection: directionMeans[0]?.direction ?? null,
       driestDirection: directionMeans[directionMeans.length - 1]?.direction ?? null,
+      spatialPattern: sectorMeans.length ? {
+        wettestSectors: sectorMeans.slice(0, 3),
+        driestSectors: [...sectorMeans].reverse().slice(0, 3),
+        contrast: Math.round(((sectorMeans[0]?.mean ?? 0) - (sectorMeans[sectorMeans.length - 1]?.mean ?? 0)) * 10) / 10,
+      } : null,
     } : null,
     temperature: temperature.length ? {
       mean: Math.round((mean(temperature) ?? 0) * 10) / 10,
