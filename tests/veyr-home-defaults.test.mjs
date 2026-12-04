@@ -7,7 +7,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 test('Veyr home defaults prioritize the current high-frequency workspaces and retire old entries from defaults', () => {
   const storage = read('src/storage/homeLayout.ts')
   assert.match(storage, /iconOrder: \['chat', 'rp', 'watch', 'draw', 'library', 'memory', 'veyr-self', 'adult-play', 'cottage', 'improve', 'settings'\]/u)
-  assert.match(storage, /iconOrder: \['search', 'prompts', 'memo', 'wiki', 'novels', 'council', 'console', 'export'\]/u)
+  assert.match(storage, /iconOrder: \['search', 'prompts', 'memo', 'wiki', 'novels', 'maps', 'council', 'console', 'export'\]/u)
   assert.match(storage, /iconOrder: \['archive', 'events', 'diary', 'guide', 'voss-advice'\]/u)
   const currentDefaults = storage.slice(storage.indexOf('export const createDefaultHomePageLayouts'), storage.indexOf('const DEFAULT_PAGE_LAYOUTS'))
   for (const retired of ['forum', 'letters', 'lounge', 'hamster-wallet', 'syzygy-feed', 'snacks', 'knowledge', 'travel']) {
