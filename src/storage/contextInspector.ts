@@ -76,6 +76,7 @@ export type ContextInspectorResult = {
       archiveEnabled: boolean
       searchEnabled: boolean
       specialSourceEnabled: boolean
+      externalMcpEnabled: boolean
       searchMode: 'manual' | 'automatic' | 'off'
       searchReason: string | null
       searchRouterSources: string[]
