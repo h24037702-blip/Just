@@ -107,7 +107,7 @@ const normalizeSkillNames = (names: string[]) => [...new Set(
 
 const deriveSkillDescription = (name: string, description: string | undefined, content: string) => {
   const explicit = description?.trim()
-  if (explicit) return explicit.slice(0, 500)
+  if (explicit) return explicit.slice(0, 240)
   const firstLine = content
     .split(/\r?\n/)
     .map((line) => line.replace(/^\s{0,3}#{1,6}\s*/, '').trim())
@@ -148,12 +148,12 @@ const composeSkillCatalog = (
         }),
       ].join('\n\n')
     : ''
-  const catalogPrompt = catalog.length > 0
+  const optionalCatalog = catalog.filter((item) => !item.required)
+  const catalogPrompt = optionalCatalog.length > 0
     ? [
-        '[SKILL CATALOG]',
-        'REQUIRED Skill bodies are already loaded above. OPTIONAL Skill bodies are available only through read_skill for this user turn.',
-        'You may autonomously read at most 3 OPTIONAL Skills this turn. Never guess or reconstruct a Skill body from its description.',
-        ...catalog.map((item) => `- ${item.required ? 'REQUIRED (LOADED)' : 'OPTIONAL'} ${item.name} (v${item.version}): ${item.description}`),
+        '[OPTIONAL SKILLS]',
+        'Optional Skill bodies are available through read_skill for this user turn. Read at most 3; never reconstruct a body from its description.',
+        ...optionalCatalog.map((item) => `- ${item.name} (v${item.version}): ${item.description}`),
       ].join('\n')
     : ''
   return { catalog, requiredResolved, optionalResolved, requiredPrompt, catalogPrompt }
