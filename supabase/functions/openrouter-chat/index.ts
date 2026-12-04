@@ -496,7 +496,7 @@ const buildProviderRequestPayload = (
     && (isAnthropicNativeEndpoint || (isAiHubMix && /\/chat\/completions\/?$/.test(endpointUrl ?? '')))
 
   let outgoingMessages: OpenAiMessage[] = messages
-  let topLevelSystem: string | null = null
+  let topLevelSystem: string | Array<{ type: 'text'; text: string }> | null = null
 
   if (shouldHoistSystemToTopLevel) {
     const systemContents = messages
@@ -507,7 +507,12 @@ const buildProviderRequestPayload = (
       (message) => message.role === 'user' || message.role === 'assistant' || message.role === 'tool',
     )
     if (systemContents.length > 0) {
-      topLevelSystem = systemContents.join('\n')
+      // Native Anthropic accepts system content blocks. Keep the first stable
+      // system layer separate from later turn-dynamic layers so prompt-cache.ts
+      // can place its cache breakpoint after the stable prefix only.
+      topLevelSystem = isAnthropicNativeEndpoint
+        ? systemContents.map((text) => ({ type: 'text' as const, text }))
+        : systemContents.join('\n')
     }
   }
 
