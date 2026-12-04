@@ -127,6 +127,7 @@ import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolut
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
+import { splitOptionalChatBoundaries } from './lib/chatBoundaryLayer'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { fetchChatSummaryStatus } from './storage/chatSummary'
 import { fetchSessionCheckpoints } from './storage/sessionCheckpoints'
@@ -1318,6 +1319,7 @@ const App = () => {
         searchEnabled: Boolean(turnInjectionOptions.searchEnabled),
         specialSourceEnabled: Boolean(turnInjectionOptions.specialSourceEnabled),
         externalMcpEnabled: Boolean(turnInjectionOptions.externalMcpEnabled),
+        boundaryLayerEnabled: turnInjectionOptions.boundaryLayerEnabled !== false,
         dailyToolsEnabled: Boolean(turnInjectionOptions.dailyToolsEnabled),
         archiveToolsEnabled: Boolean(turnInjectionOptions.archiveToolsEnabled),
       }
@@ -1844,6 +1846,15 @@ const App = () => {
               console.warn('Skill 目录回退读取失败，本轮不暴露 read_skill', skillError)
             }
           }
+          let optionalBoundaryPrompt = ''
+          if (resolvedProfileKey === 'app_chat') {
+            const boundarySplit = splitOptionalChatBoundaries(
+              systemPrompt,
+              turnInjectionOptions.boundaryLayerEnabled !== false,
+            )
+            systemPrompt = boundarySplit.stablePrompt
+            optionalBoundaryPrompt = boundarySplit.boundaryPrompt
+          }
           const homeCheckReason = detectVeyrHomeCheckReason({
             text: content,
             messages: currentSessionMessages,
@@ -1915,6 +1926,7 @@ const App = () => {
           // Turn-varying injections live in a second system message so Claude/OpenRouter
           // prompt caching can reuse the stable prefix across ordinary turns.
           const requestDynamicSystemPrompt = [
+            optionalBoundaryPrompt,
             homeCheckPrompt,
             inputDecoderPrompt,
             memoInjectionBlock,
@@ -3432,11 +3444,20 @@ const App = () => {
         runtimePrompt?.profileKey === 'app_chat_minimal'
         || session?.conversationProfileKey === 'app_chat_minimal'
       const previewDraftText = inspectionOptions?.draftText ?? ''
+      let inspectorBoundaryPrompt = ''
+      if (!minimalConversationProfile) {
+        const boundarySplit = splitOptionalChatBoundaries(
+          systemPrompt,
+          inspectionOptions?.boundaryLayerEnabled !== false,
+        )
+        systemPrompt = boundarySplit.stablePrompt
+        inspectorBoundaryPrompt = boundarySplit.boundaryPrompt
+      }
       const inputDecoderPrompt = user
         ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), previewDraftText)
         : ''
       const inspectorTurnContract = buildVeyrTurnContract(previewDraftText)
-      const inspectorDynamicSystemPrompt = [inputDecoderPrompt, inspectorTurnContract]
+      const inspectorDynamicSystemPrompt = [inspectorBoundaryPrompt, inputDecoderPrompt, inspectorTurnContract]
         .filter((item): item is string => Boolean(item?.trim()))
         .join('\n\n')
       const selectedBranchMessages = selectCurrentBranchMessages(session, messagesRef.current)
