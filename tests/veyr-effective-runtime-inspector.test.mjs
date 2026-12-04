@@ -45,7 +45,7 @@ test('visible inspector lists prompt layers, skills and reasoning diagnostics', 
 test('Context Inspector previews the same next-turn tool gates as visible Chat controls', () => {
   const app = read('src/App.tsx')
   const page = read('src/pages/ChatPage.tsx')
-  assert.match(page, /onInspectContext\(\{[\s\S]*?searchEnabled: searchToggle[\s\S]*?specialSourceEnabled: specialSourceToggle[\s\S]*?dailyToolsEnabled: dailyToolsToggle[\s\S]*?archiveToolsEnabled: archiveToolsToggle/u)
+  assert.match(page, /onInspectContext\(\{[\s\S]*?searchEnabled: searchToggle[\s\S]*?specialSourceEnabled: specialSourceToggle[\s\S]*?externalMcpEnabled: externalMcpToggle[\s\S]*?dailyToolsEnabled: dailyToolsToggle[\s\S]*?archiveToolsEnabled: archiveToolsToggle/u)
   assert.match(page, /attachmentIds: pendingAssets\.map/u)
   assert.match(page, /referenceAssetIds: referenceAssets\.map/u)
   assert.match(page, /draftText: draft/u)
@@ -60,6 +60,7 @@ test('Context Inspector previews the same next-turn tool gates as visible Chat c
   assert.match(app, /fetchImageGenerationSettings\(user\.id\)/u)
   assert.match(app, /requestsChatArchiveRecall\(inspectionOptions\?\.draftText \?\? ''\)/u)
   assert.match(app, /resolveIntentGatedToolNames\(\s*inspectionOptions\?\.draftText \?\? '',\s*\{[\s\S]*?recentMessages:/u)
+  assert.match(app, /Boolean\(inspectionOptions\?\.externalMcpEnabled\)[\s\S]*?requestsExternalMcpTool\(previewDraftText\)/u)
   assert.match(app, /toolSelection\.finalToolNames = toolNames/u)
   assert.match(app, /toolNames = Array\.from\(selectedTools\.keys\(\)\)/u)
   assert.doesNotMatch(app, /toolNames: \[\],[\s\S]*?toolsNote: '当前 Inspector 不触发工具目录读取/u)
