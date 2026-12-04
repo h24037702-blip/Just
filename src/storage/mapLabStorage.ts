@@ -6,6 +6,7 @@ const WORLD_STORE = 'worlds'
 const LORE_STORE = 'lore'
 const ACTIVE_WORLD_KEY = 'veyr.map-lab.active-world.v1'
 const ACTIVE_SCOPE_KEY = 'veyr.map-lab.active-scope.v1'
+const worldCache = new Map<string, MapWorldRecord>()
 
 export type MapWorldMeta = {
   worldId: string
@@ -122,7 +123,10 @@ export const listMapWorlds = async (): Promise<MapWorldMeta[]> => {
 }
 
 export const loadMapWorld = async (worldId: string): Promise<MapWorldRecord | null> => {
+  const cached = worldCache.get(worldId)
+  if (cached) return cached
   const row = await withStore<MapWorldRecord | undefined>(WORLD_STORE, 'readonly', (store) => store.get(worldId))
+  if (row) worldCache.set(worldId, row)
   return row ?? null
 }
 
@@ -170,6 +174,7 @@ export const saveMapWorld = async (
     updatedAt: new Date().toISOString(),
   }
   await withStore<IDBValidKey>(WORLD_STORE, 'readwrite', (store) => store.put(record))
+  worldCache.set(targetId, record)
   setActiveMapWorldId(targetId)
   return record
 }
@@ -179,11 +184,13 @@ export const setMapEyeMode = async (worldId: string, eyeMode: MapEyeMode) => {
   if (!current) throw new Error('找不到当前地图。')
   const next: MapWorldRecord = { ...current, eyeMode, updatedAt: new Date().toISOString() }
   await withStore<IDBValidKey>(WORLD_STORE, 'readwrite', (store) => store.put(next))
+  worldCache.set(worldId, next)
   window.dispatchEvent(new CustomEvent('veyr-map-world-changed', { detail: { worldId } }))
 }
 
 export const deleteMapWorld = async (worldId: string) => {
   await withStore<undefined>(WORLD_STORE, 'readwrite', (store) => store.delete(worldId))
+  worldCache.delete(worldId)
   const lore = await listWorldLore(worldId)
   if (lore.length) {
     const db = await openDb()
