@@ -22,6 +22,11 @@ export type AdultPlayRegexImportResult = {
 type RegexTarget = 'user' | 'assistant'
 type RegexSurface = 'prompt' | 'display'
 
+export type AdultPlayRegexApplyOptions = {
+  depth?: number
+  isEdit?: boolean
+}
+
 const asObject = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
 
@@ -69,7 +74,7 @@ const normalizeScript = (value: unknown, index: number): AdultPlayRegexScript | 
   const rawPlacement = Array.isArray(row.placement) ? row.placement : []
   const placement = rawPlacement
     .map((item) => Number(item))
-    .filter((item) => Number.isFinite(item) && item >= 1 && item <= 5)
+    .filter((item) => Number.isFinite(item) && item >= 0 && item <= 6)
   const name = [
     row.scriptName,
     row.name,
@@ -145,10 +150,22 @@ const compileRegex = (source: string) => {
   }
 }
 
-const shouldApply = (script: AdultPlayRegexScript, target: RegexTarget, surface: RegexSurface) => {
+const shouldApply = (
+  script: AdultPlayRegexScript,
+  target: RegexTarget,
+  surface: RegexSurface,
+  options: AdultPlayRegexApplyOptions,
+) => {
   if (script.disabled) return false
   const placement = target === 'user' ? 1 : 2
   if (!script.placement.includes(placement)) return false
+
+  if (typeof options.depth === 'number' && Number.isFinite(options.depth)) {
+    if (script.minDepth !== null && script.minDepth >= -1 && options.depth < script.minDepth) return false
+    if (script.maxDepth !== null && script.maxDepth >= 0 && options.depth > script.maxDepth) return false
+  }
+
+  if (options.isEdit && !script.runOnEdit) return false
   if (script.promptOnly && !script.markdownOnly) return surface === 'prompt'
   if (script.markdownOnly && !script.promptOnly) return surface === 'display'
   return true
@@ -193,8 +210,9 @@ export const applyAdultPlayRegexScripts = (
   scripts: AdultPlayRegexScript[],
   target: RegexTarget,
   surface: RegexSurface,
+  options: AdultPlayRegexApplyOptions = {},
 ) => scripts.reduce(
-  (current, script) => shouldApply(script, target, surface) ? applyOne(current, script) : current,
+  (current, script) => shouldApply(script, target, surface, options) ? applyOne(current, script) : current,
   text,
 )
 
