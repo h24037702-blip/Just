@@ -86,7 +86,7 @@ const serverDefinition = (key: McpServerKey) => {
 
 const fallbackServerForTool = (name: string): McpServerKey => {
   if (name.startsWith('library_')) return 'library'
-  if (name === 'web_search' || name === 'academic_search' || name.startsWith('ao3_')) return 'web'
+  if (name === 'web_search' || name === 'academic_search' || name.startsWith('ao3_') || name === 'rss_read' || name === 'podcast_transcript_read') return 'web'
   if (
     name.includes('diary') ||
     name.startsWith('lounge_') ||
