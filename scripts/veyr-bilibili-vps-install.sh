@@ -6,6 +6,10 @@ SERVICE_USER="${VEYR_MEDIA_USER:-veyr-media}"
 BILI_DIR="${ROOT_DIR}/bilibili-agent-mcp"
 DOWNLOAD_DIR="${ROOT_DIR}/downloads"
 BILI_REPO="https://github.com/Gsxcheng/Bilibili-Agent-mcp.git"
+# Pin the reviewed upstream revision so a reinstall cannot silently pick up a
+# different server implementation. Override only after reviewing a newer ref.
+BILI_REF="${VEYR_BILI_REF:-acbba19130d755a0cb5c4c3bf0cc93192904e5bd}"
+BILI_PORT="${VEYR_BILI_PORT:-8788}"
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "请用 root 运行：sudo bash scripts/veyr-bilibili-vps-install.sh"
@@ -26,17 +30,19 @@ mkdir -p "${ROOT_DIR}" "${DOWNLOAD_DIR}"
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${ROOT_DIR}"
 
 if [[ -d "${BILI_DIR}/.git" ]]; then
-  runuser -u "${SERVICE_USER}" -- env HOME="${ROOT_DIR}" git -C "${BILI_DIR}" pull --ff-only
+  runuser -u "${SERVICE_USER}" -- env HOME="${ROOT_DIR}" git -C "${BILI_DIR}" fetch --depth=1 origin "${BILI_REF}"
 else
-  runuser -u "${SERVICE_USER}" -- env HOME="${ROOT_DIR}" git clone --depth=1 "${BILI_REPO}" "${BILI_DIR}"
+  runuser -u "${SERVICE_USER}" -- env HOME="${ROOT_DIR}" git clone --no-checkout --filter=blob:none "${BILI_REPO}" "${BILI_DIR}"
+  runuser -u "${SERVICE_USER}" -- env HOME="${ROOT_DIR}" git -C "${BILI_DIR}" fetch --depth=1 origin "${BILI_REF}"
 fi
+runuser -u "${SERVICE_USER}" -- env HOME="${ROOT_DIR}" git -C "${BILI_DIR}" checkout --detach "${BILI_REF}"
 
-runuser -u "${SERVICE_USER}" -- env HOME="${ROOT_DIR}" bash -c "cd '${BILI_DIR}' && npm install"
+runuser -u "${SERVICE_USER}" -- env HOME="${ROOT_DIR}" bash -c "cd '${BILI_DIR}' && npm ci --ignore-scripts=false"
 
 cat > "${BILI_DIR}/.env" <<EOF
 BILIBILI_ALLOW_WRITE=false
 BILIBILI_MCP_HOST=127.0.0.1
-BILIBILI_MCP_PORT=8787
+BILIBILI_MCP_PORT=${BILI_PORT}
 BILIBILI_DOWNLOAD_DIR=${DOWNLOAD_DIR}
 EOF
 chown "${SERVICE_USER}:${SERVICE_USER}" "${BILI_DIR}/.env"
@@ -56,7 +62,7 @@ WorkingDirectory=${BILI_DIR}
 Environment=HOME=${ROOT_DIR}
 Environment=BILIBILI_ALLOW_WRITE=false
 Environment=BILIBILI_MCP_HOST=127.0.0.1
-Environment=BILIBILI_MCP_PORT=8787
+Environment=BILIBILI_MCP_PORT=${BILI_PORT}
 Environment=BILIBILI_DOWNLOAD_DIR=${DOWNLOAD_DIR}
 ExecStart=/usr/bin/npm run start:http
 Restart=on-failure
@@ -86,7 +92,7 @@ sleep 2
 echo
 systemctl --no-pager --full status veyr-bilibili-mcp.service || true
 echo
-echo "Loopback endpoint: http://127.0.0.1:8787"
+echo "Loopback endpoint: http://127.0.0.1:${BILI_PORT}"
 echo "Write tools: disabled"
 echo "Service user: ${SERVICE_USER}"
 echo
@@ -100,4 +106,4 @@ else
 fi
 
 echo
-echo "下一步：只把 127.0.0.1:8787 通过你现有的 VPS HTTPS/Caddy 路由暴露；不要直接开放 8787 公网端口。"
+echo "下一步：只把 127.0.0.1:${BILI_PORT} 通过你现有的 VPS HTTPS/Caddy 路由暴露；不要直接开放 ${BILI_PORT} 公网端口。"
