@@ -56,6 +56,7 @@ export type ChatMessage = {
       timelineEnabled: boolean
       searchEnabled: boolean
       specialSourceEnabled: boolean
+      externalMcpEnabled: boolean
       dailyToolsEnabled: boolean
       archiveToolsEnabled: boolean
     }
