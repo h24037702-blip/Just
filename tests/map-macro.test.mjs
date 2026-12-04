@@ -229,3 +229,26 @@ test('formatted macro does not expose raw cell arrays', () => {
   assert.doesNotMatch(text, /prec":/)
   assert.doesNotMatch(text, /grid/)
 })
+
+
+test('state macro derives territorial continuity, boundary mismatch and navigable rivers locally', () => {
+  const snapshot = parseAzgaarExport(fixture)
+  const summary = summarizeMapMacro(snapshot, { kind: 'state', id: 1 })
+  assert.ok(summary)
+  assert.equal(summary.politics?.territorialContinuity?.components, 1)
+  assert.equal(summary.politics?.territorialContinuity?.largestAreaShare, 1)
+  assert.equal(summary.politics?.boundaryStructure?.adjacencyEdges, 1)
+  assert.equal(summary.politics?.boundaryStructure?.cultureMismatchShare, 1)
+  assert.equal(summary.politics?.boundaryStructure?.religionMismatchShare, 1)
+  assert.equal(summary.transport?.navigableRivers, 1)
+  assert.ok((summary.transport?.routeDensity ?? 0) > 0)
+  assert.ok((summary.transport?.riverDensity ?? 0) > 0)
+})
+
+test('settlement climate bias is precomputed rather than left to model arithmetic', () => {
+  const snapshot = parseAzgaarExport(fixture)
+  const summary = summarizeMapMacro(snapshot, { kind: 'state', id: 1 })
+  assert.ok(summary)
+  assert.notEqual(summary.society?.settlementClimateBias?.precipitationMm, undefined)
+  assert.notEqual(summary.society?.settlementClimateBias?.temperatureC, undefined)
+})
