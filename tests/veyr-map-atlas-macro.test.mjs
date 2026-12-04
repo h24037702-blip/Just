@@ -163,7 +163,36 @@ const data = {
       { i: 1, name: 'Old March', cells: [0, 1], tags: ['frontier'] },
     ],
     journeys: [
-      { i: 1, name: 'Pilgrim Way', segments: [{ i: 0, from: 0, to: 1, points: [[10, 10, 0], [30, 10, 1]] }], tags: ['pilgrimage'] },
+      {
+        i: 1,
+        name: 'Pilgrim Way',
+        type: 'Pilgrimage',
+        segments: [
+          {
+            i: 0,
+            name: 'North road',
+            from: 0,
+            to: 1,
+            transport: 'Horseback',
+            speed: 10,
+            distance: 10,
+            visible: true,
+            points: [[10, 10, 0], [30, 10, 1]],
+          },
+          {
+            i: 1,
+            name: 'Unused detour',
+            from: 1,
+            to: 0,
+            transport: 'Horseback',
+            speed: 10,
+            distance: 100,
+            visible: false,
+            points: [[30, 10, 1], [10, 10, 0]],
+          },
+        ],
+        tags: ['pilgrimage'],
+      },
     ],
     events: [
       { i: 1, type: 'war', name: 'Border War', start: '120', attackers: [1], defenders: [2], tags: ['war'] },
@@ -261,4 +290,15 @@ test('multi-city comparison reads several cities in one call-shaped batch', () =
   assert.match(text, /最湿/)
   assert.match(text, /直线距离/)
   assert.match(text, /不冒充道路行程/)
+})
+
+
+test('story macro reproduces Azgaar journey calendar-time rules locally', () => {
+  const text = analyzeMapAtlasScope(data, 'Northrealm', northCells, 'story')
+  assert.match(text, /Pilgrimage/)
+  assert.match(text, /Horseback×1/)
+  assert.match(text, /中位路程 100 km/)
+  assert.match(text, /中位日历耗时 1\.08 天/)
+  assert.match(text, /隐藏备选段 1/)
+  assert.match(text, /Pilgrim Way\(100 km \/ 1\.08 天/)
 })
