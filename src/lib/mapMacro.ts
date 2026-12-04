@@ -107,6 +107,11 @@ export type MapMacroSummary = {
     religionDiversity?: number
     meanDevelopment?: number
     meanProsperity?: number
+    populationDirection?: DirectionalSignal
+    settlementClimateBias?: {
+      precipitationMm?: number
+      temperatureC?: number
+    }
   }
   politics?: {
     states: string[]
@@ -116,6 +121,16 @@ export type MapMacroSummary = {
     vassalages: number
     militaryTroops: number
     neighbors?: Array<{ name: string; relation: string }>
+    territorialContinuity?: {
+      components: number
+      largestAreaShare: number
+    }
+    boundaryStructure?: {
+      adjacencyEdges: number
+      cultureMismatchShare?: number
+      religionMismatchShare?: number
+      meanElevationM?: number
+    }
     finance?: {
       treasury: number
       collected: number
@@ -145,6 +160,9 @@ export type MapMacroSummary = {
     rivers: number
     riverLength: number
     majorRivers: Array<{ name: string; discharge: number; length: number }>
+    navigableRivers: number
+    routeDensity: number
+    riverDensity: number
   }
   story?: {
     markers: number
@@ -389,6 +407,84 @@ const shannonDiversity = (values: number[]) => {
     return acc - p * Math.log(p)
   }, 0)
   return round(entropy / Math.log(positive.length), 3)
+}
+
+const territorialContinuity = (
+  cells: PackCell[],
+): { components: number; largestAreaShare: number } => {
+  if (!cells.length) return { components: 0, largestAreaShare: 0 }
+  const byId = new Map(cells.map((cell) => [Number(cell.i), cell]))
+  const unseen = new Set(byId.keys())
+  const componentAreas: number[] = []
+
+  while (unseen.size) {
+    const first = unseen.values().next().value as number
+    const queue = [first]
+    unseen.delete(first)
+    let area = 0
+    while (queue.length) {
+      const id = queue.pop()!
+      const cell = byId.get(id)
+      if (!cell) continue
+      area += Math.max(0.0001, Number(cell.area ?? 1))
+      for (const neighbor of arrayValue<number>(cell.c)) {
+        if (!unseen.has(neighbor) || !byId.has(neighbor)) continue
+        unseen.delete(neighbor)
+        queue.push(neighbor)
+      }
+    }
+    componentAreas.push(area)
+  }
+
+  const total = sum(componentAreas)
+  return {
+    components: componentAreas.length,
+    largestAreaShare: total ? round(Math.max(...componentAreas) / total, 4) : 0,
+  }
+}
+
+const boundaryStructure = (
+  snapshot: MapSnapshot,
+  cells: PackCell[],
+  scope: MapScope,
+) => {
+  if (scope.kind !== 'state') return undefined
+  const allCells = new Map(packCells(snapshot).map((cell) => [Number(cell.i), cell]))
+  const exponent = settingsNumber(snapshot, 'heightExponent', 1.8)
+  let adjacencyEdges = 0
+  let cultureCompared = 0
+  let cultureMismatch = 0
+  let religionCompared = 0
+  let religionMismatch = 0
+  const elevations: number[] = []
+
+  for (const cell of cells) {
+    for (const neighborId of arrayValue<number>(cell.c)) {
+      const neighbor = allCells.get(neighborId)
+      if (!neighbor || Number(neighbor.h ?? 0) < 20 || Number(neighbor.state ?? 0) === scope.id) continue
+      adjacencyEdges++
+      const leftCulture = Number(cell.culture ?? 0)
+      const rightCulture = Number(neighbor.culture ?? 0)
+      if (leftCulture > 0 && rightCulture > 0) {
+        cultureCompared++
+        if (leftCulture !== rightCulture) cultureMismatch++
+      }
+      const leftReligion = Number(cell.religion ?? 0)
+      const rightReligion = Number(neighbor.religion ?? 0)
+      if (leftReligion > 0 && rightReligion > 0) {
+        religionCompared++
+        if (leftReligion !== rightReligion) religionMismatch++
+      }
+      elevations.push(heightToMeters(Number(cell.h ?? 20), exponent))
+    }
+  }
+
+  return {
+    adjacencyEdges,
+    cultureMismatchShare: cultureCompared ? round(cultureMismatch / cultureCompared, 4) : undefined,
+    religionMismatchShare: religionCompared ? round(religionMismatch / religionCompared, 4) : undefined,
+    meanElevationM: elevations.length ? round(sum(elevations) / elevations.length, 0) : undefined,
+  }
 }
 
 const scopeEntitySets = (snapshot: MapSnapshot, cells: PackCell[]) => {
@@ -811,6 +907,8 @@ export const summarizeMapMacro = (
     vassalages,
     militaryTroops: round(sumMilitary(stateRows), 0),
     ...(neighbors ? { neighbors } : {}),
+    ...(scope.kind === 'state' ? { territorialContinuity: territorialContinuity(cells) } : {}),
+    ...(scope.kind === 'state' ? { boundaryStructure: boundaryStructure(snapshot, cells, scope) } : {}),
     ...(finance ? { finance } : {}),
   }
 
@@ -856,6 +954,15 @@ export const summarizeMapMacro = (
       religionDiversity: shannonDiversity([...religionTotals.values()]),
       meanDevelopment: developmentRows.length ? round(weightedMean(developmentRows), 1) : undefined,
       meanProsperity: prosperityRows.length ? round(weightedMean(prosperityRows), 1) : undefined,
+      populationDirection: directional(cells, (cell) => cellPeople(snapshot, cell).total),
+      settlementClimateBias: {
+        precipitationMm: inhabitedPrecip.length && precipRows.length
+          ? round(weightedMean(inhabitedPrecip) - weightedMean(precipRows), 0)
+          : undefined,
+        temperatureC: inhabitedTemp.length && tempRows.length
+          ? round(weightedMean(inhabitedTemp) - weightedMean(tempRows), 1)
+          : undefined,
+      },
     },
     politics,
     economy: {
@@ -885,6 +992,9 @@ export const summarizeMapMacro = (
       rivers: rivers.length,
       riverLength: round(sum(rivers.map((river) => numberValue(river.length) ?? 0)) * distanceScale, 1),
       majorRivers,
+      navigableRivers: rivers.filter((river) => (numberValue(river.discharge) ?? 0) >= 100).length,
+      routeDensity: area > 0 ? round((sum(routes.map(routeLengthOf)) * distanceScale) / area, 4) : 0,
+      riverDensity: area > 0 ? round((sum(rivers.map((river) => numberValue(river.length) ?? 0)) * distanceScale) / area, 4) : 0,
     },
     story: {
       markers: story.markers.length,
@@ -959,6 +1069,12 @@ const formatSociety = (summary: MapMacroSummary) => {
     society.meanDevelopment !== undefined || society.meanProsperity !== undefined
       ? `社会指标：人口加权发展度 ${society.meanDevelopment ?? '—'}；繁荣度 ${society.meanProsperity ?? '—'}。`
       : '',
+    society.populationDirection?.high
+      ? `人口空间：${society.populationDirection.high}人口更集中，${society.populationDirection.low ?? '另一侧'}较稀。`
+      : '',
+    society.settlementClimateBias?.precipitationMm !== undefined || society.settlementClimateBias?.temperatureC !== undefined
+      ? `聚居偏好：人口所在地相对国土面积平均${society.settlementClimateBias.precipitationMm !== undefined ? `降水 ${society.settlementClimateBias.precipitationMm >= 0 ? '+' : ''}${society.settlementClimateBias.precipitationMm} mm` : ''}${society.settlementClimateBias.precipitationMm !== undefined && society.settlementClimateBias.temperatureC !== undefined ? '，' : ''}${society.settlementClimateBias.temperatureC !== undefined ? `气温 ${society.settlementClimateBias.temperatureC >= 0 ? '+' : ''}${society.settlementClimateBias.temperatureC}°C` : ''}。`
+      : '',
   ].filter(Boolean).join('\n')
 }
 
@@ -973,6 +1089,12 @@ const formatPolitics = (summary: MapMacroSummary) => {
     politics.activeWars.length ? `正在进行的战争：${politics.activeWars.join('、')}。` : '',
     politics.alliances || politics.vassalages ? `历史/当前关系事件：联盟 ${politics.alliances}，附庸 ${politics.vassalages}。` : '',
     neighbors ? `邻国：${neighbors}。` : '',
+    politics.territorialContinuity
+      ? `领土连续性：按 cell 邻接分为 ${politics.territorialContinuity.components} 块，最大连续块占 ${pct(politics.territorialContinuity.largestAreaShare)}。`
+      : '',
+    politics.boundaryStructure
+      ? `边界结构：外部陆地边界邻接 ${politics.boundaryStructure.adjacencyEdges} 条 cell 边${politics.boundaryStructure.cultureMismatchShare !== undefined ? `；其中跨文化约 ${pct(politics.boundaryStructure.cultureMismatchShare)}` : ''}${politics.boundaryStructure.religionMismatchShare !== undefined ? `，跨宗教约 ${pct(politics.boundaryStructure.religionMismatchShare)}` : ''}${politics.boundaryStructure.meanElevationM !== undefined ? `；边界侧平均海拔约 ${politics.boundaryStructure.meanElevationM} m` : ''}。这是拓扑邻接指标，不冒充真实边界长度。`
+      : '',
     finance
       ? `财政：国库 ${finance.treasury}，最近征收 ${finance.collected}，官员截留 ${finance.pocketed}${finance.corruption !== undefined ? `，预算腐败 ${finance.corruption}%` : ''}${finance.salesTax !== undefined ? `，销售税 ${pct(finance.salesTax)}` : ''}${finance.pollTax !== undefined ? `，人头税 ${pct(finance.pollTax)}` : ''}。`
       : '',
