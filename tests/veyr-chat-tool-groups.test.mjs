@@ -48,6 +48,7 @@ test('special tools use narrow message intent gates', () => {
   assert.match(selection, /healthIntent/u)
   assert.match(selection, /deviceIntent/u)
   assert.match(selection, /cliAlarmIntent/u)
+  assert.match(selection, /rssIntent/u)
   assert.match(app, /intentGatedToolNames = resolveIntentGatedToolNames\(content, \{[\s\S]*?recentMessages: recentIntentMessages/u)
   assert.match(app, /selectToolsByNames\(eligibleTools, intentGatedToolNames\)/u)
 
@@ -56,9 +57,12 @@ test('special tools use narrow message intent gates', () => {
   assert.deepEqual(selected('HealthKit 里今天有多少步？'), ['read_health_steps'])
   assert.deepEqual(selected('我的设备电量还有多少？'), ['read_device_snapshot'])
   assert.deepEqual(selected('帮我安排 CLI 下一次唤醒'), ['cli_set_self_alarm'])
+  assert.deepEqual(selected('读一下这个 RSS 订阅源'), ['rss_read', 'podcast_transcript_read'])
+  assert.deepEqual(selected('这个播客有 transcript 吗'), ['rss_read', 'podcast_transcript_read'])
   assert.deepEqual(selected('今天步数真高，天气也很好。'), [])
   assert.deepEqual(selected('CLI 调度机制很有意思。'), [])
   assert.deepEqual(selected('到家以后记得写备忘录。'), [])
+  assert.deepEqual(selected('今天听了点音乐。'), [])
 })
 
 test('chat controls reset both one-turn group toggles after send', () => {
