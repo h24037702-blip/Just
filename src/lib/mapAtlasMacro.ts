@@ -760,6 +760,7 @@ const compute = (
 
   const burgs = rowsOf(data, 'burgs').filter((burg) => burgIds.has(Number(burg.i)))
   const states = rowsOf(data, 'states').filter((state) => stateIds.has(Number(state.i)))
+  const biomes = rowsOf(data, 'biomes')
   const goods = rowsOf(data, 'goods')
   const markets = rowsOf(data, 'markets').filter((market) => {
     const center = byId(data, 'burgs', market.centerBurgId)
@@ -1475,7 +1476,6 @@ export const compareMapAtlasBurgs = (
 ) => {
   const cells = new Map(cellsOf(data).map((cell) => [Number(cell.i), cell]))
   const grid = new Map(gridCellsOf(data).map((cell) => [Number(cell.i), cell]))
-  const biomes = rowsOf(data, 'biomes')
   const scale = distanceScale(data)
   const unit = distanceUnit(data)
   const routes = rowsOf(data, 'routes')
