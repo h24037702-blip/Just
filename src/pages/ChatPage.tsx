@@ -715,15 +715,34 @@ const ChatPage = ({
     return openActionsId ? '关闭操作菜单' : '打开操作菜单'
   }, [openActionsId])
 
-  const injectionOptions = [
-    { key: 'memo', label: '备忘录', active: memoToggle, toggle: () => setMemoToggle((current) => !current) },
-    { key: 'timeline', label: '时间轴', active: timelineToggle, toggle: () => setTimelineToggle((current) => !current) },
-    { key: 'search', label: '搜索', active: searchToggle, toggle: () => setSearchToggle((current) => !current) },
-    { key: 'special-source', label: '来源精选', active: specialSourceToggle, toggle: () => setSpecialSourceToggle((current) => !current) },
-    { key: 'external-mcp', label: '外接', active: externalMcpToggle, toggle: () => setExternalMcpToggle((current) => !current) },
-    { key: 'daily', label: '日用', active: dailyToolsToggle, toggle: () => setDailyToolsToggle((current) => !current) },
-    { key: 'archive', label: '记档', active: archiveToolsToggle, toggle: () => setArchiveToolsToggle((current) => !current) },
+  const injectionGroups = [
+    {
+      key: 'context',
+      label: '上下文',
+      options: [
+        { key: 'memo', label: '备忘录', active: memoToggle, toggle: () => setMemoToggle((current) => !current) },
+        { key: 'timeline', label: '时间轴', active: timelineToggle, toggle: () => setTimelineToggle((current) => !current) },
+      ],
+    },
+    {
+      key: 'retrieval',
+      label: '检索',
+      options: [
+        { key: 'search', label: '搜索', active: searchToggle, toggle: () => setSearchToggle((current) => !current) },
+        { key: 'special-source', label: '来源精选', active: specialSourceToggle, toggle: () => setSpecialSourceToggle((current) => !current) },
+        { key: 'external-mcp', label: '外接', active: externalMcpToggle, toggle: () => setExternalMcpToggle((current) => !current) },
+      ],
+    },
+    {
+      key: 'records',
+      label: '记录',
+      options: [
+        { key: 'daily', label: '日用', active: dailyToolsToggle, toggle: () => setDailyToolsToggle((current) => !current) },
+        { key: 'archive', label: '记档', active: archiveToolsToggle, toggle: () => setArchiveToolsToggle((current) => !current) },
+      ],
+    },
   ] as const
+  const injectionOptions = injectionGroups.flatMap((group) => group.options)
 
   const activeInjectionCount = injectionOptions.filter((option) => option.active).length
 
@@ -2109,22 +2128,27 @@ const ChatPage = ({
               ref={injectionMenuRef}
               style={{ bottom: `${injectionMenuPosition.bottom}px`, left: `${injectionMenuPosition.left}px` }}
             >
-              {injectionOptions.map((option) => (
-                <button
-                  key={option.key}
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={option.active}
-                  className={`injection-menu__item${option.active ? ' injection-menu__item--active' : ''}`}
-                  onClick={() => handleInjectionSelect(option.toggle)}
-                >
-                  <span className="injection-menu__label">{option.label}</span>
-                  {option.active ? (
-                    <span className="injection-menu__check" aria-hidden="true">
-                      ✓
-                    </span>
-                  ) : null}
-                </button>
+              {injectionGroups.map((group) => (
+                <div className="injection-menu__group" key={group.key}>
+                  <div className="injection-menu__group-label">{group.label}</div>
+                  {group.options.map((option) => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={option.active}
+                      className={`injection-menu__item${option.active ? ' injection-menu__item--active' : ''}`}
+                      onClick={() => handleInjectionSelect(option.toggle)}
+                    >
+                      <span className="injection-menu__label">{option.label}</span>
+                      {option.active ? (
+                        <span className="injection-menu__check" aria-hidden="true">
+                          ✓
+                        </span>
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
               ))}
             </div>,
             document.body,
