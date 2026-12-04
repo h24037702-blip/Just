@@ -1311,6 +1311,7 @@ const App = () => {
         timelineEnabled: Boolean(turnInjectionOptions.timelineEnabled),
         searchEnabled: Boolean(turnInjectionOptions.searchEnabled),
         specialSourceEnabled: Boolean(turnInjectionOptions.specialSourceEnabled),
+        externalMcpEnabled: Boolean(turnInjectionOptions.externalMcpEnabled),
         dailyToolsEnabled: Boolean(turnInjectionOptions.dailyToolsEnabled),
         archiveToolsEnabled: Boolean(turnInjectionOptions.archiveToolsEnabled),
       }
@@ -2229,7 +2230,7 @@ const App = () => {
           const imageToolRequested = requestsImageTool(content)
             || (currentTurnImageAssetIds.length > 0
               && /(?:改|编辑|重画|生成|继续|变成|换成|做成|修)/u.test(content))
-          const externalMcpRequested = requestsExternalMcpTool(content)
+          const externalMcpRequested = Boolean(turnInjectionOptions.externalMcpEnabled) || requestsExternalMcpTool(content)
           const shouldDiscoverMcpTools = !minimalConversationProfile
             || directLibraryScope
             || searchMode !== 'off'
@@ -3480,6 +3481,7 @@ const App = () => {
         archiveEnabled: Boolean(inspectionOptions?.archiveToolsEnabled),
         searchEnabled: Boolean(inspectionOptions?.searchEnabled),
         specialSourceEnabled: Boolean(inspectionOptions?.specialSourceEnabled),
+        externalMcpEnabled: Boolean(inspectionOptions?.externalMcpEnabled),
         searchMode: previewSearchMode,
         searchReason: previewSearchMode === 'manual'
           ? '用户为当前回合手动打开了搜索。'
@@ -3521,7 +3523,8 @@ const App = () => {
             ])]
             const previewImageToolRequested = requestsImageTool(previewDraftText)
             const previewVossToolRequested = requestsVossTool(previewDraftText)
-            const previewExternalMcpRequested = requestsExternalMcpTool(previewDraftText)
+            const previewExternalMcpRequested = Boolean(inspectionOptions?.externalMcpEnabled)
+              || requestsExternalMcpTool(previewDraftText)
             const shouldDiscoverPreviewTools = !minimalConversationProfile
               || previewSearchMode !== 'off'
               || Boolean(inspectionOptions?.specialSourceEnabled)
@@ -3614,7 +3617,7 @@ const App = () => {
               selectedTools.set(SPECIAL_SOURCE_ROUTER_TOOL_NAME, previewSpecialSourceRouterTool)
             }
             const previewExternalTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
-            const previewExternalRouter = (!minimalConversationProfile || previewExternalMcpRequested)
+            const previewExternalRouter = previewExternalMcpRequested
               ? createExternalMcpRouterTool(previewExternalTools)
               : null
             if (previewExternalRouter) {
