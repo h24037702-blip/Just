@@ -11,16 +11,6 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/validate-map-atlas.yml"
-  pull_request:
-    paths:
-      - "src/lib/mapAtlas.ts"
-      - "src/lib/mapAtlasMacro.ts"
-      - "src/pages/MapLabPage.tsx"
-      - "src/pages/MapLabPage.css"
-      - "tests/veyr-map-atlas*.test.mjs"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/validate-map-atlas.yml"
   workflow_dispatch:
 
 permissions:
