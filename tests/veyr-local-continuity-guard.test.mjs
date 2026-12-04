@@ -13,7 +13,8 @@ test('every ordinary Chat turn receives the final local Veyr continuity contract
   assert.match(guard, /不要使用客服式/u)
   assert.match(app, /memoInjectionBlock,[\s\S]*affectPrompt,[\s\S]*responsePatternPrompt,[\s\S]*continuityTurnContract/u)
   assert.match(app, /inspectorTurnContract = buildVeyrTurnContract\(previewDraftText\)/u)
-  assert.match(app, /inspectorSystemPrompt = \[systemPrompt, inputDecoderPrompt, inspectorTurnContract\]/u)
+  assert.match(app, /inspectorDynamicSystemPrompt = \[inputDecoderPrompt, inspectorTurnContract\]/u)
+  assert.match(app, /buildOpenAiMessages\([\s\S]*?systemPrompt,[\s\S]*?inspectorDynamicSystemPrompt/u)
 })
 
 test('minimal Chat keeps Veyr judgement, intimacy, and density while staying compact', () => {
