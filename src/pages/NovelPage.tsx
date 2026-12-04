@@ -167,6 +167,29 @@ const DEFAULT_WRITING_ASSIST_MARKERS: NovelAssistMarker[] = [
 const cloneDefaultWritingAssistMarkers = () =>
   DEFAULT_WRITING_ASSIST_MARKERS.map((marker) => ({ ...marker }))
 
+
+const VEYR_DEFAULT_STYLE_SKILL: SkillTemplate = {
+  id: 'builtin:veyr-default-style',
+  name: 'skill_veyr_default_style',
+  version: 1,
+  description: '维尔给咪咪的唯一默认文风。固定底色，不是多套预设；日常、战争、恐怖和关系场景只调强度，不换声音。',
+  content: [
+    '【维尔给咪咪的唯一默认文风】',
+    '这是一套固定底色，不按题材切换成不同风格。日常、战争、恐怖、关系与跨世界文游只调整力度、速度和明暗。',
+    '叙事：第三人称有限为主。外聚焦约60%，自由间接约30%，直接内心约10%。先写可观察动作、空间、物件、光线、声音和人物选择，再让内心从这些具体事实里显影。',
+    '语感：冷静、细密、具象、克制、生活化；空间关系清楚，动作有重量，情绪通过选择、停顿、误解、习惯和身体反应自然出现。允许干冷幽默，不把每段都抬成庄严宣言。',
+    '句法：短句约30%，中句约50%，长句约20%。中句承担主要叙事；稍长句用于关系、观察或因果延展；长句之后允许短句落点。避免机械追求句式多样。',
+    '人物：动机、价值排序、知识边界和社会位置优先。对白保持人物自己的语体，不让统一的华丽腔、反派腔、网络腔或作者解释覆盖人物。',
+    '修辞：意象来自场景中的真实材料，少用抽象形容词堆叠。华彩只在确有叙事功能时出现，朴素句可以承担关键情绪。',
+    '易激活参考锚点：海明威的删减与落点、Ursula K. Le Guin 的清楚空间与社会触感、石黑一雄作品常见的受限认知与含蓄信息。锚点用于定位技术特征，不复制具体句子。',
+  ].join('\n'),
+}
+
+const styleSkillDisplayName = (name: string) =>
+  name === VEYR_DEFAULT_STYLE_SKILL.name
+    ? '维尔给咪咪的唯一默认文风'
+    : name.replace(/^skill_/, '')
+
 const EMPTY_WRITING_ASSIST_MEMORY: NovelWritingAssistMemory = {
   lockedTerms: [],
   preferences: [],
@@ -504,7 +527,13 @@ const NovelPage = ({ user }: { user: User | null }) => {
     let active = true
     setStyleSkillLoading(true)
     void listSkillTemplates()
-      .then((rows) => { if (active) setStyleSkillTemplates(rows) })
+      .then((rows) => {
+        if (!active) return
+        const merged = rows.some((item) => item.name === VEYR_DEFAULT_STYLE_SKILL.name)
+          ? rows
+          : [VEYR_DEFAULT_STYLE_SKILL, ...rows]
+        setStyleSkillTemplates(merged)
+      })
       .catch((error) => {
         if (active) console.warn('读取小说文风 Skills 失败', error)
       })
@@ -1919,7 +1948,14 @@ const NovelPage = ({ user }: { user: User | null }) => {
         )}
       </div>
       {!editingBookTitle ? <button className='novel-pill-btn' onClick={startEditBookTitle}>编辑书名</button> : null}
-      <div className='novel-header-spacer' />
+      <button
+        className='novel-pill-btn'
+        type='button'
+        onClick={() => setStyleForgeOpen(true)}
+        title='本书文风与文学熔炉'
+      >
+        📜 文风 / 熔炉{selectedStyleSkillNames.length ? ` · ${selectedStyleSkillNames.length}` : ''}
+      </button>
     </div>
 
     <section className='novel-info-card'>
@@ -2427,7 +2463,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
                     disabled={styleSkillSaving}
                     title={skill.description}
                   >
-                    {selected ? '✓ ' : ''}{skill.name.replace(/^skill_/, '')}
+                    {selected ? '✓ ' : ''}{styleSkillDisplayName(skill.name)}
                   </button>
                 )
               })}
