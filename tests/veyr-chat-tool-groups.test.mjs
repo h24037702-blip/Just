@@ -83,7 +83,7 @@ test('chat controls reset both one-turn group toggles after send', () => {
 
 test('Context Inspector and runtime diagnostics expose exact group selections', () => {
   for (const field of [
-    'dailyEnabled', 'archiveEnabled', 'searchEnabled', 'specialSourceEnabled', 'searchMode', 'searchReason', 'dailyToolNames',
+    'dailyEnabled', 'archiveEnabled', 'searchEnabled', 'specialSourceEnabled', 'externalMcpEnabled', 'searchMode', 'searchReason', 'dailyToolNames',
     'archiveToolNames', 'searchToolNames', 'specialSourceToolNames', 'intentGatedToolNames',
     'archiveRecallToolNames', 'alwaysOnToolNames', 'finalToolNames',
   ]) assert.match(inspector, new RegExp(field))
