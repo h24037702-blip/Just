@@ -540,6 +540,7 @@ const climateForCells = (world: StoredWorld, cells: GenericRecord[]) => {
       wettestDirection: directionMeans[0]?.direction ?? null,
       driestDirection: directionMeans[directionMeans.length - 1]?.direction ?? null,
       spatialPattern: sectorMeans.length ? {
+        grid3x3: Object.fromEntries(sectorMeans.map((item) => [item.sector, item.mean])),
         wettestSectors: sectorMeans.slice(0, 3),
         driestSectors: [...sectorMeans].reverse().slice(0, 3),
         contrast: Math.round(((sectorMeans[0]?.mean ?? 0) - (sectorMeans[sectorMeans.length - 1]?.mean ?? 0)) * 10) / 10,
