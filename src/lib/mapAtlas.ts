@@ -387,6 +387,8 @@ const compactEntity = async (world: StoredWorld, hit: MapEntityHit, sessionId: s
     id: hit.id,
     name: hit.name,
     ...(hit.aliases.length ? { aliases: hit.aliases } : {}),
+    ...(typeof row.note === 'string' && row.note.trim() ? { mapNote: row.note.trim() } : {}),
+    ...(Array.isArray(row.tags) && row.tags.length ? { mapTags: row.tags } : {}),
   }
   if (hit.type === 'burg') {
     Object.assign(result, {
