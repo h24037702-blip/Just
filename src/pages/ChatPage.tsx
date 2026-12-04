@@ -29,6 +29,7 @@ export type ChatInjectionOptions = {
   searchEnabled?: boolean
   specialSourceEnabled?: boolean
   externalMcpEnabled?: boolean
+  boundaryLayerEnabled?: boolean
   dailyToolsEnabled?: boolean
   archiveToolsEnabled?: boolean
   attachmentIds?: string[]
@@ -39,6 +40,7 @@ export type ChatInspectionOptions = {
   searchEnabled?: boolean
   specialSourceEnabled?: boolean
   externalMcpEnabled?: boolean
+  boundaryLayerEnabled?: boolean
   dailyToolsEnabled?: boolean
   archiveToolsEnabled?: boolean
   attachmentIds?: string[]
@@ -399,6 +401,7 @@ const ChatPage = ({
   const [searchToggle, setSearchToggle] = useState(false)
   const [specialSourceToggle, setSpecialSourceToggle] = useState(false)
   const [externalMcpToggle, setExternalMcpToggle] = useState(false)
+  const [boundaryLayerToggle, setBoundaryLayerToggle] = useState(true)
   const [dailyToolsToggle, setDailyToolsToggle] = useState(false)
   const [archiveToolsToggle, setArchiveToolsToggle] = useState(false)
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
@@ -504,6 +507,7 @@ const ChatPage = ({
       searchEnabled: searchToggle,
       specialSourceEnabled: specialSourceToggle,
       externalMcpEnabled: externalMcpToggle,
+      boundaryLayerEnabled: boundaryLayerToggle,
       dailyToolsEnabled: dailyToolsToggle,
       archiveToolsEnabled: archiveToolsToggle,
       attachmentIds: pendingAssets.map((asset) => asset.id),
@@ -514,6 +518,7 @@ const ChatPage = ({
     setSearchToggle(false)
     setSpecialSourceToggle(false)
     setExternalMcpToggle(false)
+    setBoundaryLayerToggle(true)
     setDailyToolsToggle(false)
     setArchiveToolsToggle(false)
     shouldStickToBottomRef.current = true
@@ -741,10 +746,17 @@ const ChatPage = ({
         { key: 'archive', label: '记档', active: archiveToolsToggle, toggle: () => setArchiveToolsToggle((current) => !current) },
       ],
     },
+    {
+      key: 'prompt',
+      label: '提示',
+      options: [
+        { key: 'boundaries', label: '界限', active: boundaryLayerToggle, toggle: () => setBoundaryLayerToggle((current) => !current) },
+      ],
+    },
   ] as const
   const injectionOptions = injectionGroups.flatMap((group) => group.options)
 
-  const activeInjectionCount = injectionOptions.filter((option) => option.active).length
+  const activeInjectionCount = injectionOptions.filter((option) => option.active && option.key !== 'boundaries').length
 
   const handleInjectionSelect = (toggle: () => void) => {
     toggle()
@@ -1378,6 +1390,7 @@ const ChatPage = ({
         searchEnabled: searchToggle,
         specialSourceEnabled: specialSourceToggle,
         externalMcpEnabled: externalMcpToggle,
+        boundaryLayerEnabled: boundaryLayerToggle,
         dailyToolsEnabled: dailyToolsToggle,
         archiveToolsEnabled: archiveToolsToggle,
         attachmentIds: pendingAssets.map((asset) => asset.id),
