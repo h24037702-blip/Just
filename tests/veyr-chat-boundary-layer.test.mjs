@@ -32,3 +32,20 @@ test('unknown or already-compact prompts are left unchanged', () => {
   assert.equal(result.boundaryPrompt, '')
   assert.equal(result.movedFragments, 0)
 })
+
+
+test('Chat runtime keeps boundaries after the stable prompt and Inspector mirrors the same split', () => {
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  const splitImport = app.indexOf("splitOptionalChatBoundaries")
+  const runtimeResolve = app.indexOf("systemPrompt = runtimePrompt.systemPrompt")
+  const splitCall = app.indexOf("const boundarySplit = splitOptionalChatBoundaries", runtimeResolve)
+  const dynamicPrompt = app.indexOf("const requestDynamicSystemPrompt = [", splitCall)
+  const dynamicBoundary = app.indexOf("optionalBoundaryPrompt", dynamicPrompt)
+  const buildMessages = app.indexOf("buildOpenAiMessages(", dynamicPrompt)
+
+  assert.ok(splitImport >= 0)
+  assert.ok(runtimeResolve >= 0 && runtimeResolve < splitCall)
+  assert.ok(splitCall < dynamicPrompt && dynamicPrompt < dynamicBoundary && dynamicBoundary < buildMessages)
+  assert.match(app, /inspectionOptions\?\.boundaryLayerEnabled !== false/u)
+  assert.match(app, /inspectorBoundaryPrompt/u)
+})
