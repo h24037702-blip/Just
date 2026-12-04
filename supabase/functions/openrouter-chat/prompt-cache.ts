@@ -75,6 +75,19 @@ export const applyAnthropicPromptCaching = (payload: Record<string, unknown>): v
     payload.system = withCacheControlText(payload.system)
     return
   }
+  if (Array.isArray(payload.system) && payload.system.length > 0) {
+    const first = payload.system[0]
+    if (first && typeof first === 'object' && !Array.isArray(first)) {
+      const row = first as Record<string, unknown>
+      if (row.type === 'text' && typeof row.text === 'string' && row.text.length > 0) {
+        payload.system = [
+          { ...row, cache_control: EPHEMERAL_CACHE_CONTROL },
+          ...payload.system.slice(1),
+        ]
+        return
+      }
+    }
+  }
   const outgoingMessages = payload.messages
   if (Array.isArray(outgoingMessages)) {
     const systemMessage = outgoingMessages.find(
