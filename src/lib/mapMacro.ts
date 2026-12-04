@@ -1,4 +1,4 @@
-import type { MapEntity, MapScope, MapSnapshot } from './mapLab'
+import type { MapEntity, MapScope, MapSnapshot } from './mapLab.ts'
 
 type Row = Record<string, unknown>
 
