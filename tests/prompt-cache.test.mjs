@@ -81,6 +81,24 @@ test('top-level system (Anthropic-native hoist) is still wrapped', () => {
   assert.deepEqual(payload.system, cached('人设'))
 })
 
+
+test('Anthropic native system blocks cache only the stable prefix and leave dynamic turn text uncached', () => {
+  const payload = {
+    system: [
+      { type: 'text', text: '稳定 Veyr Prompt' },
+      { type: 'text', text: '本轮动态注入' },
+    ],
+    messages: conversation().slice(1),
+  }
+  applyAnthropicPromptCaching(payload)
+  assert.deepEqual(payload.system[0], {
+    type: 'text',
+    text: '稳定 Veyr Prompt',
+    cache_control: { type: 'ephemeral' },
+  })
+  assert.deepEqual(payload.system[1], { type: 'text', text: '本轮动态注入' })
+})
+
 test('current time rides at the end as a user-role note, not in the system prompt', async () => {
   assert.equal(
     buildCurrentShanghaiTimeNote(new Date('2026-08-04T00:01:02.000Z')),
