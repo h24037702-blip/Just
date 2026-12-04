@@ -720,7 +720,19 @@ const ChatPage = ({
     return openActionsId ? '关闭操作菜单' : '打开操作菜单'
   }, [openActionsId])
 
-  const injectionGroups = [
+  type InjectionOption = {
+    key: string
+    label: string
+    active: boolean
+    toggle: () => void
+  }
+  type InjectionGroup = {
+    key: string
+    label: string
+    options: InjectionOption[]
+  }
+
+  const injectionGroups: InjectionGroup[] = [
     {
       key: 'context',
       label: '上下文',
@@ -753,7 +765,7 @@ const ChatPage = ({
         { key: 'boundaries', label: '界限', active: boundaryLayerToggle, toggle: () => setBoundaryLayerToggle((current) => !current) },
       ],
     },
-  ] as const
+  ]
   const injectionOptions = injectionGroups.flatMap((group) => group.options)
 
   const activeInjectionCount = injectionOptions.filter((option) => option.active && option.key !== 'boundaries').length
