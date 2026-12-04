@@ -71,6 +71,11 @@ export const VEYR_SELF_TOOL_NAMES = new Set([
   'upsert_intimacy_preference',
 ])
 
+export const RSS_TOOL_NAMES = new Set([
+  'rss_read',
+  'podcast_transcript_read',
+])
+
 export const INTENT_GATED_TOOL_NAMES = new Set([
   'read_health_steps',
   'read_device_snapshot',
@@ -79,6 +84,7 @@ export const INTENT_GATED_TOOL_NAMES = new Set([
   ...DIARY_TOOL_NAMES,
   ...LIBRARY_EDIT_TOOL_NAMES,
   ...VEYR_SELF_TOOL_NAMES,
+  ...RSS_TOOL_NAMES,
 ])
 
 export type ChatIntentContextMessage = {
@@ -123,6 +129,12 @@ export const resolveIntentGatedToolNames = (
     || (context?.recentMessages ?? []).slice(-4).some((message) =>
       (message.toolNames ?? []).some((name) => VEYR_SELF_TOOL_NAMES.has(name)),
     )
+  const rssIntent =
+    /(?:\bRSS\b|\bAtom\b|feed(?:\.xml)?|订阅源|播客|podcast|transcript|文字稿)/iu.test(normalized)
+    || /https:\/\/[^\s]+\/(?:feed|rss|atom)(?:[/.?]|$)/iu.test(normalized)
+    || (context?.recentMessages ?? []).slice(-4).some((message) =>
+      (message.toolNames ?? []).some((name) => RSS_TOOL_NAMES.has(name)),
+    )
   if (healthIntent) selected.add('read_health_steps')
   if (deviceIntent) selected.add('read_device_snapshot')
   if (cliAlarmIntent) selected.add('cli_set_self_alarm')
@@ -137,6 +149,9 @@ export const resolveIntentGatedToolNames = (
   }
   if (veyrSelfIntent) {
     for (const name of VEYR_SELF_TOOL_NAMES) selected.add(name)
+  }
+  if (rssIntent) {
+    for (const name of RSS_TOOL_NAMES) selected.add(name)
   }
   return new Set([...selected].filter((name) => INTENT_GATED_TOOL_NAMES.has(name)))
 }
