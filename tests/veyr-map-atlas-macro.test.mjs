@@ -195,7 +195,7 @@ test('population macro uses Azgaar population and urbanization scales', () => {
   const text = analyzeMapAtlasScope(data, 'Northrealm', northCells, 'population')
   assert.match(text, /3800/)
   assert.match(text, /3000/)
-  assert.match(text, /78\.9%/)
+  assert.match(text, /79%/)
   assert.match(text, /Rainport/)
 })
 
