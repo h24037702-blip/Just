@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { resolveIntentGatedToolNames } from '../src/lib/chatToolSelection.ts'
+import {
+  resolveIntentGatedToolNames,
+  selectArchiveToolNamesForText,
+  selectDailyToolNamesForText,
+} from '../src/lib/chatToolSelection.ts'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 const app = read('src/App.tsx')
@@ -41,6 +45,25 @@ test('daily and archive tool allowlists match the approved static groups', () =>
     assert.doesNotMatch(daily, new RegExp(gated))
     assert.doesNotMatch(archive, new RegExp(gated))
   }
+})
+
+test('manual daily and archive groups narrow obvious turns without losing ambiguous fallback', () => {
+  assert.deepEqual([...selectDailyToolNamesForText('把这个加到待办')].sort(), [
+    'add_todo',
+    'complete_todo',
+    'read_todos',
+  ])
+  assert.deepEqual([...selectDailyToolNamesForText('掷一个 d20')], ['roll_dice'])
+  assert.deepEqual([...selectArchiveToolNamesForText('把这个记进囤囤库')].sort(), [
+    'stash_add',
+    'stash_add_folder',
+    'stash_comment',
+    'stash_list_folders',
+    'stash_read',
+    'stash_update',
+  ])
+  assert.ok(selectDailyToolNamesForText('帮咪处理一下').size > 10)
+  assert.ok(selectArchiveToolNamesForText('帮咪整理一下').size > 10)
 })
 
 test('special tools use narrow message intent gates', () => {
