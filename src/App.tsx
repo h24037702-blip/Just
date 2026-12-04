@@ -2316,7 +2316,10 @@ const App = () => {
 
               const selectedTools = new Map<string, McpToolDefinition>()
               if (readSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, readSkillTool)
-              if (searchMode === 'manual' && !directLibraryScope) {
+              const inferredSearchSource = directLibraryScope
+                ? 'library'
+                : automaticSearchIntent?.suggestedSource ?? null
+              if (searchMode === 'manual' && !inferredSearchSource) {
                 selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
               }
               if (turnInjectionOptions.specialSourceEnabled) {
@@ -2331,18 +2334,13 @@ const App = () => {
               const archiveTools = turnInjectionOptions.archiveToolsEnabled
                 ? selectToolsByNames(eligibleTools, selectArchiveToolNamesForText(content))
                 : []
-              const automaticSearchSource = searchMode === 'automatic'
-                ? automaticSearchIntent?.suggestedSource ?? null
-                : null
-              const searchTools: McpToolDefinition[] = directLibraryScope
-                ? selectSearchSourceTools(availableSearchTools, 'library')
-                : automaticSearchSource
-                  ? selectSearchSourceTools(availableSearchTools, automaticSearchSource)
-                  : []
+              const directSearchSource = inferredSearchSource
+              const searchTools: McpToolDefinition[] = directSearchSource
+                ? selectSearchSourceTools(availableSearchTools, directSearchSource)
+                : []
               if (
-                searchMode === 'automatic'
-                && !directLibraryScope
-                && automaticSearchSource
+                searchMode !== 'off'
+                && directSearchSource
                 && searchTools.length === 0
               ) {
                 // Keep the old router as a compatibility fallback when the inferred
