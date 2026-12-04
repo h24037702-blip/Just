@@ -138,7 +138,7 @@ export const readPublicFeed = async (url: string, count = 12) => {
 }
 
 const transcriptText = (raw: string, contentType: string) => {
-  if (/json/iu.test(contentType) || /^\s*[\[{]/u.test(raw)) {
+  if (/json/iu.test(contentType) || /^\s*[[{]/u.test(raw)) {
     try {
       const parsed = JSON.parse(raw) as unknown
       const strings: string[] = []
