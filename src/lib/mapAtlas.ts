@@ -685,7 +685,9 @@ const discoverRelated = async (world: StoredWorld, targets: MapEntityHit[], sess
       if (row.province != null && row.province === target.row.province) score += 3
       if (row.culture != null && row.culture === target.row.culture) score += 2
       if (row.religion != null && row.religion === target.row.religion) score += 2
-      if (candidate.type === 'marker' || candidate.type === 'river' || candidate.type === 'route') score += 1
+    }
+    if (score > 0 && (candidate.type === 'marker' || candidate.type === 'river' || candidate.type === 'route')) {
+      score += 1
     }
     if (score > 0) scores.set(candidate.key, score)
   }
