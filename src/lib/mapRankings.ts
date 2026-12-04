@@ -2,7 +2,6 @@ import type { MapScope, MapSnapshot } from './mapLab'
 import {
   summarizeMapMacro,
   type MapMacroFocus,
-  type MapMacroSummary,
 } from './mapMacro'
 
 type Row = Record<string, unknown>
@@ -30,10 +29,6 @@ const rows = (value: unknown): Row[] =>
     ? value.filter((item): item is Row => Boolean(item && typeof item === 'object' && !Array.isArray(item)))
     : []
 
-const numberValue = (value: unknown): number | undefined => {
-  const parsed = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(parsed) ? parsed : undefined
-}
 
 const stateName = (snapshot: MapSnapshot, stateId: number) => {
   const state = rows(snapshot.data.pack?.states).find((item) => Number(item.i) === stateId)
