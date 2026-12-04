@@ -1,5 +1,13 @@
 .home-page {
   transition: none;
+  /* App.css gives every .app-shell a fixed 100dvh height. Home can grow beyond
+     one screen as more app rows are added, so keep a viewport minimum without
+     clipping the page background at the first screen. */
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  flex-shrink: 0;
+  overflow: visible;
   --icon-tile-bg: rgba(255, 255, 255, 0.65);
   --page-overlay-bg: rgba(255, 255, 255, 0.2);
   --home-background-image: none;
