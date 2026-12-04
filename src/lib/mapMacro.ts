@@ -464,8 +464,10 @@ export const summarizeMapMacro = (
   const exponent = settingsNumber(snapshot, 'heightExponent', 1.8)
   const distanceScale = settingsNumber(snapshot, 'distanceScale', 1)
   const distanceUnit = textValue(objectValue(snapshot.data.settings)?.distanceUnit) || 'map units'
-  const areaUnit = textValue(objectValue(snapshot.data.settings)?.areaUnit)
-    || (distanceUnit === 'map units' ? 'map units²' : `${distanceUnit}²`)
+  const configuredAreaUnit = textValue(objectValue(snapshot.data.settings)?.areaUnit)
+  const areaUnit = !configuredAreaUnit || configuredAreaUnit === 'square'
+    ? (distanceUnit === 'map units' ? 'map units²' : `${distanceUnit}²`)
+    : configuredAreaUnit
   const area = cells.reduce((total, cell) => total + Math.max(0, Number(cell.area ?? 0)) * distanceScale ** 2, 0)
   const { cellIds, stateIds, burgs, burgIds } = scopeEntitySets(snapshot, cells)
 
