@@ -19,7 +19,7 @@ test('Veyr utility copy does not regress to bow/hamster stationery language', ()
   assert.doesNotMatch(settings, /settings-ribbon-icon">🎀/u)
 
   assert.match(home, /id: "stash", defaultEmoji: "🪶", label: "资料收藏"/u)
-  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 9/u)
+  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 10/u)
   assert.match(layout, /stash\.emoji === '🌰'/u)
   assert.match(layout, /emoji: '🪶'/u)
 })
