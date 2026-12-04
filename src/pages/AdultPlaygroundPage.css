@@ -116,11 +116,22 @@
 .adult-play-regex-import{display:inline-flex!important;grid-template-columns:1fr!important;gap:5px!important;align-items:start}
 .adult-play-regex-import input{max-width:100%}
 .adult-play-regex-list{display:grid;gap:8px;margin-top:10px}
-.adult-play-regex-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 10px;border:1px solid rgba(192,194,184,.12);border-radius:10px;background:rgba(42,46,42,.34)}
-.adult-play-regex-row .adult-play-kink-check{min-width:0}
-.adult-play-regex-row .adult-play-kink-check>span{display:grid;gap:2px;min-width:0}
+.adult-play-regex-row{display:block;padding:0;border:1px solid rgba(192,194,184,.12);border-radius:10px;background:rgba(42,46,42,.34);overflow:hidden}
+.adult-play-regex-row__summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 10px;cursor:pointer;list-style:none}
+.adult-play-regex-row__summary::-webkit-details-marker{display:none}
+.adult-play-regex-row__summary .adult-play-kink-check{min-width:0}
+.adult-play-regex-row__summary .adult-play-kink-check>span{display:grid;gap:2px;min-width:0}
 .adult-play-regex-row small{font-size:11px;color:var(--text-secondary);overflow-wrap:anywhere}
+.adult-play-regex-row__chevron{font-size:12px;opacity:.7;transition:transform .15s ease}
+.adult-play-regex-row[open] .adult-play-regex-row__chevron{transform:rotate(180deg)}
+.adult-play-regex-editor{display:grid;gap:10px;padding:10px;border-top:1px solid rgba(192,194,184,.10)}
+.adult-play-regex-toggle-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.adult-play-regex-toggle-grid label{display:flex;align-items:center;gap:7px;font-size:12px}
+.adult-play-regex-toggle-grid input{width:auto!important;margin:0}
+.adult-play-regex-depth-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.adult-play-regex-depth-grid label{display:grid;gap:5px;font-size:11px;color:var(--text-secondary)}
+.adult-play-regex-depth-grid input{width:100%;min-width:0;box-sizing:border-box}
 @media(max-width:760px){
-  .adult-play-regex-row{grid-template-columns:1fr}
-  .adult-play-regex-row>button{width:100%}
+  .adult-play-regex-toggle-grid,.adult-play-regex-depth-grid{grid-template-columns:1fr}
+  .adult-play-regex-editor>button{width:100%}
 }
