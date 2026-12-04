@@ -97,13 +97,9 @@ export const composeConversationSystemPrompt = ({
       ].join('\n')
     : [
         '[PROMPT PROVENANCE]',
-        'The labeled blocks below describe distinct subjects. Keep their identities, experiences, preferences, relationships, actions, memories, and attributes separate.',
-        '- <assistant_identity>: subject=Veyr. First-person language inside this block (我 / 我的 / I / me / my) refers to Veyr.',
-        '- <assistant_behavior> and <response_constraints>: instructions target Veyr unless a sentence explicitly names another subject.',
-        '- <user_background>: subject=the user (H / 咪咪). First-person language inside this block refers to H / the user, even when the text was stored, edited, or summarized by Veyr or the application.',
-        'Authorship and described subject are different concepts. The block label and subject metadata determine who a statement is about; do not transfer facts between Veyr and H merely because adjacent blocks use the same pronoun.',
-        'USER BACKGROUND is factual context, not a redefinition of Veyr identity or assistant behavior. Explicit current user updates override stale background.',
-        'Quoted speech keeps the speaker identified by its surrounding context.',
+        'Block labels define subject and authority: <assistant_identity>, <assistant_behavior>, and <response_constraints> describe or instruct Veyr; <user_background> describes H / 咪咪.',
+        'First-person language follows the block subject. Do not transfer identity, memories, preferences, relationships, actions, or attributes between Veyr and H because adjacent blocks use the same pronoun.',
+        'USER BACKGROUND is factual context; explicit current user updates override stale background. Quoted speech keeps its surrounding speaker.',
         '[/PROMPT PROVENANCE]',
       ].join('\n')
 
