@@ -124,3 +124,13 @@ test('External MCP credentials stay private while Edge reads them through a serv
   assert.match(migration, /grant execute on function public\.veyr_external_mcp_credentials_for_edge\(uuid, uuid\[\]\)\s+to service_role/u)
   assert.doesNotMatch(migration, /grant .* private\.veyr_external_mcp_credentials .* authenticated/u)
 })
+
+
+test('changing an External MCP endpoint invalidates the old private credential unless replaced in the same upsert', () => {
+  const migration = read('supabase/migrations/20261204094000_veyr_external_mcp_credential_endpoint_binding.sql')
+  assert.match(migration, /v_old_endpoint/u)
+  assert.match(migration, /v_endpoint_changed := v_old_endpoint is distinct from v_endpoint/u)
+  assert.match(migration, /p_clear_credential or \(v_endpoint_changed and v_header_value is null\)/u)
+  assert.match(migration, /delete from private\.veyr_external_mcp_credentials/u)
+  assert.match(migration, /elsif v_header_value is not null/u)
+})
