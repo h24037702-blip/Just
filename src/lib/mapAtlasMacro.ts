@@ -195,6 +195,19 @@ export type MapAtlasMacroSummary = {
     eventTypes: Array<{ name: string; count: number }>
     ongoingEvents: string[]
     tags: Array<{ name: string; count: number }>
+    journeyModes: Array<{ name: string; count: number }>
+    journeyTypes: Array<{ name: string; count: number }>
+    journeyMedianDistance: number | null
+    journeyMedianCalendarDays: number | null
+    offRoadSegments: number
+    explicitDurationSegments: number
+    hiddenSegments: number
+    longestJourneys: Array<{
+      name: string
+      distance: number
+      calendarDays: number
+      modes: string[]
+    }>
   }
   setting: {
     latitude: null | { north: number; south: number; span: number }
@@ -648,6 +661,139 @@ const journeyTouches = (journey: Row, cellIds: Set<number>) =>
     if (to != null && cellIds.has(to)) return true
     return asArray<unknown[]>(segment.points).some((point) => cellIds.has(Number(point?.[2])))
   })
+
+const KM_IN_DISTANCE_UNIT: Record<string, number> = {
+  km: 1,
+  mi: 1.609344,
+  lg: 4.828032,
+  vr: 1.0668,
+  nmi: 1.852,
+  nlg: 5.556,
+}
+
+const journeyDistanceUnitRatio = (data: Row) => {
+  const kmInUnit = KM_IN_DISTANCE_UNIT[distanceUnit(data)] ?? 0
+  return kmInUnit ? 1 / kmInUnit : 1
+}
+
+const journeyTransportRows = (data: Row) => {
+  const options = asRecord(settingsOf(data).options)
+  const map = asRecord(options.map)
+  return asArray<Row>(map.transports)
+}
+
+const journeyTransportInfo = (data: Row, name: string) => {
+  const transport = journeyTransportRows(data).find((row) => textValue(row.name) === name)
+  const domain = textValue(transport?.domain) || 'air'
+  const configuredHours = numberValue(transport?.hoursPerDay)
+  const fallbackHours = domain === 'land'
+    ? 8
+    : domain === 'water'
+      ? 12
+      : domain === 'stay'
+        ? 24
+        : 8
+  const hoursPerDay = configuredHours != null && configuredHours > 0 && configuredHours <= 24
+    ? configuredHours
+    : fallbackHours
+  return { domain, hoursPerDay }
+}
+
+const journeyElapsedHours = (hours: number, hoursPerDay: number) => {
+  if (!Number.isFinite(hours) || hours <= 0) return 0
+  const rate = hoursPerDay > 0 && hoursPerDay <= 24 ? hoursPerDay : 24
+  const days = Math.floor(hours / rate)
+  return days * 24 + (hours - days * rate)
+}
+
+const median = (values: number[]) => {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b)
+  if (!sorted.length) return null
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2
+}
+
+const journeyDigest = (data: Row, journeys: Row[]) => {
+  const modeCounts = new Map<string, number>()
+  const typeCounts = new Map<string, number>()
+  const summaries: Array<{
+    name: string
+    distance: number
+    calendarDays: number
+    modes: string[]
+  }> = []
+  let offRoadSegments = 0
+  let explicitDurationSegments = 0
+  let hiddenSegments = 0
+  const unitRatio = journeyDistanceUnitRatio(data)
+  const scale = distanceScale(data)
+
+  for (const journey of journeys) {
+    const journeyType = textValue(journey.type) || 'Travel'
+    typeCounts.set(journeyType, (typeCounts.get(journeyType) ?? 0) + 1)
+    let totalDistance = 0
+    let elapsedHours = 0
+    const modes = new Set<string>()
+
+    for (const segment of asArray<Row>(journey.segments)) {
+      if (segment.visible === false) {
+        hiddenSegments++
+        continue
+      }
+      const transport = textValue(segment.transport) || 'Unknown'
+      const { domain, hoursPerDay } = journeyTransportInfo(data, transport)
+      modes.add(transport)
+      modeCounts.set(transport, (modeCounts.get(transport) ?? 0) + 1)
+
+      const stay = domain === 'stay'
+      const segmentDistance = stay
+        ? 0
+        : Math.max(0, numberValue(segment.distance) ?? 0) * scale
+      totalDistance += segmentDistance
+
+      const explicitDuration = numberValue(segment.duration)
+      if (explicitDuration != null) explicitDurationSegments++
+      if (segment.avoidRoads === true) offRoadSegments++
+
+      const storedSpeed = Math.max(0, numberValue(segment.speed) ?? 0)
+      const effectiveSpeed = storedSpeed * (segment.avoidRoads === true ? 0.5 : 1) * unitRatio
+      const travelHours = explicitDuration != null
+        ? Math.max(0, explicitDuration)
+        : effectiveSpeed > 0
+          ? segmentDistance / effectiveSpeed
+          : 0
+      elapsedHours += journeyElapsedHours(travelHours, hoursPerDay)
+    }
+
+    summaries.push({
+      name: textValue(journey.name) || `Journey #${journey.i ?? summaries.length + 1}`,
+      distance: round(totalDistance, 1),
+      calendarDays: round(elapsedHours / 24, 2),
+      modes: [...modes],
+    })
+  }
+
+  const byDays = [...summaries]
+    .sort((left, right) => right.calendarDays - left.calendarDays || right.distance - left.distance)
+    .slice(0, 5)
+
+  return {
+    modes: [...modeCounts.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name)),
+    types: [...typeCounts.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name)),
+    medianDistance: median(summaries.map((row) => row.distance)),
+    medianCalendarDays: median(summaries.map((row) => row.calendarDays)),
+    offRoadSegments,
+    explicitDurationSegments,
+    hiddenSegments,
+    longest: byDays,
+  }
+}
 
 const topTags = (rows: Row[], limit = 6) => {
   const counts = new Map<string, number>()
@@ -1114,6 +1260,7 @@ const compute = (
   const markers = rowsOf(data, 'markers').filter((row) => cellIds.has(Number(row.cell)))
   const zones = rowsOf(data, 'zones').filter((row) => asArray<number>(row.cells).some((id) => cellIds.has(Number(id))))
   const journeys = rowsOf(data, 'journeys').filter((row) => journeyTouches(row, cellIds))
+  const journeySummary = journeyDigest(data, journeys)
   const eventTypes = new Map<string, number>()
   for (const event of events) {
     const type = textValue(event.type) || 'custom'
@@ -1227,6 +1374,14 @@ const compute = (
       eventTypes: [...eventTypes.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
       ongoingEvents: events.filter((event) => !textValue(event.end)).map((event) => textValue(event.name)).filter(Boolean).slice(0, 8),
       tags,
+      journeyModes: journeySummary.modes,
+      journeyTypes: journeySummary.types,
+      journeyMedianDistance: journeySummary.medianDistance == null ? null : round(journeySummary.medianDistance, 1),
+      journeyMedianCalendarDays: journeySummary.medianCalendarDays == null ? null : round(journeySummary.medianCalendarDays, 2),
+      offRoadSegments: journeySummary.offRoadSegments,
+      explicitDurationSegments: journeySummary.explicitDurationSegments,
+      hiddenSegments: journeySummary.hiddenSegments,
+      longestJourneys: journeySummary.longest,
     },
     setting: worldSettings(data),
   }
@@ -1359,8 +1514,18 @@ export const formatMapAtlasMacro = (
 
   if (include('story')) {
     const types = summary.story.eventTypes.map((row) => `${row.name}×${row.count}`).join('、')
+    const journeyModes = summary.story.journeyModes.map((row) => `${row.name}×${row.count}`).join('、')
+    const journeyTypes = summary.story.journeyTypes.map((row) => `${row.name}×${row.count}`).join('、')
+    const longest = summary.story.longestJourneys
+      .slice(0, 4)
+      .map((row) => `${row.name}(${row.distance} ${summary.distanceUnit} / ${row.calendarDays} 天${row.modes.length ? ` / ${row.modes.join('+')}` : ''})`)
+      .join('、')
     lines.push(
       `故事结构：Marker ${summary.story.markers}、Zone ${summary.story.zones}、Journey ${summary.story.journeys}、Event ${summary.story.events}${types ? `；事件类型 ${types}` : ''}。`,
+      summary.story.journeys
+        ? `旅程统计：类型 ${journeyTypes || '未标注'}；交通段 ${journeyModes || '未标注'}；中位路程 ${summary.story.journeyMedianDistance ?? '—'} ${summary.distanceUnit}，中位日历耗时 ${summary.story.journeyMedianCalendarDays ?? '—'} 天；离路段 ${summary.story.offRoadSegments}、显式时长覆盖段 ${summary.story.explicitDurationSegments}、隐藏备选段 ${summary.story.hiddenSegments}（已排除在总耗时之外）。`
+        : '',
+      longest ? `耗时较长的现有 Journey：${longest}。` : '',
       summary.story.ongoingEvents.length ? `仍在进行：${summary.story.ongoingEvents.join('、')}。` : '',
       summary.story.tags.length ? `常见标签：${summary.story.tags.map((row) => `${row.name}×${row.count}`).join('、')}。` : '',
     )
