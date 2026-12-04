@@ -760,13 +760,11 @@ const compute = (
 
   const burgs = rowsOf(data, 'burgs').filter((burg) => burgIds.has(Number(burg.i)))
   const states = rowsOf(data, 'states').filter((state) => stateIds.has(Number(state.i)))
-  const biomes = rowsOf(data, 'biomes')
   const goods = rowsOf(data, 'goods')
   const markets = rowsOf(data, 'markets').filter((market) => {
     const center = byId(data, 'burgs', market.centerBurgId)
     return center ? burgIds.has(Number(center.i)) : false
   })
-  const marketIds = new Set(markets.map((market) => Number(market.i)))
 
   const precipRows: WeightedRow[] = []
   const tempRows: WeightedRow[] = []
