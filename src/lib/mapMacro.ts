@@ -907,7 +907,7 @@ export const detectMapMacroFocus = (text: string): Set<MapMacroFocus> => {
   if (
     !focus.size
     || /(?:总体|整体|全境|概况|总览|宏观|世界怎么样)/u.test(text)
-    || /(?:这个|该|这个?)(?:大陆|国家).{0,8}(?:怎么样|概况|总览|总体|整体)/u.test(text)
+    || /(?:这个|该)(?:大陆|国家).{0,8}(?:怎么样|概况|总览|总体|整体)/u.test(text)
   ) {
     focus.add('overview')
   }
