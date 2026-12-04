@@ -48,7 +48,7 @@ const tagText = (block: string, names: string[]) => {
 }
 
 const attr = (tag: string, name: string) => {
-  const pattern = new RegExp('\\b' + name + '\\s*=\\s*["\\']([^"\\']+)["\\']', 'iu')
+  const pattern = new RegExp("\\b" + name + "\\s*=\\s*[\\\"']([^\\\"']+)[\\\"']", 'iu')
   return tag.match(pattern)?.[1]?.trim() || ''
 }
 
