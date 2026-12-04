@@ -30,6 +30,51 @@ const PROVIDER_ENDPOINTS: Record<WebSearchProvider, string> = {
 
 const timeoutSignal = (timeoutMs = 15_000) => AbortSignal.timeout(timeoutMs)
 
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000
+const SEARCH_CACHE_MAX_ENTRIES = 64
+const searchResultCache = new Map<string, {
+  expiresAt: number
+  results: WebSearchNormalizedResult[]
+}>()
+
+const normalizedSearchCacheKey = (
+  provider: WebSearchProvider,
+  query: string,
+  options: WebSearchOptions,
+) => [
+  provider,
+  query.trim().replace(/\s+/gu, ' ').toLocaleLowerCase(),
+  String(clampCount(options.count)),
+  options.freshness ?? '',
+  options.searchLang?.trim().toLocaleLowerCase() ?? '',
+].join('|')
+
+const readSearchCache = (key: string) => {
+  const row = searchResultCache.get(key)
+  if (!row) return null
+  if (row.expiresAt <= Date.now()) {
+    searchResultCache.delete(key)
+    return null
+  }
+  return row.results.map((item) => ({ ...item }))
+}
+
+const writeSearchCache = (key: string, results: WebSearchNormalizedResult[]) => {
+  const now = Date.now()
+  for (const [cachedKey, row] of searchResultCache) {
+    if (row.expiresAt <= now) searchResultCache.delete(cachedKey)
+  }
+  if (!searchResultCache.has(key) && searchResultCache.size >= SEARCH_CACHE_MAX_ENTRIES) {
+    const oldestKey = searchResultCache.keys().next().value
+    if (typeof oldestKey === 'string') searchResultCache.delete(oldestKey)
+  }
+  searchResultCache.delete(key)
+  searchResultCache.set(key, {
+    expiresAt: now + SEARCH_CACHE_TTL_MS,
+    results: results.map((item) => ({ ...item })),
+  })
+}
+
 const clampCount = (value: number) => Math.min(Math.max(Math.trunc(value || 5), 1), 10)
 
 const cleanText = (value: unknown, max = 3_000) => {
@@ -293,11 +338,20 @@ export const searchWeb = async (
 ): Promise<WebSearchNormalizedResult[]> => {
   const cleanQuery = query.trim()
   if (!cleanQuery) return []
-  if (provider === 'brave') return searchBrave(cleanQuery, options)
-  if (provider === 'tavily') return searchTavily(cleanQuery, options)
-  if (provider === 'exa') return searchExa(cleanQuery, options)
-  if (provider === 'duckduckgo') return searchDuckDuckGo(cleanQuery, options)
-  throw new Error('不支持的 Web Search Provider')
+
+  const cacheKey = normalizedSearchCacheKey(provider, cleanQuery, options)
+  const cached = readSearchCache(cacheKey)
+  if (cached) return cached
+
+  let results: WebSearchNormalizedResult[]
+  if (provider === 'brave') results = await searchBrave(cleanQuery, options)
+  else if (provider === 'tavily') results = await searchTavily(cleanQuery, options)
+  else if (provider === 'exa') results = await searchExa(cleanQuery, options)
+  else if (provider === 'duckduckgo') results = await searchDuckDuckGo(cleanQuery, options)
+  else throw new Error('不支持的 Web Search Provider')
+
+  writeSearchCache(cacheKey, results)
+  return results.map((item) => ({ ...item }))
 }
 
 export const webSearchSecretName = (provider: WebSearchProvider) => PROVIDER_SECRETS[provider] ?? null
