@@ -674,9 +674,9 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
       const recentHistory = historyEvents.map((item) => {
         const playerEntry = sourceTurnLog.find((turn) => turn.roundNo === item.roundNo)
         return [
-          playerEntry ? `R${item.roundNo} 咪咪：${applyAdultPlayRegexScripts(playerEntry.text, regexScripts, 'user', 'prompt')}` : '',
+          playerEntry ? `R${item.roundNo} 咪咪：${applyAdultPlayRegexScripts(playerEntry.text, regexScripts, 'user', 'prompt', { depth: adultPlayRegexDepth(latestRound, item.roundNo) })}` : '',
           item.mechanicalLog,
-          item.narration ? `R${item.roundNo} AI：${applyAdultPlayRegexScripts(item.narration, regexScripts, 'assistant', 'prompt')}` : '',
+          item.narration ? `R${item.roundNo} AI：${applyAdultPlayRegexScripts(item.narration, regexScripts, 'assistant', 'prompt', { depth: adultPlayRegexDepth(latestRound, item.roundNo) })}` : '',
         ].filter(Boolean).join('\n')
       }).join('\n\n')
 
