@@ -2,10 +2,9 @@
 set -euo pipefail
 
 ROOT_DIR="${VEYR_MEDIA_DIR:-/opt/veyr-media}"
-BILI_DIR="${ROOT_DIR}/bilibili-agent-mcp"
 XHS_DIR="${ROOT_DIR}/xiaohongshu"
-BILI_REPO="https://github.com/Gsxcheng/Bilibili-Agent-mcp.git"
 XHS_REPO="xpzouying/xiaohongshu-mcp"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "请用 root 运行：sudo bash scripts/veyr-media-vps-bootstrap.sh"
@@ -20,43 +19,12 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
   ca-certificates curl git jq nodejs npm
 mkdir -p "${ROOT_DIR}" "${XHS_DIR}"
 
-if [[ -d "${BILI_DIR}/.git" ]]; then
-  git -C "${BILI_DIR}" pull --ff-only
-else
-  git clone --depth=1 "${BILI_REPO}" "${BILI_DIR}"
+BILI_INSTALLER="${SCRIPT_DIR}/veyr-bilibili-vps-install.sh"
+if [[ ! -f "${BILI_INSTALLER}" ]]; then
+  echo "缺少 ${BILI_INSTALLER}；为避免重新引入旧版 B站安装逻辑，本次停止。"
+  exit 3
 fi
-cd "${BILI_DIR}"
-npm install
-
-if [[ ! -f .env ]]; then
-  cat > .env <<'EOF'
-BILIBILI_ALLOW_WRITE=false
-BILIBILI_MCP_HOST=127.0.0.1
-BILIBILI_MCP_PORT=8787
-EOF
-fi
-
-cat > /etc/systemd/system/veyr-bilibili-mcp.service <<EOF
-[Unit]
-Description=Veyr read-only Bilibili MCP
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-WorkingDirectory=${BILI_DIR}
-Environment=BILIBILI_ALLOW_WRITE=false
-ExecStart=/usr/bin/npm run start:http
-Restart=on-failure
-RestartSec=5
-MemoryMax=480M
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-systemctl daemon-reload
-systemctl enable --now veyr-bilibili-mcp.service
+VEYR_MEDIA_DIR="${ROOT_DIR}" bash "${BILI_INSTALLER}"
 
 release_json="$(curl -fsSL "https://api.github.com/repos/${XHS_REPO}/releases/latest")"
 mcp_url="$(printf '%s' "${release_json}" | jq -r '.assets[] | select(.name=="xiaohongshu-mcp-linux-amd64") | .browser_download_url' | head -n1)"
