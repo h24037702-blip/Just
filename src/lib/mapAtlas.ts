@@ -401,11 +401,15 @@ const compactEntity = async (world: StoredWorld, hit: MapEntityHit, sessionId: s
     ...(Array.isArray(row.tags) && row.tags.length ? { mapTags: row.tags } : {}),
   }
   if (hit.type === 'burg') {
+    const burgCell = asArray(packOf(world.data).cells)
+      .map(asRecord)
+      .find((cell) => String(cell.i) === String(row.cell))
     Object.assign(result, {
-      state: nameById(world, 'state', row.state),
-      province: nameById(world, 'province', row.province),
-      culture: nameById(world, 'culture', row.culture),
-      religion: nameById(world, 'religion', row.religion),
+      state: nameById(world, 'state', row.state ?? burgCell?.state),
+      province: nameById(world, 'province', burgCell?.province),
+      culture: nameById(world, 'culture', row.culture ?? burgCell?.culture),
+      religion: nameById(world, 'religion', burgCell?.religion),
+      feature: nameById(world, 'feature', row.feature ?? burgCell?.f),
       population: row.population ?? null,
       capital: Boolean(row.capital),
       port: Boolean(row.port),
