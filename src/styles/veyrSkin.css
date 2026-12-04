@@ -1161,16 +1161,17 @@ body.settings-page-active .settings-page .section-title p {
 }
 
 
-/* Veyr console + home final surface guard 2026-12-02 */
-/* Home should feel inhabited even without a custom background: low-contrast stars and orbital arcs. */
+/* Veyr console + home final surface guard 2026-12-04 */
+/* Home should feel inhabited even without a custom background: visible but quiet
+   warm night-paper, sparse stars and orbital arcs. */
 .home-page {
   position: relative !important;
   isolation: isolate;
   background:
     var(--home-background-image, none) center / cover no-repeat,
-    radial-gradient(circle at 14% 8%, rgba(112,109,134,.15), transparent 30%),
-    radial-gradient(circle at 84% 82%, rgba(168,139,98,.055), transparent 25%),
-    linear-gradient(180deg,#12121c 0%,#191927 52%,#14141e 100%) !important;
+    radial-gradient(circle at 15% 9%, rgba(125,102,85,.20), transparent 31%),
+    radial-gradient(circle at 83% 78%, rgba(168,139,98,.11), transparent 28%),
+    linear-gradient(180deg,#121118 0%,#1b1822 50%,#17141c 100%) !important;
 }
 .home-page::before {
   content:"";
@@ -1179,12 +1180,12 @@ body.settings-page-active .settings-page .section-title p {
   z-index:0;
   pointer-events:none;
   background:
-    radial-gradient(circle at 1px 1px, rgba(199,196,214,.095) .7px, transparent .9px) 0 0 / 36px 36px,
-    radial-gradient(circle at 1px 1px, rgba(168,139,98,.08) .65px, transparent .9px) 18px 16px / 58px 58px,
-    repeating-radial-gradient(ellipse at 88% 10%, transparent 0 74px, rgba(168,139,98,.035) 75px, transparent 76px 122px);
-  opacity:.68;
-  -webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,.92),rgba(0,0,0,.42) 72%,transparent);
-  mask-image:linear-gradient(to bottom,rgba(0,0,0,.92),rgba(0,0,0,.42) 72%,transparent);
+    radial-gradient(circle at 1px 1px, rgba(210,203,197,.13) .75px, transparent 1px) 0 0 / 36px 36px,
+    radial-gradient(circle at 1px 1px, rgba(181,145,104,.17) .72px, transparent 1px) 18px 16px / 58px 58px,
+    repeating-radial-gradient(ellipse at 88% 10%, transparent 0 74px, rgba(181,145,104,.09) 75px, transparent 77px 122px);
+  opacity:.84;
+  -webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,.98),rgba(0,0,0,.82) 74%,rgba(0,0,0,.66));
+  mask-image:linear-gradient(to bottom,rgba(0,0,0,.98),rgba(0,0,0,.82) 74%,rgba(0,0,0,.66));
 }
 .home-page > * { position:relative; z-index:1; }
 .home-page .phone-shell__mask {
@@ -1371,12 +1372,12 @@ body.settings-page-active .settings-page .section-title p {
   inset: 0 !important;
   pointer-events: none !important;
   background:
-    radial-gradient(circle at 1px 1px, rgba(199,196,214,.085) .7px, transparent .95px) 0 0 / 34px 34px,
-    radial-gradient(circle at 1px 1px, rgba(168,139,98,.060) .65px, transparent .9px) 17px 15px / 57px 57px,
-    repeating-radial-gradient(ellipse at 82% 12%, transparent 0 72px, rgba(168,139,98,.035) 73px, transparent 74px 118px) !important;
+    radial-gradient(circle at 1px 1px, rgba(210,203,197,.12) .75px, transparent 1px) 0 0 / 34px 34px,
+    radial-gradient(circle at 1px 1px, rgba(181,145,104,.15) .7px, transparent .95px) 17px 15px / 57px 57px,
+    repeating-radial-gradient(ellipse at 82% 12%, transparent 0 72px, rgba(181,145,104,.085) 73px, transparent 75px 118px) !important;
   background-image:
-    radial-gradient(circle at 1px 1px, rgba(199,196,214,.085) .7px, transparent .95px),
-    radial-gradient(circle at 1px 1px, rgba(168,139,98,.060) .65px, transparent .9px),
-    repeating-radial-gradient(ellipse at 82% 12%, transparent 0 72px, rgba(168,139,98,.035) 73px, transparent 74px 118px) !important;
-  opacity: .58 !important;
+    radial-gradient(circle at 1px 1px, rgba(210,203,197,.12) .75px, transparent 1px),
+    radial-gradient(circle at 1px 1px, rgba(181,145,104,.15) .7px, transparent .95px),
+    repeating-radial-gradient(ellipse at 82% 12%, transparent 0 72px, rgba(181,145,104,.085) 73px, transparent 75px 118px) !important;
+  opacity: .78 !important;
 }
