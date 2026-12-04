@@ -43,7 +43,7 @@ test('Veyr self management page exposes direct body and preference controls', ()
   assert.match(home, /id: "veyr-self", defaultEmoji: "🪞", label: "维尔自己", route: "\/veyr-self"/u)
   assert.match(app, /path="\/veyr-self"/u)
   assert.doesNotMatch(app, /buildVeyrSelfContext|shouldUseIntimateContext/u)
-  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 9/u)
+  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 10/u)
   assert.match(layout, /'memory', 'veyr-self', 'adult-play', 'cottage'/u)
 })
 
