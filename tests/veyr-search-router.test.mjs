@@ -66,13 +66,15 @@ test('automatic search cooldown suppresses only the same recent intent', () => {
   }), false)
 })
 
-test('Chat expands search tools only after local router execution', () => {
+test('Chat uses the router for ambiguous/manual search but directly exposes an already-inferred automatic source', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /searchMode !== 'off'\) selectedTools\.set\(SEARCH_ROUTER_TOOL_NAME, searchRouterTool\)/u)
+  assert.match(app, /searchMode === 'manual' && !directLibraryScope/u)
+  assert.match(app, /automaticSearchSource = searchMode === 'automatic'/u)
+  assert.match(app, /selectSearchSourceTools\(availableSearchTools, automaticSearchSource\)/u)
+  assert.match(app, /searchTools\.length === 0[\s\S]*?selectedTools\.set\(SEARCH_ROUTER_TOOL_NAME, searchRouterTool\)/u)
   assert.match(app, /call\.name === SEARCH_ROUTER_TOOL_NAME/u)
   assert.match(app, /mcpTools = Array\.from\(nextTools\.values\(\)\)/u)
   assert.match(app, /available_next_round/u)
-  assert.doesNotMatch(app, /const searchTools = turnInjectionOptions\.searchEnabled/u)
 })
 
 test('manual automatic and off search states are visible in diagnostics and Inspector', () => {
