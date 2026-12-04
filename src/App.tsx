@@ -3523,6 +3523,9 @@ const App = () => {
       const previewReadSkillTool = createReadSkillTool(previewSkillCatalog)
       const previewSearchRouterTool = createSearchRouterTool()
       const previewSpecialSourceRouterTool = createSpecialSourceRouterTool()
+      const previewMapAtlasTool = await shouldExposeMapAtlasTool(previewDraftText)
+        .then((enabled) => enabled ? createMapAtlasTool() : null)
+        .catch(() => null)
       const previewIntentToolNames = resolveIntentGatedToolNames(
         inspectionOptions?.draftText ?? '',
         {
@@ -3573,6 +3576,7 @@ const App = () => {
           ...(previewReadSkillTool ? [READ_SKILL_TOOL_NAME] : []),
           ...(previewSearchMode !== 'off' ? [SEARCH_ROUTER_TOOL_NAME] : []),
           ...(inspectionOptions?.specialSourceEnabled ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
+          ...(previewMapAtlasTool ? [MAP_ATLAS_TOOL_NAME] : []),
         ]
         toolSelection.finalToolNames = [...toolNames]
       }
@@ -3682,6 +3686,7 @@ const App = () => {
             )
             const selectedTools = new Map<string, McpToolDefinition>()
             if (previewReadSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, previewReadSkillTool)
+            if (previewMapAtlasTool) selectedTools.set(MAP_ATLAS_TOOL_NAME, previewMapAtlasTool)
             const previewInferredSearchSource = previewAutomaticSearchIntent?.suggestedSource ?? null
             if (previewSearchMode !== 'off' && !previewInferredSearchSource) {
               selectedTools.set(SEARCH_ROUTER_TOOL_NAME, previewSearchRouterTool)
