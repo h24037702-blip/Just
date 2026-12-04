@@ -1,4 +1,11 @@
 import type { McpToolCallResult, McpToolDefinition } from './mcpTools'
+import {
+  analyzeMapAtlasScope,
+  compareMapAtlasBurgs,
+  rankMapAtlasStates,
+  type MapAtlasBurgInput,
+  type MapAtlasMacroFocus,
+} from './mapAtlasMacro'
 
 export type MapEyeMode = 'off' | 'auto' | 'explore'
 export type MapEntityType =
@@ -459,7 +466,7 @@ const climateForCells = (world: StoredWorld, cells: GenericRecord[]) => {
   const samples = cells
     .map((cell) => gridById.get(String(cell.g)))
     .filter((cell): cell is GenericRecord => Boolean(cell))
-  const precipitation = samples.map((cell) => Number(cell.prec)).filter(Number.isFinite)
+  const precipitation = samples.map((cell) => Number(cell.prec) * 100).filter(Number.isFinite)
   const temperature = samples.map((cell) => Number(cell.temp)).filter(Number.isFinite)
   if (!precipitation.length && !temperature.length) return null
 
@@ -473,7 +480,7 @@ const climateForCells = (world: StoredWorld, cells: GenericRecord[]) => {
     const p = cell.p as unknown[]
     const x = Number(p[0]), y = Number(p[1])
     const gridCell = gridById.get(String(cell.g))
-    const prec = Number(gridCell?.prec)
+    const prec = Number(gridCell?.prec) * 100
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(prec)) continue
     const horizontal = x < midX ? 'west' : 'east'
     const vertical = y < midY ? 'north' : 'south'
@@ -500,7 +507,7 @@ const climateForCells = (world: StoredWorld, cells: GenericRecord[]) => {
     const p = cell.p as unknown[]
     const x = Number(p[0]), y = Number(p[1])
     const gridCell = gridById.get(String(cell.g))
-    const prec = Number(gridCell?.prec)
+    const prec = Number(gridCell?.prec) * 100
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(prec)) continue
     const col = Math.min(2, Math.max(0, Math.floor(((x - minX) / spanX) * 3)))
     const row = Math.min(2, Math.max(0, Math.floor(((y - minY) / spanY) * 3)))
@@ -523,18 +530,18 @@ const climateForCells = (world: StoredWorld, cells: GenericRecord[]) => {
   const pSorted = [...precipitation].sort((a, b) => a - b)
   const tSorted = [...temperature].sort((a, b) => a - b)
   const biomeCounts = new Map<string, number>()
-  const biomes = asRecord(packOf(world.data).biomes)
-  const biomeNames = asArray(biomes.name)
+  const biomeRows = collection(world.data, 'biomes')
   for (const cell of cells) {
     const id = Number(cell.biome)
-    const biomeName = typeof biomeNames[id] === 'string' ? biomeNames[id] as string : id >= 0 ? `biome-${id}` : ''
+    const biomeName = readName(biomeRows.find((row) => Number(row.i) === id) ?? {})
+      || (id >= 0 ? `biome-${id}` : '')
     if (biomeName) biomeCounts.set(biomeName, (biomeCounts.get(biomeName) ?? 0) + 1)
   }
 
   return {
     sampleCells: samples.length,
     precipitation: precipitation.length ? {
-      scale: 'Azgaar internal relative precipitation (0-255), not millimetres',
+      scale: 'annual precipitation in millimetres (Azgaar grid.prec × 100)',
       mean: Math.round((mean(precipitation) ?? 0) * 10) / 10,
       q25: percentile(pSorted, 0.25),
       median: percentile(pSorted, 0.5),
@@ -763,7 +770,7 @@ export const shouldExposeMapAtlasTool = async (text: string): Promise<boolean> =
   const worldId = getActiveMapWorldId()
   if (!worldId) return false
   if (mode === 'explore') return true
-  if (/(?:地图|大陆|国家|城市|城镇|村|港口|边境|路线|道路|河流|山脉|地形|气候|降水|雨量|温度|湿润|干燥|旅行|行军|逃|附近|多远|经过)/u.test(text)) {
+  if (/(?:地图|大陆|国家|哪国|各国|城市|城镇|村|港口|边境|路线|道路|河流|山脉|地形|气候|降水|雨量|温度|湿润|干燥|人口|城市化|文化|宗教|贸易|市场|经济|财政|国库|军队|兵力|旅行|行军|逃|附近|多远|经过)/u.test(text)) {
     return true
   }
   const world = await getWorld(worldId)
@@ -781,20 +788,25 @@ export const createMapAtlasTool = (): McpToolDefinition => ({
   type: 'function',
   function: {
     name: MAP_ATLAS_TOOL_NAME,
-    description: '读取当前 Veyr 本地幻想地图。可一次读取或比较最多 8 个城市/国家/大陆等实体，也可按世界、国家、大陆或城市近邻汇总气候。地图数据只读；优先一次批量查询，避免逐城重复调用。',
+    description: '读取当前 Veyr 本地幻想地图。可一次读取或比较最多 8 个实体；analyze 会在浏览器本地先统计气候/地形/人口/社会/政治经济/交通/故事数据，只把压缩结论送回模型；rank 可在世界或大陆内逐国本地计算排名。地图只读，优先批量查询。',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['overview', 'scope', 'read', 'compare', 'climate', 'discover'],
-          description: 'overview 看世界摘要；scope 压缩读取整个大陆/国家/世界；read/compare 批量读取实体；climate 汇总区域气候；discover 找叙事相关地点。',
+          enum: ['overview', 'scope', 'read', 'compare', 'climate', 'analyze', 'rank', 'discover'],
+          description: 'overview 看目录；scope 读取范围实体摘要；read/compare 批量实体；climate 详细气候；analyze 本地宏观统计；rank 范围内逐国排名；discover 找叙事关联。',
         },
         targets: {
           type: 'array',
           items: { type: 'string' },
           maxItems: 8,
           description: '实体名数组，一次最多 8 个。climate 可用世界名、国家名、大陆名或城市名。',
+        },
+        focus: {
+          type: 'string',
+          enum: ['overview', 'climate', 'terrain', 'population', 'society', 'politics', 'economy', 'transport', 'story', 'setting'],
+          description: 'analyze/rank/compare 的关注面。省略时为 overview；问降水只选 climate，避免无关宏观数据进入上下文。',
         },
         limit: {
           type: 'integer',
@@ -818,8 +830,15 @@ export const callMapAtlasTool = async (
     if (!worldId) return { ok: false, text: '当前没有启用的幻想地图。' }
     const world = await getWorld(worldId)
     if (!world) return { ok: false, text: '当前幻想地图已经不存在，请在地图工作台重新选择。' }
-    const parsed = argumentsText.trim() ? JSON.parse(argumentsText) as { action?: unknown; targets?: unknown; limit?: unknown } : {}
+    const parsed = argumentsText.trim() ? JSON.parse(argumentsText) as { action?: unknown; targets?: unknown; focus?: unknown; limit?: unknown } : {}
     const action = typeof parsed.action === 'string' ? parsed.action : ''
+    const allowedFocus = new Set<MapAtlasMacroFocus>([
+      'overview', 'climate', 'terrain', 'population', 'society',
+      'politics', 'economy', 'transport', 'story', 'setting',
+    ])
+    const focus = typeof parsed.focus === 'string' && allowedFocus.has(parsed.focus as MapAtlasMacroFocus)
+      ? parsed.focus as MapAtlasMacroFocus
+      : 'overview'
     const targets = Array.isArray(parsed.targets)
       ? parsed.targets.filter((item): item is string => typeof item === 'string' && Boolean(item.trim())).slice(0, 8)
       : []
@@ -831,6 +850,24 @@ export const callMapAtlasTool = async (
       const wanted = targets.length ? targets : [world.name]
       const scopes = await Promise.all(wanted.map((target) => scopeSummary(world, target, sessionId)))
       return { ok: true, text: JSON.stringify({ world: world.name, scopes }) }
+    }
+
+    if (action === 'analyze' || action === 'rank') {
+      if (!world.climateReady) {
+        return {
+          ok: false,
+          text: '宏观本地统计需要 Azgaar Full JSON 的 pack.cells / grid.cells。当前 Minimal JSON 仍可使用 read/compare/scope；用“替换地图”更新 Full JSON 时已有 lore 与别名会保留。',
+        }
+      }
+      const wanted = (targets.length ? targets : [world.name]).slice(0, action === 'rank' ? 3 : 4)
+      const blocks = wanted.map((target) => {
+        const scope = resolveScopeCells(world, target)
+        if (!scope) return `【${target}】没有找到可计算的世界/国家/大陆/城市近邻范围。`
+        return action === 'rank'
+          ? `【${scope.label}】\n${rankMapAtlasStates(world.data, scope.cells, focus)}`
+          : analyzeMapAtlasScope(world.data, scope.label, scope.cells, focus)
+      })
+      return { ok: true, text: blocks.filter(Boolean).join('\n\n') }
     }
 
     if (action === 'climate') {
@@ -860,19 +897,26 @@ export const callMapAtlasTool = async (
 
     const cards = await Promise.all(hits.map((hit) => compactEntity(world, hit, sessionId)))
     if (action === 'read' || action === 'compare') {
-      return {
-        ok: true,
-        text: JSON.stringify({
-          world: world.name,
-          mode: getMapEyeMode(),
-          matched: cards,
-          shared: hits.length > 1 ? {
-            states: [...new Set(cards.map((card) => card.state).filter(Boolean))],
-            cultures: [...new Set(cards.map((card) => card.culture).filter(Boolean))],
-            religions: [...new Set(cards.map((card) => card.religion).filter(Boolean))],
-          } : undefined,
-        }),
+      const base = JSON.stringify({
+        world: world.name,
+        mode: getMapEyeMode(),
+        matched: cards,
+        shared: hits.length > 1 ? {
+          states: [...new Set(cards.map((card) => card.state).filter(Boolean))],
+          cultures: [...new Set(cards.map((card) => card.culture).filter(Boolean))],
+          religions: [...new Set(cards.map((card) => card.religion).filter(Boolean))],
+        } : undefined,
+      })
+      if (action === 'compare') {
+        const burgInputs: MapAtlasBurgInput[] = hits
+          .filter((hit) => hit.type === 'burg')
+          .map((hit) => ({ id: hit.id, name: hit.name, row: rowForEntity(world, hit) ?? {} }))
+        const localComparison = burgInputs.length >= 2
+          ? compareMapAtlasBurgs(world.data, burgInputs, focus)
+          : ''
+        return { ok: true, text: [base, localComparison].filter(Boolean).join('\n\n') }
       }
+      return { ok: true, text: base }
     }
 
     if (action === 'discover') {

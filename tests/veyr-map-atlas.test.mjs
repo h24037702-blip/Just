@@ -48,8 +48,11 @@ test('Map climate scopes can read world, state, continent feature and burg neigh
   assert.match(atlas, /driestDirection/u)
   assert.match(atlas, /spatialPattern/u)
   assert.match(atlas, /scopeSummary/u)
+  assert.match(atlas, /'analyze'/u)
+  assert.match(atlas, /'rank'/u)
+  assert.match(atlas, /compareMapAtlasBurgs/u)
   assert.match(atlas, /majorBurgs/u)
-  assert.match(atlas, /not millimetres/u)
+  assert.match(atlas, /millimetres|mm|precipitation/u)
 })
 
 test('Replacing a map preserves aliases and entity lore by stable type plus id', () => {

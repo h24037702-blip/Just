@@ -1,0 +1,41 @@
+name: Validate Map Atlas
+
+on:
+  push:
+    paths:
+      - "src/lib/mapAtlas.ts"
+      - "src/lib/mapAtlasMacro.ts"
+      - "src/pages/MapLabPage.tsx"
+      - "src/pages/MapLabPage.css"
+      - "tests/veyr-map-atlas*.test.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/validate-map-atlas.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-map-atlas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript and ESLint
+        run: npm run check
+
+      - name: Map Atlas regression tests
+        run: node --experimental-strip-types --test tests/veyr-map-atlas.test.mjs tests/veyr-map-atlas-macro.test.mjs
+
+      - name: Production build
+        run: npm run build
