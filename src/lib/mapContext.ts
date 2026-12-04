@@ -6,19 +6,19 @@ import {
   type MapEntity,
   type MapSnapshot,
   type MapScope,
-} from './mapLab'
+} from './mapLab.ts'
 import {
   detectMapMacroFocus,
   formatBurgBatchForModel,
   formatMapMacroForModel,
   summarizeBurgBatch,
   summarizeMapMacro,
-} from './mapMacro'
+} from './mapMacro.ts'
 import {
   buildStateRankings,
   formatStateRankingsForModel,
   wantsStateRankings,
-} from './mapRankings'
+} from './mapRankings.ts'
 import {
   getActiveMapStoryScope,
   loadActiveMapWorld,
