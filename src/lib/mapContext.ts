@@ -8,6 +8,13 @@ import {
   type MapScope,
 } from './mapLab'
 import {
+  detectMapMacroFocus,
+  formatBurgBatchForModel,
+  formatMapMacroForModel,
+  summarizeBurgBatch,
+  summarizeMapMacro,
+} from './mapMacro'
+import {
   getActiveMapStoryScope,
   loadActiveMapWorld,
   loadLoreForEntities,
@@ -127,17 +134,26 @@ export const buildMapTurnContext = async (input: {
       : []
 
   const scope = pickScope(world.snapshot, input.text, mentions)
+  const macroFocus = detectMapMacroFocus(input.text)
   const blocks: string[] = [
     `【地图眼睛｜${world.snapshot.name}｜${world.eyeMode === 'explore' ? '探索' : '自动'}】`,
     '以下内容由浏览器本地 Azgaar 快照按需压缩得到。把它当作地图事实；不要补造没有提供的细节。',
   ]
 
   if (scope) {
-    blocks.push(formatScopeSummaryForModel(summarizeMapScope(world.snapshot, scope)))
+    const macro = summarizeMapMacro(world.snapshot, scope)
+    blocks.push(
+      macro
+        ? formatMapMacroForModel(macro, macroFocus)
+        : formatScopeSummaryForModel(summarizeMapScope(world.snapshot, scope)),
+    )
   }
 
   if (mentions.length) {
     blocks.push(buildMultiEntityContext(world.snapshot, mentions).compactText)
+    const burgBatch = summarizeBurgBatch(world.snapshot, mentions)
+    const burgBatchText = formatBurgBatchForModel(burgBatch, macroFocus)
+    if (burgBatchText) blocks.push(burgBatchText)
     const storyScope = getActiveMapStoryScope()
     const lore = await loadLoreForEntities(
       world.worldId,
