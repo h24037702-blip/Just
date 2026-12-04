@@ -72,6 +72,7 @@ export type MapMacroSummary = {
   cellCount: number
   area: number
   areaUnit: string
+  distanceUnit: string
   climate?: {
     precipitationMm?: WeightedStats
     temperatureC?: WeightedStats
@@ -585,9 +586,8 @@ export const summarizeMapMacro = (
   const vassalages = story.events.filter((event) => event.type === 'vassalage').length
 
   let neighbors: Array<{ name: string; relation: string }> | undefined
-  let finance: MapMacroSummary['politics'] extends infer P
-    ? P extends { finance?: infer F } ? F : never
-    : never
+  type PoliticsSummary = NonNullable<MapMacroSummary['politics']>
+  let finance: PoliticsSummary['finance']
   if (scope.kind === 'state') {
     const state = rowById(snapshot, 'states', scope.id)
     const neighborIds = arrayValue<number>(state?.neighbors)
@@ -701,6 +701,7 @@ export const summarizeMapMacro = (
     cellCount: cells.length,
     area: round(area, 1),
     areaUnit,
+    distanceUnit,
     climate: {
       precipitationMm: stats(precipRows),
       temperatureC: stats(tempRows),
@@ -879,7 +880,7 @@ const formatTransport = (summary: MapMacroSummary) => {
   const rivers = transport.majorRivers.slice(0, 4).map((river) => `${river.name}(流量 ${river.discharge} m³/s)`).join('、')
   return [
     `交通：港口 ${transport.ports}；路线 ${transport.routes} 条，总长约 ${transport.routeLength}${summary.areaUnit.replace('²', '')}${groups ? `；类型 ${groups}` : ''}。`,
-    `水系：河流 ${transport.rivers} 条，总长约 ${transport.riverLength}${summary.areaUnit.replace('²', '')}${rivers ? `；主要河流 ${rivers}` : ''}。`,
+    `水系：河流 ${transport.rivers} 条，总长约 ${transport.riverLength} ${summary.distanceUnit}${rivers ? `；主要河流 ${rivers}` : ''}。`,
   ].join('\n')
 }
 
@@ -899,11 +900,15 @@ export const detectMapMacroFocus = (text: string): Set<MapMacroFocus> => {
   if (/(?:地形|地势|海拔|山|高地|低地|平原|海岸|生态|生物群|biome|宜居)/iu.test(text)) focus.add('terrain')
   if (/(?:人口|密度|城市化|大城市|聚落规模|居民)/u.test(text)) focus.add('population')
   if (/(?:文化|宗教|信仰|发展度|文明|社会|多样性|繁荣)/u.test(text)) focus.add('society')
-  if (/(?:政治|国家|政体|边境|外交|战争|联盟|附庸|军队|兵力)/u.test(text)) focus.add('politics')
+  if (/(?:政治|政体|边境|外交|战争|联盟|附庸|军队|兵力|邻国|敌国|盟国|国库|政府)/u.test(text)) focus.add('politics')
   if (/(?:经济|市场|商品|资源|贸易|进口|出口|税|财政|国库|产值)/u.test(text)) focus.add('economy')
   if (/(?:道路|路线|交通|港口|河流|水系|航行|旅行|赶路|行军|多远|距离)/u.test(text)) focus.add('transport')
   if (/(?:事件|历史|marker|标记|zone|journey|旅程|故事|遗迹|传说|剧情)/iu.test(text)) focus.add('story')
-  if (!focus.size || /(?:总体|整体|全境|概况|总览|宏观|世界怎么样|这个大陆|这个国家)/u.test(text)) {
+  if (
+    !focus.size
+    || /(?:总体|整体|全境|概况|总览|宏观|世界怎么样)/u.test(text)
+    || /(?:这个|该|这个?)(?:大陆|国家).{0,8}(?:怎么样|概况|总览|总体|整体)/u.test(text)
+  ) {
     focus.add('overview')
   }
   return focus
