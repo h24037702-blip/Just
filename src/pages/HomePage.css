@@ -64,6 +64,14 @@
   overflow: visible;
 }
 
+/* Normal Home grows as app rows/widgets are added. Keep the settings preview
+   sizing rules untouched. */
+.home-page:not(.home-page--settings) .phone-shell {
+  height: auto;
+  max-height: none;
+  min-height: calc(100dvh - 2rem);
+}
+
 .phone-shell__mask {
   position: absolute;
   inset: 0;
