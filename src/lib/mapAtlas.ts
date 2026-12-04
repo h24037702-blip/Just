@@ -198,6 +198,45 @@ const validateAzgaarJson = (value: unknown): GenericRecord => {
   return data
 }
 
+const pickKeys = (row: GenericRecord, keys: string[]) => {
+  const picked: GenericRecord = {}
+  for (const key of keys) if (row[key] !== undefined) picked[key] = row[key]
+  return picked
+}
+
+const compactAzgaarData = (source: GenericRecord): GenericRecord => {
+  const sourcePack = packOf(source)
+  const sourceGrid = gridOf(source)
+  const compactPack: GenericRecord = {}
+
+  for (const [, collectionName] of ENTITY_COLLECTIONS) {
+    if (Array.isArray(sourcePack[collectionName])) compactPack[collectionName] = sourcePack[collectionName]
+  }
+  for (const name of ['biomes', 'goods', 'events', 'markets', 'deals', 'measurers']) {
+    if (sourcePack[name] !== undefined) compactPack[name] = sourcePack[name]
+  }
+
+  if (Array.isArray(sourcePack.cells)) {
+    compactPack.cells = sourcePack.cells.map(asRecord).map((cell) => pickKeys(cell, [
+      'i', 'c', 'p', 'g', 'h', 'area', 'f', 't', 'haven', 'harbor',
+      'biome', 'pop', 'culture', 'burg', 'routes', 'state', 'religion', 'province',
+      'good', 'market', 'development', 'prosperity', 'r',
+    ]))
+  }
+
+  const compactGridCells = Array.isArray(sourceGrid.cells)
+    ? sourceGrid.cells.map(asRecord).map((cell) => pickKeys(cell, ['i', 'temp', 'prec']))
+    : []
+
+  return {
+    info: source.info,
+    settings: source.settings,
+    mapCoordinates: source.mapCoordinates,
+    pack: compactPack,
+    ...(compactGridCells.length ? { grid: { cells: compactGridCells } } : {}),
+  }
+}
+
 const sourceInfo = (data: GenericRecord) => asRecord(data.info)
 
 const buildAliasesAfterReplace = (previous: StoredWorld, nextData: GenericRecord) => {
@@ -218,8 +257,9 @@ export const importAzgaarJsonFile = async (
   file: File,
   replaceWorldId?: string | null,
 ): Promise<MapWorldSummary> => {
-  const data = validateAzgaarJson(JSON.parse(await file.text()))
-  const info = sourceInfo(data)
+  const sourceData = validateAzgaarJson(JSON.parse(await file.text()))
+  const info = sourceInfo(sourceData)
+  const data = compactAzgaarData(sourceData)
   const previous = replaceWorldId ? await getWorld(replaceWorldId) : undefined
   const id = previous?.id ?? globalThis.crypto?.randomUUID?.() ?? `world-${Date.now()}`
   const name = typeof info.mapName === 'string' && info.mapName.trim()
