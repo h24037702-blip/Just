@@ -89,6 +89,9 @@ test('special tools use narrow message intent gates', () => {
 })
 
 test('chat controls reset both one-turn group toggles after send', () => {
+  assert.match(chat, /label: '上下文'/u)
+  assert.match(chat, /label: '检索'/u)
+  assert.match(chat, /label: '记录'/u)
   assert.match(chat, /label: '来源精选'/u)
   assert.match(chat, /label: '外接'/u)
   assert.match(chat, /label: '日用'/u)
