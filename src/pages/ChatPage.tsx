@@ -218,6 +218,7 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
       lines.push(`Archive: ${selection.archiveEnabled ? 'ON' : 'OFF'} · ${selection.archiveToolNames.join(', ') || 'none'}`)
       lines.push(`Search: ${selection.searchMode.toUpperCase()} · ${selection.searchToolNames.join(', ') || 'deferred via search_router'}`)
       lines.push(`Selected sources: ${selection.specialSourceEnabled ? 'ON' : 'OFF'} · ${selection.specialSourceToolNames.join(', ') || (selection.specialSourceEnabled ? 'deferred via special_source_router' : 'none')}`)
+      lines.push(`External MCP: ${selection.externalMcpEnabled ? 'MANUAL ON' : 'AUTO/OFF'}`)
       if (selection.searchReason) lines.push(`Search reason: ${selection.searchReason}`)
       lines.push(`Search router sources: ${selection.searchRouterSources.join(', ') || 'none yet'}`)
       lines.push(`Intent gated: ${selection.intentGatedToolNames.join(', ') || 'none'}`)
