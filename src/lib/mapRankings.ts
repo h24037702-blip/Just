@@ -1,8 +1,8 @@
-import type { MapScope, MapSnapshot } from './mapLab'
+import type { MapScope, MapSnapshot } from './mapLab.ts'
 import {
   summarizeMapMacro,
   type MapMacroFocus,
-} from './mapMacro'
+} from './mapMacro.ts'
 
 type Row = Record<string, unknown>
 
