@@ -139,8 +139,6 @@ import {
 } from './storage/veyrBaseInheritance'
 import { noteWikiPersonMentions, noteWikiRelationshipReviewOpened } from './storage/wikiSocialContext'
 import {
-  ARCHIVE_TOOL_NAMES,
-  DAILY_TOOL_NAMES,
   WEREAD_TOOL_NAMES,
   resolveIntentGatedToolNames,
   selectArchiveToolNamesForText,
