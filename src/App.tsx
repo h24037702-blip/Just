@@ -419,7 +419,7 @@ const requestsImageTool = (text: string) =>
   /(?:(?:生成|生|画|绘制|重画|改图|修图|编辑|修改|恢复|找回|补回).{0,12}(?:图|图片|图像|照片)|(?:图|图片|图像|照片|图库|画廊).{0,12}(?:生成|画|绘制|重画|修改|编辑|查找|搜索|恢复|找回|补回)|generate\s+image|image\s+generation|recover\s+image|\bdraw\b|\brender\b)/iu.test(text)
 
 const requestsExternalMcpTool = (text: string) =>
-  /(?:\bMCP\b|Scrapling|浏览器渲染|动态浏览器|external\s+mcp|browser\s+(?:tool|rendering))/iu.test(text)
+  /(?:\bMCP\b|Scrapling|Bright\s*Data|浏览器渲染|动态浏览器|网页抓取|抓网页|external\s+mcp|browser\s+(?:tool|rendering)|\bFGU?\b|Fantasy\s*Grounds)/iu.test(text)
   || /(?:bilibili\.com|b23\.tv|哔哩哔哩|B站|小红书|xiaohongshu\.com|xhslink\.com|RedNote)/iu.test(text)
 
 const selectToolsByNames = (
@@ -2288,10 +2288,11 @@ const App = () => {
               availableSearchTools = selectToolsByNames(eligibleTools, SEARCH_TOOL_NAMES)
               availableSpecialSourceTools = eligibleTools.filter((tool) => tool.function.name === 'academic_search' || tool.function.name.startsWith('ao3_'))
               availableExternalMcpTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
-              const externalMcpRouterTool = (
-                externalMcpRequested
-                || (!minimalConversationProfile && !wereadIntentRequested)
-              )
+              // External MCP is intent-gated even in full Veyr. WatchRoom and
+              // dedicated surfaces discover their tools directly; ordinary chat only
+              // pays the router-schema token cost when the turn actually asks for an
+              // external MCP/browser/media/FG capability.
+              const externalMcpRouterTool = externalMcpRequested
                 ? createExternalMcpRouterTool(availableExternalMcpTools)
                 : null
 
