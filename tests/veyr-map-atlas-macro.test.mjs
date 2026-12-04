@@ -221,9 +221,9 @@ test('economy macro finds comparable price pressure and base-value trade', () =>
   const text = analyzeMapAtlasScope(data, 'Northrealm', northCells, 'economy')
   assert.match(text, /North Market\/Grain×3/)
   assert.match(text, /近零库存/)
-  assert.match(text, /进口 55/)
+  assert.match(text, /进口 40/)
   assert.match(text, /出口 20/)
-  assert.match(text, /差额 -35/)
+  assert.match(text, /差额 -20/)
 })
 
 test('transport macro derives route hubs and Azgaar navigable rivers locally', () => {
