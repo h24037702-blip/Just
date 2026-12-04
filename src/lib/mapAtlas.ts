@@ -588,6 +588,74 @@ const resolveScopeCells = (world: StoredWorld, target?: string): { label: string
   return null
 }
 
+const scopeSummary = async (world: StoredWorld, target: string, sessionId: string) => {
+  const scope = resolveScopeCells(world, target)
+  if (!scope) return { target, error: '未找到可汇总的世界、国家、大陆或城市范围' }
+  const cells = scope.cells
+  const idsFor = (key: string) => new Set(
+    cells.map((cell) => String(cell[key] ?? '0')).filter((id) => id !== '0' && id !== ''),
+  )
+  const stateIds = idsFor('state')
+  const burgIds = idsFor('burg')
+  const cultureIds = idsFor('culture')
+  const religionIds = idsFor('religion')
+  const riverIds = idsFor('r')
+  const routeIds = new Set<string>()
+  for (const cell of cells) {
+    for (const value of asArray(cell.routes)) {
+      const id = typeof value === 'object' && value !== null
+        ? String((value as GenericRecord).route ?? (value as GenericRecord).i ?? '')
+        : String(value ?? '')
+      if (id && id !== '0') routeIds.add(id)
+    }
+  }
+
+  const countBy = (key: string) => {
+    const counts = new Map<string, number>()
+    for (const cell of cells) {
+      const id = String(cell[key] ?? '0')
+      if (!id || id === '0') continue
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])
+  }
+
+  const namedDistribution = (key: string, type: MapEntityType, max = 8) =>
+    countBy(key).slice(0, max).map(([id, cellCount]) => ({
+      name: nameById(world, type, id) ?? `${type}-${id}`,
+      cells: cellCount,
+    }))
+
+  const burgRows = collection(world.data, 'burgs')
+    .filter((row) => burgIds.has(readId(row)))
+    .sort((a, b) => Number(b.population ?? 0) - Number(a.population ?? 0))
+    .slice(0, 12)
+    .map((row) => ({
+      name: readName(row),
+      population: row.population ?? null,
+      capital: Boolean(row.capital),
+      port: Boolean(row.port),
+      state: nameById(world, 'state', row.state),
+    }))
+
+  const hit = findEntity(world, target)
+  const anchor = hit ? await compactEntity(world, hit, sessionId) : { type: 'world', name: world.name }
+  return {
+    scope: scope.label,
+    anchor,
+    landCells: cells.length,
+    states: [...stateIds].slice(0, 40).map((id) => nameById(world, 'state', id)).filter(Boolean),
+    stateCount: stateIds.size,
+    burgCount: burgIds.size,
+    majorBurgs: burgRows,
+    dominantCultures: namedDistribution('culture', 'culture'),
+    dominantReligions: namedDistribution('religion', 'religion'),
+    riverCount: riverIds.size,
+    routeCount: routeIds.size,
+    climate: world.climateReady ? climateForCells(world, cells) : null,
+  }
+}
+
 const continentHits = (world: StoredWorld) =>
   collection(world.data, 'features')
     .filter((row) => row.land === true && row.subtype === 'continent')
@@ -658,8 +726,8 @@ export const createMapAtlasTool = (): McpToolDefinition => ({
       properties: {
         action: {
           type: 'string',
-          enum: ['overview', 'read', 'compare', 'climate', 'discover'],
-          description: 'overview 看世界摘要；read/compare 批量读取实体；climate 汇总区域气候；discover 找叙事相关地点。',
+          enum: ['overview', 'scope', 'read', 'compare', 'climate', 'discover'],
+          description: 'overview 看世界摘要；scope 压缩读取整个大陆/国家/世界；read/compare 批量读取实体；climate 汇总区域气候；discover 找叙事相关地点。',
         },
         targets: {
           type: 'array',
@@ -697,6 +765,12 @@ export const callMapAtlasTool = async (
     const limit = Math.min(12, Math.max(1, Number(parsed.limit) || (getMapEyeMode() === 'explore' ? 6 : 4)))
 
     if (action === 'overview') return { ok: true, text: JSON.stringify(overview(world)) }
+
+    if (action === 'scope') {
+      const wanted = targets.length ? targets : [world.name]
+      const scopes = await Promise.all(wanted.map((target) => scopeSummary(world, target, sessionId)))
+      return { ok: true, text: JSON.stringify({ world: world.name, scopes }) }
+    }
 
     if (action === 'climate') {
       if (!world.climateReady) {
