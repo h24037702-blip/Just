@@ -187,6 +187,7 @@ import {
   resolveLocalLibraryScope,
   shouldTryLocalLibraryScope,
 } from './lib/libraryLocalRouting'
+import { buildMapTurnContext } from './lib/mapContext'
 
 const sortSessions = (sessions: ChatSession[]) =>
   [...sessions].sort(
@@ -463,6 +464,7 @@ const DrawingStudioPage = lazy(() => import('./pages/DrawingStudioPage'))
 const ImprovementRoomPage = lazy(() => import('./pages/ImprovementRoomPage'))
 const PromptLibraryPage = lazy(() => import('./pages/PromptLibraryPage'))
 const NovelPage = lazy(() => import('./pages/NovelPage'))
+const MapLabPage = lazy(() => import('./pages/MapLabPage'))
 const VeyrSelfPage = lazy(() => import('./pages/VeyrSelfPage'))
 const AdultPlaygroundPage = lazy(() => import('./pages/AdultPlaygroundPage'))
 const UserGuidePage = lazy(() => import('./pages/UserGuidePage'))
@@ -2041,6 +2043,17 @@ const App = () => {
             sessionsRef.current.find((session) => session.id === sessionId),
             messagesRef.current,
           )
+          const recentMapText = requestBranchMessages
+            .slice(-6)
+            .map((message) => message.content)
+            .join('\n')
+          const mapTurnContext = await buildMapTurnContext({
+            text: content,
+            recentText: recentMapText,
+          }).catch((mapError) => {
+            console.warn('地图眼睛读取失败，本轮继续普通聊天', mapError)
+            return null
+          })
           const messagesPayload = buildOpenAiMessages(
             sessionId,
             requestBranchMessages,
@@ -2048,6 +2061,14 @@ const App = () => {
             'daily-chat/openrouter-chat',
             requestDynamicSystemPromptWithTimeline,
           )
+          if (mapTurnContext) {
+            const firstUserIndex = messagesPayload.findIndex((message) => message.role === 'user')
+            const insertIndex = firstUserIndex >= 0 ? firstUserIndex : messagesPayload.length
+            messagesPayload.splice(insertIndex, 0, {
+              role: 'system',
+              content: mapTurnContext,
+            })
+          }
           if (searchMode !== 'off') {
             if (directLibraryScope) {
               const scopeLines = localLibraryScope?.file
@@ -4458,6 +4479,14 @@ const App = () => {
           element={
             <RequireAuth ready={authReady} user={user}>
               <SearchPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/maps"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <MapLabPage />
             </RequireAuth>
           }
         />
