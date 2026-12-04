@@ -12,6 +12,13 @@ import {
   type MapScope,
 } from '../lib/mapLab'
 import {
+  formatBurgBatchForModel,
+  formatMapMacroForModel,
+  summarizeBurgBatch,
+  summarizeMapMacro,
+  type MapMacroFocus,
+} from '../lib/mapMacro'
+import {
   getActiveMapStoryScope,
   getActiveMapWorldId,
   listMapWorlds,
@@ -91,6 +98,10 @@ const MapLabPage = () => {
   const areaSummary = useMemo(() =>
     snapshot ? summarizeMapScope(snapshot, mapScope) : null,
   [mapScope, snapshot])
+  const areaMacro = useMemo(() =>
+    snapshot ? summarizeMapMacro(snapshot, mapScope) : null,
+  [mapScope, snapshot])
+  const overviewFocus = useMemo(() => new Set<MapMacroFocus>(['overview']), [])
 
   const batchEntities = useMemo(() => {
     if (!snapshot) return []
@@ -105,6 +116,9 @@ const MapLabPage = () => {
   const batchContext = useMemo(() =>
     snapshot ? buildMultiEntityContext(snapshot, batchEntities) : null,
   [batchEntities, snapshot])
+  const batchMacro = useMemo(() =>
+    snapshot ? formatBurgBatchForModel(summarizeBurgBatch(snapshot, batchEntities), overviewFocus) : '',
+  [batchEntities, overviewFocus, snapshot])
 
   const counts = useMemo(() => {
     if (!snapshot) return {}
@@ -130,7 +144,7 @@ const MapLabPage = () => {
       await refresh(saved.worldId)
       setNotice(
         saved.snapshot.exportMode === 'full'
-          ? '地图已导入。Full JSON 可做大陆/国家气候与地形统计。'
+          ? '地图已导入。Full JSON 可在本地先算气候、地形、人口、社会、政治经济、交通水系与故事结构，再给聊天发送压缩摘要。'
           : '地图已导入。当前是 Minimal JSON，可读实体与关系；气候统计需要 Full JSON。',
       )
     } catch (error) {
@@ -330,7 +344,13 @@ const MapLabPage = () => {
                 </select>
               )}
             </div>
-            <pre className="map-lab-preview">{areaSummary ? formatScopeSummaryForModel(areaSummary) : '暂无摘要'}</pre>
+            <pre className="map-lab-preview">
+              {areaMacro
+                ? formatMapMacroForModel(areaMacro, overviewFocus)
+                : areaSummary
+                  ? formatScopeSummaryForModel(areaSummary)
+                  : '暂无摘要'}
+            </pre>
             <p className="map-lab-muted">
               这里展示的是模型实际适合读取的压缩结果。原始百分比、格点数组不会直接进入聊天上下文。
             </p>
@@ -346,7 +366,8 @@ const MapLabPage = () => {
               rows={3}
             />
             <pre className="map-lab-preview">
-              {batchContext?.compactText || '输入多个城市、国家、地貌、河流或 Marker 名称，预览批量视野。'}
+              {[batchContext?.compactText, batchMacro].filter(Boolean).join('\n\n')
+                || '输入多个城市、国家、地貌、河流或 Marker 名称，预览批量视野。'}
             </pre>
           </section>
 
