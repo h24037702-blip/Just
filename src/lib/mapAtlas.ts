@@ -654,8 +654,6 @@ const scopeSummary = async (world: StoredWorld, target: string, sessionId: strin
   )
   const stateIds = idsFor('state')
   const burgIds = idsFor('burg')
-  const cultureIds = idsFor('culture')
-  const religionIds = idsFor('religion')
   const riverIds = idsFor('r')
   const routeIds = new Set<string>()
   for (const cell of cells) {
