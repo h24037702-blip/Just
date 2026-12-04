@@ -104,3 +104,13 @@ test('RSS and podcast transcript reader is keyless, read-only and blocks unsafe 
   assert.match(source, /WEBVTT/u)
   assert.doesNotMatch(source, /API_KEY|Authorization|Cookie/u)
 })
+
+test('Web provider reuses identical successful queries briefly to save quota', () => {
+  const provider = read('supabase/functions/_shared/web-search-provider.ts')
+  assert.match(provider, /SEARCH_CACHE_TTL_MS = 5 \* 60 \* 1000/u)
+  assert.match(provider, /SEARCH_CACHE_MAX_ENTRIES = 64/u)
+  assert.match(provider, /normalizedSearchCacheKey/u)
+  assert.match(provider, /const cached = readSearchCache\(cacheKey\)/u)
+  assert.match(provider, /writeSearchCache\(cacheKey, results\)/u)
+})
+
