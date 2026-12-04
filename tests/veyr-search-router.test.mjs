@@ -66,12 +66,14 @@ test('automatic search cooldown suppresses only the same recent intent', () => {
   }), false)
 })
 
-test('Chat uses the router for ambiguous/manual search but directly exposes an already-inferred automatic source', () => {
+test('Chat uses the router only when manual search cannot infer a source', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /searchMode === 'manual' && !directLibraryScope/u)
-  assert.match(app, /automaticSearchSource = searchMode === 'automatic'/u)
-  assert.match(app, /selectSearchSourceTools\(availableSearchTools, automaticSearchSource\)/u)
-  assert.match(app, /searchTools\.length === 0[\s\S]*?selectedTools\.set\(SEARCH_ROUTER_TOOL_NAME, searchRouterTool\)/u)
+  assert.match(app, /const inferredSearchSource = directLibraryScope[\s\S]*?automaticSearchIntent\?\.suggestedSource/u)
+  assert.match(app, /searchMode === 'manual' && !inferredSearchSource/u)
+  assert.match(app, /const directSearchSource = inferredSearchSource/u)
+  assert.match(app, /selectSearchSourceTools\(availableSearchTools, directSearchSource\)/u)
+  assert.match(app, /searchMode !== 'off'[\s\S]*?searchTools\.length === 0[\s\S]*?selectedTools\.set\(SEARCH_ROUTER_TOOL_NAME, searchRouterTool\)/u)
+  assert.match(app, /previewInferredSearchSource/u)
   assert.match(app, /call\.name === SEARCH_ROUTER_TOOL_NAME/u)
   assert.match(app, /mcpTools = Array\.from\(nextTools\.values\(\)\)/u)
   assert.match(app, /available_next_round/u)
