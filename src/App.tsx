@@ -1821,6 +1821,7 @@ const App = () => {
               const requiredFallbackBodies = resolvedFallbackSkills
                 .filter((skill) => requiredSet.has(skill.name))
               if (skillCatalog.length > 0) {
+                const optionalFallbackCatalog = skillCatalog.filter((skill) => !skill.required)
                 systemPrompt = [
                   systemPrompt,
                   ...(requiredFallbackBodies.length > 0
@@ -1829,10 +1830,14 @@ const App = () => {
                         ...requiredFallbackBodies.map((skill) => `[${skill.name} v${skill.version}]\n${skill.content}`),
                       ]
                     : []),
-                  '[SKILL CATALOG]',
-                  'REQUIRED Skill bodies are already loaded above. OPTIONAL Skill bodies are available only through read_skill for this user turn.',
-                  ...skillCatalog.map((skill) => `- ${skill.required ? 'REQUIRED (LOADED)' : 'OPTIONAL'} ${skill.name} (v${skill.version}): ${skill.description}`),
-                ].join('\n\n')
+                  ...(optionalFallbackCatalog.length > 0
+                    ? [
+                        '[OPTIONAL SKILLS]',
+                        'Optional Skill bodies are available through read_skill for this user turn. Read at most 3.',
+                        ...optionalFallbackCatalog.map((skill) => `- ${skill.name} (v${skill.version}): ${skill.description.slice(0, 240)}`),
+                      ]
+                    : []),
+                ].filter(Boolean).join('\n\n')
                 requiredSkillsEmbedded = requiredFallbackBodies.length === turnSkillPolicy.required.length
               }
             } catch (skillError) {
