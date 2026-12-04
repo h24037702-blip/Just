@@ -44,6 +44,7 @@ export type MapMacroFocus =
   | 'economy'
   | 'transport'
   | 'story'
+  | 'setting'
 
 export type WeightedStats = {
   mean: number
@@ -152,6 +153,30 @@ export type MapMacroSummary = {
     events: number
     ongoingEvents: string[]
     tags: Array<{ name: string; count: number }>
+  }
+  worldSettings?: {
+    latitude?: { north: number; south: number; span: number }
+    longitude?: { west: number; east: number; span: number }
+    calendar?: { year: number; era: string; eraShort: string }
+    climateAnchors?: {
+      equatorC?: number
+      northPoleC?: number
+      southPoleC?: number
+      precipitation?: number
+      winds: number[]
+    }
+    eras: Array<{ level: number; name: string }>
+    transports: Array<{ name: string; domain: string; speed: number; hoursPerDay?: number }>
+    militaryUnits: Array<{
+      name: string
+      type: string
+      crew: number
+      attack: number
+      defense: number
+      speed: number
+      range: number
+      morale: number
+    }>
   }
 }
 
@@ -429,6 +454,97 @@ const routeTouches = (route: Row, cellIds: Set<number>) => {
 
 const riverTouches = (river: Row, cellIds: Set<number>) =>
   arrayValue<number>(river.cells).some((cell) => cell >= 0 && cellIds.has(Number(cell)))
+
+const readWorldSettings = (snapshot: MapSnapshot): NonNullable<MapMacroSummary['worldSettings']> => {
+  const settings = objectValue(snapshot.data.settings)
+  const options = objectValue(settings?.options)
+  const map = objectValue(options?.map)
+  const geography = objectValue(map?.geography)
+  const coordinates = objectValue(geography?.coordinates) ?? objectValue(snapshot.data.mapCoordinates)
+  const climate = objectValue(map?.climate)
+  const temperature = objectValue(climate?.temperature)
+  const lore = objectValue(map?.lore)
+  const calendar = objectValue(lore?.calendar)
+
+  const latN = numberValue(coordinates?.latN)
+  const latS = numberValue(coordinates?.latS)
+  const latT = numberValue(coordinates?.latT)
+  const lonW = numberValue(coordinates?.lonW)
+  const lonE = numberValue(coordinates?.lonE)
+  const lonT = numberValue(coordinates?.lonT)
+
+  const transports = arrayValue<Row>(map?.transports)
+    .map((row) => ({
+      name: textValue(row.name),
+      domain: textValue(row.domain),
+      speed: numberValue(row.speed) ?? 0,
+      hoursPerDay: numberValue(row.hoursPerDay),
+    }))
+    .filter((row) => row.name)
+
+  const military = objectValue(map?.military)
+  const militaryUnits = arrayValue<Row>(military?.units)
+    .map((row) => ({
+      name: textValue(row.name),
+      type: textValue(row.type),
+      crew: numberValue(row.crew) ?? 0,
+      attack: numberValue(row.attack) ?? 0,
+      defense: numberValue(row.defense) ?? 0,
+      speed: numberValue(row.speed) ?? 0,
+      range: numberValue(row.range) ?? 0,
+      morale: numberValue(row.morale) ?? 0,
+    }))
+    .filter((row) => row.name)
+
+  const eras = arrayValue<Row>(map?.eras)
+    .map((row) => ({ level: numberValue(row.level) ?? 0, name: textValue(row.name) }))
+    .filter((row) => row.level > 0 && row.name)
+    .sort((left, right) => left.level - right.level)
+
+  return {
+    ...(latN !== undefined || latS !== undefined
+      ? {
+          latitude: {
+            north: latN ?? 0,
+            south: latS ?? 0,
+            span: latT ?? (latN !== undefined && latS !== undefined ? Math.abs(latN - latS) : 0),
+          },
+        }
+      : {}),
+    ...(lonW !== undefined || lonE !== undefined
+      ? {
+          longitude: {
+            west: lonW ?? 0,
+            east: lonE ?? 0,
+            span: lonT ?? (lonW !== undefined && lonE !== undefined ? Math.abs(lonE - lonW) : 0),
+          },
+        }
+      : {}),
+    ...(calendar
+      ? {
+          calendar: {
+            year: numberValue(calendar.year) ?? 0,
+            era: textValue(calendar.era),
+            eraShort: textValue(calendar.eraShort),
+          },
+        }
+      : {}),
+    ...(climate
+      ? {
+          climateAnchors: {
+            equatorC: numberValue(temperature?.equator),
+            northPoleC: numberValue(temperature?.northPole),
+            southPoleC: numberValue(temperature?.southPole),
+            precipitation: numberValue(climate.precipitation),
+            winds: arrayValue<number>(climate.winds).filter(Number.isFinite),
+          },
+        }
+      : {}),
+    eras,
+    transports,
+    militaryUnits,
+  }
+}
 
 const storyRowsInScope = (
   snapshot: MapSnapshot,
@@ -782,6 +898,7 @@ export const summarizeMapMacro = (
         .slice(0, 6),
       tags,
     },
+    worldSettings: readWorldSettings(snapshot),
   }
 }
 
@@ -886,6 +1003,51 @@ const formatTransport = (summary: MapMacroSummary) => {
   ].join('\n')
 }
 
+const formatSetting = (summary: MapMacroSummary) => {
+  const setting = summary.worldSettings
+  if (!setting) return ''
+  const lines: string[] = []
+  if (setting.latitude || setting.longitude) {
+    const latitude = setting.latitude
+      ? `纬度约 ${setting.latitude.south}°～${setting.latitude.north}°（跨度 ${setting.latitude.span}°）`
+      : ''
+    const longitude = setting.longitude
+      ? `经度约 ${setting.longitude.west}°～${setting.longitude.east}°（跨度 ${setting.longitude.span}°）`
+      : ''
+    lines.push(`地理位置：${[latitude, longitude].filter(Boolean).join('；')}。`)
+  }
+  if (setting.calendar && (setting.calendar.year || setting.calendar.era)) {
+    lines.push(`纪年：${setting.calendar.year || '—'} ${setting.calendar.era || setting.calendar.eraShort || ''}。`)
+  }
+  if (setting.climateAnchors) {
+    const climate = setting.climateAnchors
+    const anchors = [
+      climate.equatorC !== undefined ? `赤道 ${climate.equatorC}°C` : '',
+      climate.northPoleC !== undefined ? `北极 ${climate.northPoleC}°C` : '',
+      climate.southPoleC !== undefined ? `南极 ${climate.southPoleC}°C` : '',
+      climate.precipitation !== undefined ? `全局降水系数 ${climate.precipitation}` : '',
+    ].filter(Boolean)
+    if (anchors.length) lines.push(`气候生成锚点：${anchors.join('；')}。`)
+    if (climate.winds.length) {
+      lines.push(`盛行风：六个纬度带角度为 ${climate.winds.join('°、')}°。这是 Azgaar 的生成参数，只有分析风带/雨影/航行时才应展开解释。`)
+    }
+  }
+  if (setting.eras.length) {
+    lines.push(`发展时代阈值：${setting.eras.map((row) => `${row.name}@${row.level}`).join('、')}。`)
+  }
+  if (setting.transports.length) {
+    lines.push(`交通方式：${setting.transports.map((row) =>
+      `${row.name}[${row.domain}] ${row.speed} km/h${row.hoursPerDay ? `×${row.hoursPerDay}h/日` : ''}`
+    ).join('、')}。`)
+  }
+  if (setting.militaryUnits.length) {
+    lines.push(`军事单位模板：${setting.militaryUnits.slice(0, 12).map((row) =>
+      `${row.name}[${row.type}] 编制${row.crew}/攻${row.attack}/防${row.defense}/速${row.speed}/射程${row.range}/士气${row.morale}`
+    ).join('；')}。`)
+  }
+  return lines.join('\n')
+}
+
 const formatStory = (summary: MapMacroSummary) => {
   const story = summary.story
   if (!story) return ''
@@ -906,6 +1068,7 @@ export const detectMapMacroFocus = (text: string): Set<MapMacroFocus> => {
   if (/(?:经济|市场|商品|资源|贸易|进口|出口|税|财政|国库|产值)/u.test(text)) focus.add('economy')
   if (/(?:道路|路线|交通|港口|河流|水系|航行|旅行|赶路|行军|多远|距离)/u.test(text)) focus.add('transport')
   if (/(?:事件|历史|marker|标记|zone|journey|旅程|故事|遗迹|传说|剧情)/iu.test(text)) focus.add('story')
+  if (/(?:纬度|经度|经纬|风向|盛行风|风带|雨影|纪年|年代|时代|科技水平|发展时代|交通方式|交通速度|骑马速度|航速|军事单位|兵种|射程|士气)/u.test(text)) focus.add('setting')
   if (
     !focus.size
     || /(?:总体|整体|全境|概况|总览|宏观|世界怎么样)/u.test(text)
@@ -933,6 +1096,7 @@ export const formatMapMacroForModel = (
   if (include('economy')) blocks.push(formatEconomy(summary))
   if (include('transport')) blocks.push(formatTransport(summary))
   if (include('story')) blocks.push(formatStory(summary))
+  if (include('setting')) blocks.push(formatSetting(summary))
   blocks.push('这些结论由浏览器本地对 Azgaar Full JSON 先统计再压缩；原始格点、百分比数组和交易明细未进入模型上下文。')
   return blocks.filter((block) => block.trim()).join('\n')
 }
