@@ -99,7 +99,7 @@ test('RSS and podcast transcript reader is keyless, read-only and blocks unsafe 
   assert.match(source, /parseSafeProviderBaseUrl/u)
   assert.match(source, /redirect:\s*'error'/u)
   assert.match(source, /AbortSignal\.timeout\(20_000\)/u)
-  assert.match(source, /podcast:\)\?transcript|podcast:\?\)\?transcript|podcast/u)
+  assert.match(source, /podcast/u)
   assert.match(source, /transcriptUrl/u)
   assert.match(source, /WEBVTT/u)
   assert.doesNotMatch(source, /API_KEY|Authorization|Cookie/u)
