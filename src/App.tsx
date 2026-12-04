@@ -187,6 +187,12 @@ import {
   resolveLocalLibraryScope,
   shouldTryLocalLibraryScope,
 } from './lib/libraryLocalRouting'
+import {
+  MAP_ATLAS_TOOL_NAME,
+  callMapAtlasTool,
+  createMapAtlasTool,
+  shouldExposeMapAtlasTool,
+} from './lib/mapAtlas'
 
 const sortSessions = (sessions: ChatSession[]) =>
   [...sessions].sort(
@@ -463,6 +469,7 @@ const DrawingStudioPage = lazy(() => import('./pages/DrawingStudioPage'))
 const ImprovementRoomPage = lazy(() => import('./pages/ImprovementRoomPage'))
 const PromptLibraryPage = lazy(() => import('./pages/PromptLibraryPage'))
 const NovelPage = lazy(() => import('./pages/NovelPage'))
+const MapLabPage = lazy(() => import('./pages/MapLabPage'))
 const VeyrSelfPage = lazy(() => import('./pages/VeyrSelfPage'))
 const AdultPlaygroundPage = lazy(() => import('./pages/AdultPlaygroundPage'))
 const UserGuidePage = lazy(() => import('./pages/UserGuidePage'))
@@ -2232,10 +2239,17 @@ const App = () => {
           const readSkillTool = createReadSkillTool(skillCatalog)
           const searchRouterTool = createSearchRouterTool()
           const specialSourceRouterTool = createSpecialSourceRouterTool()
+          const mapAtlasTool = await shouldExposeMapAtlasTool(content)
+            .then((enabled) => enabled ? createMapAtlasTool() : null)
+            .catch((error) => {
+              console.warn('地图工作台状态读取失败，本轮不暴露地图工具', error)
+              return null
+            })
           let mcpTools: McpToolDefinition[] | null = [
             ...(readSkillTool ? [readSkillTool] : []),
             ...(searchMode === 'manual' && !directLibraryScope ? [searchRouterTool] : []),
             ...(turnInjectionOptions.specialSourceEnabled ? [specialSourceRouterTool] : []),
+            ...(mapAtlasTool ? [mapAtlasTool] : []),
           ]
           let availableSearchTools: McpToolDefinition[] = []
           let availableSpecialSourceTools: McpToolDefinition[] = []
@@ -2333,6 +2347,7 @@ const App = () => {
 
               const selectedTools = new Map<string, McpToolDefinition>()
               if (readSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, readSkillTool)
+              if (mapAtlasTool) selectedTools.set(MAP_ATLAS_TOOL_NAME, mapAtlasTool)
               if (searchMode === 'manual' && !inferredSearchSource) {
                 selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
               }
@@ -2858,7 +2873,9 @@ const App = () => {
                     console.warn('补充工具会话参数失败，将交由工具返回参数错误', error)
                   }
                 }
-                if (call.name === EXTERNAL_MCP_ROUTER_TOOL_NAME) {
+                if (call.name === MAP_ATLAS_TOOL_NAME) {
+                  result = await callMapAtlasTool(effectiveArgumentsText, sessionId)
+                } else if (call.name === EXTERNAL_MCP_ROUTER_TOOL_NAME) {
                   const request = parseExternalMcpRouterArguments(effectiveArgumentsText)
                   const serverTools = request.serverSlug
                     ? selectExternalMcpServerTools(availableExternalMcpTools, request.serverSlug)
@@ -3506,6 +3523,9 @@ const App = () => {
       const previewReadSkillTool = createReadSkillTool(previewSkillCatalog)
       const previewSearchRouterTool = createSearchRouterTool()
       const previewSpecialSourceRouterTool = createSpecialSourceRouterTool()
+      const previewMapAtlasTool = await shouldExposeMapAtlasTool(previewDraftText)
+        .then((enabled) => enabled ? createMapAtlasTool() : null)
+        .catch(() => null)
       const previewIntentToolNames = resolveIntentGatedToolNames(
         inspectionOptions?.draftText ?? '',
         {
@@ -3556,6 +3576,7 @@ const App = () => {
           ...(previewReadSkillTool ? [READ_SKILL_TOOL_NAME] : []),
           ...(previewSearchMode !== 'off' ? [SEARCH_ROUTER_TOOL_NAME] : []),
           ...(inspectionOptions?.specialSourceEnabled ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
+          ...(previewMapAtlasTool ? [MAP_ATLAS_TOOL_NAME] : []),
         ]
         toolSelection.finalToolNames = [...toolNames]
       }
@@ -3665,6 +3686,7 @@ const App = () => {
             )
             const selectedTools = new Map<string, McpToolDefinition>()
             if (previewReadSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, previewReadSkillTool)
+            if (previewMapAtlasTool) selectedTools.set(MAP_ATLAS_TOOL_NAME, previewMapAtlasTool)
             const previewInferredSearchSource = previewAutomaticSearchIntent?.suggestedSource ?? null
             if (previewSearchMode !== 'off' && !previewInferredSearchSource) {
               selectedTools.set(SEARCH_ROUTER_TOOL_NAME, previewSearchRouterTool)
@@ -4458,6 +4480,14 @@ const App = () => {
           element={
             <RequireAuth ready={authReady} user={user}>
               <SearchPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/maps"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <MapLabPage />
             </RequireAuth>
           }
         />
