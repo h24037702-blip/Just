@@ -13,7 +13,7 @@ test('foolproof guide is reachable from Page 3 and documents core recovery paths
 
   assert.match(app, /path="\/guide"/u)
   assert.match(home, /id: "guide", defaultEmoji: "📖", label: "使用手册", route: "\/guide"/u)
-  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 9/u)
+  assert.match(layout, /VEYR_HOME_LAYOUT_VERSION = 10/u)
   assert.match(layout, /'archive', 'events', 'diary', 'guide', 'voss-advice'/u)
   assert.match(layout, /hasGuide/u)
   assert.match(page, /VEYR_FRONTEND_GUIDE\.md\?raw/u)
