@@ -590,8 +590,64 @@ const resolveScopeCells = (world: StoredWorld, target?: string): { label: string
 }
 
 const scopeSummary = async (world: StoredWorld, target: string, sessionId: string) => {
+  const hit = findEntity(world, target)
   const scope = resolveScopeCells(world, target)
-  if (!scope) return { target, error: '未找到可汇总的世界、国家、大陆或城市范围' }
+
+  // Minimal JSON intentionally has no pack/grid cells. Keep political/entity scope useful
+  // and add physical/climate detail automatically when a Full JSON snapshot replaces it.
+  if (!scope) {
+    const normalizedTarget = normalize(target)
+    const isWholeWorld = !target || normalizedTarget === 'world' || normalizedTarget === normalize(world.name)
+    const stateHit = hit?.type === 'state' ? hit : null
+    if (!isWholeWorld && !stateHit) {
+      return { target, error: '这个范围需要 Full JSON 才能可靠确定边界；城市/国家实体本身仍可用 read/compare 读取。' }
+    }
+
+    const stateIds = stateHit ? new Set([stateHit.id]) : new Set(
+      getEntityRows(world).filter((item) => item.type === 'state').map((item) => item.id),
+    )
+    const burgRows = collection(world.data, 'burgs')
+      .filter((row) => !stateHit || stateIds.has(String(row.state)))
+      .sort((a, b) => Number(b.population ?? 0) - Number(a.population ?? 0))
+    const cultureCounts = new Map<string, number>()
+    const religionCounts = new Map<string, number>()
+    for (const row of burgRows) {
+      const culture = String(row.culture ?? '0')
+      const religion = String(row.religion ?? '0')
+      if (culture !== '0') cultureCounts.set(culture, (cultureCounts.get(culture) ?? 0) + 1)
+      if (religion !== '0') religionCounts.set(religion, (religionCounts.get(religion) ?? 0) + 1)
+    }
+    const namedCounts = (counts: Map<string, number>, type: MapEntityType) =>
+      [...counts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([id, burgCount]) => ({ name: nameById(world, type, id) ?? `${type}-${id}`, burgs: burgCount }))
+
+    const anchor = stateHit
+      ? await compactEntity(world, stateHit, sessionId)
+      : { type: 'world', name: world.name }
+
+    return {
+      scope: stateHit?.name ?? world.name,
+      anchor,
+      detailLevel: 'minimal-entity',
+      stateCount: stateIds.size,
+      states: [...stateIds].slice(0, 40).map((id) => nameById(world, 'state', id)).filter(Boolean),
+      burgCount: burgRows.length,
+      majorBurgs: burgRows.slice(0, 12).map((row) => ({
+        name: readName(row),
+        population: row.population ?? null,
+        capital: Boolean(row.capital),
+        port: Boolean(row.port),
+        state: nameById(world, 'state', row.state),
+      })),
+      dominantCultures: namedCounts(cultureCounts, 'culture'),
+      dominantReligions: namedCounts(religionCounts, 'religion'),
+      climate: null,
+      climateNote: 'Minimal JSON 没有逐格气候；替换为同一世界的 Full JSON 后会自动增加气候与空间分布，Veyr lore 保留。',
+    }
+  }
+
   const cells = scope.cells
   const idsFor = (key: string) => new Set(
     cells.map((cell) => String(cell[key] ?? '0')).filter((id) => id !== '0' && id !== ''),
@@ -639,11 +695,11 @@ const scopeSummary = async (world: StoredWorld, target: string, sessionId: strin
       state: nameById(world, 'state', row.state),
     }))
 
-  const hit = findEntity(world, target)
   const anchor = hit ? await compactEntity(world, hit, sessionId) : { type: 'world', name: world.name }
   return {
     scope: scope.label,
     anchor,
+    detailLevel: 'full-spatial',
     landCells: cells.length,
     states: [...stateIds].slice(0, 40).map((id) => nameById(world, 'state', id)).filter(Boolean),
     stateCount: stateIds.size,
