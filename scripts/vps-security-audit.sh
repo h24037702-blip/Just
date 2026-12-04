@@ -56,7 +56,7 @@ ss -lntp 2>/dev/null || ss -lnt 2>/dev/null || true
 echo
 
 echo "-- Veyr ports that should normally stay loopback-only --"
-for port in 8000 8787 18060 18061; do
+for port in 8000 8787 8788 9879 18060 18061 18062; do
   lines="$(ss -lnt 2>/dev/null | awk -v p=":$port" '$4 ~ p"$" {print}' || true)"
   if [[ -n "$lines" ]]; then
     echo "Port $port:"
