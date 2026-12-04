@@ -46,6 +46,9 @@ test('Map climate scopes can read world, state, continent feature and burg neigh
   assert.match(atlas, /gridById\.get\(String\(cell\.g\)\)/u)
   assert.match(atlas, /wettestDirection/u)
   assert.match(atlas, /driestDirection/u)
+  assert.match(atlas, /spatialPattern/u)
+  assert.match(atlas, /scopeSummary/u)
+  assert.match(atlas, /majorBurgs/u)
   assert.match(atlas, /not millimetres/u)
 })
 
