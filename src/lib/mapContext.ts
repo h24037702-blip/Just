@@ -15,6 +15,11 @@ import {
   summarizeMapMacro,
 } from './mapMacro'
 import {
+  buildStateRankings,
+  formatStateRankingsForModel,
+  wantsStateRankings,
+} from './mapRankings'
+import {
   getActiveMapStoryScope,
   loadActiveMapWorld,
   loadLoreForEntities,
@@ -133,7 +138,8 @@ export const buildMapTurnContext = async (input: {
       ? findMentions(world.snapshot, input.recentText ?? '', 8)
       : []
 
-  const scope = pickScope(world.snapshot, input.text, mentions)
+  const explicitScope = pickScope(world.snapshot, input.text, mentions)
+  const scope = explicitScope ?? (wantsStateRankings(input.text) ? { kind: 'world' as const } : null)
   const macroFocus = detectMapMacroFocus(input.text)
   const blocks: string[] = [
     `【地图眼睛｜${world.snapshot.name}｜${world.eyeMode === 'explore' ? '探索' : '自动'}】`,
@@ -147,6 +153,13 @@ export const buildMapTurnContext = async (input: {
         ? formatMapMacroForModel(macro, macroFocus)
         : formatScopeSummaryForModel(summarizeMapScope(world.snapshot, scope)),
     )
+    if (wantsStateRankings(input.text)) {
+      const rankingText = formatStateRankingsForModel(
+        buildStateRankings(world.snapshot, scope),
+        macroFocus,
+      )
+      if (rankingText) blocks.push(rankingText)
+    }
   }
 
   if (mentions.length) {
