@@ -159,6 +159,26 @@ const parseCustomKinks = (value: unknown): AdultPlayKinkDefinition[] => {
 const readStringArraySetting = (value: unknown) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
+
+const adultPlayRegexDepth = (latestRound: number, roundNo: number) =>
+  Math.max(0, latestRound - roundNo)
+
+const regexSurfaceFlags = (script: AdultPlayRegexScript) => ({
+  prompt: script.promptOnly || !script.markdownOnly,
+  display: script.markdownOnly || !script.promptOnly,
+})
+
+const withRegexSurfaces = (
+  script: AdultPlayRegexScript,
+  prompt: boolean,
+  display: boolean,
+): AdultPlayRegexScript => {
+  if (prompt && display) return { ...script, promptOnly: false, markdownOnly: false }
+  if (prompt) return { ...script, promptOnly: true, markdownOnly: false }
+  if (display) return { ...script, promptOnly: false, markdownOnly: true }
+  return { ...script, disabled: true }
+}
+
 const parseCustomPositions = (value: unknown): AdultPlayPositionDefinition[] => {
   if (!Array.isArray(value)) return []
   return value.flatMap((item) => {
@@ -585,9 +605,9 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         const summarySource = compressible.map((item) => {
           const playerEntry = sourceTurnLog.find((turn) => turn.roundNo === item.roundNo)
           return [
-            playerEntry ? `R${item.roundNo} 咪咪：${applyAdultPlayRegexScripts(playerEntry.text, regexScripts, 'user', 'prompt')}` : '',
+            playerEntry ? `R${item.roundNo} 咪咪：${applyAdultPlayRegexScripts(playerEntry.text, regexScripts, 'user', 'prompt', { depth: adultPlayRegexDepth(latestRound, item.roundNo) })}` : '',
             item.mechanicalLog,
-            item.narration ? `R${item.roundNo} AI：${applyAdultPlayRegexScripts(item.narration, regexScripts, 'assistant', 'prompt')}` : '',
+            item.narration ? `R${item.roundNo} AI：${applyAdultPlayRegexScripts(item.narration, regexScripts, 'assistant', 'prompt', { depth: adultPlayRegexDepth(latestRound, item.roundNo) })}` : '',
           ].filter(Boolean).join('\n')
         }).join('\n\n')
         const summaryPrompt = [
@@ -750,7 +770,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         effectiveSummary ? `【较早轮次滚动摘要｜截至 R${effectiveSummaryThrough}】\n${effectiveSummary}` : '',
         recentHistory ? '【最近轮次原文】\n' + recentHistory : '',
         relevantTurns.length
-          ? '【咪咪的本轮输入】\n' + relevantTurns.map((item) => `R${item.roundNo}: ${applyAdultPlayRegexScripts(item.text, regexScripts, 'user', 'prompt')}`).join('\n')
+          ? '【咪咪的本轮输入】\n' + relevantTurns.map((item) => `R${item.roundNo}: ${applyAdultPlayRegexScripts(item.text, regexScripts, 'user', 'prompt', { depth: adultPlayRegexDepth(latestRound, item.roundNo) })}`).join('\n')
           : '',
         '【参与者身份资料】',
         '每个 PARTICIPANT_CONTEXT 只属于对应 id。禁止把某个参与者的身体、偏好、背景复制到另一个参与者。',
@@ -985,9 +1005,11 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
     setParticipants((current) => current.filter((item) => item.id !== id))
   }
 
+  const latestEventRound = events[events.length - 1]?.roundNo ?? 0
+
   const latestNarration = useMemo(() => {
     const raw = [...events].reverse().find((item) => item.narration)?.narration ?? null
-    return raw ? applyAdultPlayRegexScripts(raw, regexScripts, 'assistant', 'display') : null
+    return raw ? applyAdultPlayRegexScripts(raw, regexScripts, 'assistant', 'display', { depth: 0 }) : null
   }, [events, regexScripts])
 
   const updateRegexScripts = async (next: AdultPlayRegexScript[], message?: string) => {
@@ -1171,7 +1193,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         </details>
         <details>
           <summary>🧩 酒馆 Regex · {regexScripts.length} 条</summary>
-          <p className="adult-play-scene-note">只属于当前成人游戏存档。兼容常见 SillyTavern 导出 JSON 的 findRegex / replaceString / trimStrings / placement / promptOnly / markdownOnly。placement 1=玩家输入，2=AI 输出；3/4/5 在这个页面保留但不执行。replace_file 外部 HTML 会跳过。</p>
+          <p className="adult-play-scene-note">只属于当前成人游戏存档。兼容 SillyTavern 常见 Regex 字段，并执行 placement 1=玩家输入、2=AI 输出。深度按本页轮次计算：0=当前/最新轮，1=上一轮，以此类推；minDepth / maxDepth 会真实生效。placement 0/3/4/5/6 会完整保留，但本页没有对应的 MD Display / Slash / legacy sendAs / World Info / Reasoning surface，因此不执行。replace_file 外部 HTML 会跳过。</p>
           <div className="adult-play-regex-actions">
             <label className="adult-play-regex-import">
               <span>导入 JSON</span>
@@ -1185,13 +1207,90 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           </div>
           {regexNotice ? <p className="adult-play-scene-note">{regexNotice}</p> : null}
           {regexScripts.length ? <div className="adult-play-regex-list">
-            {regexScripts.map((script) => <div key={script.id} className="adult-play-regex-row">
-              <label className="adult-play-kink-check">
-                <input type="checkbox" checked={!script.disabled} onChange={(event) => void updateRegexScripts(regexScripts.map((item) => item.id === script.id ? { ...item, disabled: !event.target.checked } : item), `${script.name} 已${event.target.checked ? '启用' : '停用'}。`)} />
-                <span><strong>{script.name}</strong><small>placement {script.placement.join(',') || '无'} · {script.promptOnly && script.markdownOnly ? 'prompt+display（临时）' : script.promptOnly ? 'prompt-only' : script.markdownOnly ? 'display-only' : 'prompt+display'}</small></span>
-              </label>
-              <button type="button" onClick={() => void updateRegexScripts(regexScripts.filter((item) => item.id !== script.id), `${script.name} 已从本局移除。`)}>移除</button>
-            </div>)}
+            {regexScripts.map((script) => {
+              const surfaces = regexSurfaceFlags(script)
+              const unsupportedPlacements = script.placement.filter((value) => value !== 1 && value !== 2)
+              const patchScript = (patch: Partial<AdultPlayRegexScript>, message?: string) =>
+                void updateRegexScripts(
+                  regexScripts.map((item) => item.id === script.id ? { ...item, ...patch } : item),
+                  message,
+                )
+              const setSurface = (surface: 'prompt' | 'display', checked: boolean) => {
+                const nextPrompt = surface === 'prompt' ? checked : surfaces.prompt
+                const nextDisplay = surface === 'display' ? checked : surfaces.display
+                const next = withRegexSurfaces(script, nextPrompt, nextDisplay)
+                void updateRegexScripts(
+                  regexScripts.map((item) => item.id === script.id ? next : item),
+                  !nextPrompt && !nextDisplay ? `${script.name} 两个作用面都关闭，已自动停用。` : undefined,
+                )
+              }
+              const togglePlacement = (placement: 1 | 2, checked: boolean) => {
+                const nextPlacement = checked
+                  ? Array.from(new Set([...script.placement, placement])).sort((a, b) => a - b)
+                  : script.placement.filter((value) => value !== placement)
+                patchScript({ placement: nextPlacement })
+              }
+              return <details key={script.id} className="adult-play-regex-row">
+                <summary className="adult-play-regex-row__summary">
+                  <label className="adult-play-kink-check" onClick={(event) => event.stopPropagation()}>
+                    <input type="checkbox" checked={!script.disabled} onChange={(event) => patchScript({ disabled: !event.target.checked }, `${script.name} 已${event.target.checked ? '启用' : '停用'}。`)} />
+                    <span>
+                      <strong>{script.name}</strong>
+                      <small>
+                        depth {script.minDepth ?? '∞'}–{script.maxDepth ?? '∞'} · placement {script.placement.join(',') || '无'}
+                      </small>
+                    </span>
+                  </label>
+                  <span className="adult-play-regex-row__chevron">⌄</span>
+                </summary>
+                <div className="adult-play-regex-editor">
+                  <div className="adult-play-regex-toggle-grid">
+                    <label><input type="checkbox" checked={script.placement.includes(1)} onChange={(event) => togglePlacement(1, event.target.checked)} /> 玩家输入</label>
+                    <label><input type="checkbox" checked={script.placement.includes(2)} onChange={(event) => togglePlacement(2, event.target.checked)} /> AI 输出</label>
+                    <label><input type="checkbox" checked={surfaces.prompt} onChange={(event) => setSurface('prompt', event.target.checked)} /> 送模 Prompt</label>
+                    <label><input type="checkbox" checked={surfaces.display} onChange={(event) => setSurface('display', event.target.checked)} /> 页面显示</label>
+                  </div>
+                  <div className="adult-play-regex-depth-grid">
+                    <label>
+                      <span>最小深度</span>
+                      <input
+                        type="number"
+                        min="-1"
+                        defaultValue={script.minDepth ?? ''}
+                        placeholder="不限"
+                        onBlur={(event) => {
+                          const value = event.currentTarget.value.trim()
+                          patchScript({ minDepth: value === '' ? null : Number(value) })
+                        }}
+                      />
+                    </label>
+                    <label>
+                      <span>最大深度</span>
+                      <input
+                        type="number"
+                        min="0"
+                        defaultValue={script.maxDepth ?? ''}
+                        placeholder="不限"
+                        onBlur={(event) => {
+                          const value = event.currentTarget.value.trim()
+                          patchScript({ maxDepth: value === '' ? null : Number(value) })
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {unsupportedPlacements.length ? (
+                    <p className="adult-play-scene-note">保留但本页不执行的 placement：{unsupportedPlacements.join(', ')}。</p>
+                  ) : null}
+                  {script.substituteRegex !== 0 ? (
+                    <p className="adult-play-scene-note">substituteRegex={script.substituteRegex} 已保留。SillyTavern 的宏替换依赖酒馆宏上下文，本页暂不模拟宏环境。</p>
+                  ) : null}
+                  {script.runOnEdit ? (
+                    <p className="adult-play-scene-note">runOnEdit 已保留；本页编辑器保存原始正文，显示层仍采用临时 Regex，不永久改写存档。</p>
+                  ) : null}
+                  <button type="button" onClick={() => void updateRegexScripts(regexScripts.filter((item) => item.id !== script.id), `${script.name} 已从本局移除。`)}>移除这条 Regex</button>
+                </div>
+              </details>
+            })}
           </div> : <p className="adult-play-scene-note">当前没有本局 Regex。导入后会随本局 settings 保存，不进入普通 Chat。</p>}
         </details>
         <details>
@@ -1391,7 +1490,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
                     </div>
                   </div>
                 ) : event.narration ? (
-                  <div className="adult-play-narration"><MarkdownRenderer content={applyAdultPlayRegexScripts(event.narration, regexScripts, 'assistant', 'display')} /></div>
+                  <div className="adult-play-narration"><MarkdownRenderer content={applyAdultPlayRegexScripts(event.narration, regexScripts, 'assistant', 'display', { depth: adultPlayRegexDepth(latestEventRound, event.roundNo) })} /></div>
                 ) : (
                   <p className="adult-play-scene-note">这一轮还没有 AI 叙述。</p>
                 )}
