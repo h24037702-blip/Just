@@ -143,6 +143,8 @@ import {
   DAILY_TOOL_NAMES,
   WEREAD_TOOL_NAMES,
   resolveIntentGatedToolNames,
+  selectArchiveToolNamesForText,
+  selectDailyToolNamesForText,
 } from './lib/chatToolSelection'
 import {
   buildVeyrHomeCheckPrompt,
@@ -2321,10 +2323,10 @@ const App = () => {
                 selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, externalMcpRouterTool)
               }
               const dailyTools = turnInjectionOptions.dailyToolsEnabled
-                ? selectToolsByNames(eligibleTools, DAILY_TOOL_NAMES)
+                ? selectToolsByNames(eligibleTools, selectDailyToolNamesForText(content))
                 : []
               const archiveTools = turnInjectionOptions.archiveToolsEnabled
-                ? selectToolsByNames(eligibleTools, ARCHIVE_TOOL_NAMES)
+                ? selectToolsByNames(eligibleTools, selectArchiveToolNamesForText(content))
                 : []
               const automaticSearchSource = searchMode === 'automatic'
                 ? automaticSearchIntent?.suggestedSource ?? null
@@ -3653,10 +3655,10 @@ const App = () => {
               selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, previewExternalRouter)
             }
             const dailyTools = inspectionOptions?.dailyToolsEnabled
-              ? selectToolsByNames(eligibleTools, DAILY_TOOL_NAMES)
+              ? selectToolsByNames(eligibleTools, selectDailyToolNamesForText(previewDraftText))
               : []
             const archiveTools = inspectionOptions?.archiveToolsEnabled
-              ? selectToolsByNames(eligibleTools, ARCHIVE_TOOL_NAMES)
+              ? selectToolsByNames(eligibleTools, selectArchiveToolNamesForText(previewDraftText))
               : []
             const searchTools: McpToolDefinition[] = []
             const specialSourceTools: McpToolDefinition[] = []
