@@ -24,7 +24,7 @@ test('VPS baseline is deny-by-default without breaking current SSH or reverse tu
 
 test('VPS audit checks Veyr loopback services and unexpected public TCP listeners', () => {
   const audit = read('scripts/vps-security-audit.sh')
-  for (const port of ['8000', '8787', '18060', '18061']) {
+  for (const port of ['8000', '8787', '8788', '9879', '18060', '18061', '18062']) {
     assert.match(audit, new RegExp(`\\b${port}\\b`, 'u'))
   }
   assert.match(audit, /Unexpected public TCP listeners/u)
