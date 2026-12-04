@@ -47,7 +47,7 @@ test('Chat prefers official WeChat Reading tools and blocks the public-web detou
   assert.match(app, /wereadIntentRequested/u)
   assert.match(app, /优先使用官方 weread_\* 账户工具读取/u)
   assert.match(app, /不要要求咪咪提供微信读书网页链接、书架截图或把 API Key 发进聊天/u)
-  assert.match(app, /!minimalConversationProfile && !wereadIntentRequested/u)
+  assert.match(app, /const externalMcpRouterTool = externalMcpRequested/u)
   assert.match(app, /archiveRecallRequested \|\| minimalConversationProfile \|\| wereadIntentRequested/u)
   assert.match(app, /recentIntentMessages/u)
   assert.match(app, /selectToolsByNames\(eligibleTools, intentGatedToolNames\)/u)
