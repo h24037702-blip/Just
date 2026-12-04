@@ -63,12 +63,17 @@ test('media MCP presets stay read-only inside Veyr', () => {
   assert.match(app, /xhslink\\.com/u)
 })
 
-test('2GB media bootstrap is read-oriented and does not install ffmpeg', () => {
+test('2GB media bootstrap reuses the hardened read-only Bilibili installer and does not install ffmpeg', () => {
   const script = read('scripts/veyr-media-vps-bootstrap.sh')
+  const bili = read('scripts/veyr-bilibili-vps-install.sh')
   const doc = read('docs/VEYR_MEDIA_COMPANION.md')
 
-  assert.match(script, /BILIBILI_ALLOW_WRITE=false/u)
-  assert.match(script, /MemoryMax=480M/u)
+  assert.match(script, /veyr-bilibili-vps-install\.sh/u)
+  assert.match(bili, /BILIBILI_ALLOW_WRITE=false/u)
+  assert.match(bili, /MemoryMax=480M/u)
+  assert.match(bili, /BILI_PORT="\$\{VEYR_BILI_PORT:-8788\}"/u)
+  assert.match(bili, /BILI_REF="\$\{VEYR_BILI_REF:-[a-f0-9]{40}\}"/u)
+  assert.match(bili, /npm ci/u)
   assert.match(script, /Xiaohongshu is intentionally ON-DEMAND/u)
   assert.doesNotMatch(script, /apt-get[^\n]*ffmpeg|apt[^\n]*install[^\n]*ffmpeg/u)
 
