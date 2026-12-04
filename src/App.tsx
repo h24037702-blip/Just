@@ -500,10 +500,12 @@ const loadInitialDisplayMode = (): AppDisplayMode => {
 const buildOpenAiMessages = (
   sessionId: string,
   messages: ChatMessage[],
-  systemPrompt?: string,
+  stableSystemPrompt?: string,
   sendSurface: string = 'unknown',
+  dynamicSystemPrompt?: string,
 ) => {
-  const trimmedPrompt = systemPrompt?.trim()
+  const trimmedPrompt = stableSystemPrompt?.trim()
+  const trimmedDynamicPrompt = dynamicSystemPrompt?.trim()
   const history = messages
     .filter(
       (message) =>
@@ -516,11 +518,15 @@ const buildOpenAiMessages = (
   if (trimmedPrompt) {
     systemLayers.push({ role: 'system', content: trimmedPrompt })
   }
+  if (trimmedDynamicPrompt) {
+    systemLayers.push({ role: 'system', content: trimmedDynamicPrompt })
+  }
   if (TIMELINE_MANUAL_DEBUG) {
     console.info('[timeline-manual][request-builder]', {
       surface: sendSurface,
       systemPromptLength: trimmedPrompt?.length ?? 0,
-      systemPromptHasTimelineHeader: Boolean(trimmedPrompt?.includes('【时间轴】')),
+      dynamicSystemPromptLength: trimmedDynamicPrompt?.length ?? 0,
+      systemPromptHasTimelineHeader: Boolean(trimmedDynamicPrompt?.includes('【时间轴】')),
       systemLayerCount: systemLayers.length,
     })
   }
@@ -1900,8 +1906,10 @@ const App = () => {
           const inputDecoderPrompt = user
             ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), content)
             : ''
-          const requestSystemPrompt = [
-            systemPrompt,
+          // Keep the versioned Veyr prompt byte-stable as the first system layer.
+          // Turn-varying injections live in a second system message so Claude/OpenRouter
+          // prompt caching can reuse the stable prefix across ordinary turns.
+          const requestDynamicSystemPrompt = [
             homeCheckPrompt,
             inputDecoderPrompt,
             memoInjectionBlock,
@@ -1913,12 +1921,12 @@ const App = () => {
           ]
             .filter((item): item is string => Boolean(item?.trim()))
             .join('\n\n')
-          const requestSystemPromptWithTimeline = hasManualTimelineBlock
-            && !requestSystemPrompt.includes(manualTimelineBlock)
-            ? [requestSystemPrompt, manualTimelineBlock]
+          const requestDynamicSystemPromptWithTimeline = hasManualTimelineBlock
+            && !requestDynamicSystemPrompt.includes(manualTimelineBlock)
+            ? [requestDynamicSystemPrompt, manualTimelineBlock]
                 .filter((item): item is string => Boolean(item?.trim()))
                 .join('\n\n')
-            : requestSystemPrompt
+            : requestDynamicSystemPrompt
           if (TIMELINE_MANUAL_DEBUG) {
             const parsedRange = manualTimelineResult.parsedRange
               ? `${manualTimelineResult.parsedRange.startDate} -> ${manualTimelineResult.parsedRange.endDate}`
@@ -1930,8 +1938,8 @@ const App = () => {
               fetchedEntryCount: manualTimelineResult.entries.length,
               timelineTextLength: manualTimelineBlock.length,
               augmentationIncludesTimelineBlock:
-                hasManualTimelineBlock && requestSystemPromptWithTimeline.includes(manualTimelineBlock),
-              augmentationHasTimelineHeader: requestSystemPromptWithTimeline.includes('【时间轴】'),
+                hasManualTimelineBlock && requestDynamicSystemPromptWithTimeline.includes(manualTimelineBlock),
+              augmentationHasTimelineHeader: requestDynamicSystemPromptWithTimeline.includes('【时间轴】'),
             })
           }
           const archiveRecallRequested = requestsChatArchiveRecall(content)
@@ -2016,8 +2024,9 @@ const App = () => {
           const messagesPayload = buildOpenAiMessages(
             sessionId,
             requestBranchMessages,
-            requestSystemPromptWithTimeline,
+            systemPrompt,
             'daily-chat/openrouter-chat',
+            requestDynamicSystemPromptWithTimeline,
           )
           if (searchMode !== 'off') {
             if (directLibraryScope) {
@@ -2064,10 +2073,13 @@ const App = () => {
                           '用户使用「库读」明确打开 Library。',
                           '「库读」本身只负责开放 Library 工具；书名、第一章/第二章等普通自然语言交给模型和 Library 工具处理。',
                         ]
-              messagesPayload.unshift({
-                role: 'system',
+              const libraryTurnSystem = {
+                role: 'system' as const,
                 content: ['【本轮资料库直达】', ...scopeLines].join('\n'),
-              })
+              }
+              const firstUserIndex = messagesPayload.findIndex((message) => message.role === 'user')
+              const insertIndex = firstUserIndex >= 0 ? firstUserIndex : messagesPayload.length
+              messagesPayload.splice(insertIndex, 0, libraryTurnSystem)
             } else {
               messagesPayload.unshift({
                 role: 'system',
@@ -3403,7 +3415,7 @@ const App = () => {
         ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), previewDraftText)
         : ''
       const inspectorTurnContract = buildVeyrTurnContract(previewDraftText)
-      const inspectorSystemPrompt = [systemPrompt, inputDecoderPrompt, inspectorTurnContract]
+      const inspectorDynamicSystemPrompt = [inputDecoderPrompt, inspectorTurnContract]
         .filter((item): item is string => Boolean(item?.trim()))
         .join('\n\n')
       const selectedBranchMessages = selectCurrentBranchMessages(session, messagesRef.current)
@@ -3418,8 +3430,9 @@ const App = () => {
       const messagesPayload = buildOpenAiMessages(
         sessionId,
         selectedBranchMessages,
-        inspectorSystemPrompt,
+        systemPrompt,
         'daily-chat/context-inspector',
+        inspectorDynamicSystemPrompt,
       )
       const persistedMessages = messagesRef.current
         .filter((message) => message.sessionId === sessionId && !message.pending)
