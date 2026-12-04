@@ -131,10 +131,21 @@ const getWorld = (id: string) => withStore<StoredWorld | undefined>(WORLD_STORE,
 const putWorld = (world: StoredWorld) => withStore<IDBValidKey>(WORLD_STORE, 'readwrite', (store) => store.put(world))
 const getAllWorlds = () => withStore<StoredWorld[]>(WORLD_STORE, 'readonly', (store) => store.getAll())
 
+const toWorldSummary = (world: StoredWorld): MapWorldSummary => ({
+  id: world.id,
+  name: world.name,
+  sourceMapId: world.sourceMapId,
+  seed: world.seed,
+  importedAt: world.importedAt,
+  exportedAt: world.exportedAt,
+  climateReady: world.climateReady,
+  counts: world.counts,
+})
+
 export const loadMapWorlds = async (): Promise<MapWorldSummary[]> => {
   const worlds = await getAllWorlds()
   return worlds
-    .map(({ data: _data, aliases: _aliases, ...summary }) => summary)
+    .map(toWorldSummary)
     .sort((a, b) => b.importedAt.localeCompare(a.importedAt))
 }
 
@@ -282,8 +293,7 @@ export const importAzgaarJsonFile = async (
   await putWorld(world)
   setActiveMapWorldId(id)
   if (getMapEyeMode() === 'off') setMapEyeMode('auto')
-  const { data: _data, aliases: _aliases, ...summary } = world
-  return summary
+  return toWorldSummary(world)
 }
 
 export const searchMapEntitiesForUi = async (query: string, limit = 24): Promise<MapEntityHit[]> => {
