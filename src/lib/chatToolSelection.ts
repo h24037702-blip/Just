@@ -38,6 +38,82 @@ export const ARCHIVE_TOOL_NAMES = new Set([
   'stash_comment',
 ])
 
+export const DAILY_TOOL_GROUPS = {
+  dice: new Set(['roll_dice']),
+  timeline: new Set(['recent_timeline', 'search_timeline', 'add_timeline', 'update_timeline']),
+  todo: new Set(['read_todos', 'add_todo', 'complete_todo']),
+  memo: new Set(['list_memos', 'list_memo_tags', 'add_memo', 'update_memo', 'delete_memo']),
+  event: new Set([
+    'list_event_threads',
+    'read_event_thread',
+    'add_event_thread',
+    'update_event_thread',
+    'add_event_entry',
+    'update_event_entry',
+  ]),
+} as const
+
+export const ARCHIVE_TOOL_GROUPS = {
+  wiki: new Set(['list_wiki_tags', 'add_wiki', 'update_wiki']),
+  archive: new Set([
+    'list_archive_categories',
+    'read_archives',
+    'search_archives',
+    'add_archive_category',
+    'add_archive',
+    'update_archive',
+  ]),
+  stash: new Set([
+    'stash_list_folders',
+    'stash_add_folder',
+    'stash_read',
+    'stash_add',
+    'stash_update',
+    'stash_comment',
+  ]),
+} as const
+
+const unionMatchedGroups = <K extends string>(
+  text: string,
+  rules: ReadonlyArray<{ key: K; pattern: RegExp }>,
+  groups: Record<K, ReadonlySet<string>>,
+) => {
+  const selected = new Set<string>()
+  for (const rule of rules) {
+    if (!rule.pattern.test(text)) continue
+    for (const name of groups[rule.key]) selected.add(name)
+  }
+  return selected
+}
+
+export const selectDailyToolNamesForText = (text: string) => {
+  const selected = unionMatchedGroups(
+    text,
+    [
+      { key: 'dice', pattern: /(?:骰|掷|投|roll).{0,8}(?:骰|dice)|\bd\d+\b/iu },
+      { key: 'timeline', pattern: /(?:时间轴|timeline|时间线|事件时间)/iu },
+      { key: 'todo', pattern: /(?:待办|todo|任务清单|完成.{0,6}任务)/iu },
+      { key: 'memo', pattern: /(?:备忘录|memo|便签|备忘)/iu },
+      { key: 'event', pattern: /(?:事件线程|event\s*thread|事件记录|事件条目)/iu },
+    ],
+    DAILY_TOOL_GROUPS,
+  )
+  return selected.size > 0 ? selected : new Set(DAILY_TOOL_NAMES)
+}
+
+export const selectArchiveToolNamesForText = (text: string) => {
+  const selected = unionMatchedGroups(
+    text,
+    [
+      { key: 'wiki', pattern: /(?:Wiki|wiki|维基|人物卡|关系卡)/u },
+      { key: 'archive', pattern: /(?:档案库|archive|归档|档案分类|长期档案)/iu },
+      { key: 'stash', pattern: /(?:囤囤库|stash|收藏夹|资料囤积)/iu },
+    ],
+    ARCHIVE_TOOL_GROUPS,
+  )
+  return selected.size > 0 ? selected : new Set(ARCHIVE_TOOL_NAMES)
+}
+
 export const WEREAD_TOOL_NAMES = new Set([
   'weread_search',
   'weread_shelf',
