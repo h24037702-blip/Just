@@ -2212,7 +2212,7 @@ const App = () => {
           const specialSourceRouterTool = createSpecialSourceRouterTool()
           let mcpTools: McpToolDefinition[] | null = [
             ...(readSkillTool ? [readSkillTool] : []),
-            ...(searchMode !== 'off' && !directLibraryScope ? [searchRouterTool] : []),
+            ...(searchMode === 'manual' && !directLibraryScope ? [searchRouterTool] : []),
             ...(turnInjectionOptions.specialSourceEnabled ? [specialSourceRouterTool] : []),
           ]
           let availableSearchTools: McpToolDefinition[] = []
@@ -2311,8 +2311,9 @@ const App = () => {
 
               const selectedTools = new Map<string, McpToolDefinition>()
               if (readSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, readSkillTool)
-              if (searchMode !== 'off') selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
-              if (directLibraryScope) selectedTools.delete(SEARCH_ROUTER_TOOL_NAME)
+              if (searchMode === 'manual' && !directLibraryScope) {
+                selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
+              }
               if (turnInjectionOptions.specialSourceEnabled) {
                 selectedTools.set(SPECIAL_SOURCE_ROUTER_TOOL_NAME, specialSourceRouterTool)
               }
@@ -2325,9 +2326,24 @@ const App = () => {
               const archiveTools = turnInjectionOptions.archiveToolsEnabled
                 ? selectToolsByNames(eligibleTools, ARCHIVE_TOOL_NAMES)
                 : []
+              const automaticSearchSource = searchMode === 'automatic'
+                ? automaticSearchIntent?.suggestedSource ?? null
+                : null
               const searchTools: McpToolDefinition[] = directLibraryScope
                 ? selectSearchSourceTools(availableSearchTools, 'library')
-                : []
+                : automaticSearchSource
+                  ? selectSearchSourceTools(availableSearchTools, automaticSearchSource)
+                  : []
+              if (
+                searchMode === 'automatic'
+                && !directLibraryScope
+                && automaticSearchSource
+                && searchTools.length === 0
+              ) {
+                // Keep the old router as a compatibility fallback when the inferred
+                // source is temporarily unavailable in the discovered tool catalog.
+                selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
+              }
               const intentTools = selectToolsByNames(eligibleTools, intentGatedToolNames)
               const archiveRecallTools = archiveRecallRequested
                 ? selectToolsByNames(eligibleTools, CHAT_ARCHIVE_TOOL_NAMES)
@@ -2362,7 +2378,7 @@ const App = () => {
                 searchToolNames: searchTools.map((tool) => tool.function.name),
                 intentGatedToolNames: intentTools.map((tool) => tool.function.name),
                 automaticToolNames: [
-                  ...(searchMode !== 'off' && !directLibraryScope ? [SEARCH_ROUTER_TOOL_NAME] : []),
+                  ...(selectedTools.has(SEARCH_ROUTER_TOOL_NAME) ? [SEARCH_ROUTER_TOOL_NAME] : []),
                   ...searchTools.map((tool) => tool.function.name),
                   ...(turnInjectionOptions.specialSourceEnabled ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
                   ...(externalMcpRouterTool ? [EXTERNAL_MCP_ROUTER_TOOL_NAME] : []),
