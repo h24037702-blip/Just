@@ -28,6 +28,7 @@ export type ChatInjectionOptions = {
   timelineEnabled?: boolean
   searchEnabled?: boolean
   specialSourceEnabled?: boolean
+  externalMcpEnabled?: boolean
   dailyToolsEnabled?: boolean
   archiveToolsEnabled?: boolean
   attachmentIds?: string[]
@@ -37,6 +38,7 @@ export type ChatInjectionOptions = {
 export type ChatInspectionOptions = {
   searchEnabled?: boolean
   specialSourceEnabled?: boolean
+  externalMcpEnabled?: boolean
   dailyToolsEnabled?: boolean
   archiveToolsEnabled?: boolean
   attachmentIds?: string[]
@@ -395,6 +397,7 @@ const ChatPage = ({
   const [timelineToggle, setTimelineToggle] = useState(false)
   const [searchToggle, setSearchToggle] = useState(false)
   const [specialSourceToggle, setSpecialSourceToggle] = useState(false)
+  const [externalMcpToggle, setExternalMcpToggle] = useState(false)
   const [dailyToolsToggle, setDailyToolsToggle] = useState(false)
   const [archiveToolsToggle, setArchiveToolsToggle] = useState(false)
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
@@ -499,6 +502,7 @@ const ChatPage = ({
       timelineEnabled: timelineToggle,
       searchEnabled: searchToggle,
       specialSourceEnabled: specialSourceToggle,
+      externalMcpEnabled: externalMcpToggle,
       dailyToolsEnabled: dailyToolsToggle,
       archiveToolsEnabled: archiveToolsToggle,
       attachmentIds: pendingAssets.map((asset) => asset.id),
@@ -508,6 +512,7 @@ const ChatPage = ({
     setTimelineToggle(false)
     setSearchToggle(false)
     setSpecialSourceToggle(false)
+    setExternalMcpToggle(false)
     setDailyToolsToggle(false)
     setArchiveToolsToggle(false)
     shouldStickToBottomRef.current = true
@@ -714,6 +719,7 @@ const ChatPage = ({
     { key: 'timeline', label: '时间轴', active: timelineToggle, toggle: () => setTimelineToggle((current) => !current) },
     { key: 'search', label: '搜索', active: searchToggle, toggle: () => setSearchToggle((current) => !current) },
     { key: 'special-source', label: '来源精选', active: specialSourceToggle, toggle: () => setSpecialSourceToggle((current) => !current) },
+    { key: 'external-mcp', label: '外接', active: externalMcpToggle, toggle: () => setExternalMcpToggle((current) => !current) },
     { key: 'daily', label: '日用', active: dailyToolsToggle, toggle: () => setDailyToolsToggle((current) => !current) },
     { key: 'archive', label: '记档', active: archiveToolsToggle, toggle: () => setArchiveToolsToggle((current) => !current) },
   ] as const
@@ -1351,6 +1357,7 @@ const ChatPage = ({
       const result = await onInspectContext({
         searchEnabled: searchToggle,
         specialSourceEnabled: specialSourceToggle,
+        externalMcpEnabled: externalMcpToggle,
         dailyToolsEnabled: dailyToolsToggle,
         archiveToolsEnabled: archiveToolsToggle,
         attachmentIds: pendingAssets.map((asset) => asset.id),
