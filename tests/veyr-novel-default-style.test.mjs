@@ -12,7 +12,7 @@ test('Novel keeps Veyr custom default style available even when Skill Library la
   assert.match(page, /自由间接约30%/u)
   assert.match(page, /短句约30%/u)
   assert.match(page, /Ursula K\. Le Guin/u)
-  assert.match(page, /rows\.some\(\(item\) => item\.name === VEYR_DEFAULT_STYLE_SKILL\.name\)/u)
+  assert.match(page, /styleRows\.some\(\(item\) => item\.name === VEYR_DEFAULT_STYLE_SKILL\.name\)/u)
 })
 
 test('Literary Forge has a direct chapter-header entry and remains linked to book style Skills', () => {
