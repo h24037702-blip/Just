@@ -9,7 +9,6 @@ import WeReadSettingsPanel from '../components/WeReadSettingsPanel'
 import ExternalMcpSettingsPanel from '../components/ExternalMcpSettingsPanel'
 import DataUsageSettingsPanel from '../components/DataUsageSettingsPanel'
 import AppUpdateSettingsPanel from '../components/AppUpdateSettingsPanel'
-import ScraplingPrefilterSettingsPanel from '../components/ScraplingPrefilterSettingsPanel'
 import TtsSettingsPanel from '../components/TtsSettingsPanel'
 import RoleProviderQuickAdd from '../components/RoleProviderQuickAdd'
 import type { ReasoningEffort, UserSettings } from '../types'
@@ -3664,10 +3663,6 @@ const SettingsPage = ({
             <WebSearchSettingsPanel userId={user?.id ?? null} />
             <WeReadSettingsPanel userId={user?.id ?? null} />
             <ExternalMcpSettingsPanel userId={user?.id ?? null} />
-            <ScraplingPrefilterSettingsPanel
-              userId={user?.id ?? null}
-              providers={providers}
-            />
             <TtsSettingsPanel userId={user?.id ?? null} />
           </div>
         ) : null}
