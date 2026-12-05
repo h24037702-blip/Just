@@ -1869,3 +1869,33 @@
 .voss-advice-exposure button:active {
   transform: translateY(1px);
 }
+
+
+.composer-style-skill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 30px;
+  border-radius: 999px;
+  padding: 0 11px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.composer-style-skill:hover {
+  background: color-mix(in srgb, var(--surface-2) 86%, var(--veyr-crystal, #8785c9) 14%);
+}
+
+.composer-style-skill__hint {
+  color: var(--text-subtle);
+  font-size: 11px;
+}
+
+.skill-library-dialog[data-view='style'] .skill-library-editor {
+  margin-top: 4px;
+}
