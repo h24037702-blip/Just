@@ -24,6 +24,7 @@ import {
   type NovelExplicitSuggestion,
 } from '../lib/novelExplicitAssist'
 import {
+  LITERARY_FORGE_SKILL_NAME,
   parseStyleForgeSourcePlan,
   STYLE_FORGE_SOURCE_HELP,
   styleForgeEvidenceToolFamily,
@@ -537,9 +538,10 @@ const NovelPage = ({ user }: { user: User | null }) => {
     void listSkillTemplates()
       .then((rows) => {
         if (!active) return
-        const merged = rows.some((item) => item.name === VEYR_DEFAULT_STYLE_SKILL.name)
-          ? rows
-          : [VEYR_DEFAULT_STYLE_SKILL, ...rows]
+        const styleRows = rows.filter((item) => item.name !== LITERARY_FORGE_SKILL_NAME)
+        const merged = styleRows.some((item) => item.name === VEYR_DEFAULT_STYLE_SKILL.name)
+          ? styleRows
+          : [VEYR_DEFAULT_STYLE_SKILL, ...styleRows]
         setStyleSkillTemplates(merged)
       })
       .catch((error) => {
