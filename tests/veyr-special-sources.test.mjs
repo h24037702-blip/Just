@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
   createSpecialSourceRouterTool,
+  inferSpecialSourceFromText,
   parseSpecialSourceRouterArguments,
   selectSpecialSourceTools,
 } from '../src/lib/specialSourceRouting.ts'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('selected sources stay behind one tiny deferred router', () => {
+test('selected sources use a deferred router only when local intent is ambiguous', () => {
   const router = createSpecialSourceRouterTool()
   assert.equal(router.function.name, 'special_source_router')
   assert.deepEqual(router.function.parameters.properties.source.enum, ['academic', 'ao3'])
@@ -25,6 +26,11 @@ test('selected sources stay behind one tiny deferred router', () => {
     source: null,
     reason: '',
   })
+
+  assert.equal(inferSpecialSourceFromText('找这篇 DOI 和相关论文'), 'academic')
+  assert.equal(inferSpecialSourceFromText('去 AO3 查 relationship tag'), 'ao3')
+  assert.equal(inferSpecialSourceFromText('比较 AO3 同人和一篇论文'), null)
+  assert.equal(inferSpecialSourceFromText('看看这个来源'), null)
 
   const tools = [
     { type: 'function', function: { name: 'academic_search', description: '', parameters: { type: 'object', properties: {} } } },
@@ -50,6 +56,8 @@ test('Chat exposes selected sources separately and never folds academic search i
   assert.match(chat, /label: '来源精选'/u)
   assert.match(app, /SPECIAL_SOURCE_ROUTER_TOOL_NAME/u)
   assert.match(app, /availableSpecialSourceTools/u)
+  assert.match(app, /inferSpecialSourceFromText/u)
+  assert.match(app, /sort\(\(left, right\) => left\.function\.name\.localeCompare\(right\.function\.name\)\)/u)
   assert.match(app, /tool\.function\.name === 'academic_search' \|\| tool\.function\.name\.startsWith\('ao3_'\)/u)
   assert.match(app, /【来源精选】/u)
   assert.doesNotMatch(search, /academic_search|ao3_search|ao3_tag|ao3_read/u)
