@@ -13,6 +13,9 @@ test('relationship trigger groups related user turns in pairs and uses a slower 
   assert.match(social, /AFFECT_SALIENCE_MAX = 2/u)
   assert.match(social, /REVIEW_COOLDOWN_MS = 24 \* 60 \* 60 \* 1000/u)
   assert.match(social, /noteWikiPersonAffectSalience/u)
+  assert.match(social, /case 'guilty':[\s\S]*case 'resolved':[\s\S]*return 1/u)
+  assert.doesNotMatch(social, /case 'indignant':[\s\S]*return 2/u)
+  assert.match(social, /if \(reviewCooldownActive\(person, nowMs\)\) continue/u)
   assert.match(social, /mentionedBy\(entry, userText\) && mentionedBy\(entry, assistantText\)/u)
   assert.match(social, /person\.groupScore \+ person\.triggerBonus \+ person\.affectSalience/u)
   assert.match(social, /\[SOCIAL WIKI REVIEW DOOR\]/u)
@@ -33,6 +36,8 @@ test('relationship trigger persists across days with rolling inactivity decay an
   assert.match(social, /person\.triggerBonus = 1/u)
   assert.match(social, /noteWikiRelationshipReviewOpened/u)
   assert.match(social, /person\.triggerBonus = 0/u)
+  assert.match(social, /person\.groupScore = 0/u)
+  assert.match(social, /person\.affectSalience = 0/u)
 })
 
 test('Veyr self-name and stable manual-only entity keys are excluded from ordinary frequency monitoring', () => {
