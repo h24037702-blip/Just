@@ -13,6 +13,10 @@ import { loadMiniVeyrContinuity } from '../storage/runtimePrompts'
 import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
 import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
 import {
+  buildStyleForgeSourcePlan,
+  getStyleForgeAllowedToolNames,
+} from '../lib/styleForge'
+import {
   createSearchRouterTool,
   parseSearchRouterArguments,
   SEARCH_ROUTER_TOOL_NAME,
@@ -143,16 +147,6 @@ const STYLE_FORGE_BUDGETS: Record<StyleForgeDepth, {
     toolCalls: 10,
   },
 }
-
-const STYLE_FORGE_TOOL_NAMES = new Set([
-  'weread_shelf',
-  'weread_book_notes',
-  'weread_multi_book_notes',
-  'library_list',
-  'library_search',
-  'library_read',
-  'library_neighbors',
-])
 
 const DEFAULT_WRITING_ASSIST_MARKERS: NovelAssistMarker[] = [
   { emoji: '🧩', label: '句式', instruction: '处理句式结构、衔接、停顿与节奏。', enabled: true },
@@ -1130,7 +1124,9 @@ const NovelPage = ({ user }: { user: User | null }) => {
       if (!accessToken || !anonKey) throw new Error('登录状态异常，暂时无法读取外部材料。')
       const auth = { accessToken, anonKey }
       const allTools = sourceRequest ? await listMcpTools(auth) : []
-      const allowedTools = allTools.filter((tool) => STYLE_FORGE_TOOL_NAMES.has(tool.function.name))
+      const allowedToolNames = getStyleForgeAllowedToolNames(sourceRequest)
+      const allowedTools = allTools.filter((tool) => allowedToolNames.has(tool.function.name))
+      const sourcePlan = buildStyleForgeSourcePlan(sourceRequest)
       const novelSample = styleForgeIncludeNovel
         ? sampleNovelForStyleForge(chapters, budget.novelChars)
         : ''
@@ -1167,9 +1163,10 @@ const NovelPage = ({ user }: { user: User | null }) => {
           content: [
             `【当前小说】${book.title}`,
             novelSample ? `【当前小说取样】\n${novelSample}` : '【当前小说取样】未启用',
-            sourceRequest ? `【其他来源要求】\n${sourceRequest}` : '【其他来源要求】无',
+            sourceRequest ? `【其他来源原文】\n${sourceRequest}` : '【其他来源原文】无',
+            sourceRequest ? `【来源路由】\n${sourcePlan}` : '【来源路由】无额外来源。',
             styleForgeGoal.trim() ? `【熔炼目标】\n${styleForgeGoal.trim()}` : '【熔炼目标】提炼能长期复用的文风 Skill，保持材料之间的差异和来源角色。',
-            '如果需要其他来源，使用已开放的微信读书或 Library 工具。读够证据就停止，不要为了耗满预算继续读。',
+            '严格按“来源路由”选择工具：微信读书行只用 WeRead；Library / 资料库行只用 Library；未指定来源的自由文本才允许自行选择。读够证据就停止，不要为了耗满预算继续读。',
           ].join('\n\n'),
         },
       ]
@@ -1187,7 +1184,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
         )
         const remainingCalls = Math.max(0, budget.toolCalls - usedCalls)
         const acceptedCalls = result.toolCalls
-          .filter((call) => STYLE_FORGE_TOOL_NAMES.has(call.function.name))
+          .filter((call) => allowedToolNames.has(call.function.name))
           .slice(0, remainingCalls)
 
         if (acceptedCalls.length === 0) {
@@ -1233,8 +1230,8 @@ const NovelPage = ({ user }: { user: User | null }) => {
       const finalInstruction = [
         'Return strict JSON only:',
         '{"suggested_name":"skill_...","description":"one concise sentence","content":"complete reusable style skill including a Language Profile section","report":"short explanation of evidence, selected reviewer lenses, source balance, language-specific findings and uncertainties","interview_questions":["question 1","question 2"]}',
-        'suggested_name must use only lowercase ASCII letters, digits and underscores and start with skill_.',
-        'content must be operational instructions for future writing/revision, not a report about this analysis.',
+        'suggested_name must use only lowercase ASCII letters, digits and underscores and start with skill_style_.',
+        'content must begin with the marker 【STYLE SKILL】 and then contain operational instructions for future writing/revision, not a report about this analysis.',
         'report must name which reviewer lenses were actually used and why the others were skipped.',
         'interview_questions must contain 1-3 targeted questions about the most dangerous plausible misreadings of this particular style. Ask for a concrete good/bad example or boundary case. Do not ask generic biography questions.',
       ].join('\n')
@@ -2490,7 +2487,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
               rows={3}
               value={styleForgeSources}
               onChange={(event) => setStyleForgeSources(event.target.value)}
-              placeholder='其他来源，例如：微信读书《某书》的划线和想法；Library 里的《某书》；只参考其中关于月光和室内描写的段落。留空也可以，只分析当前小说。'
+              placeholder={'每行一个来源。例：\n微信读书｜《Sea of Souls》｜划线+想法｜重点：舰船内部与压迫感\nLibrary｜《Prince of Crows》｜正文｜重点：对白、动作落点\nLibrary｜《某书》｜只看第3章｜重点：月光与室内描写'}
             />
             <textarea
               className='novel-info-textarea'
@@ -2521,7 +2518,16 @@ const NovelPage = ({ user }: { user: User | null }) => {
                 return `当前小说 ≤ ${budget.novelChars.toLocaleString()} 字符 · 微信读书 ≤ ${budget.wereadNotesPerBook} 条/书 · Library ≤ ${budget.libraryHits} 个命中 · 评论镜头最多 ${budget.reviewerLenses} 个`
               })()}
             </p>
-            <p className='novel-style-forge__muted'>熔炉先看材料再挑评论镜头；重复维度会合并，预算是上限，不要求读满。</p>
+            <details className='novel-style-forge__source-help'>
+              <summary>来源怎么写？模型会去哪里找？</summary>
+              <div>
+                <p><strong>微信读书｜《书名》｜划线+想法｜重点：……</strong> → 只走 WeRead，读取划线、想法和笔记，适合看“咪咪注意了什么”。</p>
+                <p><strong>Library｜《书名》｜正文｜重点：……</strong> → 只走资料库，可搜索正文、读取命中段落和邻近段落。</p>
+                <p><strong>不写来源前缀</strong> → 保持自由模式，模型可以先判断去哪一边找；旧写法继续兼容。</p>
+                <p>可以写多行，一次混合多本书和不同来源。前端会按来源裁掉无关工具，不把两套工具都塞给模型。</p>
+              </div>
+            </details>
+            <p className='novel-style-forge__muted'>熔炉先看材料再挑评论镜头；重复维度会合并，预算是上限，不要求读满。保存后的结果就是普通 Style Skill，可在 Chat 里设为“自主”或“固定”。</p>
 
             <button
               className='novel-pill-btn novel-pill-btn--primary'
