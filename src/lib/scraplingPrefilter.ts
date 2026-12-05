@@ -1,7 +1,10 @@
 import type { McpToolCallResult } from './mcpTools'
 
 const SCRAPLING_TOOL_PREFIX = 'ext_scrapling__'
-const PREFILTER_NETWORK_FLOOR_CHARS = 12_000
+const LOCAL_SELECTION_FLOOR_CHARS = 12_000
+const LOCAL_SELECTION_TARGET_CHARS = 6_000
+const LOCAL_SELECTION_BLOCK_CHARS = 1_800
+const LOCAL_SELECTION_MAX_BLOCKS = 8
 const TRACKING_QUERY_PARAM_RE = /^(?:utm_.+|spm|fbclid|gclid|dclid|msclkid|igshid|mc_cid|mc_eid|share_(?:source|medium|token)|tracking(?:_id)?|track(?:ing)?_id)$/iu
 const SCRAPLING_NOISE_LINE_RE = /^(?:打开\s*App\s*查看更多|打开应用查看更多|登录后查看更多|登录后查看全文|评论区加载中|加载更多评论|ICP备案号[:：]?\s*\S*|京ICP备\S*|沪ICP备\S*|粤ICP备\S*)$/iu
 
@@ -39,25 +42,169 @@ export const dehydrateScraplingText = (sourceText: string) => {
     .trim()
 }
 
-type PrefilterResponse = {
-  text?: unknown
-  filtered?: unknown
-  bypassed?: unknown
-  reason?: unknown
-  stop?: unknown
-  error?: unknown
+
+type LocalSourceBlock = {
+  index: number
+  text: string
+}
+
+const COMMON_QUERY_TERMS = new Set([
+  '帮我', '看看', '一下', '这个', '那个', '内容', '网页', '链接', '资料', '搜索', '查找',
+  '什么', '怎么', '为什么', '一下子', '相关', '信息', '原文', '帖子', '文章',
+])
+
+const queryTerms = (query: string) => {
+  const normalized = query.toLowerCase()
+  const terms = new Set<string>()
+
+  for (const token of normalized.match(/[a-z0-9][a-z0-9_.:/-]{1,}/giu) ?? []) {
+    if (token.length >= 2) terms.add(token)
+  }
+
+  for (const run of normalized.match(/[\p{Script=Han}]{2,}/gu) ?? []) {
+    if (run.length <= 12 && !COMMON_QUERY_TERMS.has(run)) terms.add(run)
+    for (let index = 0; index < run.length - 1; index += 1) {
+      const pair = run.slice(index, index + 2)
+      if (!COMMON_QUERY_TERMS.has(pair)) terms.add(pair)
+    }
+  }
+
+  return [...terms]
+    .filter((term) => term.length >= 2)
+    .slice(0, 48)
+}
+
+const splitLongBlock = (text: string) => {
+  if (text.length <= LOCAL_SELECTION_BLOCK_CHARS) return [text]
+  const pieces: string[] = []
+  let start = 0
+  while (start < text.length) {
+    let end = Math.min(text.length, start + LOCAL_SELECTION_BLOCK_CHARS)
+    if (end < text.length) {
+      const candidateBreaks = [
+        text.lastIndexOf('\n', end),
+        text.lastIndexOf('。', end),
+        text.lastIndexOf('！', end),
+        text.lastIndexOf('？', end),
+        text.lastIndexOf('. ', end),
+      ].filter((value) => value > start + Math.floor(LOCAL_SELECTION_BLOCK_CHARS * 0.55))
+      if (candidateBreaks.length > 0) end = Math.max(...candidateBreaks) + 1
+    }
+    if (end <= start) end = Math.min(text.length, start + LOCAL_SELECTION_BLOCK_CHARS)
+    pieces.push(text.slice(start, end))
+    start = end
+  }
+  return pieces
+}
+
+const buildLocalSourceBlocks = (text: string): LocalSourceBlock[] => {
+  const paragraphs = text
+    .split(/\n{2,}/u)
+    .map((item) => item.trim())
+    .filter(Boolean)
+
+  const blocks: LocalSourceBlock[] = []
+  for (const paragraph of paragraphs) {
+    for (const piece of splitLongBlock(paragraph)) {
+      blocks.push({ index: blocks.length, text: piece })
+    }
+  }
+  return blocks
+}
+
+const countOccurrences = (text: string, term: string) => {
+  let count = 0
+  let offset = 0
+  while (count < 4) {
+    const found = text.indexOf(term, offset)
+    if (found < 0) break
+    count += 1
+    offset = found + Math.max(1, term.length)
+  }
+  return count
+}
+
+export const selectRelevantScraplingOriginalText = ({
+  sourceText,
+  query,
+}: {
+  sourceText: string
+  query: string
+}) => {
+  if (sourceText.length < LOCAL_SELECTION_FLOOR_CHARS) return sourceText
+
+  const terms = queryTerms(query)
+  if (terms.length === 0) return sourceText
+
+  const blocks = buildLocalSourceBlocks(sourceText)
+  if (blocks.length < 2) return sourceText
+
+  const scored = blocks.map((block) => {
+    const lower = block.text.toLowerCase()
+    let score = 0
+    for (const term of terms) {
+      const hits = countOccurrences(lower, term)
+      if (hits === 0) continue
+      score += hits * Math.min(6, Math.max(2, [...term].length))
+    }
+    return { ...block, score }
+  })
+
+  const ranked = scored
+    .filter((block) => block.score > 0)
+    .sort((left, right) => right.score - left.score || left.index - right.index)
+
+  if (ranked.length === 0) return sourceText
+
+  const selectedIndexes = new Set<number>()
+  let selectedChars = 0
+
+  const addBlock = (index: number) => {
+    const block = blocks[index]
+    if (!block || selectedIndexes.has(index)) return
+    if (
+      selectedIndexes.size > 0
+      && selectedChars + block.text.length > LOCAL_SELECTION_TARGET_CHARS
+    ) return
+    selectedIndexes.add(index)
+    selectedChars += block.text.length
+  }
+
+  for (const block of ranked) {
+    if (selectedIndexes.size >= LOCAL_SELECTION_MAX_BLOCKS) break
+    addBlock(block.index)
+    if (selectedChars >= LOCAL_SELECTION_TARGET_CHARS) break
+  }
+
+  for (const block of ranked.slice(0, 3)) {
+    if (selectedIndexes.size >= LOCAL_SELECTION_MAX_BLOCKS) break
+    addBlock(block.index - 1)
+    addBlock(block.index + 1)
+  }
+
+  if (selectedIndexes.size === 0) return sourceText
+
+  const selected = [...selectedIndexes]
+    .sort((left, right) => left - right)
+    .map((index) => blocks[index]?.text ?? '')
+    .filter(Boolean)
+
+  const selectedLength = selected.reduce((sum, text) => sum + text.length, 0)
+  if (selectedLength <= 0 || selectedLength / sourceText.length > 0.85) return sourceText
+
+  return [
+    '[本地原文筛选：以下均为抓取原文片段，未总结、未改写、未翻译；中间未命中的段落没有发送给模型。]',
+    ...selected,
+  ].join('\n\n…\n\n')
 }
 
 export const isScraplingExternalTool = (name: string) =>
   name.startsWith(SCRAPLING_TOOL_PREFIX)
 
 export const maybePrefilterScraplingToolResult = async ({
-  accessToken,
-  anonKey,
   query,
   toolName,
   sourceText,
-  signal,
 }: {
   accessToken: string
   anonKey: string
@@ -71,51 +218,9 @@ export const maybePrefilterScraplingToolResult = async ({
   }
 
   const dehydratedText = dehydrateScraplingText(sourceText)
-  if (dehydratedText.length < PREFILTER_NETWORK_FLOOR_CHARS) {
-    return { ok: true, text: dehydratedText }
-  }
-
-  try {
-    const response = await fetch(
-      `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/veyr-scrapling-prefilter`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          apikey: anonKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          query,
-          toolName,
-          sourceText: dehydratedText,
-        }),
-        signal,
-      },
-    )
-
-    const payload = await response.json().catch(() => ({})) as PrefilterResponse
-    if (response.ok) {
-      return {
-        ok: true,
-        text: typeof payload.text === 'string' && payload.text.length > 0
-          ? payload.text
-          : dehydratedText,
-      }
-    }
-
-    if (payload.stop === true) {
-      const reason = typeof payload.error === 'string'
-        ? payload.error
-        : '预过滤模型全部不可用'
-      return { ok: false, text: `Scrapling 预过滤停止：${reason}` }
-    }
-
-    console.warn('[Scrapling prefilter] 请求失败，按 bypass 继续使用本地脱水结果', payload)
-    return { ok: true, text: dehydratedText }
-  } catch (error) {
-    if (signal?.aborted) throw error
-    console.warn('[Scrapling prefilter] 网络异常，按 bypass 继续使用本地脱水结果', error)
-    return { ok: true, text: dehydratedText }
-  }
+  const selectedText = selectRelevantScraplingOriginalText({
+    sourceText: dehydratedText,
+    query,
+  })
+  return { ok: true, text: selectedText }
 }
