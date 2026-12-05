@@ -26,6 +26,11 @@ test('Library mobile shelf exposes one-tap tag edit, suggestions and filters', (
   assert.match(stash, /onSaveOrganization/u)
   assert.match(css, /stash-library-tagstrip/u)
   assert.match(css, /-webkit-overflow-scrolling: touch/u)
+  assert.match(css, /\.stash-library-file-search\s*\{[\s\S]*?flex:\s*0 0 auto;[\s\S]*?height:\s*40px;/u)
+  assert.ok(
+    css.lastIndexOf('flex: 0 0 auto;') > css.lastIndexOf('flex: 1 1 180px;'),
+    'mobile Library search override must appear after the desktop flex-basis rule',
+  )
 })
 
 test('Library MCP discovers tags cheaply and applies scope before retrieval', () => {

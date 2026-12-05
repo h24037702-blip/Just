@@ -1268,6 +1268,14 @@ a.stash-item__title:hover {
 .stash-library-pagination select { min-height: 30px; padding: 4px 7px; }
 
 @media (max-width: 560px) {
+  .stash-library-file-search {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    height: 40px;
+    min-height: 40px;
+    box-sizing: border-box;
+  }
   .stash-library__top-actions {
     width: 100%;
     justify-content: flex-start;
