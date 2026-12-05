@@ -123,6 +123,8 @@ test('local Xiaohongshu browser is preferred over the VPS fallback', () => {
   assert.match(mcp, /localXhsReady/u)
   assert.match(mcp, /vpsXhsSuppressed/u)
   assert.match(mcp, /isXhsSlug/u)
+  const watch = read('src/pages/WatchRoomPage.tsx')
+  assert.match(watch, /ext_xiaohongshu_local__/u)
   assert.match(panel, /本机浏览器（优先）/u)
   assert.match(panel, /VPS（备用）/u)
 })
