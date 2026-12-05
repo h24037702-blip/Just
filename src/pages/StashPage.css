@@ -1064,6 +1064,14 @@ a.stash-item__title:hover {
     align-items: stretch;
     flex-direction: column;
   }
+  .stash-library-file-search {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    height: 40px;
+    min-height: 40px;
+    box-sizing: border-box;
+  }
   .stash-library-filterbar > select {
     max-width: none;
     width: 100%;
