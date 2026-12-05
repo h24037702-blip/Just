@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -265,6 +266,39 @@ const uniqueProviderInternalName = (base: string, existingNames: Iterable<string
   return `${normalized}_${suffix}`
 }
 
+const SETTINGS_LAST_SECTION_STORAGE_KEY = 'veyr.settings.last-section.v1'
+const SETTINGS_SECTION_KEYS = [
+  'display-mode',
+  'auto-letter',
+  'models',
+  'function-media',
+  'generation',
+  'reasoning',
+  'compression',
+  'fallback-prompt',
+  'snack',
+  'syzygy',
+  'letter',
+  'bubble-chat',
+] as const
+
+type SettingsSectionKey = (typeof SETTINGS_SECTION_KEYS)[number]
+
+const readLastSettingsSection = (): SettingsSectionKey | null => {
+  if (typeof window === 'undefined') return null
+  const value = window.localStorage.getItem(SETTINGS_LAST_SECTION_STORAGE_KEY)
+  return SETTINGS_SECTION_KEYS.includes(value as SettingsSectionKey)
+    ? value as SettingsSectionKey
+    : null
+}
+
+const rememberSettingsSection = (key: SettingsSectionKey) => {
+  if (typeof window === 'undefined') return
+  window.localStorage.setItem(SETTINGS_LAST_SECTION_STORAGE_KEY, key)
+}
+
+const settingsSectionElementId = (key: SettingsSectionKey) => `settings-section-${key}`
+
 const SettingsPage = ({
   user,
   settings,
@@ -297,13 +331,14 @@ const SettingsPage = ({
   const [chatSummaryMaxTokensInput, setChatSummaryMaxTokensInput] = useState('1800')
   const [rpSummaryMaxTokensInput, setRpSummaryMaxTokensInput] = useState('2800')
   const [draftSummarizerModel, setDraftSummarizerModel] = useState<string | null>(null)
-  const [displayModeSectionExpanded, setDisplayModeSectionExpanded] = useState(false)
-  const [modelSectionExpanded, setModelSectionExpanded] = useState(false)
-  const [functionModelSectionExpanded, setFunctionModelSectionExpanded] = useState(false)
-  const [generationSectionExpanded, setGenerationSectionExpanded] = useState(false)
-  const [reasoningSectionExpanded, setReasoningSectionExpanded] = useState(false)
-  const [compressionSectionExpanded, setCompressionSectionExpanded] = useState(false)
-  const [systemPromptSectionExpanded, setSystemPromptSectionExpanded] = useState(false)
+  const [lastSettingsSection] = useState<SettingsSectionKey | null>(() => readLastSettingsSection())
+  const [displayModeSectionExpanded, setDisplayModeSectionExpanded] = useState(() => lastSettingsSection === 'display-mode')
+  const [modelSectionExpanded, setModelSectionExpanded] = useState(() => lastSettingsSection === 'models')
+  const [functionModelSectionExpanded, setFunctionModelSectionExpanded] = useState(() => lastSettingsSection === 'function-media')
+  const [generationSectionExpanded, setGenerationSectionExpanded] = useState(() => lastSettingsSection === 'generation')
+  const [reasoningSectionExpanded, setReasoningSectionExpanded] = useState(() => lastSettingsSection === 'reasoning')
+  const [compressionSectionExpanded, setCompressionSectionExpanded] = useState(() => lastSettingsSection === 'compression')
+  const [systemPromptSectionExpanded, setSystemPromptSectionExpanded] = useState(() => lastSettingsSection === 'fallback-prompt')
   const [draftEnabledModels, setDraftEnabledModels] = useState<string[]>([])
   const [enabledModelRecords, setEnabledModelRecords] = useState<EnabledModelRecord[]>([])
   const [draftDefaultModel, setDraftDefaultModel] = useState(defaultModelId)
@@ -331,11 +366,59 @@ const SettingsPage = ({
   const [draftLetterReplyPrompt, setDraftLetterReplyPrompt] = useState(DEFAULT_LETTER_REPLY_PROMPT)
   const [letterReplyStatus, setLetterReplyStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [showUnsavedPromptDialog, setShowUnsavedPromptDialog] = useState(false)
-  const [snackSectionExpanded, setSnackSectionExpanded] = useState(false)
-  const [syzygySectionExpanded, setSyzygySectionExpanded] = useState(false)
-  const [letterSectionExpanded, setLetterSectionExpanded] = useState(false)
-  const [bubbleChatSectionExpanded, setBubbleChatSectionExpanded] = useState(false)
-  const [autoLetterSectionExpanded, setAutoLetterSectionExpanded] = useState(false)
+  const [snackSectionExpanded, setSnackSectionExpanded] = useState(() => lastSettingsSection === 'snack')
+  const [syzygySectionExpanded, setSyzygySectionExpanded] = useState(() => lastSettingsSection === 'syzygy')
+  const [letterSectionExpanded, setLetterSectionExpanded] = useState(() => lastSettingsSection === 'letter')
+  const [bubbleChatSectionExpanded, setBubbleChatSectionExpanded] = useState(() => lastSettingsSection === 'bubble-chat')
+  const [autoLetterSectionExpanded, setAutoLetterSectionExpanded] = useState(() => lastSettingsSection === 'auto-letter')
+  const restoredSettingsSectionRef = useRef(false)
+
+  const toggleSettingsSection = useCallback((
+    key: SettingsSectionKey,
+    setter: Dispatch<SetStateAction<boolean>>,
+  ) => {
+    setter((current) => {
+      const next = !current
+      if (next) rememberSettingsSection(key)
+      return next
+    })
+  }, [])
+
+  const openSettingsSection = useCallback((key: SettingsSectionKey) => {
+    switch (key) {
+      case 'display-mode': setDisplayModeSectionExpanded(true); break
+      case 'auto-letter': setAutoLetterSectionExpanded(true); break
+      case 'models': setModelSectionExpanded(true); break
+      case 'function-media': setFunctionModelSectionExpanded(true); break
+      case 'generation': setGenerationSectionExpanded(true); break
+      case 'reasoning': setReasoningSectionExpanded(true); break
+      case 'compression': setCompressionSectionExpanded(true); break
+      case 'fallback-prompt': setSystemPromptSectionExpanded(true); break
+      case 'snack': setSnackSectionExpanded(true); break
+      case 'syzygy': setSyzygySectionExpanded(true); break
+      case 'letter': setLetterSectionExpanded(true); break
+      case 'bubble-chat': setBubbleChatSectionExpanded(true); break
+    }
+    rememberSettingsSection(key)
+    window.requestAnimationFrame(() => {
+      document.getElementById(settingsSectionElementId(key))?.scrollIntoView({
+        block: 'start',
+        behavior: 'auto',
+      })
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!ready || !settings || !lastSettingsSection || restoredSettingsSectionRef.current) return
+    restoredSettingsSectionRef.current = true
+    window.requestAnimationFrame(() => {
+      document.getElementById(settingsSectionElementId(lastSettingsSection))?.scrollIntoView({
+        block: 'start',
+        behavior: 'auto',
+      })
+    })
+  }, [lastSettingsSection, ready, settings])
+
   const [draftBubbleChatModel, setDraftBubbleChatModel] = useState<string | null>(null)
   const [draftBubbleChatPrompt, setDraftBubbleChatPrompt] = useState(DEFAULT_BUBBLE_CHAT_PROMPT)
   const [draftBubbleChatMaxTokensInput, setDraftBubbleChatMaxTokensInput] = useState('200')
@@ -2557,7 +2640,7 @@ const SettingsPage = ({
           >
             返回
           </button>
-          <h1 className="ui-title">API设置</h1>
+          <h1 className="ui-title">Veyr 设置</h1>
           <span className="header-spacer" />
         </header>
         <div className="settings-page app-shell__content">
@@ -2582,7 +2665,7 @@ const SettingsPage = ({
         >
           返回
         </button>
-        <h1 className="ui-title">API设置</h1>
+        <h1 className="ui-title">Veyr 设置</h1>
         <span className="header-spacer" />
       </header>
 
@@ -2592,12 +2675,47 @@ const SettingsPage = ({
           <span className="settings-ribbon-icon">✦</span>
           <span className="settings-ribbon-line" />
         </div>
+        <nav className="settings-directory" aria-label="设置快速定位">
+          <div className="settings-directory-block">
+            <span className="settings-directory-title">基础与自动化</span>
+            <div className="settings-directory-links">
+              <button type="button" onClick={() => openSettingsSection('display-mode')}>显示模式</button>
+              <button type="button" onClick={() => openSettingsSection('auto-letter')}>自动来信</button>
+            </div>
+          </div>
+          <div className="settings-directory-block">
+            <span className="settings-directory-title">模型与工具</span>
+            <div className="settings-directory-links">
+              <button type="button" onClick={() => openSettingsSection('models')}>文字与记忆模型</button>
+              <button type="button" onClick={() => openSettingsSection('function-media')}>功能与媒体</button>
+            </div>
+          </div>
+          <div className="settings-directory-block">
+            <span className="settings-directory-title">生成与上下文</span>
+            <div className="settings-directory-links">
+              <button type="button" onClick={() => openSettingsSection('generation')}>生成参数</button>
+              <button type="button" onClick={() => openSettingsSection('reasoning')}>思考链</button>
+              <button type="button" onClick={() => openSettingsSection('compression')}>上下文压缩</button>
+              <button type="button" onClick={() => openSettingsSection('fallback-prompt')}>回退提示词</button>
+            </div>
+          </div>
+          <div className="settings-directory-block">
+            <span className="settings-directory-title">陪伴与交互</span>
+            <div className="settings-directory-links">
+              <button type="button" onClick={() => openSettingsSection('snack')}>轻量评论</button>
+              <button type="button" onClick={() => openSettingsSection('syzygy')}>Veyr 动态</button>
+              <button type="button" onClick={() => openSettingsSection('letter')}>来信</button>
+              <button type="button" onClick={() => openSettingsSection('bubble-chat')}>气泡聊天</button>
+            </div>
+          </div>
+        </nav>
+
         <div className="settings-group" role="list">
-          <section className="settings-section" role="listitem">
+          <section id={settingsSectionElementId('display-mode')} className="settings-section" role="listitem">
             <button
               type="button"
               className="collapse-header display-mode-collapse-header"
-              onClick={() => setDisplayModeSectionExpanded((current) => !current)}
+              onClick={() => toggleSettingsSection('display-mode', setDisplayModeSectionExpanded)}
               aria-expanded={displayModeSectionExpanded}
             >
               <span className="section-title">
@@ -2637,11 +2755,11 @@ const SettingsPage = ({
               </div>
             ) : null}
           </section>
-      <section className="settings-section" role="listitem">
+      <section id={settingsSectionElementId('auto-letter')} className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
-          onClick={() => setAutoLetterSectionExpanded((current) => !current)}
+          onClick={() => toggleSettingsSection('auto-letter', setAutoLetterSectionExpanded)}
           aria-expanded={autoLetterSectionExpanded}
         >
           <span className="section-title">
@@ -2930,11 +3048,11 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
-      <section className="settings-section" role="listitem">
+      <section id={settingsSectionElementId('models')} className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
-          onClick={() => setModelSectionExpanded((current) => !current)}
+          onClick={() => toggleSettingsSection('models', setModelSectionExpanded)}
           aria-expanded={modelSectionExpanded}
         >
           <span className="section-title">
@@ -3332,11 +3450,11 @@ const SettingsPage = ({
           </div>
         ) : null}
       </section>
-      <section className="settings-section" role="listitem">
+      <section id={settingsSectionElementId('function-media')} className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
-          onClick={() => setFunctionModelSectionExpanded((current) => !current)}
+          onClick={() => toggleSettingsSection('function-media', setFunctionModelSectionExpanded)}
           aria-expanded={functionModelSectionExpanded}
         >
           <span className="section-title">
@@ -3556,11 +3674,11 @@ const SettingsPage = ({
       </section>
 
 
-      <section className="settings-section" role="listitem">
+      <section id={settingsSectionElementId('generation')} className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
-          onClick={() => setGenerationSectionExpanded((current) => !current)}
+          onClick={() => toggleSettingsSection('generation', setGenerationSectionExpanded)}
           aria-expanded={generationSectionExpanded}
         >
           <span className="section-title">
@@ -3789,11 +3907,11 @@ const SettingsPage = ({
         ) : null}
       </section>
 
-      <section className="settings-section" role="listitem">
+      <section id={settingsSectionElementId('reasoning')} className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
-          onClick={() => setReasoningSectionExpanded((current) => !current)}
+          onClick={() => toggleSettingsSection('reasoning', setReasoningSectionExpanded)}
           aria-expanded={reasoningSectionExpanded}
         >
           <span className="section-title">
@@ -3916,11 +4034,11 @@ const SettingsPage = ({
 
       
 
-      <section className="settings-section" role="listitem">
+      <section id={settingsSectionElementId('compression')} className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
-          onClick={() => setCompressionSectionExpanded((current) => !current)}
+          onClick={() => toggleSettingsSection('compression', setCompressionSectionExpanded)}
           aria-expanded={compressionSectionExpanded}
         >
           <span className="section-title">
@@ -4027,11 +4145,11 @@ const SettingsPage = ({
         ) : null}
       </section>
 
-      <section className="settings-section" role="listitem">
+      <section id={settingsSectionElementId('fallback-prompt')} className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
-          onClick={() => setSystemPromptSectionExpanded((current) => !current)}
+          onClick={() => toggleSettingsSection('fallback-prompt', setSystemPromptSectionExpanded)}
           aria-expanded={systemPromptSectionExpanded}
         >
           <span className="section-title">
@@ -4066,11 +4184,11 @@ const SettingsPage = ({
         ) : null}
       </section>
 
-      <section className="settings-section" role="listitem">
+      <section id={settingsSectionElementId('snack')} className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
-          onClick={() => setSnackSectionExpanded((current) => !current)}
+          onClick={() => toggleSettingsSection('snack', setSnackSectionExpanded)}
           aria-expanded={snackSectionExpanded}
         >
           <span className="section-title">
@@ -4107,11 +4225,11 @@ const SettingsPage = ({
         ) : null}
       </section>
 
-      <section className="settings-section" role="listitem">
+      <section id={settingsSectionElementId('syzygy')} className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
-          onClick={() => setSyzygySectionExpanded((current) => !current)}
+          onClick={() => toggleSettingsSection('syzygy', setSyzygySectionExpanded)}
           aria-expanded={syzygySectionExpanded}
         >
           <span className="section-title">
@@ -4174,11 +4292,11 @@ const SettingsPage = ({
         ) : null}
       </section>
 
-      <section className="settings-section" role="listitem">
+      <section id={settingsSectionElementId('letter')} className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
-          onClick={() => setLetterSectionExpanded((current) => !current)}
+          onClick={() => toggleSettingsSection('letter', setLetterSectionExpanded)}
           aria-expanded={letterSectionExpanded}
         >
           <span className="section-title">
@@ -4214,11 +4332,11 @@ const SettingsPage = ({
         ) : null}
       </section>
 
-      <section className="settings-section" role="listitem">
+      <section id={settingsSectionElementId('bubble-chat')} className="settings-section" role="listitem">
         <button
           type="button"
           className="collapse-header"
-          onClick={() => setBubbleChatSectionExpanded((current) => !current)}
+          onClick={() => toggleSettingsSection('bubble-chat', setBubbleChatSectionExpanded)}
           aria-expanded={bubbleChatSectionExpanded}
         >
           <span className="section-title">
