@@ -2451,13 +2451,19 @@ const ChatPage = ({
                           <small>{skill.description} · v{skill.version}</small>
                         </div>
                         <div className="skill-library-mode-actions" aria-label={`${skillDisplayName(skill.name)} 使用方式`}>
-                          <button type="button" className={required ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'required')}>
-                            {skillLibraryView === 'style' ? '固定' : '必用'}
-                          </button>
-                          <button type="button" className={optional ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'optional')}>
-                            {skillLibraryView === 'style' ? '自主' : '可选'}
-                          </button>
-                          <button type="button" className={!enabled ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'off')}>关闭</button>
+                          {skillLibraryView === 'style' ? (
+                            <>
+                              <button type="button" className={required ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'required')}>固定</button>
+                              <button type="button" className={optional ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'optional')}>自主</button>
+                              <button type="button" className={!enabled ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'off')}>关闭</button>
+                            </>
+                          ) : (
+                            <>
+                              <button type="button" className={required ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'required')}>必用</button>
+                              <button type="button" className={optional ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'optional')}>可选</button>
+                              <button type="button" className={!enabled ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'off')}>关闭</button>
+                            </>
+                          )}
                         </div>
                         <div className="skill-library-item-actions">
                           <button type="button" className="ghost" disabled={skillSaving || skillHistoryLoading} onClick={() => void handleOpenSkillHistory(skill)}>历史版本</button>
