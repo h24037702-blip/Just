@@ -721,9 +721,16 @@ const scopeSummary = async (world: StoredWorld, target: string, sessionId: strin
         .slice(0, 8)
         .map(([id, burgCount]) => ({ name: nameById(world, type, id) ?? `${type}-${id}`, burgs: burgCount }))
 
+    const rootWorldLore = await loadMapEntityLore(WORLD_ROOT_ENTITY_KEY, 'world', '', world.id)
+    const rootStoryState = await loadMapEntityLore(WORLD_ROOT_ENTITY_KEY, 'session', sessionId, world.id)
     const anchor = stateHit
       ? await compactEntity(world, stateHit, sessionId)
-      : { type: 'world', name: world.name }
+      : {
+          type: 'world',
+          name: world.name,
+          ...(rootWorldLore ? { worldLore: rootWorldLore } : {}),
+          ...(rootStoryState ? { storyState: rootStoryState } : {}),
+        }
 
     return {
       scope: stateHit?.name ?? world.name,
@@ -791,7 +798,16 @@ const scopeSummary = async (world: StoredWorld, target: string, sessionId: strin
       state: nameById(world, 'state', row.state),
     }))
 
-  const anchor = hit ? await compactEntity(world, hit, sessionId) : { type: 'world', name: world.name }
+  const rootWorldLore = await loadMapEntityLore(WORLD_ROOT_ENTITY_KEY, 'world', '', world.id)
+  const rootStoryState = await loadMapEntityLore(WORLD_ROOT_ENTITY_KEY, 'session', sessionId, world.id)
+  const anchor = hit
+    ? await compactEntity(world, hit, sessionId)
+    : {
+        type: 'world',
+        name: world.name,
+        ...(rootWorldLore ? { worldLore: rootWorldLore } : {}),
+        ...(rootStoryState ? { storyState: rootStoryState } : {}),
+      }
   return {
     scope: scope.label,
     anchor,
