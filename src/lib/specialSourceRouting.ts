@@ -9,6 +9,19 @@ export const SPECIAL_SOURCE_TOOL_NAMES: Record<SpecialSource, ReadonlySet<string
   ao3: new Set(['ao3_search', 'ao3_tag', 'ao3_read']),
 }
 
+
+const ACADEMIC_INTENT_RE =
+  /(?:\bdoi\b|\barxiv\b|\bpubmed\b|\bopenalex\b|\bcrossref\b|论文|文献|学术|期刊|研究(?:显示|表明|发现|论文|资料)|引用(?:元数据|文献)|原始研究)/iu
+const AO3_INTENT_RE =
+  /(?:\bao3\b|archive\s+of\s+our\s+own|同人(?:文|作品|标签|tag)?|kudos|relationship\s+tag|canonical\s+tag|粮(?:食|文)?)/iu
+
+export const inferSpecialSourceFromText = (text: string): SpecialSource | null => {
+  const academic = ACADEMIC_INTENT_RE.test(text)
+  const ao3 = AO3_INTENT_RE.test(text)
+  if (academic === ao3) return null
+  return academic ? 'academic' : 'ao3'
+}
+
 export const createSpecialSourceRouterTool = (): McpToolDefinition => ({
   type: 'function',
   function: {
