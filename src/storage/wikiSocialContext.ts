@@ -55,6 +55,11 @@ type MentionState = {
   people: Record<string, PersonMentionState>
 }
 
+type StoredMentionStateV2 = {
+  version: 2
+  people: Record<string, Partial<PersonMentionState>>
+}
+
 type LegacyMentionState = {
   date?: string
   mentionTurns?: Record<string, number>
@@ -94,6 +99,7 @@ const loadState = (): MentionState => {
   try {
     const parsed = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as
       | MentionState
+      | StoredMentionStateV2
       | LegacyMentionState
       | null
 
