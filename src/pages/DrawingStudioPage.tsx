@@ -28,6 +28,22 @@ type ReferenceCapability = {
   detail: string
 }
 
+const isHiapiNijiDrawingRuntime = (
+  settings: ImageGenerationSettings | null,
+  provider: LlmProvider | null,
+) => {
+  if (settings?.modelId.trim().toLowerCase() !== 'midjourney/niji') return false
+  const hint = `${provider?.name ?? ''} ${provider?.displayName ?? ''} ${provider?.baseUrl ?? ''}`.toLowerCase()
+  return hint.includes('hiapi')
+}
+
+const getAspectRatioOptions = (
+  settings: ImageGenerationSettings | null,
+  provider: LlmProvider | null,
+) => isHiapiNijiDrawingRuntime(settings, provider)
+  ? ['1:1', '16:9', '9:16']
+  : ['1:1', '4:3', '3:4', '16:9', '9:16']
+
 const inferImageProtocol = (
   settings: ImageGenerationSettings | null,
   provider: LlmProvider | null,
@@ -148,6 +164,10 @@ const DrawingStudioPage = ({ user }: { user: User | null }) => {
     [imageSettings, imageModel, imageProvider],
   )
   const maxReferenceImages = imageSettings?.maxReferenceImages ?? 3
+  const aspectRatioOptions = useMemo(
+    () => getAspectRatioOptions(imageSettings, imageProvider),
+    [imageSettings, imageProvider],
+  )
   const latestGeneratedAssetId = useMemo(
     () => [...turns].reverse().find((turn) => Boolean(turn.assetId))?.assetId ?? null,
     [turns],
@@ -172,8 +192,10 @@ const DrawingStudioPage = ({ user }: { user: User | null }) => {
         item.providerId === settings.providerId && item.modelId === settings.modelId,
       ) ?? null
       setImageModel(model)
-      setImageProvider(providers.find((item) => item.id === settings.providerId) ?? null)
-      if (settings.defaultAspectRatio) setAspectRatio(settings.defaultAspectRatio)
+      const provider = providers.find((item) => item.id === settings.providerId) ?? null
+      setImageProvider(provider)
+      const ratios = getAspectRatioOptions(settings, provider)
+      setAspectRatio(ratios.includes(settings.defaultAspectRatio) ? settings.defaultAspectRatio : ratios[0])
     }).catch((error) => {
       console.warn('读取生图能力失败', error)
       if (active) setNotice('暂时读不到生图能力；纯文本生图仍可继续尝试。')
@@ -426,11 +448,7 @@ const DrawingStudioPage = ({ user }: { user: User | null }) => {
           <label>
             画幅
             <select value={aspectRatio} onChange={(event) => setAspectRatio(event.target.value)}>
-              <option value="1:1">1:1</option>
-              <option value="4:3">4:3</option>
-              <option value="3:4">3:4</option>
-              <option value="16:9">16:9</option>
-              <option value="9:16">9:16</option>
+              {aspectRatioOptions.map((ratio) => <option key={ratio} value={ratio}>{ratio}</option>)}
             </select>
           </label>
           <button type="button" className="primary" disabled={generating || !draft.trim()} onClick={() => void generate()}>
