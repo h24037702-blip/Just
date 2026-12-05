@@ -17,6 +17,12 @@ test('foolproof guide is reachable from Page 3 and documents core recovery paths
   assert.match(layout, /'archive', 'events', 'diary', 'guide', 'voss-advice'/u)
   assert.match(layout, /hasGuide/u)
   assert.match(page, /VEYR_FRONTEND_GUIDE\.md\?raw/u)
+  assert.match(page, /GUIDE_PAGE_STORAGE_KEY/u)
+  assert.match(page, /第 \{pageIndex \+ 1\} \/ \{pages\.length\} 页/u)
+  assert.match(page, /下一页 →/u)
+  const css = read('src/pages/UserGuidePage.css')
+  assert.match(css, /min-height:100dvh/u)
+  assert.match(css, /\.veyr-guide-pager/u)
 
   for (const marker of ['微信读书','维尔自己','成人游戏','Explicit','Bright Data','未连接','401','情绪数值不动']) {
     assert.match(guide, new RegExp(marker, 'u'))
