@@ -29,7 +29,7 @@ test('Fantasy map data stays local and accepts Azgaar Minimal or Full JSON', () 
 test('Normal chat exposes one local map tool without replacing the chat system prompt', () => {
   const app = read('src/App.tsx')
   const atlas = read('src/lib/mapAtlas.ts')
-  assert.match(app, /shouldExposeMapAtlasTool\(content\)/u)
+  assert.match(app, /shouldExposeMapAtlasTool\(content, sessionId\)/u)
   assert.match(app, /createMapAtlasTool\(\)/u)
   assert.match(app, /callMapAtlasTool\(effectiveArgumentsText, sessionId\)/u)
   assert.match(atlas, /MAP_ATLAS_TOOL_NAME = 'read_fantasy_map'/u)
