@@ -65,7 +65,7 @@ test('Free Gate exposes fixed local schemas and stable remote tool mapping', () 
 })
 
 
-test('Chat exposes fixed Free Gate tools with ordinary Web fallback and no new router', () => {
+test('Chat exposes fixed Free Gate tools with ordinary Web fallback and no new router', async () => {
   const app = await import('node:fs').then(({ readFileSync }) => readFileSync('src/App.tsx', 'utf8'))
   assert.match(app, /detectFreeGatewayIntent\(content\)/u)
   assert.match(app, /selectFreeGatewayTools\(freeGatewayIntent\)/u)
