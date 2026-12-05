@@ -907,12 +907,141 @@ const hydrateImageRequestTemplate = async (
     .replace(/\{\{height\}\}/gu, String(dimensions.height))
 }
 
+
+type HiapiNijiPromptConfig = {
+  prompt: string
+  aspectRatio: string
+  version?: 'niji 7' | 'niji 8'
+  speed?: 'relax' | 'fast'
+  stylize?: number
+  chaos?: number
+  weird?: number
+}
+
+const isHiapiNijiRuntime = (
+  runtime: ImageProviderRuntime,
+  target: ReturnType<typeof resolveImageProviderTarget>,
+) => {
+  if (target.protocol !== 'task-media' || target.modelId.trim().toLowerCase() !== 'midjourney/niji') return false
+  const providerName = normalizeProviderName(runtime.providerName)
+  try {
+    const host = new URL(runtime.baseUrl).hostname.toLowerCase()
+    return providerName.includes('hiapi')
+      || host === 'api.hiapi.ai'
+      || host === 'api.hiapi.sh'
+  } catch {
+    return providerName.includes('hiapi')
+  }
+}
+
+const parseHiapiNijiPrompt = (
+  prompt: string,
+  fallbackAspectRatio: string,
+): HiapiNijiPromptConfig => {
+  let cleaned = prompt
+  const config: HiapiNijiPromptConfig = {
+    prompt: '',
+    aspectRatio: fallbackAspectRatio,
+  }
+
+  const takeNumber = (
+    pattern: RegExp,
+    key: 'stylize' | 'chaos' | 'weird',
+    min: number,
+    max: number,
+  ) => {
+    cleaned = cleaned.replace(pattern, (_match, rawValue: string) => {
+      const value = Number(rawValue)
+      if (!Number.isInteger(value) || value < min || value > max) {
+        throw new Error(`HiAPI Niji 参数 ${key} 必须是 ${min}–${max} 的整数，请求已在本地停止。`)
+      }
+      config[key] = value
+      return ' '
+    })
+  }
+
+  takeNumber(/(?:^|\s)--(?:s|stylize)\s+(\d{1,4})(?=\s|$)/giu, 'stylize', 0, 1000)
+  takeNumber(/(?:^|\s)--(?:c|chaos)\s+(\d{1,3})(?=\s|$)/giu, 'chaos', 0, 100)
+  takeNumber(/(?:^|\s)--(?:w|weird)\s+(\d{1,4})(?=\s|$)/giu, 'weird', 0, 3000)
+
+  cleaned = cleaned.replace(/(?:^|\s)--niji\s+([78])(?=\s|$)/giu, (_match, version: string) => {
+    config.version = version === '7' ? 'niji 7' : 'niji 8'
+    return ' '
+  })
+  cleaned = cleaned.replace(/(?:^|\s)--(fast|relax)(?=\s|$)/giu, (_match, speed: string) => {
+    config.speed = speed.toLowerCase() === 'fast' ? 'fast' : 'relax'
+    return ' '
+  })
+  cleaned = cleaned.replace(/(?:^|\s)--ar\s+(\d+:\d+)(?=\s|$)/giu, (_match, ratio: string) => {
+    config.aspectRatio = ratio
+    return ' '
+  })
+  // HiAPI's Niji task API has no Raw-mode field. Strip the native flag instead of
+  // forwarding an invalid "--" sequence inside prompt.
+  cleaned = cleaned.replace(/(?:^|\s)--raw(?=\s|$)/giu, ' ')
+
+  const unknownNativeFlag = cleaned.match(/(?:^|\s)(--[a-z0-9-]+)/iu)?.[1]
+  if (unknownNativeFlag) {
+    throw new Error(`HiAPI Niji 不接受 prompt 内原生参数 ${unknownNativeFlag}；请使用结构化参数，请求已在本地停止。`)
+  }
+
+  const allowedRatios = new Set(['1:1', '16:9', '9:16'])
+  if (!allowedRatios.has(config.aspectRatio)) {
+    throw new Error(`HiAPI Niji 只支持 1:1、16:9、9:16；当前是 ${config.aspectRatio}，请求已在本地停止。`)
+  }
+
+  config.prompt = cleaned
+    .replace(/[ \t]{2,}/gu, ' ')
+    .replace(/[ \t]+\n/gu, '\n')
+    .trim()
+
+  if (!config.prompt) throw new Error('HiAPI Niji 的 prompt 不能为空。')
+  if (config.prompt.length > 2000) throw new Error('HiAPI Niji 的 prompt 不能超过 2000 字符。')
+  return config
+}
+
+const buildHiapiNijiTaskBody = async (
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  request: ImageGenerationRequest,
+  runtime: ImageProviderRuntime,
+) => {
+  const options = target.options
+  const parsed = parseHiapiNijiPrompt(request.prompt, request.aspectRatio)
+  const body: Record<string, unknown> = structuredClone(options.staticBody ?? {})
+
+  setPath(body, options.modelField ?? 'model', target.modelId)
+  setPath(body, options.promptField ?? 'input.prompt', parsed.prompt)
+  setPath(body, options.aspectRatioField ?? 'input.size', parsed.aspectRatio)
+
+  if (parsed.version) setPath(body, 'input.version', parsed.version)
+  if (parsed.speed) setPath(body, 'input.speed', parsed.speed)
+  if (parsed.stylize !== undefined) setPath(body, 'input.stylize', parsed.stylize)
+  if (parsed.chaos !== undefined) setPath(body, 'input.chaos', parsed.chaos)
+  if (parsed.weird !== undefined) setPath(body, 'input.weird', parsed.weird)
+
+  if (request.references.length > 4) {
+    throw new Error('HiAPI Niji 最多接受 4 张参考图，请求已在本地停止。')
+  }
+  if (request.references.length > 0) {
+    const referenceUrls = await buildReferenceValue(request.references, 'urls')
+    setPath(body, options.referenceField?.trim() || 'input.image_urls', referenceUrls)
+  }
+
+  if (runtime.callbackUrl && !Object.prototype.hasOwnProperty.call(body, 'callback')) {
+    body.callback = { url: runtime.callbackUrl, when: 'final' }
+  }
+  return body
+}
+
 const buildJsonImageBody = async (
   target: ReturnType<typeof resolveImageProviderTarget>,
   request: ImageGenerationRequest,
   runtime?: ImageProviderRuntime,
 ) => {
   const options = target.options
+  if (runtime && isHiapiNijiRuntime(runtime, target) && !options.requestTemplate) {
+    return buildHiapiNijiTaskBody(target, request, runtime)
+  }
   const templated = options.requestTemplate
     ? await hydrateImageRequestTemplate(structuredClone(options.requestTemplate), target, request)
     : null
