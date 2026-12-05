@@ -431,11 +431,12 @@ Deno.serve(async (request) => {
   const body = await request.json().catch(() => null) as {
     action?: unknown
     server_id?: unknown
+    server_slug?: unknown
     tool_name?: unknown
     arguments?: unknown
   } | null
   const action = body?.action
-  if (action !== 'list' && action !== 'probe' && action !== 'call') {
+  if (action !== 'list' && action !== 'probe' && action !== 'call' && action !== 'call_slug') {
     return jsonResponse({ error: '未知 action' }, 400, corsHeaders)
   }
 
@@ -444,7 +445,18 @@ Deno.serve(async (request) => {
     .select('id,user_id,name,slug,endpoint_url,enabled')
     .eq('user_id', userId)
   if (action === 'list') {
-    serverQuery = serverQuery.eq('enabled', true).order('created_at', { ascending: true }).limit(MAX_ENABLED_SERVERS)
+    // The Veyr Source Gateway lives on a small free Railway instance and has a
+    // stable four-tool contract. Generic discovery must not wake it just to ask
+    // tools/list; the client exposes its fixed schemas locally and calls by slug.
+    serverQuery = serverQuery
+      .eq('enabled', true)
+      .neq('slug', 'veyr_gateway')
+      .order('created_at', { ascending: true })
+      .limit(MAX_ENABLED_SERVERS)
+  } else if (action === 'call_slug') {
+    const serverSlug = typeof body?.server_slug === 'string' ? body.server_slug.trim().toLowerCase() : ''
+    if (serverSlug !== 'veyr_gateway') return jsonResponse({ error: 'call_slug 仅用于 Veyr Source Gateway' }, 400, corsHeaders)
+    serverQuery = serverQuery.eq('slug', serverSlug).limit(1)
   } else {
     const serverId = typeof body?.server_id === 'string' ? body.server_id : ''
     if (!serverId) return jsonResponse({ error: '缺少 server_id' }, 400, corsHeaders)
@@ -478,7 +490,7 @@ Deno.serve(async (request) => {
     ((credentialData ?? []) as CredentialRow[]).map((row) => [row.server_id, row]),
   )
 
-  if (action === 'call') {
+  if (action === 'call' || action === 'call_slug') {
     const server = servers[0]
     if (!server.enabled) return jsonResponse({ error: '这个 External MCP 当前已停用' }, 409, corsHeaders)
     const toolName = typeof body?.tool_name === 'string' ? body.tool_name.trim() : ''

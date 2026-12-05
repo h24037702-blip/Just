@@ -35,6 +35,9 @@ test('proxy validates owner, public HTTPS endpoints, redirects, and credential h
   assert.match(proxy, /remoteSessionCache/u)
   assert.match(proxy, /acquireRemoteMcpSession/u)
   assert.match(proxy, /Promise\.all\(targets\.map/u)
+  assert.match(proxy, /action !== 'call_slug'/u)
+  assert.match(proxy, /\.neq\('slug', 'veyr_gateway'\)/u)
+  assert.match(proxy, /call_slug 仅用于 Veyr Source Gateway/u)
   assert.match(proxy, /status: 'error'/u)
   assert.match(proxy, /method: 'initialize'/u)
   assert.match(proxy, /MCP_LEGACY_PROTOCOL_VERSION = '2025-11-25'/u)
@@ -54,11 +57,13 @@ test('external tools are namespaced and opened only after the tiny server router
     { type: 'function', function: { name: 'ext_notes__search', description: '[External MCP: Notes] Search', parameters: {} } },
     { type: 'function', function: { name: 'ext_notes__read', description: '[External MCP: Notes] Read', parameters: {} } },
     { type: 'function', function: { name: 'ext_music__find', description: '[External MCP: Music] Find', parameters: {} } },
+    { type: 'function', function: { name: 'ext_veyr_gateway__gateway_search', description: '[External MCP: Veyr Source Gateway] Search', parameters: {} } },
   ]
   const router = createExternalMcpRouterTool(tools)
   assert.ok(router)
   assert.equal(router.function.name, 'external_mcp_router')
   assert.deepEqual(router.function.parameters.properties.server_slug.enum, ['notes', 'music'])
+  assert.doesNotMatch(router.function.description ?? '', /veyr_gateway/u)
   assert.deepEqual(parseExternalMcpRouterArguments('{"server_slug":"NOTES"}'), { serverSlug: 'notes', reason: '' })
   assert.deepEqual(
     selectExternalMcpServerTools(tools, 'notes').map((tool) => tool.function.name),
@@ -76,6 +81,8 @@ test('Chat keeps external schemas deferred and proxy routes real calls', () => {
   assert.match(client, /server_id: route\.serverId/u)
   assert.match(client, /tool_name: route\.originalName/u)
   assert.match(client, /EXTERNAL_TOOL_TIMEOUT_MS = 100 \* 1000/u)
+  assert.match(client, /action: 'call_slug'/u)
+  assert.match(client, /server_slug: FREE_GATEWAY_SLUG/u)
   assert.match(client, /duplicate external tool name ignored/u)
 })
 

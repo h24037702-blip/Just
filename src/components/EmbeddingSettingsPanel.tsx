@@ -341,6 +341,7 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
           const profileJobs = jobs.filter((job) => job.profileId === profile.id).slice(0, 6)
           const complete = statusRows.length > 0 && statusRows.every((row) => row.missingItems === 0 && row.staleItems === 0)
           const busy = workingId === profile.id
+          const completeButInactive = complete && profile.status === 'ready' && !profile.active
           return (
             <div key={profile.id} className={`embedding-profile-card${profile.active ? ' active' : ''}`}>
               <div className="embedding-profile-head">
@@ -369,6 +370,10 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
                 })}
               </div>
 
+              {completeButInactive ? (
+                <p className="field-hint">这个 Profile 已经把当前资料库 / 记忆索引建完，但还没有启用；资料库只使用 active Profile。</p>
+              ) : null}
+
               <div className="system-prompt-actions embedding-actions">
                 <button type="button" className="ghost" disabled={busy} onClick={() => void handleVerify(profile)}>
                   {profile.status === 'ready' ? '重新验证' : '验证模型'}
@@ -377,7 +382,7 @@ const EmbeddingSettingsPanel = ({ userId, providers, onProviderCreated }: Embedd
                 <button type="button" className="ghost" disabled={busy || profile.status !== 'ready'} onClick={() => void runNewJob(profile, 'memory_all', 'missing')}>补建记忆</button>
                 <button type="button" className="ghost" disabled={busy || profile.status !== 'ready'} onClick={() => void runNewJob(profile, 'profile_rebuild', 'rebuild')}>完整重建</button>
                 {!profile.active ? (
-                  <button type="button" className="primary" disabled={busy || profile.status !== 'ready' || !complete} onClick={() => void handleActivate(profile)}>设为 active</button>
+                  <button type="button" className="primary" disabled={busy || profile.status !== 'ready' || !complete} onClick={() => void handleActivate(profile)}>启用为当前向量索引</button>
                 ) : <span className="system-prompt-status">当前索引</span>}
                 {!profile.active ? <button type="button" className="ghost danger" disabled={busy} onClick={() => void handleDelete(profile)}>删除</button> : null}
               </div>

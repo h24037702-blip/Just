@@ -22,7 +22,7 @@ test('Stash UI links to Veyr Library without reusing retired Knowledge graph', a
 test('Library UI is honest about parser and vector lifecycle', async () => {
   const shelf = await read('src/components/LibraryShelf.tsx')
   assert.match(shelf, /TXT \/ Markdown \/ PDF \/ DOCX \/ EPUB/u)
-  assert.match(shelf, /向量未配置/u)
+  assert.match(shelf, /当前向量索引未启用/u)
   assert.match(shelf, /补建向量/u)
   assert.match(shelf, /missingVectorCount/u)
   assert.match(shelf, /staleVectorCount/u)
