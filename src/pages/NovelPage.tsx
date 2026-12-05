@@ -2539,7 +2539,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
             </label>
             <textarea
               className='novel-info-textarea'
-              rows={3}
+              rows={5}
               value={styleForgeSources}
               onChange={(event) => setStyleForgeSources(event.target.value)}
               placeholder={'推荐按来源分行：\n微信读书：《某书》｜读取：划线+想法｜重点：月光、室内描写\nLibrary：《某书》｜重点：对白节奏、普通过渡段\n只提取：句法、叙事距离、意象组织\n避免：角色口癖、专名、世界观内容'}
