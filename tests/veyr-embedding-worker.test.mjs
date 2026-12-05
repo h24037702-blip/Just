@@ -56,7 +56,7 @@ test('embedding UI exposes profile, rebuild, resume and per-file build controls'
   assert.match(panel, /verifyEmbeddingProfile/u)
   assert.match(panel, /补建资料库/u)
   assert.match(panel, /完整重建/u)
-  assert.match(panel, /设为 active/u)
+  assert.match(panel, /启用为当前向量索引/u)
   assert.match(shelf, /补建向量/u)
 })
 
