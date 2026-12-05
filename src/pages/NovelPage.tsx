@@ -26,6 +26,7 @@ import {
 import {
   parseStyleForgeSourcePlan,
   STYLE_FORGE_SOURCE_HELP,
+  styleForgeEvidenceToolFamily,
   styleForgeFamilyLabel,
   styleForgeToolFamily,
   type StyleForgeSourceFamily,
@@ -1243,6 +1244,8 @@ const NovelPage = ({ user }: { user: User | null }) => {
         for (const call of acceptedCalls) {
           const clampedArgs = clampStyleForgeToolArgs(call.function.name, call.function.arguments, budget)
           const toolResult = await callMcpTool(auth, call.function.name, clampedArgs)
+          const evidenceFamily = styleForgeEvidenceToolFamily(call.function.name)
+          if (toolResult.ok && evidenceFamily) usedSourceFamilies.add(evidenceFamily)
           const remainingChars = Math.max(0, budget.externalChars - usedExternalChars)
           const rawText = toolResult.text || ''
           const clipped = rawText.length > remainingChars
@@ -1257,6 +1260,15 @@ const NovelPage = ({ user }: { user: User | null }) => {
           usedCalls += 1
         }
         if (usedCalls >= budget.toolCalls || usedExternalChars >= budget.externalChars) break
+      }
+
+      const missingRequiredSources = sourcePlan.requiredFamilies.filter(
+        (family) => !usedSourceFamilies.has(family),
+      )
+      if (missingRequiredSources.length > 0) {
+        throw new Error(
+          `熔炉还没有实际读到你指定的 ${missingRequiredSources.map(styleForgeFamilyLabel).join(' + ')} 证据，所以这次没有生成 Style Skill。`,
+        )
       }
 
       if (!finalDraftText) {
