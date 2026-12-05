@@ -1509,6 +1509,99 @@ const callOpenAiImageEdit = async (
   return parseImagePayload(parsed.payload, 'openai-compatible-images', parsed.request)
 }
 
+const normalizeHiapiNijiTaskRequest = (
+  runtime: ImageProviderRuntime,
+  target: ReturnType<typeof resolveImageProviderTarget>,
+  request: ImageGenerationRequest,
+) => {
+  let host = ''
+  try {
+    host = new URL(runtime.baseUrl).hostname.toLowerCase().replace(/\.$/u, '')
+  } catch {
+    return { target, request }
+  }
+  if (
+    target.protocol !== 'task-media'
+    || (host !== 'api.hiapi.ai' && host !== 'api.hiapi.sh')
+    || target.modelId.trim().toLowerCase() !== 'midjourney/niji'
+  ) {
+    return { target, request }
+  }
+
+  let prompt = request.prompt.trim()
+  let aspectRatio = request.aspectRatio
+  const extracted: Record<string, unknown> = {}
+
+  const takeIntegerFlag = (pattern: RegExp, field: string, min: number, max: number) => {
+    prompt = prompt.replace(pattern, (_match, raw: string) => {
+      const value = Number(raw)
+      if (!Number.isInteger(value) || value < min || value > max) {
+        throw new Error(`HiAPI Niji 的 ${field} 参数超出范围：${raw}`)
+      }
+      extracted[field] = value
+      return ' '
+    })
+  }
+
+  takeIntegerFlag(/(?:^|\s)--(?:s|stylize)\s+(\d{1,4})(?=\s|$)/giu, 'stylize', 0, 1000)
+  takeIntegerFlag(/(?:^|\s)--(?:c|chaos)\s+(\d{1,3})(?=\s|$)/giu, 'chaos', 0, 100)
+  takeIntegerFlag(/(?:^|\s)--weird\s+(\d{1,4})(?=\s|$)/giu, 'weird', 0, 3000)
+
+  prompt = prompt.replace(/(?:^|\s)--niji\s+([78])(?=\s|$)/giu, (_match, raw: string) => {
+    extracted.version = `niji ${raw}`
+    return ' '
+  })
+  prompt = prompt.replace(/(?:^|\s)--(fast|relax)(?=\s|$)/giu, (_match, raw: string) => {
+    extracted.speed = raw.toLowerCase()
+    return ' '
+  })
+  prompt = prompt.replace(/(?:^|\s)--ar\s+(1:1|16:9|9:16)(?=\s|$)/giu, (_match, raw: string) => {
+    aspectRatio = raw
+    return ' '
+  })
+  // HiAPI Niji does not expose Midjourney Raw mode as a structured field.
+  // Remove the unsupported native flag instead of letting the upstream schema reject the prompt.
+  prompt = prompt.replace(/(?:^|\s)--raw(?=\s|$)/giu, ' ')
+  prompt = prompt.replace(/[ \t]+\n/gu, '\n').replace(/\n[ \t]+/gu, '\n').replace(/[ \t]{2,}/gu, ' ').replace(/\n{3,}/gu, '\n\n').trim()
+
+  if (!prompt) throw new Error('HiAPI Niji 的 prompt 不能为空。')
+  if (prompt.length > 2000) throw new Error(`HiAPI Niji 的 prompt 最多 2000 字符；当前为 ${prompt.length}。`)
+  if (prompt.includes('--')) {
+    throw new Error('HiAPI Niji 的 prompt 不能包含 “--” 原生参数；请改用 stylize / chaos / weird / version / speed 等结构化字段。')
+  }
+  if (!['1:1', '16:9', '9:16'].includes(aspectRatio)) {
+    throw new Error(`HiAPI Niji 仅支持 1:1、16:9、9:16；当前画幅为 ${aspectRatio}。`)
+  }
+  if (request.references.length > 4) {
+    throw new Error(`HiAPI Niji 最多支持 4 张参考图；当前为 ${request.references.length} 张。`)
+  }
+
+  const staticBody = { ...(target.options.staticBody ?? {}) }
+  const existingInput = asRecord(staticBody.input) ?? {}
+  staticBody.input = { ...existingInput, ...extracted }
+
+  return {
+    target: {
+      ...target,
+      options: {
+        ...target.options,
+        requestTemplate: undefined,
+        modelField: 'model',
+        promptField: 'input.prompt',
+        aspectRatioField: 'input.size',
+        referenceField: 'input.image_urls',
+        referenceShape: 'urls' as ReferenceShape,
+        staticBody,
+      },
+    },
+    request: {
+      ...request,
+      prompt,
+      aspectRatio,
+    },
+  }
+}
+
 export const callImageProvider = async (
   runtime: ImageProviderRuntime,
   request: ImageGenerationRequest,
@@ -1516,7 +1609,11 @@ export const callImageProvider = async (
   const target = resolveImageProviderTarget(runtime)
   const modelId = target.modelId
 
-  if (target.protocol === 'task-media' || target.protocol === 'generic-json-image') {
+  if (target.protocol === 'task-media') {
+    const normalized = normalizeHiapiNijiTaskRequest(runtime, target, request)
+    return callJsonTaskProvider(runtime, normalized.target, normalized.request)
+  }
+  if (target.protocol === 'generic-json-image') {
     return callJsonTaskProvider(runtime, target, request)
   }
   if (target.protocol === 'gemini-native-image') {
