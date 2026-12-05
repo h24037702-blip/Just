@@ -1,4 +1,5 @@
 import type { WikiEntry } from '../types'
+import type { VeyrAffectEvent } from '../lib/affectEngine'
 import { listWikiEntries } from './supabaseSync'
 import { noteUnknownWikiNames } from './wikiNameCandidates'
 
@@ -11,7 +12,9 @@ export const WIKI_RELATIONSHIP_TAGS = [
 ] as const
 
 const CACHE_TTL_MS = 5 * 60 * 1000
-const REVIEW_GROUP_THRESHOLD = 6
+const REVIEW_GROUP_THRESHOLD = 8
+const AFFECT_SALIENCE_MAX = 2
+const REVIEW_COOLDOWN_MS = 24 * 60 * 60 * 1000
 const HOUR_MS = 60 * 60 * 1000
 const SELF_NAMES = new Set(['维尔', 'veyr'])
 const MANUAL_ONLY_MACHINE_KEYS = new Set([
@@ -42,11 +45,13 @@ type PersonMentionState = {
   lastMentionAt: string | null
   skippedDoors: number
   triggerBonus: 0 | 1
+  affectSalience: number
   pendingDoor: boolean
+  lastReviewAt: string | null
 }
 
 type MentionState = {
-  version: 2
+  version: 3
   people: Record<string, PersonMentionState>
 }
 
@@ -65,7 +70,9 @@ const blankPersonState = (): PersonMentionState => ({
   lastMentionAt: null,
   skippedDoors: 0,
   triggerBonus: 0,
+  affectSalience: 0,
   pendingDoor: false,
+  lastReviewAt: null,
 })
 
 const normalizePersonState = (value: Partial<PersonMentionState> | null | undefined): PersonMentionState => ({
@@ -76,7 +83,11 @@ const normalizePersonState = (value: Partial<PersonMentionState> | null | undefi
     ? Math.max(0, Math.min(1, Math.trunc(Number(value?.skippedDoors))))
     : 0,
   triggerBonus: value?.triggerBonus === 1 ? 1 : 0,
+  affectSalience: Number.isFinite(value?.affectSalience)
+    ? Math.max(0, Math.min(AFFECT_SALIENCE_MAX, Math.trunc(Number(value?.affectSalience))))
+    : 0,
   pendingDoor: Boolean(value?.pendingDoor),
+  lastReviewAt: typeof value?.lastReviewAt === 'string' ? value.lastReviewAt : null,
 })
 
 const loadState = (): MentionState => {
@@ -86,9 +97,9 @@ const loadState = (): MentionState => {
       | LegacyMentionState
       | null
 
-    if (parsed && 'version' in parsed && parsed.version === 2 && parsed.people) {
+    if (parsed && 'version' in parsed && (parsed.version === 2 || parsed.version === 3) && parsed.people) {
       return {
-        version: 2,
+        version: 3,
         people: Object.fromEntries(
           Object.entries(parsed.people).map(([id, value]) => [id, normalizePersonState(value)]),
         ),
@@ -107,9 +118,9 @@ const loadState = (): MentionState => {
         pendingDoor: Boolean(legacy?.reminded?.[id]),
       }
     }
-    return { version: 2, people }
+    return { version: 3, people }
   } catch {
-    return { version: 2, people: {} }
+    return { version: 3, people: {} }
   }
 }
 
@@ -151,17 +162,80 @@ const decayAcrossInactivity = (state: PersonMentionState, nowMs: number) => {
     state.pairOpen = false
     state.skippedDoors = 0
     state.triggerBonus = 0
+    state.affectSalience = 0
     state.pendingDoor = false
     return
   }
   if (elapsedHours >= 48) {
     state.groupScore *= 0.25
+    state.affectSalience = 0
     state.pairOpen = false
     return
   }
   if (elapsedHours >= 24) {
     state.groupScore *= 0.5
+    state.affectSalience = Math.min(1, state.affectSalience)
     state.pairOpen = false
+  }
+}
+
+const affectSalienceWeight = (event: VeyrAffectEvent | null | undefined) => {
+  switch (event) {
+    case 'guilty':
+    case 'concerned':
+    case 'excited':
+    case 'indignant':
+      return 2
+    case 'warm':
+    case 'playful':
+    case 'curious':
+    case 'protective':
+    case 'desire':
+    case 'pleased':
+    case 'resolved':
+      return 1
+    default:
+      return 0
+  }
+}
+
+const reviewCooldownActive = (state: PersonMentionState, nowMs: number) => {
+  if (!state.lastReviewAt) return false
+  const previous = new Date(state.lastReviewAt).getTime()
+  return Number.isFinite(previous) && nowMs - previous < REVIEW_COOLDOWN_MS
+}
+
+export const noteWikiPersonAffectSalience = async ({
+  userText,
+  assistantText,
+  event,
+}: {
+  userText: string
+  assistantText: string
+  event: VeyrAffectEvent | null | undefined
+}) => {
+  const weight = affectSalienceWeight(event)
+  if (weight <= 0 || !userText.trim() || !assistantText.trim()) return
+
+  try {
+    const people = await loadPeople()
+    const mentioned = people.filter(
+      (entry) => mentionedBy(entry, userText) && mentionedBy(entry, assistantText),
+    )
+    if (mentioned.length === 0) return
+
+    const state = loadState()
+    for (const entry of mentioned) {
+      const person = state.people[entry.id] ?? blankPersonState()
+      state.people[entry.id] = person
+      person.affectSalience = Math.min(
+        AFFECT_SALIENCE_MAX,
+        person.affectSalience + weight,
+      )
+    }
+    saveState(state)
+  } catch (error) {
+    console.warn('Wiki 人物关系显著性记录失败，本轮继续聊天', error)
   }
 }
 
@@ -198,6 +272,8 @@ export const noteWikiRelationshipReviewOpened = (entryId: string) => {
   person.pendingDoor = false
   person.skippedDoors = 0
   person.triggerBonus = 0
+  person.affectSalience = 0
+  person.lastReviewAt = new Date().toISOString()
   saveState(state)
 }
 
@@ -242,10 +318,12 @@ export const noteWikiPersonMentions = async (text: string): Promise<string | nul
 
       if (
         !person.pendingDoor
-        && person.groupScore + person.triggerBonus >= REVIEW_GROUP_THRESHOLD
+        && !reviewCooldownActive(person, nowMs)
+        && person.groupScore + person.triggerBonus + person.affectSalience >= REVIEW_GROUP_THRESHOLD
       ) {
         person.groupScore = 0
         person.pairOpen = false
+        person.affectSalience = 0
         person.pendingDoor = true
         triggered.push(entry)
       }
@@ -257,8 +335,9 @@ export const noteWikiPersonMentions = async (text: string): Promise<string | nul
     return [
       '[SOCIAL WIKI REVIEW DOOR]',
       ...triggered.slice(0, 2).map((entry) => [
-        `「${entry.title}」的相关用户回合已经达到一次关系复评门槛。这个门槛只反映讨论频率，频率本身没有正面或负面意义。`,
-        `这是独立关系观察器的可选入口。只有当你认为当前整段互动值得做一次长期现实关系判断时，才调用 open_wiki_relationship_review，参数 id="${entry.id}"；否则忽略入口并正常回复。`,
+        `「${entry.title}」的相关用户回合与独立显著性信号已经达到一次关系复评门槛。普通重复提及本身不代表关系变好或变坏。`,
+        `这是独立关系观察器的可选入口。只有当你认为当前整段互动存在足够的可核对行为证据时，才调用 open_wiki_relationship_review，参数 id="${entry.id}"；否则忽略入口并正常回复。`,
+        'Affect 只参与“什么时候值得复评”的门槛，不是 red / green / blue 的证据。关系分类必须忽略 Veyr 的情绪数值、心境与好恶，只根据实际互动行为判断。',
         '第一层故意不展示当前颜色、累计票数、评分定义或历史证据。',
       ].join('\n')),
     ].join('\n')
