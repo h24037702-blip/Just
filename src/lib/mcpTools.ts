@@ -1,8 +1,9 @@
 import { recordMcpDiscovery, type McpServerDiagnostic } from './runtimeToolDiagnostics'
 import { checkXhsRiskGate, isXhsAutoReadArmed, recordXhsCallStarted, recordXhsOutcome } from './xhsRiskGuard'
+import { FREE_GATEWAY_SLUG, freeGatewayOriginalToolName } from './freeGateway'
 
 // Veyr MCP 客户端：聚合主兼容工具箱、机器资料库与可选 Web Search 工具箱。
-// 工具 schema 一律来自服务端 tools/list，前端不硬编码参数结构。
+// 普通工具 schema 来自服务端 tools/list。Free Gate 是唯一固定-schema例外：它故意不参加通用远程探测，避免免费 Railway 实例被无关回合唤醒。
 
 export type McpToolDefinition = {
   type: 'function'
@@ -521,6 +522,7 @@ export const callMcpTool = async (
     }
   }
   const route = toolRouteByName.get(name)
+  const freeGatewayOriginalName = freeGatewayOriginalToolName(name)
   const isXhsExternal = route?.kind === 'external' && isXhsSlug(route.slug)
   if (isXhsExternal) {
     const gate = checkXhsRiskGate(route.originalName)
@@ -532,14 +534,21 @@ export const callMcpTool = async (
 
   try {
     const timeoutMs = name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS : REQUEST_TIMEOUT_MS
-    const result = route?.kind === 'external'
+    const result = freeGatewayOriginalName
       ? ((await requestExternalMcp(auth, {
-          action: 'call',
-          server_id: route.serverId,
-          tool_name: route.originalName,
+          action: 'call_slug',
+          server_slug: FREE_GATEWAY_SLUG,
+          tool_name: freeGatewayOriginalName,
           arguments: parsedArguments,
         }, signal, EXTERNAL_TOOL_TIMEOUT_MS)).result as Record<string, unknown> ?? {})
-      : await sendJsonRpc(
+      : route?.kind === 'external'
+        ? ((await requestExternalMcp(auth, {
+            action: 'call',
+            server_id: route.serverId,
+            tool_name: route.originalName,
+            arguments: parsedArguments,
+          }, signal, EXTERNAL_TOOL_TIMEOUT_MS)).result as Record<string, unknown> ?? {})
+        : await sendJsonRpc(
           auth,
           route?.kind === 'internal' ? route.serverKey : fallbackServerForTool(name),
           'tools/call',
