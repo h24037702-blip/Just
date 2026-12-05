@@ -15,7 +15,7 @@ import { chatTranscriptMarkdown } from '../lib/fileArtifacts'
 import { fetchLettersByConversation, fetchRpSessions, updateRpSessionDashboard } from '../storage/supabaseSync'
 import { useTtsPlayback } from '../hooks/useTtsPlayback'
 import type { ContextInspectorResult } from '../storage/contextInspector'
-import { listSkillTemplates, listSkillTemplateVersions, publishSkillTemplate, retireSkillTemplate, type SkillTemplate, type SkillTemplateVersion } from '../storage/skills'
+import { ensureLiteraryForgeSkill, listSkillTemplates, listSkillTemplateVersions, publishSkillTemplate, retireSkillTemplate, type SkillTemplate, type SkillTemplateVersion } from '../storage/skills'
 import { readSkillImportFile, readVeyrSkillBundleFile } from '../lib/skillImport'
 import { fetchSessionCheckpoints, type SessionCheckpoint } from '../storage/sessionCheckpoints'
 import { fetchChatSummaryStatus, restoreChatSummary, saveChatSummaryText, setChatSummaryPaused, summarizeChatNow, type ChatSummaryStatus } from '../storage/chatSummary'
@@ -121,7 +121,11 @@ const VEYR_VOICE_LABELS: Record<string, string> = {
   skill_veyr_voice_v4_home: 'Veyr Voice V4 · 生活连续性',
 }
 
-const skillDisplayName = (name: string) => VEYR_VOICE_LABELS[name] ?? name
+const SKILL_DISPLAY_LABELS: Record<string, string> = {
+  skill_literary_forge: '文风熔炉',
+}
+
+const skillDisplayName = (name: string) => VEYR_VOICE_LABELS[name] ?? SKILL_DISPLAY_LABELS[name] ?? name
 
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
 const MESSAGE_ACTIONS_MENU_HEIGHT = 450
@@ -1079,6 +1083,7 @@ const ChatPage = ({
     setSkillLoading(true)
     setSkillError(null)
     try {
+      await ensureLiteraryForgeSkill()
       setSkillTemplates(await listSkillTemplates())
     } catch (error) {
       setSkillError(error instanceof Error ? error.message : 'Skill Library 加载失败')
@@ -2402,6 +2407,10 @@ const ChatPage = ({
                 </div>
                 {skillLoading ? <p className="skill-library-status">正在读取 Skill Library…</p> : null}
                 {skillError ? <p className="skill-library-error">{skillError}</p> : null}
+                <div className="skill-library-tier-note">
+                  <strong>文风熔炉建议设为「可选」：</strong>
+                  <span>平时只保留一行目录提示；聊到一半说“开文风熔炉 / 调文风 / 按这段校准”，模型再自主读取完整 Skill。设为“必用”则每轮都会加载全文。</span>
+                </div>
                 <div className="skill-library-tier-note">
                   <strong>Veyr Voice 是累积层级：</strong>
                   <span>V1 ⊂ V2 ⊂ V3 ⊂ V4。越往后越厚；选择一个层级时会自动关闭其他 Voice 层级，避免重复注入。</span>
