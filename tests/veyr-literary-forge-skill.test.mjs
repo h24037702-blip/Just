@@ -20,6 +20,10 @@ test('literary forge source syntax routes explicit WeRead and Library requests',
     parseStyleForgeSourcePlan('只分析当前小说，保留对白节奏'),
     { requiredFamilies: [], explicitlyRouted: false },
   )
+  assert.deepEqual(
+    parseStyleForgeSourcePlan('只参考划线里出现的意象，不指定来源'),
+    { requiredFamilies: [], explicitlyRouted: false },
+  )
 })
 
 test('source discovery is not confused with evidence-bearing reads', () => {
@@ -54,4 +58,5 @@ test('Novel literary forge enforces named source evidence instead of trusting mo
   assert.match(page, /怎么写，模型才会真的去找/u)
   assert.match(page, /必须实际读取的来源/u)
   assert.match(page, /A named source is not satisfied by model memory/u)
+  assert.match(page, /rows\.filter\(\(item\) => item\.name !== LITERARY_FORGE_SKILL_NAME\)/u)
 })
