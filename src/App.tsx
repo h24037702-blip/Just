@@ -170,6 +170,10 @@ import {
   type SearchActivationMode,
 } from './lib/searchRouting'
 import {
+  detectFreeGatewayIntent,
+  selectFreeGatewayTools,
+} from './lib/freeGateway'
+import {
   createSpecialSourceRouterTool,
   inferSpecialSourceFromText,
   parseSpecialSourceRouterArguments,
@@ -2006,6 +2010,10 @@ const App = () => {
             || localLibraryScope?.file
             || localLibraryScope?.ambiguousFileNames.length,
           )
+          const freeGatewayIntent = directLibraryScope || wereadIntentRequested
+            ? null
+            : detectFreeGatewayIntent(content)
+          const freeGatewayTools = selectFreeGatewayTools(freeGatewayIntent)
           const previousUserMessage = [...currentSessionMessages].reverse().find((message) => message.role === 'user')
           const previousAssistantMessage = [...currentSessionMessages].reverse().find((message) => message.role === 'assistant')
           const repeatedUnresolvedSearchIntent = detectRepeatedUnresolvedSearchIntent({
@@ -2135,6 +2143,19 @@ const App = () => {
               })
             }
           }
+          if (freeGatewayIntent) {
+            messagesPayload.unshift({
+              role: 'system',
+              content: [
+                '【Free Gate】',
+                freeGatewayIntent.reason,
+                `优先来源：${freeGatewayIntent.preferredSources.join(', ') || 'public URL'}。`,
+                '本轮已开放固定 Free Gate 工具；它只返回结构化来源文本、元数据或清洗后的网页原文，不生成 LLM 摘要。',
+                '先用与当前问题直接匹配的 Free Gate 工具。若服务不可用、额度耗尽、结果为空或明显不覆盖问题，立即改用已开放的 web_search；同一个失败的 Free Gate 工具不要连续重试。',
+                'Bilibili / 小红书等有专用读取链路的站点继续使用专用工具，不交给 Free Gate。',
+              ].join('\n'),
+            })
+          }
           if (turnInjectionOptions.specialSourceEnabled) {
             messagesPayload.unshift({
               role: 'system',
@@ -2263,6 +2284,7 @@ const App = () => {
             ...(readSkillTool ? [readSkillTool] : []),
             ...(searchMode === 'manual' && !directLibraryScope ? [searchRouterTool] : []),
             ...(turnInjectionOptions.specialSourceEnabled && !inferredSpecialSource ? [specialSourceRouterTool] : []),
+            ...freeGatewayTools,
             ...(mapAtlasTool ? [mapAtlasTool] : []),
             ...(mapLoreWriteTool ? [mapLoreWriteTool] : []),
           ]
@@ -2306,6 +2328,7 @@ const App = () => {
             || imageToolRequested
             || vossToolRequested
             || externalMcpRequested
+            || freeGatewayTools.length > 0
 
           if (!modelToolFused && shouldDiscoverMcpTools) {
             try {
@@ -2360,6 +2383,9 @@ const App = () => {
                 ? createExternalMcpRouterTool(availableExternalMcpTools)
                 : null
 
+              const freeGatewayFallbackWebTools = freeGatewayIntent
+                ? selectSearchSourceTools(availableSearchTools, 'web')
+                : []
               const selectedTools = new Map<string, McpToolDefinition>()
               if (readSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, readSkillTool)
               if (mapAtlasTool) selectedTools.set(MAP_ATLAS_TOOL_NAME, mapAtlasTool)
@@ -2372,6 +2398,8 @@ const App = () => {
               if (externalMcpRouterTool) {
                 selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, externalMcpRouterTool)
               }
+              for (const tool of freeGatewayTools) selectedTools.set(tool.function.name, tool)
+              for (const tool of freeGatewayFallbackWebTools) selectedTools.set(tool.function.name, tool)
               const dailyTools = turnInjectionOptions.dailyToolsEnabled
                 ? selectToolsByNames(eligibleTools, selectDailyToolNamesForText(content))
                 : []
@@ -2434,7 +2462,7 @@ const App = () => {
                 archiveRecallRequested,
                 dailyToolNames: dailyTools.map((tool) => tool.function.name),
                 archiveToolNames: archiveTools.map((tool) => tool.function.name),
-                searchToolNames: searchTools.map((tool) => tool.function.name),
+                searchToolNames: [...searchTools, ...freeGatewayFallbackWebTools].map((tool) => tool.function.name),
                 intentGatedToolNames: intentTools.map((tool) => tool.function.name),
                 automaticToolNames: [
                   ...(selectedTools.has(SEARCH_ROUTER_TOOL_NAME) ? [SEARCH_ROUTER_TOOL_NAME] : []),
@@ -2442,6 +2470,8 @@ const App = () => {
                   ...(selectedTools.has(SPECIAL_SOURCE_ROUTER_TOOL_NAME) ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
                   ...specialSourceTools.map((tool) => tool.function.name),
                   ...(externalMcpRouterTool ? [EXTERNAL_MCP_ROUTER_TOOL_NAME] : []),
+                  ...freeGatewayTools.map((tool) => tool.function.name),
+                  ...freeGatewayFallbackWebTools.map((tool) => tool.function.name),
                   ...(readSkillTool ? [READ_SKILL_TOOL_NAME] : []),
                   ...archiveRecallTools.map((tool) => tool.function.name),
                   ...(socialWikiReminder && wikiRelationshipReviewTool
