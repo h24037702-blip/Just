@@ -9,6 +9,7 @@ test('Watch Room is a first-class Veyr surface and survives Home migration', () 
   const home = read('src/pages/HomePage.tsx')
   const layout = read('src/storage/homeLayout.ts')
   const page = read('src/pages/WatchRoomPage.tsx')
+  const css = read('src/pages/WatchRoomPage.css')
 
   assert.match(app, /path="\/watch"/u)
   assert.match(home, /id: "watch", defaultEmoji: "◉", label: "共看", route: "\/watch"/u)
@@ -20,6 +21,7 @@ test('Watch Room is a first-class Veyr surface and survives Home migration', () 
   assert.match(page, /读字幕/u)
   assert.match(page, /读正文/u)
   assert.match(page, /xsec_token/u)
+  assert.match(css, /min-height:\s*100dvh/u)
 })
 
 test('Bilibili continuous watch batches subtitles locally without polling the MCP', () => {
