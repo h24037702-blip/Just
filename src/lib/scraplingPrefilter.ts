@@ -22,7 +22,7 @@ const stripTrackingParamsFromUrl = (rawUrl: string) => {
 }
 
 export const dehydrateScraplingText = (sourceText: string) => {
-  const withoutTracking = sourceText.replace(/https?:\/\/[^\s<>"'\]\)]+/giu, (url) =>
+  const withoutTracking = sourceText.replace(/https?:\/\/[^\s<>"'\])]+/giu, (url) =>
     stripTrackingParamsFromUrl(url)
   )
   const lines = withoutTracking
