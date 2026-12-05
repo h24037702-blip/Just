@@ -255,6 +255,82 @@ const isOfficialGeminiRuntime = (runtime: ImageProviderRuntime) => {
   }
 }
 
+const isHiapiRuntime = (runtime: ImageProviderRuntime) => {
+  try {
+    const host = new URL(runtime.baseUrl).hostname.toLowerCase().replace(/\.$/, '')
+    return host === 'api.hiapi.ai' || host === 'api.hiapi.sh'
+  } catch {
+    return normalizeProviderName(runtime.providerName) === 'hiapi'
+  }
+}
+
+const isHiapiNijiTarget = (target: ReturnType<typeof resolveImageProviderTarget>) => {
+  if (target.protocol !== 'task-media' || target.modelId !== 'midjourney/niji') return false
+  try {
+    const host = new URL(target.endpoint).hostname.toLowerCase().replace(/\.$/, '')
+    return host === 'api.hiapi.ai' || host === 'api.hiapi.sh'
+  } catch {
+    return false
+  }
+}
+
+const normalizeHiapiNijiPrompt = (prompt: string, fallbackAspectRatio: string) => {
+  let text = prompt
+  const input: Record<string, unknown> = {}
+
+  const pullIntegerFlag = (pattern: RegExp, key: 'stylize' | 'chaos' | 'weird', min: number, max: number) => {
+    text = text.replace(pattern, (_match, raw) => {
+      const value = Number(raw)
+      if (!Number.isInteger(value) || value < min || value > max) {
+        throw new Error(`HiAPI Niji 的 ${key} 必须是 ${min}–${max} 的整数。`)
+      }
+      input[key] = value
+      return ' '
+    })
+  }
+
+  pullIntegerFlag(/(?:^|\s)--(?:s|stylize)\s+(\d+)(?=\s|$)/giu, 'stylize', 0, 1000)
+  pullIntegerFlag(/(?:^|\s)--chaos\s+(\d+)(?=\s|$)/giu, 'chaos', 0, 100)
+  pullIntegerFlag(/(?:^|\s)--weird\s+(\d+)(?=\s|$)/giu, 'weird', 0, 3000)
+
+  text = text.replace(/(?:^|\s)--raw(?=\s|$)/giu, ' ')
+
+  text = text.replace(/(?:^|\s)--niji\s+([78])(?=\s|$)/giu, (_match, raw) => {
+    input.version = `niji ${raw}`
+    return ' '
+  })
+  text = text.replace(/(?:^|\s)--v\s+([78])(?=\s|$)/giu, (_match, raw) => {
+    input.version = `niji ${raw}`
+    return ' '
+  })
+
+  text = text.replace(/(?:^|\s)--ar\s+(\d+\s*:\s*\d+)(?=\s|$)/giu, (_match, raw) => {
+    const ratio = String(raw).replace(/\s+/gu, '')
+    if (!['1:1', '16:9', '9:16'].includes(ratio)) {
+      throw new Error('HiAPI Niji 只支持 1:1、16:9、9:16 三种画幅。')
+    }
+    input.size = ratio
+    return ' '
+  })
+
+  const unknown = /(?:^|\s)--([A-Za-z][\w-]*)/u.exec(text)
+  if (unknown) {
+    throw new Error(`HiAPI Niji 不接受原生 Midjourney 参数 --${unknown[1]}；请改用结构化参数。`)
+  }
+
+  const normalizedPrompt = text.replace(/\s+/gu, ' ').trim()
+  if (!normalizedPrompt) throw new Error('HiAPI Niji 的 prompt 不能为空。')
+  if (normalizedPrompt.length > 2000) throw new Error('HiAPI Niji 的 prompt 最长 2000 字符。')
+
+  const size = typeof input.size === 'string' ? input.size : fallbackAspectRatio
+  if (!['1:1', '16:9', '9:16'].includes(size)) {
+    throw new Error('HiAPI Niji 只支持 1:1、16:9、9:16 三种画幅。')
+  }
+  input.size = size
+
+  return { prompt: normalizedPrompt, input }
+}
+
 const sameOriginEndpoint = (
   baseUrl: string,
   configuredPath: string | undefined,
@@ -345,7 +421,18 @@ export const resolveImageProviderTarget = (runtime: ImageProviderRuntime) => {
               : 'openai-compatible-images'
 
   if (protocol === 'task-media') {
-    return { endpoint: getTaskEndpoint(runtime.baseUrl, options, modelId), protocol, modelId, options }
+    const taskOptions = isHiapiRuntime(runtime) && modelId === 'midjourney/niji'
+      ? {
+          ...options,
+          promptField: options.promptField ?? 'input.prompt',
+          aspectRatioField: options.aspectRatioField ?? 'input.size',
+          referenceField: options.referenceField ?? 'input.image_urls',
+          taskIdPaths: options.taskIdPaths?.length ? options.taskIdPaths : ['data.taskId', 'data.task_id', 'taskId', 'task_id', 'id'],
+          statusPaths: options.statusPaths?.length ? options.statusPaths : ['data.status', 'status'],
+          resultPaths: options.resultPaths?.length ? options.resultPaths : ['data.output', 'output'],
+        }
+      : options
+    return { endpoint: getTaskEndpoint(runtime.baseUrl, taskOptions, modelId), protocol, modelId, options: taskOptions }
   }
   if (protocol === 'gemini-native-image') {
     return { endpoint: getGeminiEndpoint(runtime.baseUrl, modelId), protocol, modelId, options }
@@ -913,16 +1000,22 @@ const buildJsonImageBody = async (
   runtime?: ImageProviderRuntime,
 ) => {
   const options = target.options
+  const hiapiNiji = isHiapiNijiTarget(target)
+    ? normalizeHiapiNijiPrompt(request.prompt, request.aspectRatio)
+    : null
+  const effectiveRequest: ImageGenerationRequest = hiapiNiji
+    ? { ...request, prompt: hiapiNiji.prompt, aspectRatio: String(hiapiNiji.input.size) }
+    : request
   const templated = options.requestTemplate
-    ? await hydrateImageRequestTemplate(structuredClone(options.requestTemplate), target, request)
+    ? await hydrateImageRequestTemplate(structuredClone(options.requestTemplate), target, effectiveRequest)
     : null
   const body: Record<string, unknown> = asRecord(templated) ?? structuredClone(options.staticBody ?? {})
 
   if (!options.requestTemplate) {
     setPath(body, options.modelField ?? 'model', target.modelId)
-    setPath(body, options.promptField ?? 'prompt', request.prompt)
+    setPath(body, options.promptField ?? 'prompt', effectiveRequest.prompt)
     if (options.aspectRatioField || options.widthField || options.heightField) {
-      applyAspectFields(body, options, request.aspectRatio)
+      applyAspectFields(body, options, effectiveRequest.aspectRatio)
     } else {
       setPath(body, 'aspect_ratio', request.aspectRatio)
     }
@@ -930,7 +1023,13 @@ const buildJsonImageBody = async (
     if (options.modelField) setPath(body, options.modelField, target.modelId)
     if (options.promptField) setPath(body, options.promptField, request.prompt)
     if (options.aspectRatioField || options.widthField || options.heightField) {
-      applyAspectFields(body, options, request.aspectRatio)
+      applyAspectFields(body, options, effectiveRequest.aspectRatio)
+    }
+  }
+
+  if (hiapiNiji) {
+    for (const [key, value] of Object.entries(hiapiNiji.input)) {
+      setPath(body, `input.${key}`, value)
     }
   }
 
@@ -942,9 +1041,9 @@ const buildJsonImageBody = async (
     body.callback = { url: runtime.callbackUrl, when: 'final' }
   }
 
-  if (request.references.length > 0 && !options.requestTemplate) {
+  if (effectiveRequest.references.length > 0 && !options.requestTemplate) {
     const shape = options.referenceShape ?? 'urls'
-    const referenceValue = await buildReferenceValue(request.references, shape)
+    const referenceValue = await buildReferenceValue(effectiveRequest.references, shape)
     if (options.referenceFieldTemplate) {
       const values = Array.isArray(referenceValue) ? referenceValue : [referenceValue]
       for (let index = 0; index < values.length; index += 1) {
