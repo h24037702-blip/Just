@@ -191,7 +191,6 @@ const affectSalienceWeight = (event: VeyrAffectEvent | null | undefined) => {
     case 'concerned':
     case 'excited':
     case 'indignant':
-      return 2
     case 'warm':
     case 'playful':
     case 'curious':
@@ -231,9 +230,11 @@ export const noteWikiPersonAffectSalience = async ({
     if (mentioned.length === 0) return
 
     const state = loadState()
+    const nowMs = Date.now()
     for (const entry of mentioned) {
       const person = state.people[entry.id] ?? blankPersonState()
       state.people[entry.id] = person
+      if (reviewCooldownActive(person, nowMs)) continue
       person.affectSalience = Math.min(
         AFFECT_SALIENCE_MAX,
         person.affectSalience + weight,
@@ -275,6 +276,8 @@ export const noteWikiRelationshipReviewOpened = (entryId: string) => {
   const state = loadState()
   const person = state.people[id]
   if (!person) return
+  person.groupScore = 0
+  person.pairOpen = false
   person.pendingDoor = false
   person.skippedDoors = 0
   person.triggerBonus = 0
@@ -311,6 +314,7 @@ export const noteWikiPersonMentions = async (text: string): Promise<string | nul
       const person = state.people[entry.id] ?? blankPersonState()
       state.people[entry.id] = person
       decayAcrossInactivity(person, nowMs)
+      if (reviewCooldownActive(person, nowMs)) continue
 
       // K's agreed compression unit: related user turns are paired.
       // 1–2 turns = one group, 3–4 = two groups, and repeated names in one message count once.
