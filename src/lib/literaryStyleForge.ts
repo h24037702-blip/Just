@@ -44,6 +44,12 @@ export const styleForgeToolFamily = (name: string): StyleForgeSourceFamily | nul
   return null
 }
 
+export const styleForgeEvidenceToolFamily = (name: string): StyleForgeSourceFamily | null => {
+  if (name === 'weread_book_notes' || name === 'weread_multi_book_notes') return 'weread'
+  if (name === 'library_search' || name === 'library_read' || name === 'library_neighbors') return 'library'
+  return null
+}
+
 export const parseStyleForgeSourcePlan = (text: string): StyleForgeSourcePlan => {
   const value = text.trim()
   if (!value) return { requiredFamilies: [], explicitlyRouted: false }
