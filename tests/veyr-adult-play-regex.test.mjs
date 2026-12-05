@@ -13,7 +13,7 @@ test('Adult Playground imports SillyTavern-style regex without touching ordinary
   assert.match(page, /parseAdultPlayRegexImport/u)
   assert.match(page, /applyAdultPlayRegexScripts/u)
   assert.match(page, /酒馆 Regex/u)
-  assert.match(page, /placement 1=玩家输入，2=AI 输出/u)
+  assert.match(page, /placement 1=玩家输入、2=AI 输出/u)
   assert.match(regex, /findRegex/u)
   assert.match(regex, /replaceString/u)
   assert.match(regex, /trimStrings/u)
