@@ -63,6 +63,9 @@ const WORLD_STORE = 'worlds'
 const LORE_STORE = 'lore'
 const MODE_KEY = 'veyr.map-atlas.mode.v1'
 const ACTIVE_WORLD_KEY = 'veyr.map-atlas.active-world.v1'
+const SESSION_WORLD_BINDINGS_KEY = 'veyr.map-atlas.session-world.v1'
+const WORLD_ROOT_ENTITY_KEY = 'world:root'
+export const MAP_ATLAS_WRITE_TOOL_NAME = 'write_fantasy_map_lore'
 export const MAP_ATLAS_TOOL_NAME = 'read_fantasy_map'
 
 const ENTITY_COLLECTIONS: Array<[MapEntityType, string]> = [
@@ -175,6 +178,42 @@ export const setActiveMapWorldId = (worldId: string | null) => {
   else window.localStorage.removeItem(ACTIVE_WORLD_KEY)
   window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
 }
+
+const readSessionWorldBindings = (): Record<string, string> => {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(SESSION_WORLD_BINDINGS_KEY)
+    const parsed = raw ? JSON.parse(raw) as Record<string, unknown> : {}
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry): entry is [string, string] =>
+        Boolean(entry[0]) && typeof entry[1] === 'string' && Boolean(entry[1]),
+      ),
+    )
+  } catch {
+    return {}
+  }
+}
+
+export const getMapWorldIdForSession = (sessionId?: string | null) => {
+  if (sessionId) {
+    const bound = readSessionWorldBindings()[sessionId]
+    if (bound) return bound
+  }
+  return getActiveMapWorldId()
+}
+
+export const bindMapWorldToSession = (sessionId: string, worldId: string | null) => {
+  const next = readSessionWorldBindings()
+  if (worldId) next[sessionId] = worldId
+  else delete next[sessionId]
+  window.localStorage.setItem(SESSION_WORLD_BINDINGS_KEY, JSON.stringify(next))
+  window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
+}
+
+export const getBoundMapWorldId = (sessionId: string) =>
+  readSessionWorldBindings()[sessionId] ?? null
+
+export const getWorldRootEntityKey = () => WORLD_ROOT_ENTITY_KEY
 
 const packOf = (data: GenericRecord) => asRecord(data.pack)
 const gridOf = (data: GenericRecord) => asRecord(data.grid)
@@ -341,8 +380,9 @@ export const loadMapEntityLore = async (
   entityKeyValue: string,
   scope: 'world' | 'session' = 'world',
   scopeId = '',
+  worldIdOverride?: string | null,
 ) => {
-  const worldId = getActiveMapWorldId()
+  const worldId = worldIdOverride ?? getActiveMapWorldId()
   if (!worldId) return ''
   const rows = await getLoreRows(worldId, entityKeyValue)
   return rows.find((row) => row.scope === scope && row.scopeId === scopeId)?.content ?? ''
@@ -353,8 +393,9 @@ export const saveMapEntityLore = async (
   content: string,
   scope: 'world' | 'session' = 'world',
   scopeId = '',
+  worldIdOverride?: string | null,
 ) => {
-  const worldId = getActiveMapWorldId()
+  const worldId = worldIdOverride ?? getActiveMapWorldId()
   if (!worldId) throw new Error('先选择一个地图世界')
   const row: StoredLore = {
     key: `${worldId}|${entityKeyValue}|${scope}|${scopeId}`,
@@ -367,6 +408,52 @@ export const saveMapEntityLore = async (
   }
   await withStore<IDBValidKey>(LORE_STORE, 'readwrite', (store) => store.put(row))
   window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
+}
+
+
+export type MapLoreIndexItem = {
+  entityKey: string
+  entityName: string
+  entityType: string
+  scope: 'world' | 'session'
+  scopeId: string
+  content: string
+  updatedAt: string
+}
+
+export const loadMapLoreIndex = async (
+  worldIdOverride?: string | null,
+  scope?: 'world' | 'session',
+  scopeId?: string,
+): Promise<MapLoreIndexItem[]> => {
+  const worldId = worldIdOverride ?? getActiveMapWorldId()
+  if (!worldId) return []
+  const db = await openDb()
+  const rows = await new Promise<StoredLore[]>((resolve, reject) => {
+    const tx = db.transaction(LORE_STORE, 'readonly')
+    const index = tx.objectStore(LORE_STORE).index('worldId')
+    const request = index.getAll(IDBKeyRange.only(worldId))
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error ?? new Error('读取地图设定索引失败'))
+    tx.oncomplete = () => db.close()
+  })
+  const world = await getWorld(worldId)
+  const entities = world ? new Map(getEntityRows(world).map((item) => [item.key, item])) : new Map<string, MapEntityHit>()
+  return rows
+    .filter((row) => (!scope || row.scope === scope) && (scopeId === undefined || row.scopeId === scopeId))
+    .map((row) => {
+      const entity = entities.get(row.entityKey)
+      return {
+        entityKey: row.entityKey,
+        entityName: row.entityKey === WORLD_ROOT_ENTITY_KEY ? (world?.name ?? '整张世界') : (entity?.name ?? row.entityKey),
+        entityType: row.entityKey === WORLD_ROOT_ENTITY_KEY ? 'world' : (entity?.type ?? 'unknown'),
+        scope: row.scope,
+        scopeId: row.scopeId,
+        content: row.content,
+        updatedAt: row.updatedAt,
+      }
+    })
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
 }
 
 const findEntity = (world: StoredWorld, query: string): MapEntityHit | null => {
