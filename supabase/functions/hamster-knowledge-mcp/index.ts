@@ -179,6 +179,7 @@ serveMcp('hamster-knowledge-mcp', (server) => {
           'green：当前证据形成明确的正向支持，显示可靠、尊重、互惠、可信或关系质量改善。',
           'blue：证据混合、复杂、情境依赖、信息不足，或更适合继续观察；蓝不是“差一点的绿”，也不是“轻一点的红”。',
           '当前颜色与历史累计票数故意隐藏。不要推测它们，也不要因为想维持旧颜色而改写这一次证据。',
+          'Veyr affect / mood / warmth / pleasure / desire / concern 等内部状态只允许决定“什么时候值得复评”，绝对不能作为 red / green / blue 的证据，也不能改变证据权重。关系判断只看可核对的互动行为。',
           '如果证据足够完成复评，下一轮会出现 record_wiki_relationship_vote。一天同一人物最多记录一次。',
         ],
       })
