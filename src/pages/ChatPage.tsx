@@ -549,6 +549,8 @@ const ChatPage = ({
     setArchiveToolsToggle(false)
     shouldStickToBottomRef.current = true
     await onSendMessage(outgoingText || '（附件）', options)
+    latestDraftRef.current = ''
+    localStorage.removeItem(`veyr.chat.draft.${session.id}`)
     setDraft('')
     setPendingAssets([])
     setReferenceAssets([])
