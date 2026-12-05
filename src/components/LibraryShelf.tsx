@@ -260,7 +260,7 @@ const LibraryShelf = ({
             {pagedFiles.map((file) => {
               const canContinue = Boolean(file.latestParseJobId) && ['pending', 'partial', 'failed', 'parsing'].includes(file.parseStatus)
               const vectorLabel = !file.activeProfileId
-                ? '向量未配置'
+                ? '当前向量索引未启用'
                 : file.chunkCount === 0
                   ? '等待全文解析'
                   : file.missingVectorCount === 0 && file.staleVectorCount === 0
