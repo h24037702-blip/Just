@@ -1021,7 +1021,7 @@ const buildJsonImageBody = async (
     }
   } else {
     if (options.modelField) setPath(body, options.modelField, target.modelId)
-    if (options.promptField) setPath(body, options.promptField, request.prompt)
+    if (options.promptField) setPath(body, options.promptField, effectiveRequest.prompt)
     if (options.aspectRatioField || options.widthField || options.heightField) {
       applyAspectFields(body, options, effectiveRequest.aspectRatio)
     }
