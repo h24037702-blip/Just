@@ -1,5 +1,10 @@
 import { supabase } from '../supabase/client'
 import { deriveSkillDescription, normalizeTurnSkillPolicy, type TurnSkillPolicy } from '../lib/autonomousSkills'
+import {
+  LITERARY_FORGE_SKILL_CONTENT,
+  LITERARY_FORGE_SKILL_DESCRIPTION,
+  LITERARY_FORGE_SKILL_NAME,
+} from '../lib/literaryStyleForge'
 
 export type SkillTemplate = {
   id: string
@@ -82,6 +87,25 @@ export const publishSkillTemplate = async (input: {
     description: data.description.trim() || deriveSkillDescription(data.name, data.content),
     content: data.content,
     version: data.version,
+  }
+}
+
+
+export const ensureLiteraryForgeSkill = async (): Promise<SkillTemplate | null> => {
+  if (!supabase) return null
+  const existing = await readSkillTemplate(LITERARY_FORGE_SKILL_NAME)
+  if (existing) return existing
+  try {
+    return await publishSkillTemplate({
+      name: LITERARY_FORGE_SKILL_NAME,
+      description: LITERARY_FORGE_SKILL_DESCRIPTION,
+      content: LITERARY_FORGE_SKILL_CONTENT,
+    })
+  } catch (error) {
+    // Another tab may have created it between the read and publish.
+    const raced = await readSkillTemplate(LITERARY_FORGE_SKILL_NAME)
+    if (raced) return raced
+    throw error
   }
 }
 

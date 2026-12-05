@@ -23,6 +23,15 @@ import {
   parseNovelExplicitSuggestions,
   type NovelExplicitSuggestion,
 } from '../lib/novelExplicitAssist'
+import {
+  LITERARY_FORGE_SKILL_NAME,
+  parseStyleForgeSourcePlan,
+  STYLE_FORGE_SOURCE_HELP,
+  styleForgeEvidenceToolFamily,
+  styleForgeFamilyLabel,
+  styleForgeToolFamily,
+  type StyleForgeSourceFamily,
+} from '../lib/literaryStyleForge'
 import './NovelPage.css'
 
 const GLOBAL_CONFIG_TITLE = '__global_config__'
@@ -529,9 +538,10 @@ const NovelPage = ({ user }: { user: User | null }) => {
     void listSkillTemplates()
       .then((rows) => {
         if (!active) return
-        const merged = rows.some((item) => item.name === VEYR_DEFAULT_STYLE_SKILL.name)
-          ? rows
-          : [VEYR_DEFAULT_STYLE_SKILL, ...rows]
+        const styleRows = rows.filter((item) => item.name !== LITERARY_FORGE_SKILL_NAME)
+        const merged = styleRows.some((item) => item.name === VEYR_DEFAULT_STYLE_SKILL.name)
+          ? styleRows
+          : [VEYR_DEFAULT_STYLE_SKILL, ...styleRows]
         setStyleSkillTemplates(merged)
       })
       .catch((error) => {
@@ -1120,6 +1130,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
     }
 
     const budget = STYLE_FORGE_BUDGETS[styleForgeDepth]
+    const sourcePlan = parseStyleForgeSourcePlan(sourceRequest)
     setStyleForgeRunning(true)
     setStyleForgeError(null)
     setStyleForgeDraft(null)
@@ -1131,6 +1142,17 @@ const NovelPage = ({ user }: { user: User | null }) => {
       const auth = { accessToken, anonKey }
       const allTools = sourceRequest ? await listMcpTools(auth) : []
       const allowedTools = allTools.filter((tool) => STYLE_FORGE_TOOL_NAMES.has(tool.function.name))
+      const availableFamilies = new Set(
+        allowedTools
+          .map((tool) => styleForgeToolFamily(tool.function.name))
+          .filter((family): family is StyleForgeSourceFamily => family !== null),
+      )
+      const unavailableRequested = sourcePlan.requiredFamilies.filter((family) => !availableFamilies.has(family))
+      if (unavailableRequested.length > 0) {
+        throw new Error(
+          `你指定了 ${unavailableRequested.map(styleForgeFamilyLabel).join(' + ')}，但当前没有对应读取工具。熔炉没有用别的来源冒充。`,
+        )
+      }
       const novelSample = styleForgeIncludeNovel
         ? sampleNovelForStyleForge(chapters, budget.novelChars)
         : ''
@@ -1154,6 +1176,8 @@ const NovelPage = ({ user }: { user: User | null }) => {
             'Merge overlapping findings into shared evidence axes before extraction. A second lens may only contribute a finding when it adds evidence or a genuinely different axis.',
             'WeRead highlights/thoughts are taste signals and may overrepresent striking lines. Library/full-text and current-novel prose are distribution evidence showing how ordinary paragraphs, transitions and quiet sentences behave. Keep these evidentiary roles distinct.',
             'When the current novel is included, treat its established voice as the strongest continuity anchor unless the user explicitly asks to replace it. External references inform possibilities; they do not erase the novel’s existing voice.',
+            'The “other sources” field is a routing contract. If it explicitly names WeRead/微信读书, at least one WeRead tool call is mandatory before finalizing. If it explicitly names Library/资料库/库读, at least one Library tool call is mandatory. If both are named, obtain evidence from both. A named source is not satisfied by model memory.',
+            'Treat source lines as “where to read + what to inspect”. Follow requested focus such as dialogue rhythm, ordinary transitions, imagery, or exclusions instead of reading the whole source indiscriminately.',
             'Do not reproduce long source passages. Record only short evidence cues needed to justify a style rule. Never invent an attribution.',
             'Do not treat a familiar image, trope, or ordinary phrase as automatically bad. Judge whether it performs new structural work through context, focal ownership, metaphor chains, action, irony, character desire, or later consequences. A familiar image can be effective when the surrounding relation makes it newly functional.',
             'The final style skill must describe transferable craft features: language profile, narrative distance, syntax, rhythm/prosody, lexical grain, morphology/word formation where relevant, idiom/fixed-expression behavior, diction/register, figurative invention, imagery/sensory behavior, dialogue, emotional handling, authorial stance, scene movement, recurring strengths, anti-patterns, and things that must not transfer from references.',
@@ -1168,6 +1192,9 @@ const NovelPage = ({ user }: { user: User | null }) => {
             `【当前小说】${book.title}`,
             novelSample ? `【当前小说取样】\n${novelSample}` : '【当前小说取样】未启用',
             sourceRequest ? `【其他来源要求】\n${sourceRequest}` : '【其他来源要求】无',
+            sourcePlan.requiredFamilies.length
+              ? `【必须实际读取的来源】${sourcePlan.requiredFamilies.map(styleForgeFamilyLabel).join(' + ')}`
+              : '【必须实际读取的来源】未指定；若来源文字没有点名位置，可根据内容判断是否需要工具。',
             styleForgeGoal.trim() ? `【熔炼目标】\n${styleForgeGoal.trim()}` : '【熔炼目标】提炼能长期复用的文风 Skill，保持材料之间的差异和来源角色。',
             '如果需要其他来源，使用已开放的微信读书或 Library 工具。读够证据就停止，不要为了耗满预算继续读。',
           ].join('\n\n'),
@@ -1177,6 +1204,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
       let usedCalls = 0
       let usedExternalChars = 0
       let finalDraftText = ''
+      const usedSourceFamilies = new Set<StyleForgeSourceFamily>()
 
       for (let round = 0; round < 4; round += 1) {
         const result = await invokeNovelRequest(
@@ -1191,6 +1219,19 @@ const NovelPage = ({ user }: { user: User | null }) => {
           .slice(0, remainingCalls)
 
         if (acceptedCalls.length === 0) {
+          const missingFamilies = sourcePlan.requiredFamilies.filter((family) => !usedSourceFamilies.has(family))
+          if (missingFamilies.length > 0) {
+            if (round >= 3 || usedCalls >= budget.toolCalls) {
+              throw new Error(
+                `熔炉还没有实际读取你指定的 ${missingFamilies.map(styleForgeFamilyLabel).join(' + ')}，所以没有把这次结果当成有证据的 Style Skill。`,
+              )
+            }
+            messages.push({
+              role: 'system',
+              content: `Before finalizing, you still must use at least one tool from: ${missingFamilies.map(styleForgeFamilyLabel).join(', ')}. The user explicitly named these source locations. Do not substitute model memory.`,
+            })
+            continue
+          }
           finalDraftText = result.content.trim()
           break
         }
@@ -1205,6 +1246,8 @@ const NovelPage = ({ user }: { user: User | null }) => {
         for (const call of acceptedCalls) {
           const clampedArgs = clampStyleForgeToolArgs(call.function.name, call.function.arguments, budget)
           const toolResult = await callMcpTool(auth, call.function.name, clampedArgs)
+          const evidenceFamily = styleForgeEvidenceToolFamily(call.function.name)
+          if (toolResult.ok && evidenceFamily) usedSourceFamilies.add(evidenceFamily)
           const remainingChars = Math.max(0, budget.externalChars - usedExternalChars)
           const rawText = toolResult.text || ''
           const clipped = rawText.length > remainingChars
@@ -1219,6 +1262,15 @@ const NovelPage = ({ user }: { user: User | null }) => {
           usedCalls += 1
         }
         if (usedCalls >= budget.toolCalls || usedExternalChars >= budget.externalChars) break
+      }
+
+      const missingRequiredSources = sourcePlan.requiredFamilies.filter(
+        (family) => !usedSourceFamilies.has(family),
+      )
+      if (missingRequiredSources.length > 0) {
+        throw new Error(
+          `熔炉还没有实际读到你指定的 ${missingRequiredSources.map(styleForgeFamilyLabel).join(' + ')} 证据，所以这次没有生成 Style Skill。`,
+        )
       }
 
       if (!finalDraftText) {
@@ -2487,11 +2539,16 @@ const NovelPage = ({ user }: { user: User | null }) => {
             </label>
             <textarea
               className='novel-info-textarea'
-              rows={3}
+              rows={5}
               value={styleForgeSources}
               onChange={(event) => setStyleForgeSources(event.target.value)}
-              placeholder='其他来源，例如：微信读书《某书》的划线和想法；Library 里的《某书》；只参考其中关于月光和室内描写的段落。留空也可以，只分析当前小说。'
+              placeholder={'推荐按来源分行：\n微信读书：《某书》｜读取：划线+想法｜重点：月光、室内描写\nLibrary：《某书》｜重点：对白节奏、普通过渡段\n只提取：句法、叙事距离、意象组织\n避免：角色口癖、专名、世界观内容'}
             />
+            <details className='novel-style-forge__source-help'>
+              <summary>怎么写，模型才会真的去找？</summary>
+              <pre>{STYLE_FORGE_SOURCE_HELP}</pre>
+              <p>只要明确写出“微信读书”或“Library / 资料库 / 库读”，熔炉就会把对应来源视为必读。两种都写，就必须两边都实际读取后才能出结果。</p>
+            </details>
             <textarea
               className='novel-info-textarea'
               rows={2}
@@ -2521,7 +2578,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
                 return `当前小说 ≤ ${budget.novelChars.toLocaleString()} 字符 · 微信读书 ≤ ${budget.wereadNotesPerBook} 条/书 · Library ≤ ${budget.libraryHits} 个命中 · 评论镜头最多 ${budget.reviewerLenses} 个`
               })()}
             </p>
-            <p className='novel-style-forge__muted'>熔炉先看材料再挑评论镜头；重复维度会合并，预算是上限，不要求读满。</p>
+            <p className='novel-style-forge__muted'>熔炉先看材料再挑评论镜头；重复维度会合并，预算是上限，不要求读满。明确点名微信读书 / Library 时，对应来源至少实际读取一次，模型记忆不能代替。</p>
 
             <button
               className='novel-pill-btn novel-pill-btn--primary'
