@@ -21,6 +21,7 @@ import { fetchSessionCheckpoints, type SessionCheckpoint } from '../storage/sess
 import { fetchChatSummaryStatus, restoreChatSummary, saveChatSummaryText, setChatSummaryPaused, summarizeChatNow, type ChatSummaryStatus } from '../storage/chatSummary'
 import { invokeMemoryExtraction } from '../storage/memoryExtraction'
 import { detectVossAdviceExposure } from '../lib/vossAdviceExposure'
+import { isStyleSkillTemplate, styleSkillDisplayName } from '../lib/styleForge'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -445,6 +446,7 @@ const ChatPage = ({
   const [checkpointLoading, setCheckpointLoading] = useState(false)
   const [checkpointError, setCheckpointError] = useState<string | null>(null)
   const [skillLibraryOpen, setSkillLibraryOpen] = useState(false)
+  const [skillLibraryView, setSkillLibraryView] = useState<'all' | 'style'>('all')
   const [skillTemplates, setSkillTemplates] = useState<SkillTemplate[]>([])
   const [skillHistoryName, setSkillHistoryName] = useState<string | null>(null)
   const [skillHistoryVersions, setSkillHistoryVersions] = useState<SkillTemplateVersion[]>([])
@@ -1073,8 +1075,9 @@ const ChatPage = ({
     }
   }
 
-  const handleOpenSkillLibrary = async () => {
+  const handleOpenSkillLibrary = async (view: 'all' | 'style' = 'all') => {
     setOpenHeaderMenu(false)
+    setSkillLibraryView(view)
     setSkillLibraryOpen(true)
     setSkillLoading(true)
     setSkillError(null)
@@ -1579,7 +1582,7 @@ const ChatPage = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleOpenSkillLibrary()}
+                    onClick={() => void handleOpenSkillLibrary('all')}
                   >
                     会话 Skills · 必用 {session.skillPromptNames?.length ?? 0} / 可选 {session.optionalSkillPromptNames?.length ?? 0}
                   </button>
@@ -2060,6 +2063,21 @@ const ChatPage = ({
             <span>思考链</span>
             <span className="toggle-hint">{reasoningHint}</span>
           </label>
+          <button
+            type="button"
+            className="composer-style-skill"
+            onClick={() => void handleOpenSkillLibrary('style')}
+            title="打开文风 Skills。自主=模型按需读取，固定=每轮注入全文。"
+          >
+            <span>文风</span>
+            <span className="composer-style-skill__hint">
+              {(session.skillPromptNames ?? []).some((name) => /^skill_(?:style_|literary_)/u.test(name))
+                ? '固定'
+                : (session.optionalSkillPromptNames ?? []).some((name) => /^skill_(?:style_|literary_)/u.test(name))
+                  ? '自主'
+                  : '按需'}
+            </span>
+          </button>
         </div>
         <span className="model-hint">
           当前模式：{selectedConversationProfileLabel} · 当前模型：{selectedModel}
@@ -2392,8 +2410,12 @@ const ChatPage = ({
               <section className="skill-library-dialog glass-card" role="dialog" aria-modal="true" aria-label="会话 Skills">
                 <div className="skill-library-header">
                   <div>
-                    <h3>会话 Skills</h3>
-                    <p>必用 Skill 每轮必须读取；可选 Skill 由模型按需读取，每个用户回合最多 3 个。模型起始只看到名称与描述。</p>
+                    <h3>{skillLibraryView === 'style' ? '文风 Skills' : '会话 Skills'}</h3>
+                    <p>
+                      {skillLibraryView === 'style'
+                        ? '自主 = 模型起始只看到名称与描述，觉得当前回复需要时再读完整文风；固定 = 每轮直接注入全文；关闭 = 本会话不用。'
+                        : '必用 Skill 每轮必须读取；可选 Skill 由模型按需读取，每个用户回合最多 3 个。模型起始只看到名称与描述。'}
+                    </p>
                   </div>
                   <div className="skill-library-header-actions">
                     <button type="button" className="ghost" disabled={skillTemplates.length === 0} onClick={handleExportSkills}>导出 Skills</button>
@@ -2402,25 +2424,39 @@ const ChatPage = ({
                 </div>
                 {skillLoading ? <p className="skill-library-status">正在读取 Skill Library…</p> : null}
                 {skillError ? <p className="skill-library-error">{skillError}</p> : null}
-                <div className="skill-library-tier-note">
-                  <strong>Veyr Voice 是累积层级：</strong>
-                  <span>V1 ⊂ V2 ⊂ V3 ⊂ V4。越往后越厚；选择一个层级时会自动关闭其他 Voice 层级，避免重复注入。</span>
-                  <button type="button" className="ghost" disabled={skillHistoryLoading} onClick={() => void handleOpenLegacyVoiceHistory()}>查看旧同名 Voice 历史</button>
-                </div>
+                {skillLibraryView === 'all' ? (
+                  <div className="skill-library-tier-note">
+                    <strong>Veyr Voice 是累积层级：</strong>
+                    <span>V1 ⊂ V2 ⊂ V3 ⊂ V4。越往后越厚；选择一个层级时会自动关闭其他 Voice 层级，避免重复注入。</span>
+                    <button type="button" className="ghost" disabled={skillHistoryLoading} onClick={() => void handleOpenLegacyVoiceHistory()}>查看旧同名 Voice 历史</button>
+                  </div>
+                ) : (
+                  <div className="skill-library-tier-note">
+                    <strong>文学熔炉保存的结果会自动出现在这里。</strong>
+                    <span>推荐先用“自主”：模型可以在聊天进行到一半时根据当前任务决定要不要读取文风全文。需要每一轮严格保持该文风时再改成“固定”。</span>
+                    <button type="button" className="ghost" onClick={() => setSkillLibraryView('all')}>查看全部 Skills</button>
+                  </div>
+                )}
                 <div className="skill-library-list">
-                  {skillTemplates.map((skill) => {
+                  {skillTemplates
+                    .filter((skill) => skillLibraryView === 'all' || isStyleSkillTemplate(skill))
+                    .map((skill) => {
                     const required = session.skillPromptNames?.includes(skill.name) ?? false
                     const optional = session.optionalSkillPromptNames?.includes(skill.name) ?? false
                     const enabled = required || optional
                     return (
                       <div key={skill.id} className={`skill-library-item${enabled ? ' skill-library-item--enabled' : ''}`}>
                         <div className="skill-library-summary">
-                          <span>{skillDisplayName(skill.name)}</span>
+                          <span>{skillLibraryView === 'style' ? styleSkillDisplayName(skill.name) : skillDisplayName(skill.name)}</span>
                           <small>{skill.description} · v{skill.version}</small>
                         </div>
                         <div className="skill-library-mode-actions" aria-label={`${skillDisplayName(skill.name)} 使用方式`}>
-                          <button type="button" className={required ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'required')}>必用</button>
-                          <button type="button" className={optional ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'optional')}>可选</button>
+                          <button type="button" className={required ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'required')}>
+                            {skillLibraryView === 'style' ? '固定' : '必用'}
+                          </button>
+                          <button type="button" className={optional ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'optional')}>
+                            {skillLibraryView === 'style' ? '自主' : '可选'}
+                          </button>
                           <button type="button" className={!enabled ? 'is-active' : ''} onClick={() => void handleSetSkillMode(skill.name, 'off')}>关闭</button>
                         </div>
                         <div className="skill-library-item-actions">
@@ -2432,6 +2468,9 @@ const ChatPage = ({
                     )
                   })}
                   {!skillLoading && skillTemplates.length === 0 ? <p className="skill-library-empty">还没有 Skill，可以直接在下面创建。</p> : null}
+                  {!skillLoading && skillLibraryView === 'style' && skillTemplates.filter(isStyleSkillTemplate).length === 0 ? (
+                    <p className="skill-library-empty">还没有文风 Skill。可以在小说页“文学熔炉”保存一个，或在下方导入 / 新建。</p>
+                  ) : null}
                 </div>
                 {skillHistoryName ? (
                   <section className="skill-history-panel">
