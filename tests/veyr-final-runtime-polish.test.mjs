@@ -83,20 +83,20 @@ test('Prompt runtime preserves subject provenance across Veyr and H first-person
 
   assert.ok(provenance >= 0)
   assert.ok(provenance < identity && identity < behavior && behavior < constraints && constraints < background)
-  assert.match(result, /First-person language inside this block \(我 \/ 我的 \/ I \/ me \/ my\) refers to Veyr/u)
-  assert.match(result, /First-person language inside this block refers to H \/ the user/u)
-  assert.match(result, /Authorship and described subject are different concepts/u)
-  assert.match(result, /USER BACKGROUND is factual context, not a redefinition of Veyr identity/u)
+  assert.match(result, /Block labels define subject and authority/u)
+  assert.match(result, /First-person language follows the block subject/u)
+  assert.match(result, /Do not transfer identity, memories, preferences, relationships, actions, or attributes between Veyr and H/u)
+  assert.match(result, /USER BACKGROUND is factual context; explicit current user updates override stale background/u)
   assert.match(result, /<assistant_identity[^>]*>\n我是 Veyr，我参与维护前端。\n[\s\S]*?<\/assistant_identity>/u)
   assert.match(result, /<user_background[^>]*>\n我学习学前教育。\n<\/user_background>/u)
 })
 
-test('Wiki people expose relationship colors and semantic review reminders stay local until the six-group door', () => {
+test('Wiki people expose relationship colors and semantic review reminders stay local until the review door', () => {
   const page = read('src/pages/WikiPage.tsx')
   const social = read('src/storage/wikiSocialContext.ts')
   assert.match(page, /我的人际关系/u)
   assert.match(page, /关系:\$\{color\}/u)
-  assert.match(social, /REVIEW_GROUP_THRESHOLD = 6/u)
+  assert.match(social, /REVIEW_GROUP_THRESHOLD = 8/u)
   assert.match(social, /WIKI_RELATIONSHIP_TAGS/u)
   assert.match(social, /localStorage/u)
   assert.match(social, /person\.pairOpen/u)
