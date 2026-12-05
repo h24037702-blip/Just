@@ -1,5 +1,7 @@
 .watch-room-page {
-  min-height: 100%;
+  min-height: 100dvh;
+  width: 100%;
+  box-sizing: border-box;
   padding: 18px clamp(14px, 4vw, 28px) calc(28px + env(safe-area-inset-bottom));
   color: var(--veyr-ink, #d4d0d3);
   background:
