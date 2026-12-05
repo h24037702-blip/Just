@@ -67,7 +67,7 @@ export const maybePrefilterScraplingToolResult = async ({
   signal?: AbortSignal
 }): Promise<McpToolCallResult> => {
   if (!isScraplingExternalTool(toolName)) {
-    return { ok: true, text: dehydratedText }
+    return { ok: true, text: sourceText }
   }
 
   const dehydratedText = dehydrateScraplingText(sourceText)
@@ -111,11 +111,11 @@ export const maybePrefilterScraplingToolResult = async ({
       return { ok: false, text: `Scrapling 预过滤停止：${reason}` }
     }
 
-    console.warn('[Scrapling prefilter] 请求失败，按 bypass 继续使用原始结果', payload)
-    return { ok: true, text: sourceText }
+    console.warn('[Scrapling prefilter] 请求失败，按 bypass 继续使用本地脱水结果', payload)
+    return { ok: true, text: dehydratedText }
   } catch (error) {
     if (signal?.aborted) throw error
-    console.warn('[Scrapling prefilter] 网络异常，按 bypass 继续使用原始结果', error)
-    return { ok: true, text: sourceText }
+    console.warn('[Scrapling prefilter] 网络异常，按 bypass 继续使用本地脱水结果', error)
+    return { ok: true, text: dehydratedText }
   }
 }
