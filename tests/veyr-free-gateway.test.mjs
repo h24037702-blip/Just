@@ -63,3 +63,14 @@ test('Free Gate exposes fixed local schemas and stable remote tool mapping', () 
   )
   assert.equal(freeGatewayOriginalToolName('web_search'), null)
 })
+
+
+test('Chat exposes fixed Free Gate tools with ordinary Web fallback and no new router', () => {
+  const app = await import('node:fs').then(({ readFileSync }) => readFileSync('src/App.tsx', 'utf8'))
+  assert.match(app, /detectFreeGatewayIntent\(content\)/u)
+  assert.match(app, /selectFreeGatewayTools\(freeGatewayIntent\)/u)
+  assert.match(app, /freeGatewayFallbackWebTools/u)
+  assert.match(app, /selectSearchSourceTools\(availableSearchTools, 'web'\)/u)
+  assert.match(app, /同一个失败的 Free Gate 工具不要连续重试/u)
+  assert.doesNotMatch(app, /FREE_GATEWAY_ROUTER/u)
+})
