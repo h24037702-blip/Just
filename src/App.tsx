@@ -3588,6 +3588,8 @@ const App = () => {
       const previewReadSkillTool = createReadSkillTool(previewSkillCatalog)
       const previewSearchRouterTool = createSearchRouterTool()
       const previewSpecialSourceRouterTool = createSpecialSourceRouterTool()
+      const previewFreeGatewayIntent = detectFreeGatewayIntent(previewDraftText)
+      const previewFreeGatewayTools = selectFreeGatewayTools(previewFreeGatewayIntent)
       const previewMapAtlasTool = await shouldExposeMapAtlasTool(previewDraftText)
         .then((enabled) => enabled ? createMapAtlasTool() : null)
         .catch(() => null)
@@ -3641,6 +3643,7 @@ const App = () => {
           ...(previewReadSkillTool ? [READ_SKILL_TOOL_NAME] : []),
           ...(previewSearchMode !== 'off' ? [SEARCH_ROUTER_TOOL_NAME] : []),
           ...(inspectionOptions?.specialSourceEnabled ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
+          ...previewFreeGatewayTools.map((tool) => tool.function.name),
           ...(previewMapAtlasTool ? [MAP_ATLAS_TOOL_NAME] : []),
         ]
         toolSelection.finalToolNames = [...toolNames]
@@ -3677,6 +3680,7 @@ const App = () => {
               || previewImageToolRequested
               || previewVossToolRequested
               || previewExternalMcpRequested
+              || previewFreeGatewayTools.length > 0
             if (!shouldDiscoverPreviewTools) {
               toolsNote = '极简 Veyr：本轮没有显式工具需求，跳过 MCP 工具目录发现。'
               toolSelection.finalToolNames = toolNames
@@ -3750,6 +3754,9 @@ const App = () => {
                 && !GENERIC_CHAT_EXCLUDED_TOOL_NAMES.has(tool.function.name),
             )
             const selectedTools = new Map<string, McpToolDefinition>()
+            const previewFreeGatewayFallbackWebTools = previewFreeGatewayIntent
+              ? selectSearchSourceTools(eligibleTools, 'web')
+              : []
             if (previewReadSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, previewReadSkillTool)
             if (previewMapAtlasTool) selectedTools.set(MAP_ATLAS_TOOL_NAME, previewMapAtlasTool)
             const previewInferredSearchSource = previewAutomaticSearchIntent?.suggestedSource ?? null
@@ -3766,6 +3773,8 @@ const App = () => {
             if (previewExternalRouter) {
               selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, previewExternalRouter)
             }
+            for (const tool of previewFreeGatewayTools) selectedTools.set(tool.function.name, tool)
+            for (const tool of previewFreeGatewayFallbackWebTools) selectedTools.set(tool.function.name, tool)
             const dailyTools = inspectionOptions?.dailyToolsEnabled
               ? selectToolsByNames(eligibleTools, selectDailyToolNamesForText(previewDraftText))
               : []
@@ -3795,7 +3804,7 @@ const App = () => {
             toolNames = Array.from(selectedTools.keys())
             toolSelection.dailyToolNames = dailyTools.map((tool) => tool.function.name)
             toolSelection.archiveToolNames = archiveTools.map((tool) => tool.function.name)
-            toolSelection.searchToolNames = searchTools.map((tool) => tool.function.name)
+            toolSelection.searchToolNames = [...searchTools, ...previewFreeGatewayFallbackWebTools].map((tool) => tool.function.name)
             toolSelection.specialSourceToolNames = specialSourceTools.map((tool) => tool.function.name)
             toolSelection.intentGatedToolNames = intentTools.map((tool) => tool.function.name)
             toolSelection.archiveRecallToolNames = archiveRecallTools.map((tool) => tool.function.name)
