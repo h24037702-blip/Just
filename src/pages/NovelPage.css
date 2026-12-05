@@ -850,6 +850,14 @@
   color:var(--veyr-ink-soft);
 }
 .novel-style-forge__interview ol{color:var(--veyr-ink-soft)}
+.novel-style-forge__source-help{
+  background:rgba(227,223,216,.78);
+  border-color:var(--veyr-line);
+}
+.novel-style-forge__source-help summary{color:var(--veyr-ink-soft)}
+.novel-style-forge__source-help pre{color:var(--veyr-ink-soft)}
+.novel-style-forge__source-help p{color:var(--veyr-ink-muted)}
+
 
 @media (max-width:560px){
   .novel-page::after{opacity:.42}
