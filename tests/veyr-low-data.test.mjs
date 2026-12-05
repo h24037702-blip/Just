@@ -23,6 +23,13 @@ test('mobile-data mode is visible and bounds ordinary chat initial sync', () => 
   assert.match(app, /fetchRemoteMessagesPage\(user\.id, sessionId, \{ limit: 50 \}\)/u)
 })
 
+test('Chat draft persistence is debounced so long mobile input does not synchronously write every keystroke', () => {
+  const chat = read('src/pages/ChatPage.tsx')
+  assert.match(chat, /draftPersistTimerRef/u)
+  assert.match(chat, /window\.setTimeout\(\(\) => \{[\s\S]*localStorage\.setItem\(key, current\)[\s\S]*\}, 350\)/u)
+  assert.doesNotMatch(chat, /if \(draft\.trim\(\)\) localStorage\.setItem\(key, draft\)/u)
+})
+
 test('External MCP diagnostics explain dead Railway domains and non-JSON responses', () => {
   const proxy = read('supabase/functions/veyr-external-mcp-proxy/index.ts')
   const panel = read('src/components/ExternalMcpSettingsPanel.tsx')
