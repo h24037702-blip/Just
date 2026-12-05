@@ -324,6 +324,8 @@ const ChatPage = ({
   onReturnToGame,
 }: ChatPageProps) => {
   const [draft, setDraft] = useState('')
+  const latestDraftRef = useRef('')
+  const draftPersistTimerRef = useRef<number | null>(null)
   const [rpBridgeMessages, setRpBridgeMessages] = useState<ChatMessage[]>([])
   const [rpCollectMode, setRpCollectMode] = useState(false)
   const [rpCollectIds, setRpCollectIds] = useState<Set<string>>(() => new Set())
