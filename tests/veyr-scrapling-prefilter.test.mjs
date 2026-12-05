@@ -46,7 +46,7 @@ test('Scrapling local dehydration removes tracking noise without rewriting conte
 
 test('Scrapling local relevance selection returns original passages without model-written summaries', () => {
   const relevant = '目标人物在港口城市出现，并在旧码头留下了一封信。'
-  const filler = Array.from({ length: 80 }, (_, index) => `无关段落${index}：天气平静，市场照常营业。`).join('\n\n')
+  const filler = Array.from({ length: 180 }, (_, index) => `无关段落${index}：天气平静，市场照常营业。`).join('\n\n')
   const source = [
     '页面标题',
     filler,
