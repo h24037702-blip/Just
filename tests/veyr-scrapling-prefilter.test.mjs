@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { dehydrateScraplingText } from '../src/lib/scraplingPrefilter.ts'
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 
@@ -38,4 +39,23 @@ test('Scrapling pre-filter is optional, chunk-selecting, and wired after Externa
 
   assert.match(config, /functions\.veyr-scrapling-prefilter/u)
   assert.match(release, /20261201014000_veyr_scrapling_prefilter\.sql/u)
+})
+
+
+test('Scrapling local dehydration removes tracking noise without rewriting content order', () => {
+  const source = [
+    '标题',
+    '第一段正文',
+    'https://example.com/article?id=42&utm_source=feed&fbclid=abc',
+    '打开App查看更多',
+    '',
+    '',
+    '',
+    '第二段正文',
+  ].join('\n')
+  const cleaned = dehydrateScraplingText(source)
+  assert.match(cleaned, /第一段正文[\s\S]*第二段正文/u)
+  assert.match(cleaned, /id=42/u)
+  assert.doesNotMatch(cleaned, /utm_source|fbclid|打开App查看更多/u)
+  assert.doesNotMatch(cleaned, /\n{3,}/u)
 })
