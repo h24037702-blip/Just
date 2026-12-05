@@ -123,7 +123,7 @@ import { bindImageJobsToMessage } from './storage/imageJobs'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
-import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
+import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution, shouldNeutralizeVeyrAffectForJudgment } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
@@ -138,7 +138,7 @@ import {
   VEYR_BASE_INHERITANCE_UPDATED_EVENT,
   type VeyrBaseInheritanceConfig,
 } from './storage/veyrBaseInheritance'
-import { noteWikiPersonMentions, noteWikiRelationshipReviewOpened } from './storage/wikiSocialContext'
+import { noteWikiPersonAffectSalience, noteWikiPersonMentions, noteWikiRelationshipReviewOpened } from './storage/wikiSocialContext'
 import {
   WEREAD_TOOL_NAMES,
   resolveIntentGatedToolNames,
@@ -1375,7 +1375,10 @@ const App = () => {
         Boolean(previousAssistantDrift),
         responsePatternActive,
       )
-      const affectPrompt = buildVeyrAffectPrompt(previousAssistantAffect)
+      const affectNeutralJudgment = shouldNeutralizeVeyrAffectForJudgment(content)
+      const affectPrompt = buildVeyrAffectPrompt(previousAssistantAffect, Date.now(), {
+        neutralJudgment: affectNeutralJudgment,
+      })
       const responsePatternPrompt = buildVeyrResponsePatternPrompt(previousResponsePatternState)
       const vossAdviceExposure = detectVossAdviceExposure(currentSessionMessages, content)
       const vossAdviceExposurePrompt = buildVossAdviceExposurePrompt(vossAdviceExposure)
@@ -3196,6 +3199,11 @@ const App = () => {
             assistantText: assistantContent,
           })
           finalizeAffect()
+          await noteWikiPersonAffectSalience({
+            userText: content,
+            assistantText: assistantContent,
+            event: assistantAffectDiagnostic?.event ?? null,
+          })
           finalizeResponsePatternState()
 
           const { message: assistantMessage, updatedAt } = await addRemoteMessage(
