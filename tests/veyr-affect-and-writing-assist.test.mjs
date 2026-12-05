@@ -30,6 +30,25 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   assert.match(app, /assistantAffectDiagnostic = parsedAffect\.diagnostic/u)
 })
 
+test('evaluation turns keep affect state out of judgment while preserving event tracking', () => {
+  const affect = read('src/lib/affectEngine.ts')
+  const app = read('src/App.tsx')
+  assert.match(affect, /shouldNeutralizeVeyrAffectForJudgment/u)
+  assert.match(affect, /事实判断、证据权重、评分、关系分类与结论方向必须独立于 affect/u)
+  assert.match(affect, /不把具体情绪数值、心境强度或好恶暴露为判断依据/u)
+  assert.match(app, /affectNeutralJudgment/u)
+  assert.match(app, /neutralJudgment: affectNeutralJudgment/u)
+})
+
+test('completed replies can add affect salience for a mentioned Wiki person without voting from affect', () => {
+  const app = read('src/App.tsx')
+  const social = read('src/storage/wikiSocialContext.ts')
+  assert.match(app, /noteWikiPersonAffectSalience/u)
+  assert.match(app, /event: assistantAffectDiagnostic\?\.event \?\? null/u)
+  assert.match(social, /affectSalienceWeight/u)
+  assert.match(social, /Affect 只参与“什么时候值得复评”的门槛/u)
+})
+
 test('Chat does not flash a false empty state while initial sync is running', () => {
   const page = read('src/pages/ChatPage.tsx')
   const app = read('src/App.tsx')
