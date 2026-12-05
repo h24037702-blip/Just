@@ -21,6 +21,7 @@ import { fetchSessionCheckpoints, type SessionCheckpoint } from '../storage/sess
 import { fetchChatSummaryStatus, restoreChatSummary, saveChatSummaryText, setChatSummaryPaused, summarizeChatNow, type ChatSummaryStatus } from '../storage/chatSummary'
 import { invokeMemoryExtraction } from '../storage/memoryExtraction'
 import { detectVossAdviceExposure } from '../lib/vossAdviceExposure'
+import { LITERARY_FORGE_SKILL_NAME } from '../lib/literaryStyleForge'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -824,6 +825,14 @@ const ChatPage = ({
       : rawSessionOverrideReasoning
   const reasoningEnabled = sessionOverrideReasoning ?? defaultReasoning
   const reasoningHint = sessionOverrideReasoning === null ? '（默认）' : '（会话覆盖）'
+  const literaryForgeMode: 'off' | 'required' | 'optional' =
+    session.skillPromptNames?.includes(LITERARY_FORGE_SKILL_NAME)
+      ? 'required'
+      : session.optionalSkillPromptNames?.includes(LITERARY_FORGE_SKILL_NAME)
+        ? 'optional'
+        : 'off'
+  const literaryForgeModeLabel =
+    literaryForgeMode === 'required' ? '固定' : literaryForgeMode === 'optional' ? '自主' : '关闭'
   useEffect(() => {
     const rawOverride = session.overrideReasoning
     if (rawOverride === null || rawOverride === undefined || rawOverride !== defaultReasoning) {
@@ -1120,6 +1129,19 @@ const ChatPage = ({
     } catch {
       // App-level handler already surfaces the database error.
     }
+  }
+
+  const handleLiteraryForgeMode = async (mode: 'off' | 'required' | 'optional') => {
+    if (mode !== 'off') {
+      try {
+        await ensureLiteraryForgeSkill()
+      } catch (error) {
+        console.warn('文风熔炉 Skill 自动补齐失败，将打开 Skill Library 处理', error)
+        await handleOpenSkillLibrary()
+        return
+      }
+    }
+    await handleSetSkillMode(LITERARY_FORGE_SKILL_NAME, mode)
   }
 
   const handleDeleteSkill = async (skill: SkillTemplate) => {
@@ -2068,6 +2090,20 @@ const ChatPage = ({
             />
             <span>思考链</span>
             <span className="toggle-hint">{reasoningHint}</span>
+          </label>
+          <label className="model-selector literary-forge-selector">
+            <span className="chip-label">熔炉</span>
+            <span className="chip-value" title="文风熔炉模式">{literaryForgeModeLabel}</span>
+            <span className="chip-chevron" aria-hidden="true">˅</span>
+            <select
+              aria-label="选择文风熔炉模式"
+              value={literaryForgeMode}
+              onChange={(event) => void handleLiteraryForgeMode(event.target.value as 'off' | 'required' | 'optional')}
+            >
+              <option value="off">关闭</option>
+              <option value="optional">自主</option>
+              <option value="required">固定</option>
+            </select>
           </label>
         </div>
         <span className="model-hint">
