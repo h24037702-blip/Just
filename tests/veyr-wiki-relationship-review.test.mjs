@@ -4,14 +4,20 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('relationship trigger groups related user turns in pairs and uses a higher six-group door', () => {
+test('relationship trigger groups related user turns in pairs and uses a slower eight-group door with affect salience', () => {
   const social = read('src/storage/wikiSocialContext.ts')
-  assert.match(social, /REVIEW_GROUP_THRESHOLD = 6/u)
+  assert.match(social, /REVIEW_GROUP_THRESHOLD = 8/u)
   assert.match(social, /person\.pairOpen/u)
   assert.match(social, /person\.groupScore \+= 1/u)
   assert.match(social, /1–2 turns = one group, 3–4 = two groups/u)
+  assert.match(social, /AFFECT_SALIENCE_MAX = 2/u)
+  assert.match(social, /REVIEW_COOLDOWN_MS = 24 \* 60 \* 60 \* 1000/u)
+  assert.match(social, /noteWikiPersonAffectSalience/u)
+  assert.match(social, /mentionedBy\(entry, userText\) && mentionedBy\(entry, assistantText\)/u)
+  assert.match(social, /person\.groupScore \+ person\.triggerBonus \+ person\.affectSalience/u)
   assert.match(social, /\[SOCIAL WIKI REVIEW DOOR\]/u)
-  assert.match(social, /频率本身没有正面或负面意义/u)
+  assert.match(social, /普通重复提及本身不代表关系变好或变坏/u)
+  assert.match(social, /Affect 只参与“什么时候值得复评”的门槛/u)
   assert.doesNotMatch(social, /最近相关提及摘录/u)
 })
 
