@@ -1075,3 +1075,49 @@
   font-size:11px;
   font-weight:400;
 }
+
+
+.novel-style-forge__source-help {
+  margin: 0;
+  border: 1px solid #34304f;
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: #12101f;
+}
+
+.novel-style-forge__source-help summary {
+  cursor: pointer;
+  color: #aaa6bd;
+  font-size: 12px;
+}
+
+.novel-style-forge__source-help div {
+  display: grid;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.novel-style-forge__source-help p {
+  margin: 0;
+  color: #aaa6bd;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.novel-style-forge__source-help strong {
+  color: #c7c4d6;
+}
+
+.novel-style-forge__source-help {
+  background: rgba(232,228,222,.86);
+  border-color: var(--veyr-line);
+}
+
+.novel-style-forge__source-help summary,
+.novel-style-forge__source-help p {
+  color: var(--veyr-ink-soft);
+}
+
+.novel-style-forge__source-help strong {
+  color: var(--veyr-ink);
+}
