@@ -1112,8 +1112,8 @@ export const callMapLoreWriteTool = async (
     const results: Array<Record<string, unknown>> = []
     for (const raw of entries) {
       const entry = asRecord(raw)
-      const target = textValue(entry.target)
-      const contentValue = textValue(entry.content)
+      const target = typeof entry.target === 'string' ? entry.target.trim() : ''
+      const contentValue = typeof entry.content === 'string' ? entry.content.trim() : ''
       const scope = entry.scope === 'session' ? 'session' : 'world'
       const mode = entry.mode === 'replace' ? 'replace' : 'append'
       if (!target || !contentValue) {
