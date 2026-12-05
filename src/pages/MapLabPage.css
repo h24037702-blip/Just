@@ -289,3 +289,149 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+.map-lab-jump {
+  margin-top: 16px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.map-lab-jump a,
+.map-lab-lore-tabs button,
+.map-lab-target-row button,
+.map-lab-lore-index__list button {
+  border: 1px solid rgba(168,139,98,.30);
+  background: #2d2d3a;
+  color: #d0cbd0;
+  text-decoration: none;
+  box-shadow: none;
+}
+
+.map-lab-jump a {
+  border-radius: 999px;
+  padding: 7px 11px;
+  font-size: 13px;
+}
+
+.map-lab-binding-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.map-lab-lore-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.map-lab-lore-tabs button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 999px;
+}
+
+.map-lab-lore-tabs button.is-active {
+  border-color: rgba(168,139,98,.60);
+  background: #403a3d;
+}
+
+.map-lab-target-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.map-lab-target-row button {
+  border-radius: 15px;
+  padding: 11px 13px;
+  text-align: left;
+  display: grid;
+  gap: 3px;
+}
+
+.map-lab-target-row button.is-active {
+  border-color: rgba(168,139,98,.60);
+  background: #403a3d;
+}
+
+.map-lab-target-row span {
+  color: #99929a;
+  font-size: 12px;
+}
+
+.map-lab-lore-index {
+  border-top: 1px solid rgba(168,139,98,.18);
+  padding-top: 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.map-lab-lore-index__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.map-lab-lore-index__head span {
+  color: #8f8992;
+  font-size: 12px;
+}
+
+.map-lab-lore-index__list {
+  display: grid;
+  gap: 8px;
+}
+
+.map-lab-lore-index__list button {
+  width: 100%;
+  border-radius: 14px;
+  padding: 10px 12px;
+  text-align: left;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+}
+
+.map-lab-lore-index__list button span {
+  color: #918b94;
+  font-size: 12px;
+}
+
+.map-lab-lore-index__list button p {
+  grid-column: 1 / -1;
+  margin: 3px 0 0;
+  color: #b7b0b8;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (max-width: 620px) {
+  .map-lab-binding-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .map-lab-jump {
+    justify-content: stretch;
+  }
+
+  .map-lab-jump a {
+    flex: 1 1 42%;
+    text-align: center;
+  }
+
+  .map-lab-lore-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+}

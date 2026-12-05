@@ -189,9 +189,13 @@ import {
 } from './lib/libraryLocalRouting'
 import {
   MAP_ATLAS_TOOL_NAME,
+  MAP_ATLAS_WRITE_TOOL_NAME,
   callMapAtlasTool,
+  callMapLoreWriteTool,
   createMapAtlasTool,
+  createMapLoreWriteTool,
   shouldExposeMapAtlasTool,
+  shouldExposeMapLoreWriteTool,
 } from './lib/mapAtlas'
 
 const sortSessions = (sessions: ChatSession[]) =>
@@ -2239,17 +2243,21 @@ const App = () => {
           const readSkillTool = createReadSkillTool(skillCatalog)
           const searchRouterTool = createSearchRouterTool()
           const specialSourceRouterTool = createSpecialSourceRouterTool()
-          const mapAtlasTool = await shouldExposeMapAtlasTool(content)
+          const mapAtlasTool = await shouldExposeMapAtlasTool(content, sessionId)
             .then((enabled) => enabled ? createMapAtlasTool() : null)
             .catch((error) => {
               console.warn('地图工作台状态读取失败，本轮不暴露地图工具', error)
               return null
             })
+          const mapLoreWriteTool = shouldExposeMapLoreWriteTool(content, sessionId)
+            ? createMapLoreWriteTool()
+            : null
           let mcpTools: McpToolDefinition[] | null = [
             ...(readSkillTool ? [readSkillTool] : []),
             ...(searchMode === 'manual' && !directLibraryScope ? [searchRouterTool] : []),
             ...(turnInjectionOptions.specialSourceEnabled ? [specialSourceRouterTool] : []),
             ...(mapAtlasTool ? [mapAtlasTool] : []),
+            ...(mapLoreWriteTool ? [mapLoreWriteTool] : []),
           ]
           let availableSearchTools: McpToolDefinition[] = []
           let availableSpecialSourceTools: McpToolDefinition[] = []
@@ -2875,6 +2883,8 @@ const App = () => {
                 }
                 if (call.name === MAP_ATLAS_TOOL_NAME) {
                   result = await callMapAtlasTool(effectiveArgumentsText, sessionId)
+                } else if (call.name === MAP_ATLAS_WRITE_TOOL_NAME) {
+                  result = await callMapLoreWriteTool(effectiveArgumentsText, sessionId)
                 } else if (call.name === EXTERNAL_MCP_ROUTER_TOOL_NAME) {
                   const request = parseExternalMcpRouterArguments(effectiveArgumentsText)
                   const serverTools = request.serverSlug

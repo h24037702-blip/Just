@@ -63,6 +63,9 @@ const WORLD_STORE = 'worlds'
 const LORE_STORE = 'lore'
 const MODE_KEY = 'veyr.map-atlas.mode.v1'
 const ACTIVE_WORLD_KEY = 'veyr.map-atlas.active-world.v1'
+const SESSION_WORLD_BINDINGS_KEY = 'veyr.map-atlas.session-world.v1'
+const WORLD_ROOT_ENTITY_KEY = 'world:root'
+export const MAP_ATLAS_WRITE_TOOL_NAME = 'write_fantasy_map_lore'
 export const MAP_ATLAS_TOOL_NAME = 'read_fantasy_map'
 
 const ENTITY_COLLECTIONS: Array<[MapEntityType, string]> = [
@@ -175,6 +178,42 @@ export const setActiveMapWorldId = (worldId: string | null) => {
   else window.localStorage.removeItem(ACTIVE_WORLD_KEY)
   window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
 }
+
+const readSessionWorldBindings = (): Record<string, string> => {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(SESSION_WORLD_BINDINGS_KEY)
+    const parsed = raw ? JSON.parse(raw) as Record<string, unknown> : {}
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry): entry is [string, string] =>
+        Boolean(entry[0]) && typeof entry[1] === 'string' && Boolean(entry[1]),
+      ),
+    )
+  } catch {
+    return {}
+  }
+}
+
+export const getMapWorldIdForSession = (sessionId?: string | null) => {
+  if (sessionId) {
+    const bound = readSessionWorldBindings()[sessionId]
+    if (bound) return bound
+  }
+  return getActiveMapWorldId()
+}
+
+export const bindMapWorldToSession = (sessionId: string, worldId: string | null) => {
+  const next = readSessionWorldBindings()
+  if (worldId) next[sessionId] = worldId
+  else delete next[sessionId]
+  window.localStorage.setItem(SESSION_WORLD_BINDINGS_KEY, JSON.stringify(next))
+  window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
+}
+
+export const getBoundMapWorldId = (sessionId: string) =>
+  readSessionWorldBindings()[sessionId] ?? null
+
+export const getWorldRootEntityKey = () => WORLD_ROOT_ENTITY_KEY
 
 const packOf = (data: GenericRecord) => asRecord(data.pack)
 const gridOf = (data: GenericRecord) => asRecord(data.grid)
@@ -341,8 +380,9 @@ export const loadMapEntityLore = async (
   entityKeyValue: string,
   scope: 'world' | 'session' = 'world',
   scopeId = '',
+  worldIdOverride?: string | null,
 ) => {
-  const worldId = getActiveMapWorldId()
+  const worldId = worldIdOverride ?? getActiveMapWorldId()
   if (!worldId) return ''
   const rows = await getLoreRows(worldId, entityKeyValue)
   return rows.find((row) => row.scope === scope && row.scopeId === scopeId)?.content ?? ''
@@ -353,8 +393,9 @@ export const saveMapEntityLore = async (
   content: string,
   scope: 'world' | 'session' = 'world',
   scopeId = '',
+  worldIdOverride?: string | null,
 ) => {
-  const worldId = getActiveMapWorldId()
+  const worldId = worldIdOverride ?? getActiveMapWorldId()
   if (!worldId) throw new Error('先选择一个地图世界')
   const row: StoredLore = {
     key: `${worldId}|${entityKeyValue}|${scope}|${scopeId}`,
@@ -367,6 +408,52 @@ export const saveMapEntityLore = async (
   }
   await withStore<IDBValidKey>(LORE_STORE, 'readwrite', (store) => store.put(row))
   window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
+}
+
+
+export type MapLoreIndexItem = {
+  entityKey: string
+  entityName: string
+  entityType: string
+  scope: 'world' | 'session'
+  scopeId: string
+  content: string
+  updatedAt: string
+}
+
+export const loadMapLoreIndex = async (
+  worldIdOverride?: string | null,
+  scope?: 'world' | 'session',
+  scopeId?: string,
+): Promise<MapLoreIndexItem[]> => {
+  const worldId = worldIdOverride ?? getActiveMapWorldId()
+  if (!worldId) return []
+  const db = await openDb()
+  const rows = await new Promise<StoredLore[]>((resolve, reject) => {
+    const tx = db.transaction(LORE_STORE, 'readonly')
+    const index = tx.objectStore(LORE_STORE).index('worldId')
+    const request = index.getAll(IDBKeyRange.only(worldId))
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error ?? new Error('读取地图设定索引失败'))
+    tx.oncomplete = () => db.close()
+  })
+  const world = await getWorld(worldId)
+  const entities = world ? new Map(getEntityRows(world).map((item) => [item.key, item])) : new Map<string, MapEntityHit>()
+  return rows
+    .filter((row) => (!scope || row.scope === scope) && (scopeId === undefined || row.scopeId === scopeId))
+    .map((row) => {
+      const entity = entities.get(row.entityKey)
+      return {
+        entityKey: row.entityKey,
+        entityName: row.entityKey === WORLD_ROOT_ENTITY_KEY ? (world?.name ?? '整张世界') : (entity?.name ?? row.entityKey),
+        entityType: row.entityKey === WORLD_ROOT_ENTITY_KEY ? 'world' : (entity?.type ?? 'unknown'),
+        scope: row.scope,
+        scopeId: row.scopeId,
+        content: row.content,
+        updatedAt: row.updatedAt,
+      }
+    })
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
 }
 
 const findEntity = (world: StoredWorld, query: string): MapEntityHit | null => {
@@ -634,9 +721,16 @@ const scopeSummary = async (world: StoredWorld, target: string, sessionId: strin
         .slice(0, 8)
         .map(([id, burgCount]) => ({ name: nameById(world, type, id) ?? `${type}-${id}`, burgs: burgCount }))
 
+    const rootWorldLore = await loadMapEntityLore(WORLD_ROOT_ENTITY_KEY, 'world', '', world.id)
+    const rootStoryState = await loadMapEntityLore(WORLD_ROOT_ENTITY_KEY, 'session', sessionId, world.id)
     const anchor = stateHit
       ? await compactEntity(world, stateHit, sessionId)
-      : { type: 'world', name: world.name }
+      : {
+          type: 'world',
+          name: world.name,
+          ...(rootWorldLore ? { worldLore: rootWorldLore } : {}),
+          ...(rootStoryState ? { storyState: rootStoryState } : {}),
+        }
 
     return {
       scope: stateHit?.name ?? world.name,
@@ -704,7 +798,16 @@ const scopeSummary = async (world: StoredWorld, target: string, sessionId: strin
       state: nameById(world, 'state', row.state),
     }))
 
-  const anchor = hit ? await compactEntity(world, hit, sessionId) : { type: 'world', name: world.name }
+  const rootWorldLore = await loadMapEntityLore(WORLD_ROOT_ENTITY_KEY, 'world', '', world.id)
+  const rootStoryState = await loadMapEntityLore(WORLD_ROOT_ENTITY_KEY, 'session', sessionId, world.id)
+  const anchor = hit
+    ? await compactEntity(world, hit, sessionId)
+    : {
+        type: 'world',
+        name: world.name,
+        ...(rootWorldLore ? { worldLore: rootWorldLore } : {}),
+        ...(rootStoryState ? { storyState: rootStoryState } : {}),
+      }
   return {
     scope: scope.label,
     anchor,
@@ -764,10 +867,10 @@ const discoverRelated = async (world: StoredWorld, targets: MapEntityHit[], sess
   return Promise.all(picked.map((hit) => compactEntity(world, hit, sessionId)))
 }
 
-export const shouldExposeMapAtlasTool = async (text: string): Promise<boolean> => {
+export const shouldExposeMapAtlasTool = async (text: string, sessionId?: string): Promise<boolean> => {
   const mode = getMapEyeMode()
   if (mode === 'off') return false
-  const worldId = getActiveMapWorldId()
+  const worldId = getMapWorldIdForSession(sessionId)
   if (!worldId) return false
   if (mode === 'explore') return true
   if (/(?:地图|大陆|国家|哪国|各国|城市|城镇|村|港口|边境|路线|道路|河流|山脉|地形|气候|降水|雨量|温度|湿润|干燥|人口|城市化|文化|宗教|贸易|市场|经济|财政|国库|军队|兵力|旅行|行军|逃|附近|多远|经过)/u.test(text)) {
@@ -826,7 +929,7 @@ export const callMapAtlasTool = async (
   sessionId: string,
 ): Promise<McpToolCallResult> => {
   try {
-    const worldId = getActiveMapWorldId()
+    const worldId = getMapWorldIdForSession(sessionId)
     if (!worldId) return { ok: false, text: '当前没有启用的幻想地图。' }
     const world = await getWorld(worldId)
     if (!world) return { ok: false, text: '当前幻想地图已经不存在，请在地图工作台重新选择。' }
@@ -844,7 +947,18 @@ export const callMapAtlasTool = async (
       : []
     const limit = Math.min(12, Math.max(1, Number(parsed.limit) || (getMapEyeMode() === 'explore' ? 6 : 4)))
 
-    if (action === 'overview') return { ok: true, text: JSON.stringify(overview(world)) }
+    if (action === 'overview') {
+      const worldLore = await loadMapEntityLore(WORLD_ROOT_ENTITY_KEY, 'world', '', world.id)
+      const storyState = await loadMapEntityLore(WORLD_ROOT_ENTITY_KEY, 'session', sessionId, world.id)
+      return {
+        ok: true,
+        text: JSON.stringify({
+          ...overview(world),
+          ...(worldLore ? { worldLore } : {}),
+          ...(storyState ? { storyState } : {}),
+        }),
+      }
+    }
 
     if (action === 'scope') {
       const wanted = targets.length ? targets : [world.name]
@@ -925,6 +1039,126 @@ export const callMapAtlasTool = async (
     }
 
     return { ok: false, text: '未知地图操作。' }
+  } catch (error) {
+    return { ok: false, text: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+
+export const shouldExposeMapLoreWriteTool = (text: string, sessionId?: string) => {
+  if (!getMapWorldIdForSession(sessionId)) return false
+  return /(?:记到|写进|存到|保存到|加入|设为|定为).{0,10}(?:地图|世界正典|正典|当前剧情线|剧情线|地图记忆)|(?:记住|保存).{0,14}(?:这个城市|这个国家|这个世界|这张地图|地图设定|剧情状态|刚才(?:确定|定下)的设定)/u.test(text)
+}
+
+export const createMapLoreWriteTool = (): McpToolDefinition => ({
+  type: 'function',
+  function: {
+    name: MAP_ATLAS_WRITE_TOOL_NAME,
+    description: '仅在用户明确要求“记到地图 / 设为世界正典 / 记到当前剧情线”等情况下，把已经确认的设定写入当前会话绑定的幻想地图。不要把推测、备选方案或未确认内容写成正典。支持一次最多 8 条。',
+    parameters: {
+      type: 'object',
+      properties: {
+        entries: {
+          type: 'array',
+          maxItems: 8,
+          items: {
+            type: 'object',
+            properties: {
+              target: {
+                type: 'string',
+                description: '地图中的实体名；整张世界可写 world、世界名或“整张世界”。',
+              },
+              scope: {
+                type: 'string',
+                enum: ['world', 'session'],
+                description: 'world=所有使用该地图的会话共享的世界正典；session=仅当前聊天/剧情线可见的剧情状态。',
+              },
+              content: {
+                type: 'string',
+                description: '要保存的已确认设定，简洁但保留关键事实。',
+              },
+              mode: {
+                type: 'string',
+                enum: ['append', 'replace'],
+                description: '默认 append；只有用户明确要求覆盖旧设定时才用 replace。',
+              },
+            },
+            required: ['target', 'scope', 'content'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['entries'],
+      additionalProperties: false,
+    },
+  },
+})
+
+export const callMapLoreWriteTool = async (
+  argumentsText: string,
+  sessionId: string,
+): Promise<McpToolCallResult> => {
+  try {
+    const worldId = getMapWorldIdForSession(sessionId)
+    if (!worldId) return { ok: false, text: '当前聊天没有可用的幻想地图。请先在地图工作台选择或绑定地图。' }
+    const world = await getWorld(worldId)
+    if (!world) return { ok: false, text: '当前聊天绑定的幻想地图已经不存在。' }
+    const parsed = argumentsText.trim()
+      ? JSON.parse(argumentsText) as { entries?: unknown }
+      : {}
+    const entries = Array.isArray(parsed.entries) ? parsed.entries.slice(0, 8) : []
+    if (!entries.length) return { ok: false, text: '没有要保存的地图设定。' }
+
+    const results: Array<Record<string, unknown>> = []
+    for (const raw of entries) {
+      const entry = asRecord(raw)
+      const target = typeof entry.target === 'string' ? entry.target.trim() : ''
+      const contentValue = typeof entry.content === 'string' ? entry.content.trim() : ''
+      const scope = entry.scope === 'session' ? 'session' : 'world'
+      const mode = entry.mode === 'replace' ? 'replace' : 'append'
+      if (!target || !contentValue) {
+        results.push({ target: target || null, ok: false, error: 'target/content 不能为空' })
+        continue
+      }
+
+      const normalizedTarget = normalize(target)
+      const isWorld = normalizedTarget === 'world'
+        || normalizedTarget === '整张世界'
+        || normalizedTarget === normalize(world.name)
+      const hit = isWorld ? null : findEntity(world, target)
+      if (!isWorld && !hit) {
+        results.push({ target, ok: false, error: '未找到地图实体' })
+        continue
+      }
+
+      const key = isWorld ? WORLD_ROOT_ENTITY_KEY : hit!.key
+      const scopeId = scope === 'session' ? sessionId : ''
+      const existing = await loadMapEntityLore(key, scope, scopeId, world.id)
+      const next = mode === 'replace'
+        ? contentValue
+        : existing && !existing.includes(contentValue)
+          ? `${existing.trim()}\n\n${contentValue}`
+          : existing || contentValue
+      await saveMapEntityLore(key, next, scope, scopeId, world.id)
+      results.push({
+        target: isWorld ? world.name : hit!.name,
+        entityKey: key,
+        scope,
+        mode,
+        ok: true,
+      })
+    }
+
+    const saved = results.filter((row) => row.ok).length
+    return {
+      ok: saved > 0,
+      text: JSON.stringify({
+        world: world.name,
+        saved,
+        results,
+        instruction: '这些内容已经写入本地地图记忆；后续读取对应实体时会自动叠加世界正典与当前会话剧情状态。',
+      }),
+    }
   } catch (error) {
     return { ok: false, text: error instanceof Error ? error.message : String(error) }
   }
