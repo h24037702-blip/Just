@@ -31,6 +31,7 @@ const WARHAMMER_RE = /(?:\bLexicanum\b|战锤|Warhammer|Horus\s*Heresy|\b40K\b|\
 const FANLORE_RE = /(?:\bFanlore\b|同人圈|同人文化|同人社区|fandom\s+(?:history|culture|term)|ship\s+name)/iu
 const WIKTIONARY_RE = /(?:\bWiktionary\b|词源|词典|词义|释义|etymolog)/iu
 const ACADEMIC_METADATA_RE = /(?:\bOpenAlex\b|\bCrossref\b|\bDOI\b|文献元数据|论文(?:作者|引用|DOI|元数据)|citation\s+metadata)/iu
+const STRUCTURED_RESEARCH_CUE_RE = /(?:查|搜|找|核对|验证|资料|设定|出处|来源|原文|官方|考据|研究|论文|词义|词源|是什么|是谁|为什么|何时|什么时候|怎么|如何|哪(?:个|些|里|一)|[？?])/u
 
 export const detectFreeGatewayIntent = (text: string): FreeGatewayIntent | null => {
   const normalized = text.trim()
@@ -38,11 +39,12 @@ export const detectFreeGatewayIntent = (text: string): FreeGatewayIntent | null 
 
   const hasPublicUrl = PUBLIC_URL_RE.test(normalized) && !DEDICATED_MEDIA_URL_RE.test(normalized)
   const preferredSources: FreeGatewayIntent['preferredSources'] = []
+  const structuredResearchRequested = STRUCTURED_RESEARCH_CUE_RE.test(normalized)
 
-  if (WARHAMMER_RE.test(normalized)) preferredSources.push('lexicanum')
-  if (FANLORE_RE.test(normalized)) preferredSources.push('fanlore')
-  if (WIKTIONARY_RE.test(normalized)) preferredSources.push('wiktionary')
-  if (ACADEMIC_METADATA_RE.test(normalized)) preferredSources.push('openalex', 'crossref')
+  if (structuredResearchRequested && WARHAMMER_RE.test(normalized)) preferredSources.push('lexicanum')
+  if (structuredResearchRequested && FANLORE_RE.test(normalized)) preferredSources.push('fanlore')
+  if (structuredResearchRequested && WIKTIONARY_RE.test(normalized)) preferredSources.push('wiktionary')
+  if (structuredResearchRequested && ACADEMIC_METADATA_RE.test(normalized)) preferredSources.push('openalex', 'crossref')
 
   const uniqueSources = [...new Set(preferredSources)]
   const toolNames: FreeGatewayToolName[] = []
