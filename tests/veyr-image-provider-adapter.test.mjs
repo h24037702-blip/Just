@@ -1047,3 +1047,90 @@ test('generic image option schema persists request recipes, lifecycle states and
   assert.ok(settings.includes('{{reference_data_urls}}'))
   assert.ok(settings.includes('resultPathTemplate'))
 })
+
+
+test('HiAPI Niji adapter converts native-looking flags into structured input and nests references', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  let postedBody = null
+
+  globalThis.fetch = async (_input, init = {}) => {
+    postedBody = JSON.parse(String(init.body))
+    return new Response(JSON.stringify({
+      status: 'success',
+      result: {
+        images: [{
+          b64_json: Buffer.from('hiapi-niji-image').toString('base64'),
+          media_type: 'image/png',
+        }],
+      },
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  try {
+    const result = await callImageProvider({
+      providerName: 'hiapi',
+      baseUrl: 'https://api.hiapi.ai/v1/tasks',
+      apiKey: 'test-key',
+      modelId: 'midjourney/niji',
+      protocol: 'task',
+      taskPollIntervalMs: 0,
+      taskMaxPollAttempts: 1,
+    }, {
+      prompt: 'flat symbolic character --raw --s 100 --chaos 12 --weird 30 --niji 7 --fast --ar 16:9',
+      aspectRatio: '1:1',
+      references: [{ type: 'image_url', image_url: { url: 'https://assets.example.com/reference.png' } }],
+    })
+
+    assert.deepEqual(postedBody, {
+      model: 'midjourney/niji',
+      input: {
+        prompt: 'flat symbolic character',
+        size: '16:9',
+        image_urls: ['https://assets.example.com/reference.png'],
+        stylize: 100,
+        chaos: 12,
+        weird: 30,
+        version: 'niji 7',
+        speed: 'fast',
+      },
+    })
+    assert.equal(result.upstream, 'task-media')
+    assert.equal(Buffer.from(result.bytes).toString(), 'hiapi-niji-image')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('HiAPI Niji adapter rejects unsupported double-hyphen flags before upstream submission', { concurrency: false }, async () => {
+  const { callImageProvider } = await loadImageAdapter()
+  const originalFetch = globalThis.fetch
+  let called = false
+  globalThis.fetch = async () => {
+    called = true
+    throw new Error('fetch should not run')
+  }
+
+  try {
+    await assert.rejects(
+      () => callImageProvider({
+        providerName: 'hiapi',
+        baseUrl: 'https://api.hiapi.ai/v1/tasks',
+        apiKey: 'test-key',
+        modelId: 'midjourney/niji',
+        protocol: 'task',
+      }, {
+        prompt: 'flat character --style expressive',
+        aspectRatio: '1:1',
+        references: [],
+      }),
+      /不能包含 “--” 原生参数/u,
+    )
+    assert.equal(called, false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
