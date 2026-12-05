@@ -141,7 +141,10 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
     [tools],
   )
   const biliReady = externalTools.some((tool) => tool.function.name.startsWith('ext_bilibili__'))
-  const xhsReady = externalTools.some((tool) => tool.function.name.startsWith('ext_xiaohongshu__'))
+  const xhsReady = externalTools.some((tool) =>
+    tool.function.name.startsWith('ext_xiaohongshu__')
+    || tool.function.name.startsWith('ext_xiaohongshu_local__')
+  )
 
   const readAuth = useCallback(async (): Promise<McpAuth> => {
     if (!supabase) throw new Error('Supabase 尚未配置')
