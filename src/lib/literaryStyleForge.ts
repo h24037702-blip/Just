@@ -67,6 +67,16 @@ export const parseStyleForgeSourcePlan = (text: string): StyleForgeSourcePlan =>
 export const styleForgeFamilyLabel = (family: StyleForgeSourceFamily) =>
   family === 'weread' ? '微信读书' : 'Library'
 
+export const styleForgeToolAllowedForPlan = (
+  name: string,
+  plan: StyleForgeSourcePlan,
+) => {
+  const family = styleForgeToolFamily(name)
+  if (!family) return false
+  if (!plan.explicitlyRouted) return true
+  return plan.requiredFamilies.includes(family)
+}
+
 export const STYLE_FORGE_SOURCE_HELP = [
   '这里写“去哪里找 + 看什么”，不是写一串模糊书名。',
   '推荐每个来源单独一行：',
@@ -74,4 +84,5 @@ export const STYLE_FORGE_SOURCE_HELP = [
   'Library：《某书》｜重点：对白节奏、信息隐藏、普通过渡段',
   '只提取：句法、叙事距离、意象组织',
   '避免：角色口癖、专名、世界观内容',
+  '明确写了来源后，熔炉只开放对应来源的工具；未写来源前缀时保留自由判断。',
 ].join('\n')

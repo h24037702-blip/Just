@@ -1869,3 +1869,8 @@
 .voss-advice-exposure button:active {
   transform: translateY(1px);
 }
+
+
+.literary-forge-selector .chip-value {
+  max-width: 48px;
+}

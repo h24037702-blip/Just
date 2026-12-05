@@ -6,6 +6,7 @@ import {
   LITERARY_FORGE_SKILL_NAME,
   parseStyleForgeSourcePlan,
   styleForgeEvidenceToolFamily,
+  styleForgeToolAllowedForPlan,
   styleForgeToolFamily,
 } from '../src/lib/literaryStyleForge.ts'
 
@@ -24,6 +25,24 @@ test('literary forge source syntax routes explicit WeRead and Library requests',
     parseStyleForgeSourcePlan('只参考划线里出现的意象，不指定来源'),
     { requiredFamilies: [], explicitlyRouted: false },
   )
+})
+
+test('explicit source plans hide unrelated tool families while free mode keeps both', () => {
+  const wereadOnly = parseStyleForgeSourcePlan('微信读书：《A》｜划线+想法')
+  assert.equal(styleForgeToolAllowedForPlan('weread_book_notes', wereadOnly), true)
+  assert.equal(styleForgeToolAllowedForPlan('library_search', wereadOnly), false)
+
+  const libraryOnly = parseStyleForgeSourcePlan('Library：《B》｜正文')
+  assert.equal(styleForgeToolAllowedForPlan('library_read', libraryOnly), true)
+  assert.equal(styleForgeToolAllowedForPlan('weread_book_notes', libraryOnly), false)
+
+  const both = parseStyleForgeSourcePlan('微信读书：《A》\nLibrary：《B》')
+  assert.equal(styleForgeToolAllowedForPlan('weread_book_notes', both), true)
+  assert.equal(styleForgeToolAllowedForPlan('library_search', both), true)
+
+  const auto = parseStyleForgeSourcePlan('参考《A》的普通过渡段，不指定来源')
+  assert.equal(styleForgeToolAllowedForPlan('weread_book_notes', auto), true)
+  assert.equal(styleForgeToolAllowedForPlan('library_search', auto), true)
 })
 
 test('source discovery is not confused with evidence-bearing reads', () => {
@@ -47,6 +66,11 @@ test('Chat Skill Library installs and labels the literary forge as a real option
   assert.match(chat, /skill_literary_forge: '文风熔炉'/u)
   assert.match(chat, /文风熔炉建议设为「可选」/u)
   assert.match(chat, /开文风熔炉 \/ 调文风 \/ 按这段校准/u)
+  assert.match(chat, /aria-label="选择文风熔炉模式"/u)
+  assert.match(chat, /<option value="optional">自主<\/option>/u)
+  assert.match(chat, /<option value="required">固定<\/option>/u)
+  assert.match(chat, /handleLiteraryForgeMode/u)
+  assert.match(chat, /LITERARY_FORGE_SKILL_NAME/u)
 })
 
 test('Novel literary forge enforces named source evidence instead of trusting model memory', () => {
@@ -58,5 +82,6 @@ test('Novel literary forge enforces named source evidence instead of trusting mo
   assert.match(page, /怎么写，模型才会真的去找/u)
   assert.match(page, /必须实际读取的来源/u)
   assert.match(page, /A named source is not satisfied by model memory/u)
+  assert.match(page, /styleForgeToolAllowedForPlan/u)
   assert.match(page, /rows\.filter\(\(item\) => item\.name !== LITERARY_FORGE_SKILL_NAME\)/u)
 })

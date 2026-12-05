@@ -29,6 +29,7 @@ import {
   STYLE_FORGE_SOURCE_HELP,
   styleForgeEvidenceToolFamily,
   styleForgeFamilyLabel,
+  styleForgeToolAllowedForPlan,
   styleForgeToolFamily,
   type StyleForgeSourceFamily,
 } from '../lib/literaryStyleForge'
@@ -1141,7 +1142,10 @@ const NovelPage = ({ user }: { user: User | null }) => {
       if (!accessToken || !anonKey) throw new Error('登录状态异常，暂时无法读取外部材料。')
       const auth = { accessToken, anonKey }
       const allTools = sourceRequest ? await listMcpTools(auth) : []
-      const allowedTools = allTools.filter((tool) => STYLE_FORGE_TOOL_NAMES.has(tool.function.name))
+      const allowedTools = allTools.filter((tool) =>
+        STYLE_FORGE_TOOL_NAMES.has(tool.function.name)
+        && styleForgeToolAllowedForPlan(tool.function.name, sourcePlan),
+      )
       const availableFamilies = new Set(
         allowedTools
           .map((tool) => styleForgeToolFamily(tool.function.name))
