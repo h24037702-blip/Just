@@ -20,7 +20,7 @@ export const createExternalMcpRouterTool = (
   const serverEntries = new Map<string, string>()
   for (const tool of tools) {
     const slug = externalToolSlug(tool.function.name)
-    if (!slug || serverEntries.has(slug)) continue
+    if (!slug || slug === 'veyr_gateway' || serverEntries.has(slug)) continue
     const label = /^\[External MCP: ([^\]]+)\]/u.exec(tool.function.description ?? '')?.[1] ?? slug
     serverEntries.set(slug, label)
   }
