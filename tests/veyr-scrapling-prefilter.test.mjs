@@ -1,44 +1,27 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { dehydrateScraplingText } from '../src/lib/scraplingPrefilter.ts'
+import { dehydrateScraplingText, selectRelevantScraplingOriginalText } from '../src/lib/scraplingPrefilter.ts'
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 
-test('Scrapling pre-filter is optional, chunk-selecting, and wired after External MCP results', () => {
+test('Scrapling realtime pre-filter is local, source-preserving, and does not require a model pool', () => {
   const app = read('src/App.tsx')
   const client = read('src/lib/scraplingPrefilter.ts')
   const edge = read('supabase/functions/veyr-scrapling-prefilter/index.ts')
-  const migration = read('supabase/migrations/20261201014000_veyr_scrapling_prefilter.sql')
   const settings = read('src/pages/SettingsPage.tsx')
-  const panel = read('src/components/ScraplingPrefilterSettingsPanel.tsx')
-  const release = read('scripts/veyr-remote-release.sh')
-  const config = read('supabase/config.toml')
 
   assert.match(app, /maybePrefilterScraplingToolResult/u)
   assert.match(client, /ext_scrapling__/u)
-  assert.match(client, /PREFILTER_NETWORK_FLOOR_CHARS = 12_000/u)
+  assert.match(client, /LOCAL_SELECTION_FLOOR_CHARS = 12_000/u)
+  assert.match(client, /selectRelevantScraplingOriginalText/u)
+  assert.doesNotMatch(client, /functions\/v1\/veyr-scrapling-prefilter/u)
+  assert.doesNotMatch(client, /await fetch\(/u)
+  assert.doesNotMatch(settings, /ScraplingPrefilterSettingsPanel/u)
 
+  // The old Edge selector stays in the repository only as a rollback/manual compatibility path.
   assert.match(edge, /Return ONLY valid JSON/u)
   assert.match(edge, /Never rewrite, summarize, paraphrase/u)
-  assert.match(edge, /resolveLlmProviderById/u)
-  assert.match(edge, /round_robin/u)
-  assert.match(edge, /all_candidates_failed/u)
-  assert.match(edge, /failure_mode === 'stop'/u)
-  assert.match(edge, /sourceText/u)
-
-  assert.match(migration, /veyr_scrapling_prefilter_settings/u)
-  assert.match(migration, /failure_mode/u)
-  assert.match(migration, /rotation_cursor/u)
-  assert.match(migration, /enable row level security/u)
-
-  assert.match(settings, /ScraplingPrefilterSettingsPanel/u)
-  assert.match(panel, /至少需要两个不同的候选模型/u)
-  assert.match(panel, /过滤层出错默认绕过/u)
-  assert.match(panel, /32000/u)
-
-  assert.match(config, /functions\.veyr-scrapling-prefilter/u)
-  assert.match(release, /20261201014000_veyr_scrapling_prefilter\.sql/u)
 })
 
 
@@ -58,4 +41,28 @@ test('Scrapling local dehydration removes tracking noise without rewriting conte
   assert.match(cleaned, /id=42/u)
   assert.doesNotMatch(cleaned, /utm_source|fbclid|打开App查看更多/u)
   assert.doesNotMatch(cleaned, /\n{3,}/u)
+})
+
+
+test('Scrapling local relevance selection returns original passages without model-written summaries', () => {
+  const relevant = '目标人物在港口城市出现，并在旧码头留下了一封信。'
+  const filler = Array.from({ length: 80 }, (_, index) => `无关段落${index}：天气平静，市场照常营业。`).join('\n\n')
+  const source = [
+    '页面标题',
+    filler,
+    relevant,
+    '目标人物随后乘船离开，记录中提到北方航线。',
+    filler,
+  ].join('\n\n')
+
+  const selected = selectRelevantScraplingOriginalText({
+    sourceText: source,
+    query: '查目标人物在港口和北方航线的记录',
+  })
+
+  assert.match(selected, /本地原文筛选/u)
+  assert.match(selected, /目标人物在港口城市出现/u)
+  assert.match(selected, /目标人物随后乘船离开/u)
+  assert.doesNotMatch(selected, /预过滤模型/u)
+  assert.ok(selected.length < source.length)
 })
