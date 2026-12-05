@@ -55,8 +55,8 @@ export const parseStyleForgeSourcePlan = (text: string): StyleForgeSourcePlan =>
   if (!value) return { requiredFamilies: [], explicitlyRouted: false }
 
   const required = new Set<StyleForgeSourceFamily>()
-  if (/(?:微信读书|weread|划线|想法|书架)/iu.test(value)) required.add('weread')
-  if (/(?:library|资料库|库读|文件库|上传(?:的)?(?:书|文件))/iu.test(value)) required.add('library')
+  if (/(?:微信读书|weread|微信书架)/iu.test(value)) required.add('weread')
+  if (/(?:library|资料库|库读|文件库|上传(?:到资料库|到library|的资料库)(?:的)?(?:书|文件)?)/iu.test(value)) required.add('library')
 
   return {
     requiredFamilies: [...required],
