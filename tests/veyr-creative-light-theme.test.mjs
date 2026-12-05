@@ -26,6 +26,10 @@ test('creative and utility surfaces keep Veyr medium-dark Nightmist / brass cano
   assert.match(tail, /overflow: hidden !important/u)
   assert.match(tail, /scrollbar-color: #555361 transparent/u)
   assert.doesNotMatch(tail, /color-scheme: light/u)
+  assert.match(tail, /\.todo-page \.timeline-list/u)
+  assert.match(tail, /\.todo-page \.todo-dashboard__col/u)
+  assert.match(tail, /\.todo-page \.todo-view-switch__btn\.is-active/u)
+  assert.match(tail, /\.todo-page \.todo-empty/u)
 
   assert.match(novel, /VEYR · STORY ATLAS/u)
   assert.match(novel, />小说工坊</u)
