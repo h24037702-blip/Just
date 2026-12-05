@@ -26,6 +26,7 @@ test('Library mobile shelf exposes one-tap tag edit, suggestions and filters', (
   assert.match(stash, /onSaveOrganization/u)
   assert.match(css, /stash-library-tagstrip/u)
   assert.match(css, /-webkit-overflow-scrolling: touch/u)
+  assert.match(css, /\.stash-library-file-search\s*\{[\s\S]*?flex:\s*0 0 auto;[\s\S]*?height:\s*40px;/u)
 })
 
 test('Library MCP discovers tags cheaply and applies scope before retrieval', () => {
