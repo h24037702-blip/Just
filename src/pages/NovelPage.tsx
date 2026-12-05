@@ -15,6 +15,7 @@ import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpToo
 import {
   buildStyleForgeSourcePlan,
   getStyleForgeAllowedToolNames,
+  STYLE_FORGE_TOOL_NAMES,
 } from '../lib/styleForge'
 import {
   createSearchRouterTool,
@@ -105,6 +106,8 @@ type StyleForgeDraft = {
   report: string
   interviewQuestions: string[]
 }
+
+const STYLE_FORGE_MULTI_BOOK_NOTES_TOOL = 'weread_multi_book_notes'
 
 const STYLE_FORGE_BUDGETS: Record<StyleForgeDepth, {
   label: string
@@ -302,7 +305,7 @@ const clampStyleForgeToolArgs = (
   budget: (typeof STYLE_FORGE_BUDGETS)[StyleForgeDepth],
 ) => {
   const args = parseJsonObjectArguments(raw)
-  if (name === 'weread_book_notes') {
+  if (name === 'weread_book_notes' || name === STYLE_FORGE_MULTI_BOOK_NOTES_TOOL) {
     args.count = Math.min(
       budget.wereadNotesPerBook,
       typeof args.count === 'number' ? Math.max(1, Math.floor(args.count)) : budget.wereadNotesPerBook,
@@ -1124,7 +1127,9 @@ const NovelPage = ({ user }: { user: User | null }) => {
       if (!accessToken || !anonKey) throw new Error('登录状态异常，暂时无法读取外部材料。')
       const auth = { accessToken, anonKey }
       const allTools = sourceRequest ? await listMcpTools(auth) : []
-      const allowedToolNames = getStyleForgeAllowedToolNames(sourceRequest)
+      const allowedToolNames = sourceRequest
+        ? getStyleForgeAllowedToolNames(sourceRequest)
+        : new Set(STYLE_FORGE_TOOL_NAMES)
       const allowedTools = allTools.filter((tool) => allowedToolNames.has(tool.function.name))
       const sourcePlan = buildStyleForgeSourcePlan(sourceRequest)
       const novelSample = styleForgeIncludeNovel
