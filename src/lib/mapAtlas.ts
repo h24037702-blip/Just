@@ -1,11 +1,10 @@
 import type { McpToolCallResult, McpToolDefinition } from './mcpTools'
-import {
-  analyzeMapAtlasScope,
-  compareMapAtlasBurgs,
-  rankMapAtlasStates,
-  type MapAtlasBurgInput,
-  type MapAtlasMacroFocus,
+import type {
+  MapAtlasBurgInput,
+  MapAtlasMacroFocus,
 } from './mapAtlasMacro'
+
+const loadMapAtlasMacro = () => import('./mapAtlasMacro')
 
 export type MapEyeMode = 'off' | 'auto' | 'explore'
 export type MapEntityType =
@@ -973,6 +972,7 @@ export const callMapAtlasTool = async (
           text: '宏观本地统计需要 Azgaar Full JSON 的 pack.cells / grid.cells。当前 Minimal JSON 仍可使用 read/compare/scope；用“替换地图”更新 Full JSON 时已有 lore 与别名会保留。',
         }
       }
+      const { analyzeMapAtlasScope, rankMapAtlasStates } = await loadMapAtlasMacro()
       const wanted = (targets.length ? targets : [world.name]).slice(0, action === 'rank' ? 3 : 4)
       const blocks = wanted.map((target) => {
         const scope = resolveScopeCells(world, target)
@@ -1026,7 +1026,7 @@ export const callMapAtlasTool = async (
           .filter((hit) => hit.type === 'burg')
           .map((hit) => ({ id: hit.id, name: hit.name, row: rowForEntity(world, hit) ?? {} }))
         const localComparison = burgInputs.length >= 2
-          ? compareMapAtlasBurgs(world.data, burgInputs, focus)
+          ? (await loadMapAtlasMacro()).compareMapAtlasBurgs(world.data, burgInputs, focus)
           : ''
         return { ok: true, text: [base, localComparison].filter(Boolean).join('\n\n') }
       }
