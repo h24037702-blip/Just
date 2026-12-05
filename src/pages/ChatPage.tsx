@@ -1083,7 +1083,11 @@ const ChatPage = ({
     setSkillLoading(true)
     setSkillError(null)
     try {
-      await ensureLiteraryForgeSkill()
+      try {
+        await ensureLiteraryForgeSkill()
+      } catch (error) {
+        console.warn('文风熔炉内置 Skill 自动补齐失败；继续读取现有 Skill Library', error)
+      }
       setSkillTemplates(await listSkillTemplates())
     } catch (error) {
       setSkillError(error instanceof Error ? error.message : 'Skill Library 加载失败')
