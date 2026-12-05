@@ -78,7 +78,8 @@ const getReferenceCapability = (
     protocol === 'openrouter'
     || protocol === 'openai'
     || protocol === 'gemini'
-    || ((protocol === 'task' || protocol === 'generic')
+    || protocol === 'task'
+    || (protocol === 'generic'
       && Boolean(options.referenceField || options.requestTemplate || options.editPath))
 
   if (adapterHasReferencePath) {
