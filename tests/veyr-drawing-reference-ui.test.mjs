@@ -32,3 +32,11 @@ test('Drawing Studio honors the configured reference-image limit', () => {
   assert.match(page, /slice\(-maxReferenceImages\)/u)
   assert.match(page, /pinnedAssetIds\.length\}\/\{maxReferenceImages\} 张/u)
 })
+
+test('Drawing Studio only offers HiAPI Niji aspect ratios accepted by the upstream API', () => {
+  const page = read('src/pages/DrawingStudioPage.tsx')
+  assert.match(page, /midjourney\/niji/u)
+  assert.match(page, /\['1:1', '16:9', '9:16'\]/u)
+  assert.match(page, /getAspectRatioOptions\(imageSettings, imageProvider\)/u)
+  assert.match(page, /aspectRatioOptions\.map/u)
+})
