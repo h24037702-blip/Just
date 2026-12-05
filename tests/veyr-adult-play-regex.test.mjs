@@ -13,7 +13,7 @@ test('Adult Playground imports SillyTavern-style regex without touching ordinary
   assert.match(page, /parseAdultPlayRegexImport/u)
   assert.match(page, /applyAdultPlayRegexScripts/u)
   assert.match(page, /酒馆 Regex/u)
-  assert.match(page, /placement 1=玩家输入，2=AI 输出/u)
+  assert.match(page, /placement 1=玩家输入、2=AI 输出/u)
   assert.match(regex, /findRegex/u)
   assert.match(regex, /replaceString/u)
   assert.match(regex, /trimStrings/u)
@@ -37,5 +37,5 @@ test('Adult Playground regex keeps prompt/display ephemerality separated', () =>
 test('Adult Playground preserves raw narration storage while display regex stays ephemeral', () => {
   const page = read('src/pages/AdultPlaygroundPage.tsx')
   assert.match(page, /saveAdultPlayEventNarration\(user\.id, last\.id, narration\)/u)
-  assert.match(page, /MarkdownRenderer content=\{applyAdultPlayRegexScripts\(event\.narration, regexScripts, 'assistant', 'display'\)\}/u)
+  assert.match(page, /MarkdownRenderer content=\{applyAdultPlayRegexScripts\(event\.narration, regexScripts, 'assistant', 'display', \{ depth: adultPlayRegexDepth\(latestEventRound, event\.roundNo\) \}\)\}/u)
 })

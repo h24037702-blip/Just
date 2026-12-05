@@ -92,6 +92,8 @@ test('Improvement Room module inbox summarizes existing diagnostics without a pa
   assert.match(page, /navigate\(signal\.route\)/u)
   assert.doesNotMatch(page, /openrouter-chat|conversation-dispatch/u)
   assert.match(css, /\.improvement-signal-list/u)
-  assert.match(css, /@media\(max-width:700px\)[\s\S]*\.improvement-signal-list\{grid-template-columns:1fr\}/u)
+  assert.match(css, /overflow-x:hidden/u)
+  assert.match(css, /\.improvement-card pre\{[\s\S]*overflow-wrap:anywhere/u)
+  assert.match(css, /@media\(max-width:700px\)[\s\S]*\.improvement-signal-list\{grid-template-columns:minmax\(0,1fr\)\}/u)
 })
 

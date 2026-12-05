@@ -324,6 +324,8 @@ const ChatPage = ({
   onReturnToGame,
 }: ChatPageProps) => {
   const [draft, setDraft] = useState('')
+  const latestDraftRef = useRef('')
+  const draftPersistTimerRef = useRef<number | null>(null)
   const [rpBridgeMessages, setRpBridgeMessages] = useState<ChatMessage[]>([])
   const [rpCollectMode, setRpCollectMode] = useState(false)
   const [rpCollectIds, setRpCollectIds] = useState<Set<string>>(() => new Set())
@@ -488,10 +490,34 @@ const ChatPage = ({
   }, [session.id])
 
   useEffect(() => {
-    const key = `veyr.chat.draft.${session.id}`
-    if (draft.trim()) localStorage.setItem(key, draft)
-    else localStorage.removeItem(key)
+    latestDraftRef.current = draft
+    if (draftPersistTimerRef.current !== null) {
+      window.clearTimeout(draftPersistTimerRef.current)
+    }
+    draftPersistTimerRef.current = window.setTimeout(() => {
+      const key = `veyr.chat.draft.${session.id}`
+      const current = latestDraftRef.current
+      if (current.trim()) localStorage.setItem(key, current)
+      else localStorage.removeItem(key)
+      draftPersistTimerRef.current = null
+    }, 350)
+    return () => {
+      if (draftPersistTimerRef.current !== null) {
+        window.clearTimeout(draftPersistTimerRef.current)
+        draftPersistTimerRef.current = null
+      }
+    }
   }, [draft, session.id])
+
+  useEffect(() => {
+    const sessionId = session.id
+    return () => {
+      const key = `veyr.chat.draft.${sessionId}`
+      const current = latestDraftRef.current
+      if (current.trim()) localStorage.setItem(key, current)
+      else localStorage.removeItem(key)
+    }
+  }, [session.id])
 
   const submitDraft = async () => {
     const trimmed = draft.trim()
@@ -523,6 +549,8 @@ const ChatPage = ({
     setArchiveToolsToggle(false)
     shouldStickToBottomRef.current = true
     await onSendMessage(outgoingText || '（附件）', options)
+    latestDraftRef.current = ''
+    localStorage.removeItem(`veyr.chat.draft.${session.id}`)
     setDraft('')
     setPendingAssets([])
     setReferenceAssets([])

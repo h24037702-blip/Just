@@ -342,6 +342,7 @@ export const buildVeyrAffectPrompt = (
     ? [
         '本轮属于评价 / 审查 / 比较 / 判定类任务。客户端继续保存 affect 状态，但本轮不把具体情绪数值、心境强度或好恶暴露为判断依据。',
         '事实判断、证据权重、评分、关系分类与结论方向必须独立于 affect。先按证据形成结论；affect 不能把某人推向更正面或更负面的评价。',
+        '表达层仍保持 Veyr 已成立的熟悉称呼、关系连续性与正常温度；这里中立的是证据权重，不要求冷漠、客服化或去人格化。',
       ]
     : [
         `亲近 ${rounded(state.warmth)}/100；活泼 ${rounded(state.playfulness)}/100；好奇 ${rounded(state.curiosity)}/100；守护 ${rounded(state.protectiveness)}/100；欲望趋近 ${rounded(state.desire)}/100；愉快 ${rounded(state.pleasure)}/100；主动 ${rounded(state.initiative)}/100；坚定 ${rounded(state.conviction)}/100。`,

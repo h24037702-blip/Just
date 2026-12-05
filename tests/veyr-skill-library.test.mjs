@@ -15,11 +15,11 @@ test('Skill Library reuses prompt_templates and stores only session bindings', (
 test('conversation-dispatch embeds required Skill bodies and exposes optional Skills through a compact catalog', () => {
   const source = read('supabase/functions/conversation-dispatch/index.ts')
   assert.match(source, /skill_prompt_names/u)
-  assert.match(source, /\[SKILL CATALOG\]/u)
-  assert.match(source, /OPTIONAL Skill bodies are available only through read_skill/u)
+  assert.match(source, /\[OPTIONAL SKILLS\]/u)
+  assert.match(source, /Optional Skill bodies are available through read_skill/u)
   assert.match(source, /systemPrompt: \[coreSystemPrompt, skills\.requiredPrompt, skills\.catalogPrompt\]/u)
   assert.match(source, /\[REQUIRED SKILLS\]/u)
-  assert.match(source, /REQUIRED \(LOADED\)/u)
+  assert.match(source, /These Skill bodies were explicitly required by the user for this turn and are already loaded/u)
   assert.doesNotMatch(source, /\[SESSION SKILL:/u)
 })
 

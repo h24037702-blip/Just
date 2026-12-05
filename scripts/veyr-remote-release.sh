@@ -182,6 +182,7 @@ approved_migrations=(
   20261203080000_veyr_game_character_taxonomy_fix.sql
   20261203100000_veyr_image_jobs.sql
   20261203101000_veyr_service_role_grants_repair.sql
+  20261204094000_veyr_external_mcp_credential_endpoint_binding.sql
 )
 
 release_dir=".veyr-release"

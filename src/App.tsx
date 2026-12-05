@@ -171,6 +171,7 @@ import {
 } from './lib/searchRouting'
 import {
   createSpecialSourceRouterTool,
+  inferSpecialSourceFromText,
   parseSpecialSourceRouterArguments,
   SPECIAL_SOURCE_ROUTER_TOOL_NAME,
   selectSpecialSourceTools,
@@ -2039,6 +2040,9 @@ const App = () => {
           const inferredSearchSource = directLibraryScope
             ? 'library'
             : automaticSearchIntent?.suggestedSource ?? null
+          const inferredSpecialSource = turnInjectionOptions.specialSourceEnabled
+            ? inferSpecialSourceFromText(content)
+            : null
           if (searchMode === 'automatic' && automaticSearchIntent) {
             automaticSearchStateRef.current[sessionId] = {
               fingerprint: automaticSearchIntent.fingerprint,
@@ -2258,7 +2262,7 @@ const App = () => {
           let mcpTools: McpToolDefinition[] | null = [
             ...(readSkillTool ? [readSkillTool] : []),
             ...(searchMode === 'manual' && !directLibraryScope ? [searchRouterTool] : []),
-            ...(turnInjectionOptions.specialSourceEnabled ? [specialSourceRouterTool] : []),
+            ...(turnInjectionOptions.specialSourceEnabled && !inferredSpecialSource ? [specialSourceRouterTool] : []),
             ...(mapAtlasTool ? [mapAtlasTool] : []),
             ...(mapLoreWriteTool ? [mapLoreWriteTool] : []),
           ]
@@ -2362,7 +2366,7 @@ const App = () => {
               if (searchMode === 'manual' && !inferredSearchSource) {
                 selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
               }
-              if (turnInjectionOptions.specialSourceEnabled) {
+              if (turnInjectionOptions.specialSourceEnabled && !inferredSpecialSource) {
                 selectedTools.set(SPECIAL_SOURCE_ROUTER_TOOL_NAME, specialSourceRouterTool)
               }
               if (externalMcpRouterTool) {
@@ -2378,6 +2382,9 @@ const App = () => {
               const searchTools: McpToolDefinition[] = directSearchSource
                 ? selectSearchSourceTools(availableSearchTools, directSearchSource)
                 : []
+              const specialSourceTools: McpToolDefinition[] = inferredSpecialSource
+                ? selectSpecialSourceTools(availableSpecialSourceTools, inferredSpecialSource)
+                : []
               if (
                 searchMode !== 'off'
                 && directSearchSource
@@ -2386,6 +2393,13 @@ const App = () => {
                 // Keep the old router as a compatibility fallback when the inferred
                 // source is temporarily unavailable in the discovered tool catalog.
                 selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
+              }
+              if (
+                turnInjectionOptions.specialSourceEnabled
+                && inferredSpecialSource
+                && specialSourceTools.length === 0
+              ) {
+                selectedTools.set(SPECIAL_SOURCE_ROUTER_TOOL_NAME, specialSourceRouterTool)
               }
               const intentTools = selectToolsByNames(eligibleTools, intentGatedToolNames)
               const archiveRecallTools = archiveRecallRequested
@@ -2403,10 +2417,12 @@ const App = () => {
               for (const tool of dailyTools) selectedTools.set(tool.function.name, tool)
               for (const tool of archiveTools) selectedTools.set(tool.function.name, tool)
               for (const tool of searchTools) selectedTools.set(tool.function.name, tool)
+              for (const tool of specialSourceTools) selectedTools.set(tool.function.name, tool)
               for (const tool of intentTools) selectedTools.set(tool.function.name, tool)
               for (const tool of archiveRecallTools) selectedTools.set(tool.function.name, tool)
 
               mcpTools = Array.from(selectedTools.values())
+                .sort((left, right) => left.function.name.localeCompare(right.function.name))
               recordChatToolSelection({
                 model: effectiveModel,
                 dailyToggle: Boolean(turnInjectionOptions.dailyToolsEnabled),
@@ -2423,7 +2439,8 @@ const App = () => {
                 automaticToolNames: [
                   ...(selectedTools.has(SEARCH_ROUTER_TOOL_NAME) ? [SEARCH_ROUTER_TOOL_NAME] : []),
                   ...searchTools.map((tool) => tool.function.name),
-                  ...(turnInjectionOptions.specialSourceEnabled ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
+                  ...(selectedTools.has(SPECIAL_SOURCE_ROUTER_TOOL_NAME) ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
+                  ...specialSourceTools.map((tool) => tool.function.name),
                   ...(externalMcpRouterTool ? [EXTERNAL_MCP_ROUTER_TOOL_NAME] : []),
                   ...(readSkillTool ? [READ_SKILL_TOOL_NAME] : []),
                   ...archiveRecallTools.map((tool) => tool.function.name),

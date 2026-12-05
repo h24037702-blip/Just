@@ -1,24 +1,118 @@
 .veyr-guide-page{
-  min-height:100%;
-  max-width:980px;
-  margin:0 auto;
-  padding:16px 12px 48px;
-  color:var(--text-primary,#e7e7e2);
+  min-height:100dvh;
+  width:100%;
+  max-width:none;
+  box-sizing:border-box;
+  margin:0;
+  padding:16px 12px calc(48px + env(safe-area-inset-bottom));
+  color:var(--veyr-ink,#d4d0d3);
+  background:
+    radial-gradient(circle at 1px 1px,rgba(199,196,214,.06) .7px,transparent .9px) 0 0/38px 38px,
+    radial-gradient(circle at 88% 7%,rgba(168,139,98,.07),transparent 25%),
+    linear-gradient(180deg,#15151f 0%,#1d1d29 52%,#171721 100%);
 }
-.veyr-guide-header{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}
-.veyr-guide-header h1{margin:0 0 6px;font-size:24px}
-.veyr-guide-header p{margin:0;color:var(--text-secondary,#aaa);line-height:1.5}
-.veyr-guide-back{border:0;background:transparent;color:inherit;font-size:24px;cursor:pointer}
+.veyr-guide-header,
+.veyr-guide-card,
+.veyr-guide-pager,
+.veyr-guide-footer{
+  width:min(980px,100%);
+  box-sizing:border-box;
+  margin-left:auto;
+  margin-right:auto;
+}
+.veyr-guide-header{
+  display:flex;
+  gap:12px;
+  align-items:flex-start;
+  margin-bottom:12px;
+}
+.veyr-guide-header h1{margin:0 0 6px;font-size:24px;color:#ddd7dc}
+.veyr-guide-header p{margin:0;color:#aaa4ad;line-height:1.5}
+.veyr-guide-back{
+  flex:0 0 auto;
+  border:1px solid rgba(168,139,98,.28);
+  border-radius:999px;
+  background:#2d2d3a;
+  color:#d4d0d3;
+  min-width:40px;
+  min-height:40px;
+  font-size:20px;
+  cursor:pointer;
+}
+.veyr-guide-pager,
+.veyr-guide-footer{
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  gap:8px;
+  align-items:center;
+  margin-bottom:10px;
+}
+.veyr-guide-pager{
+  padding:10px;
+  border:1px solid rgba(168,139,98,.20);
+  border-radius:16px;
+  background:#252532;
+}
+.veyr-guide-pager label{
+  min-width:0;
+  display:grid;
+  gap:5px;
+  color:#9d969f;
+  font-size:11px;
+  text-align:center;
+}
+.veyr-guide-pager select{
+  width:100%;
+  min-width:0;
+  border:1px solid rgba(168,139,98,.28);
+  border-radius:11px;
+  background:#1c1b29;
+  color:#d4d0d3;
+  padding:8px 10px;
+  font:inherit;
+  color-scheme:dark;
+}
+.veyr-guide-pager button,
+.veyr-guide-footer button{
+  border:1px solid rgba(168,139,98,.28);
+  border-radius:999px;
+  background:#383846;
+  color:#d4d0d3;
+  min-height:38px;
+  padding:7px 12px;
+  font:inherit;
+}
+.veyr-guide-pager button:disabled,
+.veyr-guide-footer button:disabled{opacity:.38}
 .veyr-guide-card{
-  border:1px solid rgba(192,194,184,.14);
+  border:1px solid rgba(168,139,98,.20);
   border-radius:18px;
-  background:rgba(26,28,26,.84);
+  background:#252532;
+  color:#d4d0d3;
   padding:16px;
+  box-shadow:0 10px 24px rgba(0,0,0,.14);
 }
-.veyr-guide-card h1,.veyr-guide-card h2,.veyr-guide-card h3{scroll-margin-top:18px}
-.veyr-guide-card p,.veyr-guide-card li{line-height:1.68}
+.veyr-guide-card h1,.veyr-guide-card h2,.veyr-guide-card h3{
+  scroll-margin-top:18px;
+  color:#ddd7dc;
+}
+.veyr-guide-card h2,.veyr-guide-card h3{color:#c8b79b}
+.veyr-guide-card p,.veyr-guide-card li{line-height:1.68;color:#c0bac1}
 .veyr-guide-card code{overflow-wrap:anywhere}
+.veyr-guide-footer{
+  margin-top:10px;
+  margin-bottom:0;
+}
+.veyr-guide-footer span{
+  min-width:0;
+  color:#9d969f;
+  text-align:center;
+  font-size:12px;
+  overflow-wrap:anywhere;
+}
 @media(max-width:700px){
-  .veyr-guide-page{padding:12px 10px 42px}
+  .veyr-guide-page{padding:12px 10px calc(42px + env(safe-area-inset-bottom))}
   .veyr-guide-card{padding:13px;border-radius:16px}
+  .veyr-guide-pager,.veyr-guide-footer{grid-template-columns:1fr 1.4fr 1fr}
+  .veyr-guide-pager button,.veyr-guide-footer button{padding:7px 8px;font-size:12px}
 }

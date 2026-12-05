@@ -77,7 +77,19 @@ test('long mobile drafts survive reload independently in Chat and RP', () => {
   const chat = read('src/pages/ChatPage.tsx')
   const rp = read('src/pages/RpRoomPage.tsx')
   assert.match(chat, /veyr\.chat\.draft\.\$\{session\.id\}/)
-  assert.match(chat, /localStorage\.setItem\(key, draft\)/)
+  assert.match(chat, /draftPersistTimerRef/u)
+  assert.match(chat, /localStorage\.setItem\(key, current\)/)
   assert.match(rp, /veyr\.rp\.draft\.\$\{sessionId\}/)
   assert.match(rp, /localStorage\.setItem\(key, draft\)/)
+})
+
+
+test('Todo final skin does not leak the retired pink-white planner surface', () => {
+  const page = read('src/pages/TodoPage.css')
+  const skin = read('src/styles/veyrSkin.css')
+  assert.match(page, /linear-gradient\(180deg, #171722 0%, #20202c 54%, #191923 100%\)/u)
+  assert.match(skin, /\.todo-page \.timeline-list/u)
+  assert.match(skin, /\.todo-page \.todo-dashboard__col/u)
+  assert.match(skin, /\.todo-page \.todo-view-switch__btn\.is-active/u)
+  assert.match(skin, /\.todo-page \.todo-empty/u)
 })
