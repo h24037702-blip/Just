@@ -129,6 +129,13 @@ const stripNegatedIndignantCues = (text: string) =>
     return negated ? '' : cue
   })
 
+const hasExplicitNegatedIndignantCue = (text: string) =>
+  stripNegatedIndignantCues(text) !== text
+
+const hasUnnegatedSelfIndignantCue = (text: string) =>
+  new RegExp(SELF_REFERENCE + '.{0,14}' + INDIGNANT_WORD, 'iu')
+    .test(stripNegatedIndignantCues(text))
+
 const FALLBACK_EVENT_RULES: Array<{ event: VeyrAffectEvent; pattern: RegExp; sexual?: boolean }> = [
   { event: 'guilty', pattern: new RegExp(SELF_REFERENCE + '.{0,14}(?:做错|说错|搞错|误会|伤到|伤害了|弄丢|我的错|该补救|需要补救)', 'iu') },
   { event: 'concerned', pattern: new RegExp(SELF_REFERENCE + '.{0,16}(?:担心|牵挂|惦记|放心不下|不放心|挂心|很在意|会继续留意)', 'iu') },
@@ -435,10 +442,15 @@ export const parseVeyrAffectReply = (
     const externallyBlocked = options.blockCalmResolution === true
       && (proposedEvent === 'calm' || proposedEvent === 'resolved')
     const unresolvedCalmBlocked = previousState.unresolved && proposedEvent === 'calm'
-    if (externallyBlocked || unresolvedCalmBlocked) {
+    const negatedIndignantBlocked = proposedEvent === 'indignant'
+      && hasExplicitNegatedIndignantCue(visibleText)
+      && !hasUnnegatedSelfIndignantCue(visibleText)
+    if (externallyBlocked || unresolvedCalmBlocked || negatedIndignantBlocked) {
       const reason = externallyBlocked
         ? 'valid marker returned, but calm/resolved is blocked by active continuity or response rail'
-        : 'valid calm marker returned while an unresolved item is still active'
+        : unresolvedCalmBlocked
+          ? 'valid calm marker returned while an unresolved item is still active'
+          : 'indignant marker contradicted by an explicit negated first-person anger cue in the visible reply'
       return {
         visibleText,
         snapshot: transitionVeyrAffect(previous, null, now),
