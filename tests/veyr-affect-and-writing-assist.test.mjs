@@ -92,3 +92,18 @@ test('negated anger cues do not become indignant fallback events', async () => {
   assert.equal(inferVeyrAffectEventFromReply('我不是难过，我真的很生气。'), 'indignant')
   assert.equal(inferVeyrAffectEventFromReply('我真的很生气，这个结果不对。'), 'indignant')
 })
+
+
+test('indignant marker is rejected when the visible reply explicitly says self anger is negated', async () => {
+  const { initialVeyrAffectSnapshot, parseVeyrAffectReply } = await import('../src/lib/affectEngine.ts')
+  const base = initialVeyrAffectSnapshot(1)
+  const blocked = parseVeyrAffectReply('不是我在生气。\n⟦VA:e=indignant⟧', base, {}, 2)
+  assert.equal(blocked.event, null)
+  assert.equal(blocked.diagnostic.source, 'blocked')
+
+  const genuine = parseVeyrAffectReply('我是真的很生气。\n⟦VA:e=indignant⟧', base, {}, 3)
+  assert.equal(genuine.event, 'indignant')
+
+  const mixed = parseVeyrAffectReply('我不是不生气，我是真的生气。\n⟦VA:e=indignant⟧', base, {}, 4)
+  assert.equal(mixed.event, 'indignant')
+})
