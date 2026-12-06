@@ -1,7 +1,8 @@
 param(
   [string]$FguData = "$env:APPDATA\SmiteWorks\Fantasy Grounds",
   [int]$Port = 18062,
-  [switch]$Update
+  [switch]$Update,
+  [switch]$InstallOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -82,6 +83,13 @@ if (-not (Test-Path $tokenFile) -or [string]::IsNullOrWhiteSpace((Get-Content $t
 }
 
 Protect-VeyrSecretPath -SecretDir $secretDir -TokenFile $tokenFile
+
+if ($InstallOnly) {
+  Write-Host ""
+  Write-Host "Kraken Agent Bridge、Veyr API Key 与本机目录已经预装完成。"
+  Write-Host "下次打开 Fantasy Grounds 并启用 Kraken Agent Bridge 后，自动伴随服务会接管本机桥和 Cloudflare Relay。"
+  return
+}
 
 $relayScript = Join-Path $PSScriptRoot "veyr-fgu-local-tunnel.ps1"
 if (Test-Path $relayScript) {
