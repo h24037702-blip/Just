@@ -18,9 +18,9 @@ if [[ ! -f "${PUBKEY_FILE}" ]]; then
   exit 2
 fi
 
-PUBKEY="$(grep 'veyr-pc-auto-reconnect' "${PUBKEY_FILE}" | tail -n 1 || true)"
+PUBKEY="$(grep '^ssh-ed25519[[:space:]]' "${PUBKEY_FILE}" | tail -n 1 || true)"
 if [[ -z "${PUBKEY}" ]]; then
-  echo "authorized_keys 里没有找到 veyr-pc-auto-reconnect 公钥。" >&2
+  echo "authorized_keys 里没有找到 ed25519 公钥。" >&2
   exit 3
 fi
 
