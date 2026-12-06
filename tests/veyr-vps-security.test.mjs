@@ -8,6 +8,7 @@ const read = (path) => readFileSync(path, 'utf8')
 test('VPS security scripts keep valid bash syntax', () => {
   execFileSync('bash', ['-n', 'scripts/vps-security-baseline.sh'], { stdio: 'pipe' })
   execFileSync('bash', ['-n', 'scripts/vps-security-audit.sh'], { stdio: 'pipe' })
+  execFileSync('bash', ['-n', 'scripts/vps-crowdsec-stage.sh'], { stdio: 'pipe' })
 })
 
 test('VPS baseline is deny-by-default without breaking current SSH or reverse tunnels', () => {
@@ -29,4 +30,26 @@ test('VPS audit checks Veyr loopback services and unexpected public TCP listener
   }
   assert.match(audit, /Unexpected public TCP listeners/u)
   assert.match(audit, /WARNING: public TCP port/u)
+})
+
+
+test('CrowdSec rollout is observation-first and preserves existing SSH access', () => {
+  const crowdsec = read('scripts/vps-crowdsec-stage.sh')
+  assert.match(crowdsec, /VEYR_CROWDSEC_MODE:-observe/u)
+  assert.match(crowdsec, /VEYR_CROWDSEC_CONFIRM_ENFORCE:-NO/u)
+  assert.match(crowdsec, /crowdsecurity\/sshd/u)
+  assert.match(crowdsec, /crowdsec-firewall-bouncer-nftables/u)
+  assert.match(crowdsec, /CrowdSec 已进入观察阶段/u)
+  assert.doesNotMatch(crowdsec, /PasswordAuthentication\s+no/u)
+  assert.doesNotMatch(crowdsec, /PermitRootLogin\s+no/u)
+  assert.doesNotMatch(crowdsec, /AllowTcpForwarding\s+no/u)
+})
+
+test('VPS audit reports nftables and CrowdSec without mutating them', () => {
+  const audit = read('scripts/vps-security-audit.sh')
+  assert.match(audit, /nftables: installed/u)
+  assert.match(audit, /-- CrowdSec --/u)
+  assert.match(audit, /cscli metrics show acquisition/u)
+  assert.match(audit, /cscli decisions list/u)
+  assert.match(audit, /crowdsec-firewall-bouncer/u)
 })
