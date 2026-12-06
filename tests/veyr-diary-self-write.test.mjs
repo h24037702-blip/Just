@@ -2,10 +2,23 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8')
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+const app = read('src/App.tsx')
+const inline = read('src/lib/inlineUiDirectives.ts')
 
-test('full API Veyr always has only the lightweight diary write tool, while the rest remains intent-gated',()=>{
-  assert.match(app,/ALWAYS_ON_DIARY_WRITE_TOOL_NAME = 'add_diary_entry'/u)
-  assert.match(app,/alwaysOnNames\.add\(ALWAYS_ON_DIARY_WRITE_TOOL_NAME\)/u)
-  assert.doesNotMatch(app,/ALWAYS_ON_DIARY.*read_diary/u)
+test('ordinary Chat keeps diary authorship without carrying add_diary_entry as a model tool', () => {
+  assert.doesNotMatch(app, /ALWAYS_ON_DIARY_WRITE_TOOL_NAME/u)
+  assert.match(app, /GENERIC_CHAT_EXCLUDED_TOOL_NAMES[\s\S]*?'add_diary_entry'/u)
+  assert.match(inline, /<veyr:diary/u)
+  assert.match(inline, /Diary\/timeline directives are executed after the reply by the app/u)
+  assert.match(app, /callMcpTool\([\s\S]*?'add_diary_entry'/u)
+  assert.match(app, /activity_type: 'daily_note'/u)
+  assert.match(app, /visibility: 'private'/u)
+})
+
+test('ordinary Chat also moves add_timeline to the inline write path while keeping read/update tools intact', () => {
+  assert.match(app, /GENERIC_CHAT_EXCLUDED_TOOL_NAMES[\s\S]*?'add_timeline'/u)
+  assert.match(inline, /<veyr:timeline date="YYYY-MM-DD">/u)
+  assert.match(app, /callMcpTool\([\s\S]*?'add_timeline'/u)
+  assert.doesNotMatch(app, /GENERIC_CHAT_EXCLUDED_TOOL_NAMES[\s\S]*?'update_timeline'/u)
 })
