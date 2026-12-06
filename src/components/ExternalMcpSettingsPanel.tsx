@@ -28,7 +28,7 @@ const externalMcpPresets = [
   { name: 'Scrapling MCP', slug: 'scrapling', endpointUrl: '', hint: 'VPS 或独立服务侧运行 Scrapling；这里只登记 HTTPS endpoint。' },
   { name: 'Bilibili MCP', slug: 'bilibili', endpointUrl: '', hint: 'VPS 脚本完成后填 https://<现有VPS域名>/bili/mcp；凭据 Header 选 Authorization，值填 Bearer + 空格 + VPS 本机 token。token 不放 URL。只读评论、字幕、弹幕和视频信息。' },
   { name: 'Fantasy Grounds MCP', slug: 'fantasygrounds', endpointUrl: '', hint: 'Windows 本机可用官方 Fantasy Grounds MCP Bridge，或免 Forge 登录的开源 Kraken Agent Bridge；两条路线都经本机 MCP + 反向 SSH 暴露 HTTPS，Veyr 不依赖 Claude/Codex listener。' },
-  { name: 'Xiaohongshu 本机浏览器（优先）', slug: 'xiaohongshu_local', endpointUrl: '', hint: '免费开源：电脑本机 Chrome/Edge 执行站内搜索；通过 Supergateway + 反向 SSH 暴露 HTTPS。在线时优先于 VPS 版。' },
+  { name: 'Xiaohongshu 本机浏览器（优先）', slug: 'xiaohongshu_local', endpointUrl: '', hint: '电脑桥与 reverse SSH 在线后，VPS 脚本准备 /xhs-local/*；Endpoint 填 https://<现有VPS域名>/xhs-local/mcp，凭据 Header 用 Authorization，值填 Bearer + 空格 + 电脑 ~/.veyr/xhs-local-token.txt 的 token。在线时优先于 VPS 版。' },
   { name: 'Xiaohongshu VPS（备用）', slug: 'xiaohongshu', endpointUrl: '', hint: '备用路线。只有本机浏览器离线时才暴露；仍经过 30 分钟临时授权、限频和风控熔断。' },
 ] as const
 
