@@ -255,6 +255,7 @@ const InlineAssistantBody = ({
   ttsErrors: Record<string, string>
 }) => {
   const directives = [...(message.meta?.inlineDirectives ?? [])]
+    .filter((directive) => directive.type === 'feeling' || directive.type === 'speak')
     .sort((a, b) => a.offset - b.offset)
   if (!directives.length) {
     return message.pending && message.content.length > 4_096
@@ -363,6 +364,18 @@ const MessageContent = memo(({
             ttsStates={ttsStates}
             ttsErrors={ttsErrors}
           />
+          {message.meta?.inlineActionReceipts?.length ? (
+            <div className="message-inline-action-receipts" aria-label="轻量写入回执">
+              {message.meta.inlineActionReceipts.map((receipt, index) => (
+                <span
+                  key={`${receipt.type}-${index}`}
+                  className={`message-inline-action-receipt message-inline-action-receipt--${receipt.status}`}
+                >
+                  {receipt.status === 'done' ? '✓' : '⚠'} {receipt.label}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : (
         <p>{message.content}</p>
