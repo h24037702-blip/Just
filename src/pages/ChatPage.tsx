@@ -124,7 +124,10 @@ const VEYR_VOICE_LABELS: Record<string, string> = {
 
 const SKILL_DISPLAY_LABELS: Record<string, string> = {
   skill_literary_forge: '文风熔炉',
+  skill_adult_intimacy: '成人亲密',
 }
+
+const DEFAULT_CHAT_OPTIONAL_SKILL_NAMES = ['skill_adult_intimacy'] as const
 
 const skillDisplayName = (name: string) => VEYR_VOICE_LABELS[name] ?? SKILL_DISPLAY_LABELS[name] ?? name
 
@@ -568,6 +571,18 @@ const ChatPage = ({
     () => detectVossAdviceExposure(messages),
     [messages],
   )
+
+  useEffect(() => {
+    const required = session.skillPromptNames ?? []
+    const optional = session.optionalSkillPromptNames ?? []
+    const missingDefaults = DEFAULT_CHAT_OPTIONAL_SKILL_NAMES.filter(
+      (name) => !required.includes(name) && !optional.includes(name),
+    )
+    if (missingDefaults.length === 0) return
+    void onSetSessionSkills(required, [...optional, ...missingDefaults]).catch(() => {
+      // App-level handler surfaces persistence errors; chat remains usable without the default optional Skill.
+    })
+  }, [session.id, session.skillPromptNames, session.optionalSkillPromptNames, onSetSessionSkills])
 
   useEffect(() => {
     const pending = sessionStorage.getItem('veyr.chat.pending-draft.v1')
