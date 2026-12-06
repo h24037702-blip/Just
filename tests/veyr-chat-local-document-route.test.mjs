@@ -24,7 +24,7 @@ test('Chat no longer advertises legacy DOC as a directly supported local documen
 
 test('promoted local documents open Library tools by exact file id without read_chat_asset_text', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /turnLibraryFiles\.length > 0[\s\S]*directLibraryScope/u)
+  assert.match(app, /const directLibraryScope = Boolean\([\s\S]*turnLibraryFiles\.length > 0/u)
   assert.match(app, /【本轮本地文档已进入资料库】/)
   assert.match(app, /file_id=\$\{file\.fileId\}/)
   assert.match(app, /不要调用 read_chat_asset_text/)
