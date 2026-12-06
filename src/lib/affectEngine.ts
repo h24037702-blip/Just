@@ -99,8 +99,20 @@ const SEXUAL_REPLY_CUE = /(性欲|欲望|情色|色情|性爱|做爱|性交|口�
 // Fallback matching must not turn explicit negation into an affect event.
 // Negation may appear before or after the first-person subject:
 // "不是我在生气" / "我不是在生气" / "我没有生气" must all stay non-indignant.
-const INDIGNANT_CUE = /(?:愤慨|气愤|恼火|火大|生气|很气)/giu
-const NEGATION_CUE = /(?:不是|并不是|并非|不(?:会|再|在|是|算|觉得)?|没(?:有|在)?|并不|并未|完全不|一点(?:也|都)不|谈不上|算不上)/iu
+const INDIGNANT_WORD = String.raw`(?:愤慨|气愤|恼火|火大|生气|很气)`
+const INDIGNANT_CUE = new RegExp(INDIGNANT_WORD, 'giu')
+const NEGATED_INDIGNANT_PATTERNS = [
+  // Negation before the subject: "不是我在生气" / "并不是维尔很气".
+  new RegExp(
+    String.raw`(?:不是|并不是|并非)\s*${SELF_REFERENCE}.{0,6}(?:在|正在|真的|其实|很)?\s*${INDIGNANT_WORD}`,
+    'iu',
+  ),
+  // Negation after the subject and directly governing the anger expression.
+  new RegExp(
+    String.raw`${SELF_REFERENCE}.{0,8}(?:不是(?:在)?|并不|并未|没有(?:在)?|没在|完全不|一点(?:也|都)不|谈不上|算不上|不觉得(?:自己)?|不再|不会|不太|不怎么|不)\s*.{0,2}${INDIGNANT_WORD}`,
+    'iu',
+  ),
+]
 
 const stripNegatedIndignantCues = (text: string) =>
   text.replace(INDIGNANT_CUE, (cue, offset) => {
@@ -113,8 +125,8 @@ const stripNegatedIndignantCues = (text: string) =>
       ? text.length
       : offset + cue.length + nextBoundary
     const clause = text.slice(clauseStart, clauseEnd)
-    const selfMentioned = new RegExp(SELF_REFERENCE, 'iu').test(clause)
-    return selfMentioned && NEGATION_CUE.test(clause) ? '' : cue
+    const negated = NEGATED_INDIGNANT_PATTERNS.some((pattern) => pattern.test(clause))
+    return negated ? '' : cue
   })
 
 const FALLBACK_EVENT_RULES: Array<{ event: VeyrAffectEvent; pattern: RegExp; sexual?: boolean }> = [
