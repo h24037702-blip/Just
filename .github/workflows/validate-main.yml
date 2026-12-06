@@ -32,6 +32,14 @@ jobs:
         run: npm ci
       - name: TypeScript and ESLint
         run: npm run check
+
+      - name: Shell syntax
+        run: |
+          bash -n scripts/veyr-bilibili-vps-install.sh
+          bash -n scripts/veyr-bilibili-vps-prepare.sh
+          bash -n scripts/veyr-media-vps-bootstrap.sh
+          bash -n scripts/vps-security-audit.sh
+          bash -n scripts/vps-crowdsec-stage.sh
       - name: Check every Edge entrypoint without executing servers
         run: bash scripts/edge-check-all.sh
       - name: Runtime-smoke selected authenticated Edge entrypoints
