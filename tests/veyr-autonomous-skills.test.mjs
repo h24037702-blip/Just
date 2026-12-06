@@ -97,6 +97,17 @@ test('Context Inspector exposes a five-stage adult Skill delivery receipt', () =
   assert.match(page, /Adult Skill receipt:/u)
 })
 
+test('session drawer can create an isolated adult chat with the adult Skill required', () => {
+  const app = read('src/App.tsx')
+  const drawer = read('src/components/SessionsDrawer.tsx')
+  assert.match(app, /const handleCreateAdultSession = useCallback/u)
+  assert.match(app, /onCreateSession\('成人聊天'\)/u)
+  assert.match(app, /onSetSessionSkills\(newSession\.id, \['skill_adult_intimacy'\], \[\]\)/u)
+  assert.match(app, /onCreateAdultSession=\{handleCreateAdultSession\}/u)
+  assert.match(drawer, /\+ 成人聊天/u)
+  assert.match(drawer, /onCreateAdultSession/u)
+})
+
 test('mobile Skill UI exposes required optional and off states', () => {
   const page = read('src/pages/ChatPage.tsx')
   const css = read('src/pages/ChatPage.css')
