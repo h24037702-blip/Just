@@ -1358,14 +1358,6 @@ const App = () => {
         inheritedSkillPolicy?.required ?? currentSession?.skillPromptNames ?? [],
         inheritedSkillPolicy?.optional ?? currentSession?.optionalSkillPromptNames ?? [],
       )
-      const turnLibraryFiles = [...new Map(
-        [
-          ...(reusedUserMessage?.meta?.libraryFiles ?? []),
-          ...(turnInjectionOptions.libraryFiles ?? []),
-        ]
-          .filter((item) => item?.fileId?.trim() && item?.fileName?.trim())
-          .map((item) => [item.fileId.trim(), { fileId: item.fileId.trim(), fileName: item.fileName.trim() }] as const),
-      ).values()].slice(0, 5)
       const requiredSkillActivationPrompt = turnSkillPolicy.required.length > 0
         ? [
             '[REQUIRED SKILLS ACTIVE]',
@@ -1427,7 +1419,6 @@ const App = () => {
         clientCreatedAt,
         meta: {
           attachmentIds: turnInjectionOptions.attachmentIds ?? [],
-          libraryFiles: turnLibraryFiles,
           referenceAssetIds: turnInjectionOptions.referenceAssetIds ?? [],
           skillPolicy: turnSkillPolicy,
           generationConfig: turnGenerationConfig,
@@ -1517,7 +1508,6 @@ const App = () => {
               clientCreatedAt,
               {
                 attachmentIds: turnInjectionOptions.attachmentIds ?? [],
-                libraryFiles: turnLibraryFiles,
                 referenceAssetIds: turnInjectionOptions.referenceAssetIds ?? [],
                 skillPolicy: turnSkillPolicy,
                 generationConfig: turnGenerationConfig,
@@ -2139,8 +2129,7 @@ const App = () => {
               })
             : null
           const directLibraryScope = Boolean(
-            turnLibraryFiles.length > 0
-            || librarySourceRequested
+            librarySourceRequested
             || customLibrarySectionRequested
             || libraryBookSequenceRequested
             || cachedLibraryContinuation
@@ -2214,29 +2203,9 @@ const App = () => {
             'daily-chat/openrouter-chat',
             requestDynamicSystemPromptWithTimeline,
           )
-          if (turnLibraryFiles.length > 0 && searchMode === 'off') {
-            const lastUserIndex = messagesPayload.map((message) => message.role).lastIndexOf('user')
-            messagesPayload.splice(Math.max(0, lastUserIndex), 0, {
-              role: 'system',
-              content: [
-                '【本轮本地文档已进入资料库】',
-                '用户本轮从本地选择的文档已自动提升到 Library。直接读取以下精确 file_id；不要要求重新上传，也不要改查同名文件。',
-                ...turnLibraryFiles.map((file) => `- ${file.fileName} · file_id=${file.fileId}`),
-                'PDF / DOCX / EPUB 使用 Library 工具读取解析后的 chunks；不要调用 read_chat_asset_text。',
-                '如果文档仍在部分解析状态，先使用已经可读的 chunks；所需范围尚未解析时明确说明解析尚未完成。',
-              ].join('\n'),
-            })
-          }
           if (searchMode !== 'off') {
             if (directLibraryScope) {
-              const scopeLines = turnLibraryFiles.length > 0
-                ? [
-                    '用户本轮从本地选择的文档已自动提升到资料库；直接读取这些精确 file_id，不要要求重新上传，也不要改查同名文件。',
-                    ...turnLibraryFiles.map((file) => `本轮文档：${file.fileName} · file_id=${file.fileId}`),
-                    'PDF / DOCX / EPUB 使用 Library 解析后的 chunks；不要调用 read_chat_asset_text。',
-                    '如果某份文档仍在部分解析状态，先使用已经可读的 chunks；所需范围尚未解析时明确说明解析进度，不要用别的文件补写。',
-                  ]
-                : localLibraryScope?.file
+              const scopeLines = localLibraryScope?.file
                 ? [
                     `本地资料库快捷定位文件：${localLibraryScope.file.fileName}`,
                     `file_id=${localLibraryScope.file.id}`,
@@ -3689,7 +3658,6 @@ const App = () => {
         userMessage.content,
         {
           attachmentIds: userMessage.meta?.attachmentIds ?? [],
-          libraryFiles: userMessage.meta?.libraryFiles ?? [],
           referenceAssetIds: userMessage.meta?.referenceAssetIds ?? [],
         },
         {
