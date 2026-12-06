@@ -1577,6 +1577,7 @@ const App = () => {
         let assistantResponsePatternState = previousResponsePatternState
         let inlineDirectives: NonNullable<ChatMessage['meta']>['inlineDirectives'] = []
         let inlineDirectivesFinalized = false
+        let inlineActionAuth: { accessToken: string; anonKey: string } | null = null
         let responsePatternFinalized = false
         let affectFinalized = false
         const finalizeInlineDirectives = () => {
@@ -1598,7 +1599,7 @@ const App = () => {
           const actions = inlineDirectives.filter(
             (directive) => directive.type === 'diary' || directive.type === 'timeline',
           )
-          if (!actions.length) return
+          if (!actions.length || !inlineActionAuth) return
 
           const writer = resolveInlineWriter()
           const receipts: NonNullable<NonNullable<ChatMessage['meta']>['inlineActionReceipts']> = []
@@ -1606,7 +1607,7 @@ const App = () => {
           for (const directive of actions) {
             const result = directive.type === 'diary'
               ? await callMcpTool(
-                  { accessToken, anonKey },
+                  inlineActionAuth,
                   'add_diary_entry',
                   JSON.stringify({
                     author: writer,
@@ -1622,7 +1623,7 @@ const App = () => {
                   }),
                 )
               : await callMcpTool(
-                  { accessToken, anonKey },
+                  inlineActionAuth,
                   'add_timeline',
                   JSON.stringify({
                     event_date: directive.date,
@@ -1916,6 +1917,7 @@ const App = () => {
             window.alert('Supabase 环境变量未配置')
             return
           }
+          inlineActionAuth = { accessToken, anonKey }
           let skillCatalog: SkillRuntimeCatalogItem[] = []
           let requiredSkillsEmbedded = false
           let resolvedProfileKey = currentSession?.conversationProfileKey ?? 'app_chat'
@@ -2436,7 +2438,7 @@ const App = () => {
 
           if (!modelToolFused && shouldDiscoverMcpTools) {
             try {
-              const listedTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
+              const listedTools = await listMcpTools(inlineActionAuth, controller.signal)
               const wikiRelationshipReviewTool = listedTools.find(
                 (tool) => tool.function.name === WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
               ) ?? null
@@ -3180,7 +3182,7 @@ const App = () => {
                     }
                   } else {
                     result = await callMcpTool(
-                      { accessToken, anonKey },
+                      inlineActionAuth,
                       call.name,
                       effectiveArgumentsText,
                       controller.signal,
@@ -3188,7 +3190,7 @@ const App = () => {
                   }
                 } else {
                   result = await callMcpTool(
-                    { accessToken, anonKey },
+                    inlineActionAuth,
                     call.name,
                     effectiveArgumentsText,
                     controller.signal,
