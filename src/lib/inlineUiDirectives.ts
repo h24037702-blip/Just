@@ -2,7 +2,7 @@ import type { ChatInlineDirective } from '../types'
 
 export const INLINE_UI_DIRECTIVE_PROMPT = [
   '[VEYR INLINE UI]',
-  'Optional display-only tags, use sparingly: <veyr:feeling>...</veyr:feeling> <veyr:speak>...</veyr:speak> <veyr:sticker name="hug|happy|thinking|annoyed|sleepy|cry|proud|heart"/>.',
+  'Optional display-only tags, use sparingly: <veyr:feeling>...</veyr:feeling> <veyr:speak>...</veyr:speak>.',
   'Never use them inside code fences or instead of a real tool/action.',
   '[/VEYR INLINE UI]',
 ].join('\n')
@@ -12,7 +12,7 @@ type ParsedInlineUi = {
   directives: ChatInlineDirective[]
 }
 
-const BLOCK_PATTERN = /(<veyr:(feeling|speak)>[\s\S]*?<\/veyr:\2>|<veyr:sticker\s+name="([^"]+)"\s*\/>)/giu
+const BLOCK_PATTERN = /<veyr:(feeling|speak)>[\s\S]*?<\/veyr:\1>/giu
 
 const parsePlainSegment = (
   segment: string,
@@ -27,16 +27,13 @@ const parsePlainSegment = (
     visibleText += segment.slice(cursor, index)
     const offset = baseOffset + visibleText.length
     const whole = match[0]
-    const kind = match[2]?.toLowerCase()
+    const kind = match[1]?.toLowerCase() as 'feeling' | 'speak' | undefined
 
-    if (kind === 'feeling' || kind === 'speak') {
+    if (kind) {
       const innerStart = whole.indexOf('>') + 1
       const innerEnd = whole.toLowerCase().lastIndexOf(`</veyr:${kind}>`)
       const text = whole.slice(innerStart, innerEnd).trim()
       if (text) directives.push({ type: kind, text: text.slice(0, 2000), offset })
-    } else {
-      const name = (match[3] ?? '').trim().toLowerCase()
-      if (name) directives.push({ type: 'sticker', name: name.slice(0, 40), offset })
     }
     cursor = index + whole.length
   }
