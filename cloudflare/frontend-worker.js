@@ -1,9 +1,49 @@
+import { FguRelay } from './fgu-relay.js'
+
+export { FguRelay }
+
 const SUPABASE_EXTERNAL_MCP_URL =
   'https://gcefvygjwbgsghleifnk.supabase.co/functions/v1/veyr-external-mcp-proxy'
+
+const FGU_RELAY_KEY_RE = /^[0-9a-f]{64}$/iu
 
 const copyHeader = (from, to, name) => {
   const value = from.get(name)
   if (value) to.set(name, value)
+}
+
+const sha256Hex = async (value) => {
+  const bytes = new TextEncoder().encode(value)
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+const routeFguRelay = async (request, env) => {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        Allow: 'GET, POST, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Accept, X-API-Key, Mcp-Session-Id, Last-Event-Id',
+        'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store',
+      },
+    })
+  }
+
+  const key = request.headers.get('x-api-key')?.trim() ?? ''
+  if (!FGU_RELAY_KEY_RE.test(key)) {
+    return Response.json(
+      { error: 'Fantasy Grounds relay requires the 64-hex local X-API-Key.' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } },
+    )
+  }
+
+  const roomName = await sha256Hex(key)
+  const id = env.FGU_RELAY.idFromName(roomName)
+  const stub = env.FGU_RELAY.get(id)
+  return stub.fetch(request)
 }
 
 const proxyExternalMcp = async (request) => {
@@ -53,12 +93,24 @@ const proxyExternalMcp = async (request) => {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
+
+    if (url.pathname.startsWith('/api/fgu-relay/')) {
+      try {
+        return await routeFguRelay(request, env)
+      } catch (error) {
+        return Response.json(
+          { error: 'Fantasy Grounds Cloudflare Relay failed: ' + (error instanceof Error ? error.message : String(error)) },
+          { status: 502, headers: { 'Cache-Control': 'no-store' } },
+        )
+      }
+    }
+
     if (url.pathname === '/api/external-mcp-proxy') {
       try {
         return await proxyExternalMcp(request)
       } catch (error) {
         return Response.json(
-          { error: `External MCP 同源代理失败：${error instanceof Error ? error.message : String(error)}` },
+          { error: 'External MCP 同源代理失败：' + (error instanceof Error ? error.message : String(error)) },
           { status: 502, headers: { 'Cache-Control': 'no-store' } },
         )
       }
