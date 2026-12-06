@@ -109,7 +109,7 @@ const NEGATED_INDIGNANT_PATTERNS = [
   ),
   // Negation after the subject and directly governing the anger expression.
   new RegExp(
-    String.raw`${SELF_REFERENCE}.{0,8}(?:不是(?:在)?|并不|并未|没有(?:在)?|没在|完全不|一点(?:也|都)不|谈不上|算不上|不觉得(?:自己)?|不再|不会|不太|不怎么|不)\s*.{0,2}${INDIGNANT_WORD}`,
+    String.raw`${SELF_REFERENCE}.{0,8}(?:不是(?:在)?|并不|并未|没(?:有|在)?|完全不|一点(?:也|都)不|谈不上|算不上|不觉得(?:自己)?|不再|不会|不太|不怎么|哪(?:有|里)|怎么会|不)\s*.{0,2}${INDIGNANT_WORD}`,
     'iu',
   ),
 ]
