@@ -13,6 +13,7 @@ export type SessionsDrawerProps = {
   syncing?: boolean
   onClose: () => void
   onCreateSession: () => void | Promise<void>
+  onCreateAdultSession: () => void | Promise<void>
   onSelectSession: (sessionId: string) => void
   onRenameSession: (sessionId: string, title: string) => Promise<void> | void
   onDeleteSession: (sessionId: string) => Promise<void> | void
@@ -124,6 +125,7 @@ const SessionsDrawer = ({
   syncing,
   onClose,
   onCreateSession,
+  onCreateAdultSession,
   onSelectSession,
   onRenameSession,
   onDeleteSession,
@@ -252,9 +254,14 @@ const SessionsDrawer = ({
               抽屉
             </button>
           </div>
-          <button type="button" className="primary" onClick={onCreateSession}>
-            + 新建聊天
-          </button>
+          <div className="drawer-create-actions">
+            <button type="button" className="primary" onClick={onCreateSession}>
+              + 新建聊天
+            </button>
+            <button type="button" className="ghost" onClick={onCreateAdultSession}>
+              + 成人聊天
+            </button>
+          </div>
           <input
             className="search-input"
             type="search"
