@@ -5203,6 +5203,14 @@ const ChatRoute = ({
     onCloseDrawer()
   }, [navigate, onCloseDrawer, onCreateSession])
 
+  const handleCreateAdultSession = useCallback(async () => {
+    const newSession = await onCreateSession('成人聊天')
+    await onSetSessionSkills(newSession.id, ['skill_adult_intimacy'], [])
+    setPendingCreatedSessionId(newSession.id)
+    navigate(`/chat/${newSession.id}`)
+    onCloseDrawer()
+  }, [navigate, onCloseDrawer, onCreateSession, onSetSessionSkills])
+
   const handleSelectSession = useCallback(
     (id: string) => {
       navigate(`/chat/${id}`)
@@ -5313,6 +5321,7 @@ const ChatRoute = ({
         syncing={syncing}
         onClose={onCloseDrawer}
         onCreateSession={handleCreateSession}
+        onCreateAdultSession={handleCreateAdultSession}
         onSelectSession={handleSelectSession}
         onRenameSession={onRenameSession}
         onDeleteSession={handleDeleteSession}
