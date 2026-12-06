@@ -140,3 +140,20 @@ test('local Xiaohongshu bridge scripts remain available and QR login stays guard
   assert.match(tunnel, /ServerAliveInterval=30/u)
   assert.match(tunnel, /-R/u)
 })
+
+
+test('Bilibili VPS prepare script finishes Caddy and private Registry wiring', () => {
+  const prepare = read('scripts/veyr-bilibili-vps-prepare.sh')
+  const panel = read('src/components/ExternalMcpSettingsPanel.tsx')
+  assert.match(prepare, /handle_path \/bili\/\*/u)
+  assert.match(prepare, /reverse_proxy 127\.0\.0\.1:\$\{BILI_PORT\}/u)
+  assert.match(prepare, /\/opt\/veyr-media/u)
+  assert.match(prepare, /VEYR-BILIBILI-REGISTRY\.txt/u)
+  assert.match(prepare, /Credential header: Authorization/u)
+  assert.match(prepare, /Credential value: Bearer \$\{TOKEN\}/u)
+  assert.match(prepare, /BILIBILI_MCP_PUBLIC_URL/u)
+  assert.match(prepare, /caddy validate/u)
+  assert.match(panel, /\/bili\/mcp/u)
+  assert.match(panel, /Bearer <Bilibili token>/u)
+  assert.match(panel, /token 不放 URL/u)
+})
