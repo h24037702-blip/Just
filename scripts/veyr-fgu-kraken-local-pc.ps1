@@ -6,6 +6,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+$securityHelper = Join-Path $PSScriptRoot "veyr-mcp-local-security.ps1"
+if (-not (Test-Path $securityHelper)) {
+  throw "缺少本机 MCP 安全辅助脚本：$securityHelper"
+}
+. $securityHelper
+
 function Require-Command([string]$Name) {
   if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
     throw "缺少 $Name。"
@@ -74,6 +80,8 @@ if (-not (Test-Path $tokenFile) -or [string]::IsNullOrWhiteSpace((Get-Content $t
 } else {
   $token = (Get-Content $tokenFile -Raw).Trim()
 }
+
+Protect-VeyrSecretPath -SecretDir $secretDir -TokenFile $tokenFile
 
 $pythonPath = (Get-Command python).Source
 $stdio = '"' + $pythonPath + '" "' + $serverPy + '"'
