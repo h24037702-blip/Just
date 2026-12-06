@@ -2045,6 +2045,32 @@ export const addRemoteMessage = async (
   return { message, updatedAt: String(row.updated_at ?? message.createdAt) }
 }
 
+export const updateRemoteMessageMeta = async (
+  messageId: string,
+  meta: ChatMessage['meta'],
+): Promise<ChatMessage> => {
+  if (!supabase) {
+    throw new Error('Supabase 客户端未配置')
+  }
+  const { data: authData } = await supabase.auth.getUser()
+  const ownerId = authData.user?.id
+  if (!ownerId) {
+    throw new Error('请先登录')
+  }
+  // Generated database types may lag additive message metadata fields.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any)
+    .from('messages')
+    .update({ meta: meta ?? {} })
+    .eq('id', messageId)
+    .eq('user_id', ownerId)
+    .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta,parent_message_id,branch_position,import_source,external_message_id')
+    .single()
+  if (error) throw error
+  if (!data) throw new Error('消息不存在或无权更新')
+  return mapMessageRow(data as MessageRow)
+}
+
 export const updateRemoteMessageContent = async (
   messageId: string,
   content: string,
