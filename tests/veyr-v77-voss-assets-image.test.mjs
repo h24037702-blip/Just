@@ -52,12 +52,15 @@ test('chat asset rendering is lazy and does not place base64 into messages', () 
 })
 
 
-test('explicit lightweight text file references expose a reader only for that turn', () => {
+test('explicit chat file references expose the transient document reader only for that turn', () => {
   const app = read('src/App.tsx')
   const mcp = read('supabase/functions/hamster-mcp/index.ts')
   assert.match(mcp, /registerTool\(['"]read_chat_asset_text['"]/)
   assert.match(mcp, /超过 2MB/)
-  assert.match(mcp, /PDF\/EPUB\/DOCX/)
+  assert.match(mcp, /openPdfDocument/)
+  assert.match(mcp, /parseDocxDocument/)
+  assert.match(mcp, /parseEpubDocument/)
+  assert.match(mcp, /不会自动存入资料库/)
   assert.match(app, /currentTurnHasTextFileAsset/)
   assert.match(app, /alwaysOnNames\.add\(CHAT_ASSET_TEXT_TOOL_NAME\)/)
 })
