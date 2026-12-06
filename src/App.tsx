@@ -409,6 +409,10 @@ const GATED_WIKI_RELATIONSHIP_TOOL_NAMES = new Set([
 ])
 const GENERIC_CHAT_EXCLUDED_TOOL_NAMES = new Set([
   'cli_set_self_alarm',
+  // Chat voice is presentation-only and uses the existing on-demand tts-generate
+  // endpoint after the user taps play. Do not spend tool-schema tokens or a
+  // model tool round on hamster-life-mcp generate_tts in ordinary Chat.
+  'generate_tts',
 ])
 const SEARCH_TOOL_NAMES = new Set([
   'web_search',
