@@ -3444,8 +3444,14 @@ const App = () => {
           finalizeAffect()
           console.warn('流式回复失败', error)
           const rawReplyError = error instanceof Error ? error.message : String(error)
-          let replyErrorDetail = rawReplyError || '未知错误'
+          const networkFailure =
+            error instanceof TypeError
+            || /(?:Failed to fetch|NetworkError|Network request failed|Load failed|ERR_NETWORK|网络连接|网络请求)/iu.test(rawReplyError)
+          let replyErrorDetail = networkFailure
+            ? '网络连接中断。本轮没有自动重发，避免重复计费；用户消息已经保留，连接恢复后可以手动重生。'
+            : rawReplyError || '未知错误'
           try {
+            if (networkFailure) throw new Error('network-classified')
             const parsed = JSON.parse(rawReplyError) as { error?: unknown; message?: unknown; code?: unknown }
             const parsedMessage =
               typeof parsed.error === 'string' && parsed.error.trim()
