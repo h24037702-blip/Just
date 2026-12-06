@@ -19,6 +19,18 @@ const sha256Hex = async (value) => {
 }
 
 const routeFguRelay = async (request, env) => {
+  const pathname = new URL(request.url).pathname
+  if (pathname.endsWith('/health')) {
+    return Response.json(
+      {
+        ok: true,
+        service: 'veyr-fgu-relay',
+        transport: 'cloudflare-durable-object-websocket',
+        endpoint: '/api/fgu-relay/mcp',
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    )
+  }
   if (request.method === 'OPTIONS') {
     return new Response(null, {
       status: 204,
