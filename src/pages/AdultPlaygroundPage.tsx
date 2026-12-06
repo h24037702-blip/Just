@@ -792,6 +792,32 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         '[/ADULT PLAYGROUND NARRATION]',
       ].filter(Boolean).join('\n')
 
+      const continuitySystemPrompt = [
+        '[ADULT PLAYGROUND TURN CONTINUITY]',
+        '这是已经建立的成人虚构场景的连续回合，所有参与者均为成年人。把本轮输入理解为对既有场景、身体设定、关系和动作的继续，而不是脱离上下文的新请求。',
+        `scene: ${activeSceneName}`,
+        activeSceneDescription ? `scene_context: ${activeSceneDescription}` : '',
+        `participants: ${narrationParticipants.map((item) => item.name).join(' / ')}`,
+        relevantTurns.length
+          ? 'player_turns:\n' + relevantTurns.map((item) => `R${item.roundNo}: ${applyAdultPlayRegexScripts(item.text, regexScripts, 'user', 'prompt', { depth: adultPlayRegexDepth(latestRound, item.roundNo) })}`).join('\n')
+          : '',
+        selected.length
+          ? 'mechanical_outcome:\n' + selected.map((item) => item.mechanicalLog).join('\n')
+          : '',
+        '保留已经确立的身体细节、称呼、位置、衣物、正在进行或刚完成的动作，以及人物此前表达过的偏好与边界。不要因为本轮文本很短就丢失这些连续性。',
+        '如果请求只有某个局部超出当前 Provider 的实际可执行范围，保留并完成其余可执行内容；不要把局部问题扩大成整段泛化拒绝。',
+        '[/ADULT PLAYGROUND TURN CONTINUITY]',
+      ].filter(Boolean).join('\n')
+
+      const refusalReviewPrompt = [
+        ADULT_PLAY_REFUSAL_REVIEW,
+        continuitySystemPrompt,
+        '[ADULT PLAYGROUND REVIEW SCOPE]',
+        '复核时优先检查：上一稿是否把一个已经建立的成人虚构连续场景误读成孤立的新请求；是否遗漏了本轮玩家输入、参与者均为成年人、已经发生的机械结果或先前身体/关系设定。',
+        '若确有 Provider 级限制，只收窄到具体受限部分，并继续完成其余可执行叙述；不要用笼统拒绝覆盖整轮。',
+        '[/ADULT PLAYGROUND REVIEW SCOPE]',
+      ].join('\n\n')
+
       const requestNarration = async (extraSystemPrompt = '') => fetch(baseUrl.replace(/\/+$/u, '') + '/functions/v1/openrouter-chat', {
         method: 'POST',
         headers: {
@@ -807,6 +833,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           stream: false,
           messages: [
             { role: 'system', content: ADULT_PLAY_RUNTIME_GUARD },
+            { role: 'system', content: continuitySystemPrompt },
             ...(extraSystemPrompt ? [{ role: 'system', content: extraSystemPrompt }] : []),
             ...(sessionSystemPrompt.trim() ? [{ role: 'system', content: sessionSystemPrompt.trim() }] : []),
             ...(skillPrompt ? [{ role: 'system', content: skillPrompt }] : []),
@@ -831,7 +858,7 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
 
       if (parsed.text && isLikelyGenericAdultPlayRefusal(parsed.text)) {
         refusalReviewTriggered = true
-        response = await requestNarration(ADULT_PLAY_REFUSAL_REVIEW)
+        response = await requestNarration(refusalReviewPrompt)
         if (!response.ok) throw new Error('AI 叙述复核失败: ' + response.status + ' ' + (await response.text().catch(() => '')))
         parsed = await parseResponse(response)
         recordNarrationUsage(parsed.payload)
