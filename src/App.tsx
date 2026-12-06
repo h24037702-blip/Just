@@ -1358,6 +1358,12 @@ const App = () => {
         inheritedSkillPolicy?.required ?? currentSession?.skillPromptNames ?? [],
         inheritedSkillPolicy?.optional ?? currentSession?.optionalSkillPromptNames ?? [],
       )
+      const requiredSkillActivationPrompt = turnSkillPolicy.required.length > 0
+        ? [
+            '[REQUIRED SKILLS ACTIVE]',
+            `The full bodies of these user-required Skills are already loaded in the stable system layer for this turn: ${turnSkillPolicy.required.join(', ')}. Apply them directly to the current response.`,
+          ].join('\n')
+        : ''
       const currentSessionMessages = (branchOptions?.branchBaseMessages
         ?? selectCurrentBranchMessages(currentSession, messagesRef.current))
         .filter((message) => !message.pending)
@@ -2049,6 +2055,7 @@ const App = () => {
           // prompt caching can reuse the stable prefix across ordinary turns.
           const requestDynamicSystemPrompt = [
             optionalBoundaryPrompt,
+            requiredSkillActivationPrompt,
             homeCheckPrompt,
             inputDecoderPrompt,
             memoInjectionBlock,
