@@ -1899,17 +1899,6 @@
   margin-bottom: 0;
 }
 
-.message-inline-sticker {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 42px;
-  min-height: 42px;
-  margin: 4px 6px;
-  font-size: 30px;
-  line-height: 1;
-  vertical-align: middle;
-}
 
 .message-inline-speak {
   display: grid;
