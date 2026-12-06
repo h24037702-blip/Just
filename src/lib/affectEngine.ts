@@ -97,12 +97,19 @@ const SELF_REFERENCE = String.raw`(?:我|维尔|Veyr)`
 const SEXUAL_REPLY_CUE = /(性欲|欲望|情色|色情|性爱|做爱|性交|口交|阴茎|龟头|包皮|睾丸|精液|射精|勃起|硬了|棒棒|肉棒|舔|含|插入|进入)/iu
 
 // Fallback matching must not turn explicit negation into an affect event.
-// Keep the first-person anchor so a later real cue in the same sentence can still match:
-// "我不生气，只是担心" -> concern may still be inferred; indignation may not.
-const NEGATED_INDIGNANT_CUE = new RegExp(
-  `(${SELF_REFERENCE}).{0,8}(?:不(?:会|再|在)?|没(?:有|在)?|并不|并未|完全不|一点(?:也|都)不|谈不上|算不上).{0,4}(?:愤慨|气愤|恼火|火大|生气|很气)`,
-  'giu',
-)
+// Negation may appear before or after the first-person subject:
+// "不是我在生气" / "我不是在生气" / "我没有生气" must all stay non-indignant.
+const INDIGNANT_CUE = /(?:愤慨|气愤|恼火|火大|生气|很气)/giu
+const NEGATION_CUE = /(?:不是|并不是|并非|不(?:会|再|在|是|算|觉得)?|没(?:有|在)?|并不|并未|完全不|一点(?:也|都)不|谈不上|算不上)/iu
+
+const stripNegatedIndignantCues = (text: string) =>
+  text.replace(INDIGNANT_CUE, (cue, offset) => {
+    const start = Math.max(0, offset - 18)
+    const end = Math.min(text.length, offset + cue.length + 8)
+    const window = text.slice(start, end)
+    const selfMentioned = new RegExp(SELF_REFERENCE, 'iu').test(window)
+    return selfMentioned && NEGATION_CUE.test(window) ? '' : cue
+  })
 
 const FALLBACK_EVENT_RULES: Array<{ event: VeyrAffectEvent; pattern: RegExp; sexual?: boolean }> = [
   { event: 'guilty', pattern: new RegExp(SELF_REFERENCE + '.{0,14}(?:做错|说错|搞错|误会|伤到|伤害了|弄丢|我的错|该补救|需要补救)', 'iu') },
@@ -120,7 +127,7 @@ const FALLBACK_EVENT_RULES: Array<{ event: VeyrAffectEvent; pattern: RegExp; sex
 export const inferVeyrAffectEventFromReply = (assistantText: string): VeyrAffectEvent | null => {
   const compact = assistantText.replace(/\s+/gu, ' ').trim()
   if (!compact) return null
-  const fallbackText = compact.replace(NEGATED_INDIGNANT_CUE, '$1')
+  const fallbackText = stripNegatedIndignantCues(compact)
   const sexual = SEXUAL_REPLY_CUE.test(fallbackText)
   for (const rule of FALLBACK_EVENT_RULES) {
     if (rule.sexual && !sexual) continue
