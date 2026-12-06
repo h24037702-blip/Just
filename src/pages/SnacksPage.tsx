@@ -860,7 +860,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
 
     try {
       const continuity = await loadMiniVeyrContinuity(user.id)
-      const decoderPrompt = buildInputDecoderPrompt(decoderConfig)
+      const decoderPrompt = buildInputDecoderPrompt(decoderConfig, post.content)
       const selectedNpc = practiceCompanion.startsWith('rp:')
         ? practiceNpcCards.find((card) => card.id === practiceCompanion.slice(3))
         : undefined
@@ -881,30 +881,29 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
         companionPrompt,
         finalReflection,
       })
-      const messagesPayload: PracticeMessage[] = [
-        { role: 'system', content: practicePrompt },
-        {
-          role: 'user',
-          content: [
-            `练习模式：${LANGUAGE_PRACTICE_MODES.find((item) => item.value === post.exerciseMode)?.label ?? post.exerciseMode}`,
-            `这轮怎么帮：${LANGUAGE_PRACTICE_ASSISTS.find((item) => item.value === post.assistType)?.label ?? post.assistType}`,
-            `本轮词数：${wordCount}`,
-            `陪练角色：${companionLabel}`,
-            finalReflection ? '本轮动作：最后感想' : '本轮动作：继续练习',
-            `练习内容：${post.content}`,
-          ].join('\n'),
-        },
-      ]
-
       const existingReplies = (repliesByPost[post.id] ?? []).filter(
         (reply) => reply.content && reply.content !== '生成中…',
       )
+      const messagesPayload: PracticeMessage[] = [
+        { role: 'system', content: practicePrompt },
+      ]
       for (const reply of existingReplies.slice(-4)) {
         messagesPayload.push({
           role: reply.role,
           content: reply.content,
         })
       }
+      messagesPayload.push({
+        role: 'user',
+        content: [
+          `练习模式：${LANGUAGE_PRACTICE_MODES.find((item) => item.value === post.exerciseMode)?.label ?? post.exerciseMode}`,
+          `这轮怎么帮：${LANGUAGE_PRACTICE_ASSISTS.find((item) => item.value === post.assistType)?.label ?? post.assistType}`,
+          `本轮词数：${wordCount}`,
+          `陪练角色：${companionLabel}`,
+          finalReflection ? '本轮动作：最后感想' : '本轮动作：继续练习',
+          `练习内容：${post.content}`,
+        ].join('\n'),
+      })
 
       const result = await requestOpenRouter(messagesPayload)
 
@@ -1260,6 +1259,23 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
           </section>
 
           <section className="snacks-composer">
+            {decoderConfig.markers.length > 0 ? (
+              <div className="practice-chip-row" aria-label="快速插入 marker">
+                {decoderConfig.markers.slice(0, 8).map((item) => (
+                  <button
+                    key={`quick-marker-${item.marker}`}
+                    type="button"
+                    className="practice-chip"
+                    title={item.meaning}
+                    onClick={() => setDraft((current) =>
+                      `${current}${current && !/\s$/u.test(current) ? ' ' : ''}${item.marker}`
+                    )}
+                  >
+                    {item.marker}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <textarea
               rows={3}
               placeholder={
