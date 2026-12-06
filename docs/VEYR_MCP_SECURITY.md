@@ -1,0 +1,129 @@
+# Veyr MCP / VPS 安全基线
+
+更新时间：2026-12-06
+
+## 目标
+
+这套安全层服务于 Veyr 的 MCP 架构，不把现有可用入口一起锁死。
+
+长期不变的约束：
+
+- SSH 密码登录保持可用；
+- 不擅自关闭 root 登录；
+- 不擅自修改 SSH 端口；
+- 不关闭 TCP forwarding；
+- 小红书 / Fantasy Grounds 等本机 MCP 继续只监听 `127.0.0.1`；
+- reverse SSH 在 VPS 侧也只绑定 `127.0.0.1`；
+- 公网入口继续由 Caddy / HTTPS + 独立 Bearer token 承接；
+- MCP token 不写进仓库。
+
+## Mintyx 核查结论
+
+Mintyx 是 Xray / VLESS / Hysteria2 / NaiveProxy 的自托管面板，主要价值是线路管理，不是 Veyr MCP 的安全组件。
+
+它能够识别并操作 UFW / firewalld；遇到管理员自写的 nftables 规则时会保持不动，只提示管理员自行放行端口。
+
+Veyr 当前 VPS 已经有自定义 nftables / UFW、Caddy、loopback MCP 和 reverse SSH 边界，因此不把 Mintyx 加进安全基线。只有未来明确需要管理 Xray 代理线路时，再单独评估它；不要为了“加固”而安装。
+
+## CrowdSec 核查结论
+
+CrowdSec 与 Fail2ban 的角色不同：
+
+- Fail2ban 继续提供当前已经验证过的本机 SSH 暴力破解封禁；
+- CrowdSec 的 Security Engine 用于读取日志、识别 SSH brute-force / slow brute-force 等行为，并能结合 CrowdSec 社区情报；
+- 真正的网络封禁需要额外 Remediation Component / firewall bouncer。
+
+Veyr 采用分阶段上线，避免手机网络或共享出口被误封后失去 SSH：
+
+### 阶段 1：观察
+
+默认只安装 CrowdSec Security Engine + `crowdsecurity/sshd` collection。
+
+```bash
+sudo bash scripts/vps-crowdsec-stage.sh
+sudo bash scripts/vps-security-audit.sh
+```
+
+这个阶段：
+
+- 不安装 firewall bouncer；
+- 不改现有 nftables / UFW；
+- 不停 Fail2ban；
+- 不改 SSH 登录方式。
+
+重点看：
+
+```bash
+sudo cscli metrics show acquisition
+sudo cscli decisions list
+```
+
+确认 SSH acquisition 正常读取以后，再考虑阶段 2。
+
+### 阶段 2：封禁
+
+只有明确准备开启 CrowdSec 防火墙封禁时：
+
+```bash
+sudo -E env VEYR_CROWDSEC_MODE=enforce VEYR_CROWDSEC_CONFIRM_ENFORCE=YES \
+  bash scripts/vps-crowdsec-stage.sh
+```
+
+有 nftables 时安装 nftables firewall bouncer；否则使用 iptables bouncer。
+
+如果服务器有自定义服务会 `flush ruleset`，每次重载该防火墙后都需要重新检查 CrowdSec bouncer，因为它维护的是自己的防火墙表 / 集合。
+
+## Windows 本机 MCP
+
+当前本机入口：
+
+- 小红书：`127.0.0.1:18061`
+- Fantasy Grounds：`127.0.0.1:18062`
+
+启动脚本现在会自动调用：
+
+`scripts/veyr-mcp-local-security.ps1`
+
+它会把 `$HOME\.veyr` 和对应 `*-local-token.txt` 的 ACL 收紧到：
+
+- 当前 Windows 用户；
+- LocalSystem；
+- 本机 Administrators。
+
+不会自动开放 Windows 入站防火墙端口。
+
+本机检查：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\veyr-mcp-local-audit.ps1
+```
+
+任何 MCP 监听如果出现在 `0.0.0.0`、局域网地址或公网地址，审计都会报警；正常状态只接受 `127.0.0.1` / `::1`。
+
+## Reverse SSH
+
+现有 tunnel 脚本继续使用：
+
+- `ExitOnForwardFailure=yes`
+- `ServerAliveInterval=30`
+- `ServerAliveCountMax=3`
+- VPS 端 `127.0.0.1:<port>`
+- 本机端 `127.0.0.1:<port>`
+
+因此本机 MCP 不直接暴露到互联网。
+
+## 常规审计
+
+VPS：
+
+```bash
+sudo bash scripts/vps-security-audit.sh
+```
+
+Windows：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\veyr-mcp-local-audit.ps1
+```
+
+安全层以“可失效降级”为原则：CrowdSec 出问题时，现有 nftables/UFW、Fail2ban、Caddy、loopback MCP 和 reverse SSH 仍可独立工作。
