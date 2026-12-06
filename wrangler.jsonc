@@ -10,5 +10,19 @@
       "/api/*"
     ]
   },
-  "main": "cloudflare/frontend-worker.js"
+  "main": "cloudflare/frontend-worker.js",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "FGU_RELAY",
+        "class_name": "FguRelay"
+      }
+    ]
+  },
+  "exports": {
+    "FguRelay": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  }
 }
