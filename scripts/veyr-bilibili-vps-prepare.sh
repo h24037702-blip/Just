@@ -80,13 +80,25 @@ if [[ -z "${MEDIA_HOST}" || "${MEDIA_HOST}" == ":443" || "${MEDIA_HOST}" == ":80
   exit 6
 fi
 
+wait_for_bili_health() {
+  local attempts="${1:-20}"
+  local i
+  for ((i=1; i<=attempts; i++)); do
+    if curl -fsS --max-time 2 "http://127.0.0.1:${BILI_PORT}/health" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
 if ! systemctl is-active --quiet veyr-bilibili-mcp.service; then
   echo "veyr-bilibili-mcp 当前未运行，尝试启动。"
   systemctl enable --now veyr-bilibili-mcp.service
 fi
 
-if ! curl -fsS --max-time 8 "http://127.0.0.1:${BILI_PORT}/health" >/dev/null; then
-  echo "Bilibili MCP 本地 health 失败：127.0.0.1:${BILI_PORT}" >&2
+if ! wait_for_bili_health 20; then
+  echo "Bilibili MCP 本地 health 在 20 秒内仍未就绪：127.0.0.1:${BILI_PORT}" >&2
   echo "查看：journalctl -u veyr-bilibili-mcp -n 80 --no-pager" >&2
   exit 7
 fi
@@ -121,10 +133,10 @@ fi
 
 systemctl reload caddy
 systemctl restart veyr-bilibili-mcp.service
-sleep 2
 
-if ! curl -fsS --max-time 8 "http://127.0.0.1:${BILI_PORT}/health" >/dev/null; then
-  echo "重启后 Bilibili MCP health 失败。" >&2
+if ! wait_for_bili_health 20; then
+  echo "重启后 Bilibili MCP 在 20 秒内仍未就绪。" >&2
+  echo "查看：journalctl -u veyr-bilibili-mcp -n 80 --no-pager" >&2
   exit 9
 fi
 
