@@ -12,7 +12,8 @@ test('home defaults to the user high-frequency Veyr surfaces', () => {
 
 test('chat exposes documents separately from image upload and can link a message into RP', () => {
   const source = read('src/pages/ChatPage.tsx')
-  assert.match(source, /accept="\.txt,\.md,\.pdf,\.doc,\.docx,\.epub/)
+  assert.match(source, /accept="\.txt,\.md,\.pdf,\.docx,\.epub/)
+  assert.doesNotMatch(source, /application\/msword/)
   assert.match(source, /accept="image\/\*"/)
   assert.match(source, /加入 RP 上下文/)
   assert.match(source, /chat_context_message_ids/)
