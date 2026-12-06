@@ -95,7 +95,7 @@ fi
 PUBLIC_URL="https://${MEDIA_HOST}/bili"
 if [[ -f "${ENV_FILE}" ]]; then
   if grep -q '^BILIBILI_MCP_PUBLIC_URL=' "${ENV_FILE}"; then
-    sed -i 's#^BILIBILI_MCP_PUBLIC_URL=.*#BILIBILI_MCP_PUBLIC_URL='"\${PUBLIC_URL}"'#' "${ENV_FILE}"
+    sed -i "s#^BILIBILI_MCP_PUBLIC_URL=.*#BILIBILI_MCP_PUBLIC_URL=${PUBLIC_URL}#" "${ENV_FILE}"
   else
     printf '\nBILIBILI_MCP_PUBLIC_URL=%s\n' "${PUBLIC_URL}" >> "${ENV_FILE}"
   fi
