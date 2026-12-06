@@ -94,3 +94,27 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
+
+      - name: Verify Fantasy Grounds relay health
+        if: steps.cloudflare.outputs.ready == 'true'
+        shell: bash
+        run: |
+          endpoint="https://just.h24037702.workers.dev/api/fgu-relay/health"
+          for attempt in {1..12}; do
+            body="$(curl -fsS --max-time 10 "$endpoint" || true)"
+            if node -e '
+              const body = process.argv[1]
+              try {
+                const data = JSON.parse(body)
+                process.exit(data.ok === true && data.service === "veyr-fgu-relay" ? 0 : 1)
+              } catch {
+                process.exit(1)
+              }
+            ' "$body"; then
+              echo "Fantasy Grounds relay health is live: $body"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Fantasy Grounds relay health endpoint did not become ready"
+          exit 1
