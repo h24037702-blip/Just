@@ -3830,9 +3830,6 @@ const App = () => {
             const alwaysOnNames = minimalConversationProfile
               ? new Set<string>()
               : new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
-            if (!minimalConversationProfile) {
-              alwaysOnNames.add(ALWAYS_ON_DIARY_WRITE_TOOL_NAME)
-            }
             if (!minimalConversationProfile || previewImageToolRequested) {
               alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
               alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
