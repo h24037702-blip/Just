@@ -175,6 +175,22 @@ const selectNearbyMemoryMessages = (
   return clean.slice(startIndex, endIndex + 1).map((message) => ({ role: message.role, content: message.content }))
 }
 
+const ADULT_SKILL_NAME = 'skill_adult_intimacy'
+
+const adultSkillReceipt = (result: ContextInspectorResult) => {
+  const requiredNames = result.runtime?.skillPolicy?.requiredNames ?? []
+  const catalog = result.runtime?.skillPolicy?.catalog ?? []
+  const promptLayers = result.runtime?.promptLayers ?? []
+  const systemMessages = result.messages.filter((message) => message.role === 'system')
+  return {
+    required: requiredNames.includes(ADULT_SKILL_NAME),
+    catalogRequired: catalog.some((item) => item.name === ADULT_SKILL_NAME && item.required),
+    promptLayerLoaded: promptLayers.some((layer) => layer.slot === 'skill' && layer.name === ADULT_SKILL_NAME),
+    bodyPresent: systemMessages.some((message) => message.content.includes(`[${ADULT_SKILL_NAME} v`)),
+    activationPresent: systemMessages.some((message) => message.content.includes('[REQUIRED SKILLS ACTIVE]') && message.content.includes(ADULT_SKILL_NAME)),
+  }
+}
+
 const contextInspectorPlainText = (result: ContextInspectorResult) => {
   const lines = [
     '# Veyr Context Inspector',
@@ -221,6 +237,10 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
     if (result.runtime.skillPolicy) {
       lines.push(`Required Skills: ${result.runtime.skillPolicy.requiredNames.join(', ') || 'none'}`)
       lines.push(`Optional Skills: ${result.runtime.skillPolicy.optionalNames.join(', ') || 'none'}`)
+      const adultReceipt = adultSkillReceipt(result)
+      lines.push(
+        `Adult Skill receipt: required=${adultReceipt.required ? 'yes' : 'no'} · catalog=${adultReceipt.catalogRequired ? 'yes' : 'no'} · layer=${adultReceipt.promptLayerLoaded ? 'yes' : 'no'} · body=${adultReceipt.bodyPresent ? 'yes' : 'no'} · activation=${adultReceipt.activationPresent ? 'yes' : 'no'}`,
+      )
     }
     if (result.runtime.toolSelection) {
       const selection = result.runtime.toolSelection
@@ -2809,6 +2829,19 @@ const ChatPage = ({
                             <>
                               <span>必用 Skills：{contextInspectorResult.runtime.skillPolicy.requiredNames.join('、') || '无'}</span>
                               <span>可选 Skills：{contextInspectorResult.runtime.skillPolicy.optionalNames.join('、') || '无'}</span>
+                              {(() => {
+                                const receipt = adultSkillReceipt(contextInspectorResult)
+                                return (
+                                  <span>
+                                    成人 Skill 收据：
+                                    必用 {receipt.required ? '✓' : '×'} ·
+                                    目录 {receipt.catalogRequired ? '✓' : '×'} ·
+                                    Prompt层 {receipt.promptLayerLoaded ? '✓' : '×'} ·
+                                    正文 {receipt.bodyPresent ? '✓' : '×'} ·
+                                    本轮激活 {receipt.activationPresent ? '✓' : '×'}
+                                  </span>
+                                )
+                              })()}
                             </>
                           ) : null}
                           {contextInspectorResult.runtime.toolSelection ? (
