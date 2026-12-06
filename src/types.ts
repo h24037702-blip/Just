@@ -29,7 +29,6 @@ export type ChatToolCallStatus = {
 export type ChatInlineDirective =
   | { type: 'feeling'; text: string; offset: number }
   | { type: 'speak'; text: string; offset: number }
-  | { type: 'sticker'; name: string; offset: number }
 
 export type ChatMessage = {
   id: string
