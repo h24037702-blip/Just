@@ -72,7 +72,7 @@ export const parseAssistantInlineDirectives = (input: string): ParsedInlineUi =>
   directives.push(...tail.directives)
 
   return {
-    visibleText: visibleText.replace(/\n{3,}/g, '\n\n').trim(),
+    visibleText,
     directives: directives.slice(0, 8),
   }
 }
