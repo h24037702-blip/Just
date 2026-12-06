@@ -2285,7 +2285,7 @@ const ChatPage = ({
             ref={assetInputRef}
             type="file"
             multiple
-            accept=".txt,.md,.pdf,.doc,.docx,.epub,text/plain,text/markdown,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip"
+            accept=".txt,.md,.pdf,.docx,.epub,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip"
             className="chat-asset-input"
             onChange={(event) => void handleAssetFiles(event.target.files)}
           />

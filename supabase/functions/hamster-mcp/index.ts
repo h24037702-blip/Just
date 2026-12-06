@@ -5,6 +5,13 @@ import { callImageProvider, materializeImageTaskPayload, type ImageGenerationReq
 import { failImageJob, persistImageJobResult, updateImageJobState } from '../_shared/image-job-store.ts'
 import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProviderApiKey } from '../_shared/provider-security.ts'
 import {
+  extractPdfPageText,
+  getPdfDocumentTitle,
+  openPdfDocument,
+  parseDocxDocument,
+  parseEpubDocument,
+} from '../_shared/library_binary_document_parser.ts'
+import {
   MAX_TRAVEL_COMMENT_LENGTH,
   MAX_TRAVEL_STOPS_PER_WRITE,
   MAX_TRAVEL_SUMMARY_LENGTH,
@@ -846,14 +853,16 @@ serveMcp('hamster-mcp', (server) => {
 
   server.registerTool('read_chat_asset_text', {
     title: 'Read Referenced Chat File',
-    description: '读取当前引用的轻量文本附件片段；PDF、EPUB、DOCX 走资料库。',
+    description: '读取当前聊天引用的文件。TXT/Markdown/JSON 等轻量文本按字符读取；PDF 直接按页提取文字；DOCX/EPUB 直接解析正文。它们保持聊天附件生命周期，不会自动存入资料库。',
     inputSchema: {
       asset_id: z.string().uuid().describe('当前聊天附件清单里的 file asset id，不要猜'),
-      offset: z.number().int().min(0).optional().describe('字符起点，默认 0'),
+      offset: z.number().int().min(0).optional().describe('字符起点，默认 0；PDF 中表示当前 page_start/max_pages 窗口内的字符起点'),
       max_chars: z.number().int().min(500).max(16000).optional().describe('本次最多返回字符数，默认 8000'),
+      page_start: z.number().int().min(1).optional().describe('PDF 起始页，1-based，默认 1；其他格式忽略'),
+      max_pages: z.number().int().min(1).max(8).optional().describe('PDF 本次读取页数，默认 2，最大 8；其他格式忽略'),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ asset_id, offset, max_chars }) => {
+  }, async ({ asset_id, offset, max_chars, page_start, max_pages }) => {
     try {
       const { data: row, error } = await supabase
         .from('veyr_chat_assets')
@@ -864,35 +873,134 @@ serveMcp('hamster-mcp', (server) => {
       if (error) return errorResult(error)
       if (!row) return errorResult(new Error('找不到这个聊天附件。'))
       if (row.kind !== 'file') return errorResult(new Error('这个附件是图片；图片引用由生图/视觉链处理。'))
+
       const mime = String(row.mime_type ?? '').toLowerCase()
       const filename = String(row.filename ?? '')
+      const lowerName = filename.toLowerCase()
+      const sizeBytes = typeof row.size_bytes === 'number' ? row.size_bytes : 0
+      const startOffset = Math.max(offset ?? 0, 0)
+      const limit = Math.min(Math.max(max_chars ?? 8000, 500), 16000)
       const textLike = mime.startsWith('text/')
         || ['application/json', 'application/xml', 'application/javascript', 'application/x-javascript'].includes(mime)
         || /\.(txt|md|markdown|json|csv|tsv|xml|yaml|yml|js|ts|css|html?)$/i.test(filename)
-      if (!textLike) {
-        return errorResult(new Error('这个文件格式不适合在聊天附件里直接抽文本；PDF/EPUB/DOCX 等请放进 Veyr 资料库后检索。'))
+      const pdfLike = mime === 'application/pdf' || lowerName.endsWith('.pdf')
+      const docxLike = mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || lowerName.endsWith('.docx')
+      const epubLike = mime === 'application/epub+zip' || lowerName.endsWith('.epub')
+      const legacyDoc = mime === 'application/msword' || lowerName.endsWith('.doc')
+
+      if (legacyDoc) {
+        return errorResult(new Error('旧版 DOC 当前没有安全的直接解析器；请另存为 DOCX 后重新上传。'))
       }
-      const sizeBytes = typeof row.size_bytes === 'number' ? row.size_bytes : 0
-      if (sizeBytes > 2 * 1024 * 1024) {
-        return errorResult(new Error('这个文本附件超过 2MB；为避免聊天调用搬运过重，请放进 Veyr 资料库后按块检索。'))
+
+      if (textLike) {
+        if (sizeBytes > 2 * 1024 * 1024) {
+          return errorResult(new Error('这个轻量文本附件超过 2MB；聊天直读保护上限为 2MB。大文本可主动存入 Veyr 资料库后按块检索。'))
+        }
+        const { data: blob, error: downloadError } = await supabase.storage
+          .from(VEYR_ASSET_BUCKET)
+          .download(String(row.storage_path))
+        if (downloadError || !blob) return errorResult(downloadError ?? new Error('读取附件失败。'))
+        const text = await blob.text()
+        const startChar = Math.min(startOffset, text.length)
+        const content = text.slice(startChar, startChar + limit)
+        return jsonResult({
+          asset_id,
+          filename,
+          mime_type: mime,
+          format: 'text',
+          offset: startChar,
+          content,
+          next_offset: startChar + content.length < text.length ? startChar + content.length : null,
+          total_chars: text.length,
+        })
       }
-      const { data: blob, error: downloadError } = await supabase.storage
-        .from(VEYR_ASSET_BUCKET)
-        .download(String(row.storage_path))
-      if (downloadError || !blob) return errorResult(downloadError ?? new Error('读取附件失败。'))
-      const text = await blob.text()
-      const start = Math.min(Math.max(offset ?? 0, 0), text.length)
-      const limit = Math.min(Math.max(max_chars ?? 8000, 500), 16000)
-      const content = text.slice(start, start + limit)
-      return jsonResult({
-        asset_id,
-        filename,
-        mime_type: mime,
-        offset: start,
-        content,
-        next_offset: start + content.length < text.length ? start + content.length : null,
-        total_chars: text.length,
-      })
+
+      if (pdfLike) {
+        const { data: signed, error: signedError } = await supabase.storage
+          .from(VEYR_ASSET_BUCKET)
+          .createSignedUrl(String(row.storage_path), 10 * 60)
+        if (signedError || !signed?.signedUrl) {
+          return errorResult(signedError ?? new Error('创建 PDF 临时读取地址失败。'))
+        }
+
+        const pdf = await openPdfDocument({ url: signed.signedUrl })
+        try {
+          const requestedPage = Math.max(page_start ?? 1, 1)
+          const firstPage = Math.min(requestedPage, Math.max(pdf.numPages, 1))
+          const takePages = Math.min(Math.max(max_pages ?? 2, 1), 8)
+          const lastPage = Math.min(pdf.numPages, firstPage + takePages - 1)
+          const pageBlocks: string[] = []
+          const emptyPages: number[] = []
+          for (let pageNumber = firstPage; pageNumber <= lastPage; pageNumber += 1) {
+            const pageText = await extractPdfPageText(pdf, pageNumber)
+            if (!pageText) emptyPages.push(pageNumber)
+            pageBlocks.push(`[PAGE ${pageNumber}]\n${pageText}`)
+          }
+          const windowText = pageBlocks.join('\n\n')
+          const startChar = Math.min(startOffset, windowText.length)
+          const content = windowText.slice(startChar, startChar + limit)
+          const hasMoreInWindow = startChar + content.length < windowText.length
+          const title = await getPdfDocumentTitle(pdf)
+          return jsonResult({
+            asset_id,
+            filename,
+            mime_type: mime,
+            format: 'pdf',
+            title,
+            page_start: firstPage,
+            page_end: lastPage,
+            page_count: pdf.numPages,
+            offset: startChar,
+            content,
+            next_offset: hasMoreInWindow ? startChar + content.length : null,
+            next_page: hasMoreInWindow ? firstPage : (lastPage < pdf.numPages ? lastPage + 1 : null),
+            empty_text_pages: emptyPages,
+            note: emptyPages.length
+              ? '这些页没有可提取文字，可能是扫描页。本地聊天直读不调用额外 OCR 模型；需要扫描 OCR 时可由用户主动存入资料库。'
+              : null,
+          })
+        } finally {
+          pdf.cleanup?.()
+          await pdf.destroy?.().catch(() => undefined)
+        }
+      }
+
+      if (docxLike || epubLike) {
+        if (sizeBytes > 25 * 1024 * 1024) {
+          return errorResult(new Error('这个聊天文档超过 25MB，超过本地附件上传/直读保护范围。'))
+        }
+        const { data: blob, error: downloadError } = await supabase.storage
+          .from(VEYR_ASSET_BUCKET)
+          .download(String(row.storage_path))
+        if (downloadError || !blob) return errorResult(downloadError ?? new Error('读取附件失败。'))
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        const document = docxLike
+          ? await parseDocxDocument(bytes)
+          : await parseEpubDocument(bytes)
+        const text = document.sections
+          .map((section) => [
+            section.heading ? `# ${section.heading}` : '',
+            section.text,
+          ].filter(Boolean).join('\n'))
+          .join('\n\n')
+        const startChar = Math.min(startOffset, text.length)
+        const content = text.slice(startChar, startChar + limit)
+        return jsonResult({
+          asset_id,
+          filename,
+          mime_type: mime,
+          format: docxLike ? 'docx' : 'epub',
+          title: document.title,
+          offset: startChar,
+          content,
+          next_offset: startChar + content.length < text.length ? startChar + content.length : null,
+          total_chars: text.length,
+          section_count: document.sections.length,
+          warnings: document.warnings,
+        })
+      }
+
+      return errorResult(new Error('当前聊天直读支持 TXT / Markdown / JSON / CSV / PDF / DOCX / EPUB；这个文件格式暂未支持。'))
     } catch (err) {
       return errorResult(err)
     }
