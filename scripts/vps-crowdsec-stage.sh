@@ -63,8 +63,42 @@ apt-get install -y --no-install-recommends crowdsec
 
 # Keep SSH detection explicit even if service discovery already installed it.
 cscli collections install crowdsecurity/sshd >/dev/null 2>&1 || true
+
+# Debian/Ubuntu often sends OpenSSH logs to journald. Service discovery may leave
+# acquisition empty on a freshly installed host, so keep one explicit Veyr-owned
+# datasource instead of editing CrowdSec-generated setup files.
+install -d -m 0755 /etc/crowdsec/acquis.d
+SSH_UNIT=""
+if systemctl list-unit-files 2>/dev/null | grep -q '^ssh\.service'; then
+  SSH_UNIT="ssh.service"
+elif systemctl list-unit-files 2>/dev/null | grep -q '^sshd\.service'; then
+  SSH_UNIT="sshd.service"
+fi
+
+if [[ -n "$SSH_UNIT" ]]; then
+  cat > /etc/crowdsec/acquis.d/veyr-ssh-journal.yaml <<EOF
+source: journalctl
+journalctl_filter:
+  - "_SYSTEMD_UNIT=$SSH_UNIT"
+labels:
+  type: syslog
+EOF
+  echo "CrowdSec SSH acquisition: journald / $SSH_UNIT"
+elif [[ -f /var/log/auth.log ]]; then
+  cat > /etc/crowdsec/acquis.d/veyr-ssh-file.yaml <<'EOF'
+filenames:
+  - /var/log/auth.log
+labels:
+  type: syslog
+EOF
+  echo "CrowdSec SSH acquisition: /var/log/auth.log"
+else
+  echo "WARNING: 未检测到 ssh.service / sshd.service 或 /var/log/auth.log；CrowdSec SSH acquisition 仍需人工核对。" >&2
+fi
+
 systemctl enable --now crowdsec
-systemctl reload crowdsec 2>/dev/null || systemctl restart crowdsec
+systemctl restart crowdsec
+sleep 2
 
 echo
 echo "== CrowdSec observation =="
@@ -77,7 +111,9 @@ if [[ "$MODE" == "observe" ]]; then
   echo
   echo "CrowdSec 已进入观察阶段；现有 Fail2ban 继续负责本机 SSH 封禁。"
   echo "这一步不会安装 firewall bouncer，也不会改现有 UFW/nftables 规则。"
-  echo "先运行 scripts/vps-security-audit.sh 确认 acquisition 正在读 SSH 日志，再考虑 enforce。"
+  echo "先确认下面的 acquisition 表出现 journalctl 或 /var/log/auth.log，并且后续有 Lines read，再考虑 enforce。"
+  echo "检查命令：cscli metrics show acquisition"
+  echo "若刚重启后 Lines read 还是 0，下一次 SSH 登录/失败尝试后再看一次即可。"
   exit 0
 fi
 
