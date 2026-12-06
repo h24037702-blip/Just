@@ -8,6 +8,7 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ChatAssetGallery from '../components/ChatAssetGallery'
 import { fetchChatAssets, uploadChatAsset, type ChatAsset } from '../storage/chatAssets'
+import { continueLibraryParse, promoteChatAssetToLibrary } from '../storage/libraryFiles'
 import { fetchImageJobs, type ImageJob } from '../storage/imageJobs'
 import ReasoningPanel from '../components/ReasoningPanel'
 import FileArtifactDialog from '../components/FileArtifactDialog'
@@ -34,6 +35,7 @@ export type ChatInjectionOptions = {
   dailyToolsEnabled?: boolean
   archiveToolsEnabled?: boolean
   attachmentIds?: string[]
+  libraryFiles?: Array<{ fileId: string; fileName: string }>
   referenceAssetIds?: string[]
 }
 
@@ -49,6 +51,26 @@ export type ChatInspectionOptions = {
   draftText?: string
   historyComplete?: boolean
 }
+
+type PendingLibraryDocument = {
+  assetId: string
+  fileId: string
+  fileName: string
+}
+
+const isLibraryDocumentFile = (file: File) => {
+  const name = file.name.toLowerCase()
+  const mime = file.type.toLowerCase()
+  return name.endsWith('.pdf')
+    || name.endsWith('.docx')
+    || name.endsWith('.epub')
+    || mime === 'application/pdf'
+    || mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    || mime === 'application/epub+zip'
+}
+
+const isLegacyDocFile = (file: File) =>
+  file.name.toLowerCase().endsWith('.doc') || file.type.toLowerCase() === 'application/msword'
 
 export type ChatPageProps = {
   session: ChatSession
@@ -450,6 +472,7 @@ const ChatPage = ({
   const [rpBridgeLoading, setRpBridgeLoading] = useState(false)
   const [rpBridgeNotice, setRpBridgeNotice] = useState<string | null>(null)
   const [pendingAssets, setPendingAssets] = useState<ChatAsset[]>([])
+  const [pendingLibraryDocuments, setPendingLibraryDocuments] = useState<PendingLibraryDocument[]>([])
   const [referenceAssets, setReferenceAssets] = useState<ChatAsset[]>([])
   const [imageJobsById, setImageJobsById] = useState<Record<string, ImageJob>>({})
   const visibleImageJobIds = useMemo(
@@ -652,7 +675,7 @@ const ChatPage = ({
     const preserveLibrarySequenceTrailingSpace =
       /(?:^|\s)书\s*[0-9一二两三四五六七八九十百]+\s+$/u.test(draft)
     const outgoingText = preserveLibrarySequenceTrailingSpace ? draft.trimStart() : trimmed
-    if (!trimmed && pendingAssets.length === 0 && referenceAssets.length === 0) {
+    if (!trimmed && pendingAssets.length === 0 && pendingLibraryDocuments.length === 0 && referenceAssets.length === 0) {
       return
     }
     const options: ChatInjectionOptions = {
@@ -665,6 +688,7 @@ const ChatPage = ({
       dailyToolsEnabled: dailyToolsToggle,
       archiveToolsEnabled: archiveToolsToggle,
       attachmentIds: pendingAssets.map((asset) => asset.id),
+      libraryFiles: pendingLibraryDocuments.map((document) => ({ fileId: document.fileId, fileName: document.fileName })),
       referenceAssetIds: referenceAssets.map((asset) => asset.id),
     }
     setMemoToggle(false)
@@ -681,6 +705,7 @@ const ChatPage = ({
     localStorage.removeItem(`veyr.chat.draft.${session.id}`)
     setDraft('')
     setPendingAssets([])
+    setPendingLibraryDocuments([])
     setReferenceAssets([])
   }
 
@@ -690,7 +715,27 @@ const ChatPage = ({
     try {
       const selected = Array.from(files).slice(0, 5)
       for (const file of selected) {
+        if (isLegacyDocFile(file)) {
+          throw new Error(`${file.name} 是旧版 DOC 格式；当前资料库解析器支持 PDF / DOCX / EPUB，请先另存为 DOCX。`)
+        }
         const asset = await uploadChatAsset(user.id, session.id, file)
+        if (isLibraryDocumentFile(file)) {
+          const promoted = await promoteChatAssetToLibrary(asset.id)
+          if (promoted.parseJobId) {
+            try {
+              // 与资料库直接上传保持同样的轻量首轮解析；后续 Library 工具可读取已完成 chunks。
+              await continueLibraryParse(promoted.parseJobId, 2)
+            } catch (parseError) {
+              console.warn('聊天本地文档首轮解析未完成，保留 Library 引用继续发送', parseError)
+            }
+          }
+          setPendingLibraryDocuments((current) =>
+            current.some((item) => item.fileId === promoted.fileId)
+              ? current
+              : [...current, { assetId: asset.id, fileId: promoted.fileId, fileName: file.name }],
+          )
+          continue
+        }
         setPendingAssets((current) => current.some((item) => item.id === asset.id) ? current : [...current, asset])
       }
     } catch (error) {
@@ -2264,12 +2309,18 @@ const ChatPage = ({
             </button>
           </div>
         ) : null}
-        {(pendingAssets.length > 0 || referenceAssets.length > 0) ? (
+        {(pendingAssets.length > 0 || pendingLibraryDocuments.length > 0 || referenceAssets.length > 0) ? (
           <div className="composer-asset-chips">
             {pendingAssets.map((asset) => (
               <span key={asset.id} className="composer-asset-chip">
                 📎 {asset.filename}
                 <button type="button" aria-label={`移除 ${asset.filename}`} onClick={() => setPendingAssets((items) => items.filter((item) => item.id !== asset.id))}>×</button>
+              </span>
+            ))}
+            {pendingLibraryDocuments.map((document) => (
+              <span key={`lib-${document.fileId}`} className="composer-asset-chip composer-asset-chip--reference">
+                📚 {document.fileName}
+                <button type="button" aria-label={`移除 ${document.fileName}`} onClick={() => setPendingLibraryDocuments((items) => items.filter((item) => item.fileId !== document.fileId))}>×</button>
               </span>
             ))}
             {referenceAssets.map((asset) => (
@@ -2285,7 +2336,7 @@ const ChatPage = ({
             ref={assetInputRef}
             type="file"
             multiple
-            accept=".txt,.md,.pdf,.doc,.docx,.epub,text/plain,text/markdown,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip"
+            accept=".txt,.md,.pdf,.docx,.epub,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip"
             className="chat-asset-input"
             onChange={(event) => void handleAssetFiles(event.target.files)}
           />
