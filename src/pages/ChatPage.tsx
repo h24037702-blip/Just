@@ -243,17 +243,6 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
   return lines.join('\n')
 }
 
-const INLINE_STICKERS: Record<string, string> = {
-  hug: '🫂',
-  happy: '😊',
-  thinking: '🤔',
-  annoyed: '😾',
-  sleepy: '😴',
-  cry: '🥺',
-  proud: '😼',
-  heart: '❤️',
-}
-
 const InlineAssistantBody = ({
   message,
   onSpeak,
@@ -288,18 +277,6 @@ const InlineAssistantBody = ({
           <span className="message-inline-label">感受</span>
           <MarkdownRenderer content={directive.text} />
         </aside>,
-      )
-    } else if (directive.type === 'sticker') {
-      parts.push(
-        <span
-          key={`inline-sticker-${index}`}
-          className="message-inline-sticker"
-          role="img"
-          aria-label={`sticker ${directive.name}`}
-          title={directive.name}
-        >
-          {INLINE_STICKERS[directive.name] ?? '✦'}
-        </span>,
       )
     } else {
       const voiceId = `${message.id}:inline-speak:${index}`
