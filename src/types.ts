@@ -58,6 +58,7 @@ export type ChatMessage = {
     inlineDirectives?: ChatInlineDirective[]
     inlineActionReceipts?: ChatInlineActionReceipt[]
     attachmentIds?: string[]
+    libraryFiles?: Array<{ fileId: string; fileName: string }>
     imageJobIds?: string[]
     referenceAssetIds?: string[]
     contextExcluded?: boolean
