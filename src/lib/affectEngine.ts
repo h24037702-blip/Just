@@ -104,11 +104,17 @@ const NEGATION_CUE = /(?:不是|并不是|并非|不(?:会|再|在|是|算|觉�
 
 const stripNegatedIndignantCues = (text: string) =>
   text.replace(INDIGNANT_CUE, (cue, offset) => {
-    const start = Math.max(0, offset - 18)
-    const end = Math.min(text.length, offset + cue.length + 8)
-    const window = text.slice(start, end)
-    const selfMentioned = new RegExp(SELF_REFERENCE, 'iu').test(window)
-    return selfMentioned && NEGATION_CUE.test(window) ? '' : cue
+    const before = text.slice(0, offset)
+    const clauseStartMatch = [...before.matchAll(/[，,。；;！？!?]/gu)].at(-1)
+    const clauseStart = clauseStartMatch?.index === undefined ? 0 : clauseStartMatch.index + 1
+    const after = text.slice(offset + cue.length)
+    const nextBoundary = after.search(/[，,。；;！？!?]/u)
+    const clauseEnd = nextBoundary < 0
+      ? text.length
+      : offset + cue.length + nextBoundary
+    const clause = text.slice(clauseStart, clauseEnd)
+    const selfMentioned = new RegExp(SELF_REFERENCE, 'iu').test(clause)
+    return selfMentioned && NEGATION_CUE.test(clause) ? '' : cue
   })
 
 const FALLBACK_EVENT_RULES: Array<{ event: VeyrAffectEvent; pattern: RegExp; sexual?: boolean }> = [
