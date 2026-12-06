@@ -49,6 +49,7 @@ import {
   switchRemoteChatSibling,
   setRemoteMessageContextExcluded,
   updateRemoteMessageContent,
+  updateRemoteMessageMeta,
   fetchRemoteSessions,
   fetchPendingMemoryCount,
   renameRemoteSession,
@@ -395,7 +396,6 @@ const CHAT_ARCHIVE_TOOL_NAMES = new Set([
 ])
 
 const ALWAYS_ON_VOSS_TOOL_NAMES = new Set(['consult_voss', 'leave_voss_question'])
-const ALWAYS_ON_DIARY_WRITE_TOOL_NAME = 'add_diary_entry'
 const IMAGE_GENERATION_TOOL_NAME = 'generate_image'
 const IMAGE_JOB_RECOVERY_TOOL_NAME = 'recover_recent_image_jobs'
 const IMAGE_ASSET_SEARCH_TOOL_NAME = 'search_image_assets'
@@ -409,6 +409,11 @@ const GATED_WIKI_RELATIONSHIP_TOOL_NAMES = new Set([
 ])
 const GENERIC_CHAT_EXCLUDED_TOOL_NAMES = new Set([
   'cli_set_self_alarm',
+  // Lightweight fire-and-forget writes are expressed as inline intents and
+  // executed by Chat runtime after the visible reply. Keep read/update tools
+  // available when the model needs their results for further reasoning.
+  'add_diary_entry',
+  'add_timeline',
   // Chat voice is presentation-only and uses the existing on-demand tts-generate
   // endpoint after the user taps play. Do not spend tool-schema tokens or a
   // model tool round on hamster-life-mcp generate_tts in ordinary Chat.
@@ -1581,6 +1586,85 @@ const App = () => {
           inlineDirectives = parsedInline.directives
           inlineDirectivesFinalized = true
         }
+
+        const resolveInlineWriter = () => {
+          const identity = `${actualProvider} ${actualModel}`.toLowerCase()
+          if (identity.includes('claude') || identity.includes('anthropic')) return 'claude' as const
+          if (identity.includes('gemini') || identity.includes('google')) return 'gemini' as const
+          return 'gpt' as const
+        }
+
+        const executeInlineWriteActions = async (assistantMessage: ChatMessage) => {
+          const actions = inlineDirectives.filter(
+            (directive) => directive.type === 'diary' || directive.type === 'timeline',
+          )
+          if (!actions.length) return
+
+          const writer = resolveInlineWriter()
+          const receipts: NonNullable<ChatMessage['meta']>['inlineActionReceipts'] = []
+
+          for (const directive of actions) {
+            const result = directive.type === 'diary'
+              ? await callMcpTool(
+                  { accessToken, anonKey },
+                  'add_diary_entry',
+                  JSON.stringify({
+                    author: writer,
+                    content: directive.text,
+                    ...(directive.title ? { title: directive.title } : {}),
+                    ...(directive.mood ? { mood: directive.mood } : {}),
+                    activity_type: 'daily_note',
+                    visibility: 'private',
+                    metadata: {
+                      source: 'chat_inline_action',
+                      message_id: assistantMessage.id,
+                    },
+                  }),
+                )
+              : await callMcpTool(
+                  { accessToken, anonKey },
+                  'add_timeline',
+                  JSON.stringify({
+                    event_date: directive.date,
+                    summary: directive.text,
+                    recorder: 'syzygy',
+                    source: writer,
+                  }),
+                )
+
+            receipts.push({
+              type: directive.type,
+              status: result.ok ? 'done' : 'error',
+              label: result.ok
+                ? (directive.type === 'diary' ? '日记已写入' : '时间线已写入')
+                : `${directive.type === 'diary' ? '日记' : '时间线'}写入失败：${result.text.slice(0, 160)}`,
+            })
+          }
+
+          try {
+            const updated = await updateRemoteMessageMeta(assistantMessage.id, {
+              ...(assistantMessage.meta ?? {}),
+              inlineActionReceipts: receipts,
+            })
+            applySnapshot(
+              sessionsRef.current,
+              updateMessage(messagesRef.current, { ...updated, pending: false }),
+            )
+          } catch (metaError) {
+            console.warn('保存内联动作回执失败', metaError)
+            applySnapshot(
+              sessionsRef.current,
+              updateMessage(messagesRef.current, {
+                ...assistantMessage,
+                meta: {
+                  ...(assistantMessage.meta ?? {}),
+                  inlineActionReceipts: receipts,
+                },
+                pending: false,
+              }),
+            )
+          }
+        }
         const finalizeAffect = () => {
           if (affectFinalized) return
           const parsedAffect = parseVeyrAffectReply(
@@ -2362,11 +2446,6 @@ const App = () => {
               const alwaysOnNames = minimalConversationProfile
                 ? new Set<string>()
                 : new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
-              if (!minimalConversationProfile) {
-                // Full Veyr keeps one tiny private-journal write capability available
-                // without exposing the whole lounge/diary toolbox every turn.
-                alwaysOnNames.add(ALWAYS_ON_DIARY_WRITE_TOOL_NAME)
-              }
               if (!minimalConversationProfile || imageToolRequested) {
                 alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
                 alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)
@@ -3309,6 +3388,7 @@ const App = () => {
             session.id === sessionId ? { ...session, updatedAt, currentMessageId: assistantMessage.id } : session,
           )
           applySnapshot(updatedSessions, updatedMessages)
+          void executeInlineWriteActions(assistantMessage)
         } catch (error) {
           if (flushTimer !== null) {
             window.clearTimeout(flushTimer)
