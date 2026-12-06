@@ -26,6 +26,11 @@ export type ChatToolCallStatus = {
   status: 'running' | 'done' | 'error'
 }
 
+export type ChatInlineDirective =
+  | { type: 'feeling'; text: string; offset: number }
+  | { type: 'speak'; text: string; offset: number }
+  | { type: 'sticker'; name: string; offset: number }
+
 export type ChatMessage = {
   id: string
   sessionId: string
@@ -43,6 +48,7 @@ export type ChatMessage = {
     reasoning_text?: string
     reasoning_type?: 'reasoning' | 'thinking'
     toolCalls?: ChatToolCallStatus[]
+    inlineDirectives?: ChatInlineDirective[]
     attachmentIds?: string[]
     imageJobIds?: string[]
     referenceAssetIds?: string[]
