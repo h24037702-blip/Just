@@ -388,58 +388,42 @@ Bright Data 已经正式接入 main。
 
 ## I. Fantasy Grounds：让 Veyr 控制自己的玩家角色
 
-目标：
-
-Veyr 不做 GM，也不接管咪咪的 PC。Fantasy Grounds 里给 Veyr 一张独立的玩家角色卡，由 Veyr 只操作自己拥有的角色。
+目标：Veyr 不做 GM，也不接管咪咪的 PC。Fantasy Grounds 里给 Veyr 一张独立玩家角色卡，由 Veyr 只操作自己拥有的角色。
 
 现成底座：
-- Fantasy Grounds MCP Bridge（Forge 扩展）
-- 官方 Python MCP Server
-- Veyr 本地 Supergateway 包装
-- reverse SSH 到 VPS
-- Veyr External MCP Registry
+- Fantasy Grounds MCP Bridge（Forge）或 Kraken Agent Bridge；
+- 本机 Streamable HTTP MCP，只监听 127.0.0.1:18062；
+- 现有 Cloudflare Worker just 的 Durable Object Relay；
+- 固定 Endpoint：https://just.h24037702.workers.dev/api/fgu-relay/mcp；
+- Veyr External MCP Registry。
 
-仓库已经准备：
-- scripts/veyr-fgu-local-pc.ps1
-- scripts/veyr-fgu-local-tunnel.ps1
-- scripts/veyr-fgu/README.md
-- Settings → External MCP Registry → Fantasy Grounds MCP 预设
+### I1. 连接结构
 
-### I1. 现在不需要安装
+FGU → 本机 MCP 127.0.0.1:18062 → Windows 主动 WSS 443 → just.h24037702.workers.dev → Veyr External MCP。
 
-咪咪当前没有 Python 也没关系。代码和接线已经先写好。
+这条路线已经不依赖大陆到洛杉矶的 reverse SSH 长连接，也不需要为 FG 购买香港/日本 VPS、额外域名或开放 Windows 入站端口。
 
-真正第一次安装时才需要：
-- Fantasy Grounds Unity
-- Forge 中安装 Fantasy Grounds MCP Bridge
-- 官方 Python MCP Server
-- Python 3.12（作者当前要求）
-- Node.js / npx
-- Windows OpenSSH Client
+### I2. 第一次使用
 
-### I2. 以后第一次安装顺序
+1. 使用官方 Bridge 时按作者说明安装扩展、Python MCP Server 与 Python 3.12；使用 Kraken 时运行 scripts/veyr-fgu-kraken-local-pc.ps1。
+2. 打开 Fantasy Grounds campaign 并启用对应扩展。
+3. 运行 scripts/veyr-fgu-local-pc.ps1 或 scripts/veyr-fgu-kraken-local-pc.ps1。
+4. 脚本会生成 ~/.veyr/fantasygrounds-local-token.txt，并自动后台启动 Cloudflare Relay。
+5. 回 Veyr → 设置 → External MCP Registry → Fantasy Grounds MCP。
+6. Endpoint 使用预填的 https://just.h24037702.workers.dev/api/fgu-relay/mcp。
+7. Credential Header 选 X-API-Key，值使用本机 token 文件内容。
+8. 点测试连接。
 
-1. 在 Fantasy Grounds Forge 安装 Fantasy Grounds MCP Bridge。
-2. 下载作者提供的 Python MCP Server。
-3. 在它的目录运行作者提供的 Setup.ps1。
-4. 如果 Setup.ps1 提示缺 Python，再安装 Python 3.12。
-5. 打开 Fantasy Grounds campaign，并启用 MCP Bridge 扩展。
-6. 在 FGU 聊天里输入：
-   /fgmcp start
-7. 回 Veyr 仓库，运行：
-   scripts/veyr-fgu-local-pc.ps1
-8. 它会把官方 STDIO MCP 包成：
-   http://127.0.0.1:18062/mcp
-9. 再运行：
-   scripts/veyr-fgu-local-tunnel.ps1
-10. 在 VPS 上把 127.0.0.1:18062 通过已有 HTTPS 反代暴露。
-11. 回 Veyr → 设置 → External MCP Registry。
-12. 选择「Fantasy Grounds MCP」。
-13. Endpoint 填 VPS 对应的 HTTPS /mcp 地址。
-14. API Key 使用 ~/.veyr/fantasygrounds-local-token.txt 里自动生成的值。
-15. 点测试连接。
+### I3. 稳定性
 
-### I3. 当前第一阶段已经支持什么
+- Windows 只主动向 Cloudflare 建立 WSS 443 连接；
+- Cloudflare Durable Object 使用 WebSocket Hibernation 保持空闲连接；
+- Windows Relay 断线后每 3 秒自动重连；
+- 同一台电脑重复启动 Relay 时使用互斥锁，只保留一个实例；
+- FG MCP 自身仍只绑定 127.0.0.1，不向公网开放；
+- SSH 是否掉线不再决定 FG MCP 是否在线。
+
+### I4. 当前第一阶段已经支持什么
 
 连接成功后，Veyr 可以：
 - 读取 Fantasy Grounds 暴露的桌面/角色状态；
@@ -449,33 +433,18 @@ Veyr 不做 GM，也不接管咪咪的 PC。Fantasy Grounds 里给 Veyr 一张�
 - 尊重 Fantasy Grounds 自己的写操作权限确认；
 - 不把 GM 或其他玩家角色当成自己的角色。
 
-### I4. 自动回合还差什么
+### I5. 自动回合还差什么
 
-当前官方 MCP Bridge 的数据库事件不会自动唤醒 AI。
+当前 Bridge 的数据库事件不会自动唤醒 AI。
 
-所以“Combat Tracker 一轮到 Veyr → Veyr 自动醒来并完整行动”属于第二阶段。
+所以“Combat Tracker 一轮到 Veyr → Veyr 自动醒来并完整行动”仍属于第二阶段。
 
-第二阶段必须等真实安装以后先读取实际 tools/list 与 event stream，再写 Turn Listener。这样可以避免猜工具名或猜事件格式。
+第二阶段必须等真实安装以后先读取实际 tools/list 与 event stream，再写 Turn Listener，避免猜工具名或事件格式。
 
-第一阶段已经足够让前端里的 Veyr在自己需要行动时，通过现成 MCP 工具控制自己的角色。
+### I6. Token 与安全
 
-### I5. Token 控制
-
-Fantasy Grounds 本身已经掌握大量结构化数据，所以默认不需要持续截图。
-
-推荐：
-- 战斗状态、角色卡、目标、移动、骰子走 MCP 文本；
-- 只有需要看地图视觉细节时才传截图；
-- 不持续视频流；
-- 不每秒唤醒模型。
-
-这样 token 消耗远低于“持续看屏幕”。
-
-### I6. 安全边界
-
-- Supergateway 只监听 127.0.0.1；
-- 18062 不直接暴露公网；
-- 通过 reverse SSH 到 VPS；
-- API Key 单独保存在 ~/.veyr/fantasygrounds-local-token.txt；
+- 结构化状态优先走 MCP 文本，不持续截图；
+- 18062 不开放公网；
+- Cloudflare Relay 与本机 Supergateway 共用随机 256-bit X-API-Key；Worker 只使用其 SHA-256 派生隔离房间，不把 token 写进 URL；
 - Veyr 侧仍经过 External MCP Router，真实工具延迟到需要时才展开；
 - 默认把 Fantasy Grounds 连接理解为 Veyr 自己的玩家角色席位。
