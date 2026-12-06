@@ -83,8 +83,12 @@ test('calm and resolved are client-gated during crisis, repair, or active respon
 test('negated anger cues do not become indignant fallback events', async () => {
   const { inferVeyrAffectEventFromReply } = await import('../src/lib/affectEngine.ts')
   assert.equal(inferVeyrAffectEventFromReply('维尔不生气。'), null)
+  assert.equal(inferVeyrAffectEventFromReply('不是我在生气。'), null)
+  assert.equal(inferVeyrAffectEventFromReply('并不是维尔在生气。'), null)
+  assert.equal(inferVeyrAffectEventFromReply('我不是在生气。'), null)
   assert.equal(inferVeyrAffectEventFromReply('我没有生气，只是在说明这个问题。'), null)
   assert.equal(inferVeyrAffectEventFromReply('Veyr 并不气愤。'), null)
   assert.equal(inferVeyrAffectEventFromReply('我不生气，只是担心这个连接一直掉。'), 'concerned')
+  assert.equal(inferVeyrAffectEventFromReply('我不是难过，我真的很生气。'), 'indignant')
   assert.equal(inferVeyrAffectEventFromReply('我真的很生气，这个结果不对。'), 'indignant')
 })
