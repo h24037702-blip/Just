@@ -1,6 +1,7 @@
 param(
   [string]$InstallDir = "$HOME\Veyr\xiaohongshu-mcp",
-  [int]$Port = 18061
+  [int]$Port = 18061,
+  [switch]$Update
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,18 +26,25 @@ Require-Command npx
 $parent = Split-Path -Parent $InstallDir
 New-Item -ItemType Directory -Force -Path $parent | Out-Null
 
+$entry = Join-Path $InstallDir "dist\index.js"
+
 if (-not (Test-Path (Join-Path $InstallDir ".git"))) {
   git clone https://github.com/luffy666code/xiaohongshu-mcp.git $InstallDir
-} else {
+  $Update = $true
+} elseif ($Update) {
   git -C $InstallDir pull --ff-only
 }
 
-Push-Location $InstallDir
-try {
-  npm ci
-  npm run build
-} finally {
-  Pop-Location
+if ($Update -or -not (Test-Path $entry)) {
+  Push-Location $InstallDir
+  try {
+    npm ci
+    npm run build
+  } finally {
+    Pop-Location
+  }
+} else {
+  Write-Host "使用已经安装好的小红书 MCP；本次启动不访问 GitHub。"
 }
 
 $secretDir = Join-Path $HOME ".veyr"
@@ -54,7 +62,6 @@ if (-not (Test-Path $tokenFile) -or [string]::IsNullOrWhiteSpace((Get-Content $t
 
 Protect-VeyrSecretPath -SecretDir $secretDir -TokenFile $tokenFile
 
-$entry = Join-Path $InstallDir "dist\index.js"
 $stdio = 'node "' + $entry + '"'
 $env:XHS_HEADLESS = "false"
 
