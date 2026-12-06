@@ -66,6 +66,12 @@ Ensure-Command -Command "python" -WingetId "Python.Python.3.12"
 Ensure-Command -Command "node" -WingetId "OpenJS.NodeJS.LTS"
 Ensure-Command -Command "npx" -WingetId "OpenJS.NodeJS.LTS"
 
+Write-Host "正在预装 Kraken Agent Bridge 与 Veyr 本机密钥 ..."
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $krakenScript -InstallOnly
+if ($LASTEXITCODE -ne 0) {
+  throw "Kraken Agent Bridge 预装失败，退出码 $LASTEXITCODE。"
+}
+
 $startupDir = [Environment]::GetFolderPath("Startup")
 if ([string]::IsNullOrWhiteSpace($startupDir)) {
   throw "无法定位当前 Windows 用户的启动文件夹。"
@@ -77,7 +83,7 @@ $launcher = @"
 Set shell = CreateObject("WScript.Shell")
 shell.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""$escapedCompanion""", 0, False
 "@
-Set-Content -Path $launcherPath -Value $launcher -Encoding ascii
+Set-Content -Path $launcherPath -Value $launcher -Encoding Unicode
 
 $stateDir = Join-Path $HOME ".veyr"
 New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
