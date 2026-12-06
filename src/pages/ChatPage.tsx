@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import type { ChatMessage, ChatSession, ChatTimelineItem, ExtractMessageInput, LetterEntry, RpSession } from '../types'
@@ -273,7 +273,7 @@ const InlineAssistantBody = ({
       : <MarkdownRenderer content={message.content} />
   }
 
-  const parts: React.ReactNode[] = []
+  const parts: ReactNode[] = []
   let cursor = 0
   directives.forEach((directive, index) => {
     const offset = Math.max(cursor, Math.min(message.content.length, directive.offset))
