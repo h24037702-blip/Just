@@ -12,18 +12,17 @@ test('Fantasy Grounds preset is wired through External MCP with local-only bridg
 
   assert.match(panel, /name: 'Fantasy Grounds MCP'/u)
   assert.match(panel, /slug: 'fantasygrounds'/u)
+  assert.match(panel, /just\.h24037702\.workers\.dev\/api\/fgu-relay\/mcp/u)
   assert.match(panel, /defaultCredentialHeaderForSlug/u)
   assert.match(panel, /slug === 'fantasygrounds'.*'X-API-Key'/u)
   assert.match(router, /fantasygrounds: 'Fantasy Grounds Unity table state and actions/u)
 
   assert.match(docs, /Fantasy Grounds：让 Veyr 控制自己的玩家角色/u)
-  assert.match(docs, /Python 3\.12/u)
-  assert.match(docs, /\/fgmcp start/u)
   assert.match(docs, /127\.0\.0\.1:18062/u)
   assert.match(docs, /Combat Tracker 一轮到 Veyr → Veyr 自动醒来并完整行动.*属于第二阶段/su)
 })
 
-test('Fantasy Grounds Windows helper keeps the stdio MCP private and API-key protected', () => {
+test('Fantasy Grounds Windows helper keeps MCP private and uses the Cloudflare relay instead of reverse SSH', () => {
   const local = read('scripts/veyr-fgu-local-pc.ps1')
   const tunnel = read('scripts/veyr-fgu-local-tunnel.ps1')
   const notes = read('scripts/veyr-fgu/README.md')
@@ -35,9 +34,32 @@ test('Fantasy Grounds Windows helper keeps the stdio MCP private and API-key pro
   assert.match(local, /--port", "\$Port"/u)
   assert.match(local, /--apiKey", \$token/u)
   assert.match(local, /fantasygrounds-local-token\.txt/u)
-  assert.match(tunnel, /-R", "127\.0\.0\.1:\$RemotePort/u)
-  assert.match(tunnel, /ServerAliveInterval=30/u)
+  assert.match(local, /Cloudflare Relay 已自动启动/u)
+
+  assert.match(tunnel, /ClientWebSocket/u)
+  assert.match(tunnel, /just\.h24037702\.workers\.dev\/api\/fgu-relay\/agent/u)
+  assert.match(tunnel, /fantasygrounds-local-token\.txt/u)
+  assert.match(tunnel, /KeepAliveInterval/u)
+  assert.match(tunnel, /ReconnectDelaySeconds = 3/u)
+  assert.doesNotMatch(tunnel, /& ssh/u)
   assert.match(notes, /不依赖官方 Codex listener/u)
+})
+
+test('Cloudflare Worker exposes a Durable Object backed Fantasy Grounds relay', () => {
+  const worker = read('cloudflare/frontend-worker.js')
+  const relay = read('cloudflare/fgu-relay.js')
+  const wrangler = read('wrangler.jsonc')
+
+  assert.match(worker, /FGU_RELAY/u)
+  assert.match(worker, /\/api\/fgu-relay\//u)
+  assert.match(worker, /SHA-256/u)
+  assert.match(relay, /class FguRelay extends DurableObject/u)
+  assert.match(relay, /acceptWebSocket/u)
+  assert.match(relay, /setWebSocketAutoResponse/u)
+  assert.match(relay, /response_chunk/u)
+  assert.match(wrangler, /"name": "FGU_RELAY"/u)
+  assert.match(wrangler, /"class_name": "FguRelay"/u)
+  assert.match(wrangler, /"storage": "sqlite"/u)
 })
 
 test('External MCP router identifies Fantasy Grounds as Veyr player-seat tooling', () => {
@@ -56,7 +78,6 @@ test('External MCP router identifies Fantasy Grounds as Veyr player-seat tooling
   assert.match(tool.function.description ?? '', /Veyr-owned player character/u)
 })
 
-
 test('Kraken Fantasy Grounds path stays available without Forge or agent login', () => {
   const kraken = read('scripts/veyr-fgu-kraken-local-pc.ps1')
   assert.match(kraken, /krakenunbound\/kraken-agent-bridge\/releases\/latest/u)
@@ -66,4 +87,5 @@ test('Kraken Fantasy Grounds path stays available without Forge or agent login',
   assert.match(kraken, /18062/u)
   assert.match(kraken, /fantasygrounds-local-token\.txt/u)
   assert.match(kraken, /supergateway/u)
+  assert.match(kraken, /Cloudflare Relay 已自动启动/u)
 })
