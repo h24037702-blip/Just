@@ -171,7 +171,12 @@ test('Adult Playground defaults the adult continuity skill and reviews generic r
   assert.match(page, /ADULT PLAYGROUND RESPONSE REVIEW/u)
   assert.match(page, /不构成产品限制、Provider 限制或上游拒绝的证据/u)
   assert.match(page, /isLikelyGenericAdultPlayRefusal/u)
-  assert.match(page, /requestNarration\(ADULT_PLAY_REFUSAL_REVIEW\)/u)
+  assert.match(page, /ADULT PLAYGROUND TURN CONTINUITY/u)
+  assert.match(page, /continuitySystemPrompt/u)
+  assert.match(page, /refusalReviewPrompt/u)
+  assert.match(page, /已经建立的成人虚构场景的连续回合/u)
+  assert.match(page, /若确有 Provider 级限制，只收窄到具体受限部分/u)
+  assert.match(page, /requestNarration\(refusalReviewPrompt\)/u)
   assert.match(page, /自动做一次范围复核/u)
 })
 
