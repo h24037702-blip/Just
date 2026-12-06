@@ -12,7 +12,7 @@ test('inline UI directives are extracted into message meta and kept out of store
   assert.match(types, /inlineDirectives\?: ChatInlineDirective\[\]/u)
   assert.match(parser, /<veyr:feeling>/u)
   assert.match(parser, /<veyr:speak>/u)
-  assert.match(parser, /<veyr:sticker/u)
+  assert.doesNotMatch(parser, /<veyr:sticker/u)
   assert.match(app, /parseAssistantInlineDirectives\(assistantContent\)/u)
   assert.match(app, /assistantContent = parsedInline\.visibleText/u)
   assert.match(app, /meta\.inlineDirectives = inlineDirectives/u)
@@ -24,11 +24,19 @@ test('inline UI parser ignores Markdown fenced code', () => {
   assert.match(parser, /Never use them inside code fences/u)
 })
 
-test('chat renders feeling sticker and on-demand speak without tool calls', () => {
+test('chat renders feeling and on-demand speak without inventing a sticker system', () => {
   const page = read('src/pages/ChatPage.tsx')
   assert.match(page, /message-inline-feeling/u)
-  assert.match(page, /message-inline-sticker/u)
   assert.match(page, /message-inline-speak/u)
+  assert.doesNotMatch(page, /message-inline-sticker/u)
   assert.match(page, /handleTtsClick/u)
   assert.doesNotMatch(page, /callMcpTool\([^\n]*inline/u)
+})
+
+test('ordinary Chat excludes the real generate_tts MCP tool because speak uses click-to-generate TTS', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /GENERIC_CHAT_EXCLUDED_TOOL_NAMES[\s\S]*?'generate_tts'/u)
+  assert.match(app, /Do not spend tool-schema tokens or a model tool round/u)
+  const life = read('supabase/functions/hamster-life-mcp/index.ts')
+  assert.match(life, /server\.registerTool\('generate_tts'/u)
 })
