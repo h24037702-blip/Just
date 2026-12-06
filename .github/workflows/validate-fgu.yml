@@ -1,0 +1,86 @@
+name: Validate Fantasy Grounds Relay
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/frontend-worker.js'
+      - 'cloudflare/fgu-relay.js'
+      - 'wrangler.jsonc'
+      - 'scripts/veyr-fgu-*.ps1'
+      - 'scripts/veyr-mcp-local-security.ps1'
+      - 'scripts/veyr-fgu/**'
+      - 'FG-一键完成.cmd'
+      - 'tests/veyr-fantasy-grounds-mcp.test.mjs'
+      - 'src/components/ExternalMcpSettingsPanel.tsx'
+      - 'src/content/VEYR_FRONTEND_GUIDE.md'
+      - '.github/workflows/validate-fgu.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-fgu-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-fgu:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Parse Fantasy Grounds PowerShell scripts
+        shell: pwsh
+        run: |
+          $paths = @(
+            'scripts/veyr-fgu-companion.ps1',
+            'scripts/veyr-fgu-install-autostart.ps1',
+            'scripts/veyr-fgu-remove-autostart.ps1',
+            'scripts/veyr-fgu-local-pc.ps1',
+            'scripts/veyr-fgu-kraken-local-pc.ps1',
+            'scripts/veyr-fgu-local-tunnel.ps1',
+            'scripts/veyr-mcp-local-security.ps1'
+          )
+          $failed = $false
+          foreach ($path in $paths) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $path),
+              [ref]$tokens,
+              [ref]$errors
+            )
+            if ($errors.Count -gt 0) {
+              $failed = $true
+              Write-Host "::error file=$path::PowerShell parse errors"
+              $errors | ForEach-Object { Write-Host $_.Message }
+            }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Check Cloudflare JavaScript syntax
+        shell: bash
+        run: |
+          node --check cloudflare/frontend-worker.js
+          node --check cloudflare/fgu-relay.js
+
+      - name: Fantasy Grounds focused regression tests
+        run: node --experimental-strip-types --test tests/veyr-fantasy-grounds-mcp.test.mjs
+
+      - name: Frontend typecheck and build
+        shell: bash
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          npm run check
+          npm run build -- --base=/
