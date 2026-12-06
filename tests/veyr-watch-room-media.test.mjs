@@ -152,6 +152,8 @@ test('Bilibili VPS prepare script finishes Caddy and private Registry wiring', (
   assert.match(prepare, /Credential header: Authorization/u)
   assert.match(prepare, /Credential value: Bearer \$\{TOKEN\}/u)
   assert.match(prepare, /BILIBILI_MCP_PUBLIC_URL/u)
+  assert.match(prepare, /BILIBILI_MCP_PUBLIC_URL=\$\{PUBLIC_URL\}/u)
+  assert.doesNotMatch(prepare, /BILIBILI_MCP_PUBLIC_URL=.*\\\$\{PUBLIC_URL\}/u)
   assert.match(prepare, /caddy validate/u)
   assert.match(panel, /\/bili\/mcp/u)
   assert.match(panel, /Bearer <Bilibili token>/u)
