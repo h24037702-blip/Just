@@ -48,6 +48,7 @@ function Ensure-Command {
 
 if (Get-Command git -ErrorAction SilentlyContinue) {
   if (Test-Path (Join-Path $repoRoot ".git")) {
+    & git -C $repoRoot config core.longpaths true
     & git -C $repoRoot pull --ff-only
     if ($LASTEXITCODE -ne 0) {
       Write-Host "仓库自动更新未完成，继续使用当前已经下载到电脑的稳定脚本。"
