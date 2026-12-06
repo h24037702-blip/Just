@@ -36,7 +36,7 @@ Veyr 需要的只读工具：
 - bili_live_room
 - bili_account
 
-启动后作者服务会给出带访问 token 的 /mcp/<token> 地址。通过现有 HTTPS 反代或 Cloudflare Tunnel 暴露，再在 Veyr 设置 → External MCP Registry 选择「Bilibili MCP」预设登记。
+Veyr 的最终接法使用固定 HTTPS 路径，不把 token 放进 URL：VPS 内部服务监听 127.0.0.1:8788，Caddy 的 /bili/* 反代到该端口。External MCP Registry 填 https://<现有VPS域名>/bili/mcp；凭据 Header 选 Authorization，凭据值填 Bearer + 空格 + /opt/veyr-media/.bilibili-agent-mcp/token 中的 token。仓库脚本 scripts/veyr-bilibili-vps-prepare.sh 会自动准备 Caddy 路由、校验本地 health，并把这张 Registry 卡保存到 root-only 文件。
 
 ## Xiaohongshu
 
@@ -206,15 +206,12 @@ gateway-free 是一只独立的 FastAPI / MCP 小服务。它留在独立分支�
 1. 用 SSH / ConnectBot 登录 VPS。
 2. 进入 Veyr 仓库目录。
 3. 先打开 docs/VEYR_MEDIA_COMPANION.md 确认自己正在这一章。
-4. 运行仓库提供的 media bootstrap 脚本。
-5. 脚本完成后，只检查：
-   - Bilibili MCP 是否在运行；
-   - Caddy / HTTPS 地址是否存在；
-   - /mcp 地址能否访问。
-6. 回 Veyr → 设置 → External MCP Registry → Bilibili MCP。
-7. 填 HTTPS endpoint。
-8. 点测试连接。
-9. 共看页显示“已连接”后停止。
+4. 第一次安装运行 scripts/veyr-bilibili-vps-install.sh。
+5. 再运行 scripts/veyr-bilibili-vps-prepare.sh。它会复用现有 Caddy HTTPS 站点，准备 /bili/* → 127.0.0.1:8788，并检查本地 /health。
+6. 脚本完成后在 VPS 本机查看 /root/VEYR-BILIBILI-REGISTRY.txt；该文件权限为 600，里面给出 Endpoint、Authorization Header 和 Bearer token。
+7. 回 Veyr → 设置 → External MCP Registry → Bilibili MCP，照这张卡填写并启用。
+8. 点测试连接；看到工具列表后去「共看」刷新连接。
+9. 共看页显示“B站 已接”后停止。
 
 不要为了 B站共看下载视频文件，也不要给 VPS 加 ffmpeg。
 
