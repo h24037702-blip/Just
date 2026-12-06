@@ -12,9 +12,10 @@
 - 不擅自关闭 root 登录；
 - 不擅自修改 SSH 端口；
 - 不关闭 TCP forwarding；
-- 小红书 / Fantasy Grounds 等本机 MCP 继续只监听 `127.0.0.1`；
-- reverse SSH 在 VPS 侧也只绑定 `127.0.0.1`；
-- 公网入口继续由 Caddy / HTTPS + 独立 Bearer token 承接；
+- Windows 本机 MCP 继续只监听 `127.0.0.1`；
+- Fantasy Grounds 不再使用 VPS reverse SSH；它通过 Windows 主动建立到 `just.h24037702.workers.dev` 的 WSS 443 Relay；
+- Fantasy Grounds 的公网入口固定为 `https://just.h24037702.workers.dev/api/fgu-relay/mcp`，使用独立 `X-API-Key`；
+- 其他 VPS MCP 的公网入口仍由现有 Caddy / HTTPS + 独立凭据承接；
 - MCP token 不写进仓库。
 
 ## Mintyx 核查结论
@@ -100,17 +101,18 @@ powershell -ExecutionPolicy Bypass -File .\scripts\veyr-mcp-local-audit.ps1
 
 任何 MCP 监听如果出现在 `0.0.0.0`、局域网地址或公网地址，审计都会报警；正常状态只接受 `127.0.0.1` / `::1`。
 
-## Reverse SSH
+## Fantasy Grounds Cloudflare Relay
 
-现有 tunnel 脚本继续使用：
+Fantasy Grounds 的 `scripts/veyr-fgu-local-tunnel.ps1` 文件名为了兼容旧习惯保留，但内部已经不调用 SSH。它使用 .NET `ClientWebSocket` 主动连接 Cloudflare Worker：
 
-- `ExitOnForwardFailure=yes`
-- `ServerAliveInterval=30`
-- `ServerAliveCountMax=3`
-- VPS 端 `127.0.0.1:<port>`
-- 本机端 `127.0.0.1:<port>`
+- 本机 MCP：`127.0.0.1:18062/mcp`；
+- Relay：`wss://just.h24037702.workers.dev/api/fgu-relay/agent`；
+- Veyr Endpoint：`https://just.h24037702.workers.dev/api/fgu-relay/mcp`；
+- 网络闪断后自动重连；
+- 本机不开放公网入站端口；
+- `X-API-Key` 不写入 URL。
 
-因此本机 MCP 不直接暴露到互联网。
+因此 VPS SSH 断开不会再连带切断 Fantasy Grounds。
 
 ## 常规审计
 
@@ -126,4 +128,4 @@ Windows：
 powershell -ExecutionPolicy Bypass -File .\scripts\veyr-mcp-local-audit.ps1
 ```
 
-安全层以“可失效降级”为原则：CrowdSec 出问题时，现有 nftables/UFW、Fail2ban、Caddy、loopback MCP 和 reverse SSH 仍可独立工作。
+安全层以“可失效降级”为原则：CrowdSec 出问题时，现有 nftables/UFW、Fail2ban、Caddy 与 loopback MCP 仍可独立工作；Fantasy Grounds Relay 与 VPS SSH 相互独立。
