@@ -29,6 +29,14 @@ export type ChatToolCallStatus = {
 export type ChatInlineDirective =
   | { type: 'feeling'; text: string; offset: number }
   | { type: 'speak'; text: string; offset: number }
+  | { type: 'diary'; text: string; title?: string; mood?: string; offset: number }
+  | { type: 'timeline'; text: string; date: string; offset: number }
+
+export type ChatInlineActionReceipt = {
+  type: 'diary' | 'timeline'
+  status: 'done' | 'error'
+  label: string
+}
 
 export type ChatMessage = {
   id: string
@@ -48,6 +56,7 @@ export type ChatMessage = {
     reasoning_type?: 'reasoning' | 'thinking'
     toolCalls?: ChatToolCallStatus[]
     inlineDirectives?: ChatInlineDirective[]
+    inlineActionReceipts?: ChatInlineActionReceipt[]
     attachmentIds?: string[]
     imageJobIds?: string[]
     referenceAssetIds?: string[]
