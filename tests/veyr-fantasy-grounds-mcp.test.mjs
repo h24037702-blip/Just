@@ -89,3 +89,31 @@ test('Kraken Fantasy Grounds path stays available without Forge or agent login',
   assert.match(kraken, /supergateway/u)
   assert.match(kraken, /Cloudflare Relay 已自动启动/u)
 })
+
+
+test('Fantasy Grounds one-click installer preinstalls Kraken and registers a user-level startup companion', () => {
+  const installer = read('scripts/veyr-fgu-install-autostart.ps1')
+  const companion = read('scripts/veyr-fgu-companion.ps1')
+  const cmd = read('FG-一键完成.cmd')
+  const kraken = read('scripts/veyr-fgu-kraken-local-pc.ps1')
+
+  assert.match(cmd, /veyr-fgu-install-autostart\.ps1/u)
+  assert.match(installer, /Python\.Python\.3\.12/u)
+  assert.match(installer, /OpenJS\.NodeJS\.LTS/u)
+  assert.match(installer, /-InstallOnly/u)
+  assert.match(installer, /GetFolderPath\("Startup"\)/u)
+  assert.match(installer, /Veyr-FGU-Companion\.vbs/u)
+  assert.match(installer, /veyr-fgu-companion\.ps1/u)
+  assert.match(kraken, /\[switch\]\$InstallOnly/u)
+  assert.match(companion, /Get-Process -Name "FantasyGrounds"/u)
+  assert.match(companion, /127\.0\.0\.1/u)
+  assert.match(companion, /18062/u)
+  assert.match(companion, /veyr-fgu-kraken-local-pc\.ps1/u)
+})
+
+test('Fantasy Grounds relay exposes a public non-secret health endpoint', () => {
+  const worker = read('cloudflare/frontend-worker.js')
+  assert.match(worker, /pathname\.endsWith\('\/health'\)/u)
+  assert.match(worker, /veyr-fgu-relay/u)
+  assert.match(worker, /cloudflare-durable-object-websocket/u)
+})
