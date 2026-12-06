@@ -85,3 +85,15 @@ test('Novel literary forge enforces named source evidence instead of trusting mo
   assert.match(page, /styleForgeToolAllowedForPlan/u)
   assert.match(page, /rows\.filter\(\(item\) => item\.name !== LITERARY_FORGE_SKILL_NAME\)/u)
 })
+
+
+test('Novel Style Forge keeps author-boundary calibration internal and limits examples to two', () => {
+  const page = read('src/pages/NovelPage.tsx')
+  assert.match(page, /Resolve these internally in the same forge run/u)
+  assert.match(page, /Do not ask the user to answer a second-round questionnaire/u)
+  assert.match(page, /at most two short boundary examples total/u)
+  assert.match(page, /never add a third example/u)
+  assert.doesNotMatch(page, /styleForgeInterviewAnswer/u)
+  assert.doesNotMatch(page, /styleForgeInterviewing/u)
+  assert.doesNotMatch(page, /refineStyleForgeWithInterview/u)
+})
