@@ -13,7 +13,7 @@ import ReasoningPanel from '../components/ReasoningPanel'
 import FileArtifactDialog from '../components/FileArtifactDialog'
 import { chatTranscriptMarkdown } from '../lib/fileArtifacts'
 import { fetchLettersByConversation, fetchRpSessions, updateRpSessionDashboard } from '../storage/supabaseSync'
-import { useTtsPlayback } from '../hooks/useTtsPlayback'
+import { useTtsPlayback, type TtsPlaybackState } from '../hooks/useTtsPlayback'
 import type { ContextInspectorResult } from '../storage/contextInspector'
 import { ensureLiteraryForgeSkill, listSkillTemplates, listSkillTemplateVersions, publishSkillTemplate, retireSkillTemplate, type SkillTemplate, type SkillTemplateVersion } from '../storage/skills'
 import { readSkillImportFile, readVeyrSkillBundleFile } from '../lib/skillImport'
@@ -243,7 +243,103 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
   return lines.join('\n')
 }
 
-const MessageContent = memo(({ message }: { message: ChatMessage }) => {
+const INLINE_STICKERS: Record<string, string> = {
+  hug: '🫂',
+  happy: '😊',
+  thinking: '🤔',
+  annoyed: '😾',
+  sleepy: '😴',
+  cry: '🥺',
+  proud: '😼',
+  heart: '❤️',
+}
+
+const InlineAssistantBody = ({
+  message,
+  onSpeak,
+  ttsStates,
+  ttsErrors,
+}: {
+  message: ChatMessage
+  onSpeak: (id: string, text: string) => void
+  ttsStates: Record<string, TtsPlaybackState>
+  ttsErrors: Record<string, string>
+}) => {
+  const directives = [...(message.meta?.inlineDirectives ?? [])]
+    .sort((a, b) => a.offset - b.offset)
+  if (!directives.length) {
+    return message.pending && message.content.length > 4_096
+      ? <div className="assistant-streaming-plain">{message.content}</div>
+      : <MarkdownRenderer content={message.content} />
+  }
+
+  const parts: React.ReactNode[] = []
+  let cursor = 0
+  directives.forEach((directive, index) => {
+    const offset = Math.max(cursor, Math.min(message.content.length, directive.offset))
+    const text = message.content.slice(cursor, offset)
+    if (text) {
+      parts.push(<MarkdownRenderer key={`inline-text-${index}`} content={text} />)
+    }
+
+    if (directive.type === 'feeling') {
+      parts.push(
+        <aside key={`inline-feeling-${index}`} className="message-inline-feeling">
+          <span className="message-inline-label">感受</span>
+          <MarkdownRenderer content={directive.text} />
+        </aside>,
+      )
+    } else if (directive.type === 'sticker') {
+      parts.push(
+        <span
+          key={`inline-sticker-${index}`}
+          className="message-inline-sticker"
+          role="img"
+          aria-label={`sticker ${directive.name}`}
+          title={directive.name}
+        >
+          {INLINE_STICKERS[directive.name] ?? '✦'}
+        </span>,
+      )
+    } else {
+      const voiceId = `${message.id}:inline-speak:${index}`
+      const state = ttsStates[voiceId]
+      parts.push(
+        <div key={voiceId} className="message-inline-speak">
+          <button
+            type="button"
+            className="message-inline-speak__button"
+            disabled={state === 'loading'}
+            onClick={() => onSpeak(voiceId, directive.text)}
+          >
+            {state === 'loading' ? '语音生成中…' : state === 'playing' ? '暂停' : '▶ 想说给你听'}
+          </button>
+          <span className="message-inline-speak__text">{directive.text}</span>
+          {ttsErrors[voiceId] ? (
+            <span className="message-inline-speak__error">{ttsErrors[voiceId]}</span>
+          ) : null}
+        </div>,
+      )
+    }
+    cursor = offset
+  })
+
+  const tail = message.content.slice(cursor)
+  if (tail) parts.push(<MarkdownRenderer key="inline-text-tail" content={tail} />)
+  return <>{parts}</>
+}
+
+const MessageContent = memo(({
+  message,
+  onSpeak,
+  ttsStates,
+  ttsErrors,
+}: {
+  message: ChatMessage
+  onSpeak: (id: string, text: string) => void
+  ttsStates: Record<string, TtsPlaybackState>
+  ttsErrors: Record<string, string>
+}) => {
   const reasoningText =
     message.meta?.reasoning_text?.trim() ?? message.meta?.reasoning?.trim()
   const toolCalls = message.meta?.toolCalls
@@ -284,11 +380,12 @@ const MessageContent = memo(({ message }: { message: ChatMessage }) => {
       ) : null}
       {message.role === 'assistant' ? (
         <div className="assistant-markdown">
-          {message.pending && message.content.length > 4_096 ? (
-            <div className="assistant-streaming-plain">{message.content}</div>
-          ) : (
-            <MarkdownRenderer content={message.content} />
-          )}
+          <InlineAssistantBody
+            message={message}
+            onSpeak={onSpeak}
+            ttsStates={ttsStates}
+            ttsErrors={ttsErrors}
+          />
         </div>
       ) : (
         <p>{message.content}</p>
@@ -1748,7 +1845,12 @@ const ChatPage = ({
                   </button>
                 ) : null}
                 <div className="bubble">
-                  <MessageContent message={message} />
+                  <MessageContent
+                    message={message}
+                    onSpeak={(id, text) => void handleTtsClick(id, text)}
+                    ttsStates={ttsStates}
+                    ttsErrors={ttsErrors}
+                  />
                   {messageGalleryAssetIds.length ? (
                     <ChatAssetGallery assetIds={messageGalleryAssetIds} onReference={handleReferenceAsset} />
                   ) : null}
