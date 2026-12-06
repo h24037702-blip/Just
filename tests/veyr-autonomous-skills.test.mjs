@@ -108,6 +108,14 @@ test('mobile Skill UI exposes required optional and off states', () => {
 })
 
 
+test('required adult Skill duplicates its full body into the dynamic system layer', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const adultRequiredDynamicPrompt = turnSkillPolicy\.required\.includes\('skill_adult_intimacy'\)/u)
+  assert.match(app, /REQUIRED ADULT SKILL — DYNAMIC COMPATIBILITY COPY/u)
+  assert.match(app, /readSkillTemplate\('skill_adult_intimacy'\)/u)
+  assert.match(app, /requestDynamicSystemPrompt = \[[\s\S]*adultRequiredDynamicPrompt/u)
+})
+
 test('required Skills stay salient in the dynamic turn layer after stable-prefix caching', () => {
   const app = read('src/App.tsx')
   assert.match(app, /const requiredSkillActivationPrompt = turnSkillPolicy\.required\.length > 0/u)

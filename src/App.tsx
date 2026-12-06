@@ -2050,12 +2050,27 @@ const App = () => {
           const inputDecoderPrompt = user
             ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), content)
             : ''
+          const adultRequiredDynamicPrompt = turnSkillPolicy.required.includes('skill_adult_intimacy')
+            ? await readSkillTemplate('skill_adult_intimacy')
+                .then((template) => template
+                  ? [
+                      '[REQUIRED ADULT SKILL — DYNAMIC COMPATIBILITY COPY]',
+                      'This Skill is explicitly REQUIRED for the current chat. Apply the full body below directly to this response.',
+                      `[skill_adult_intimacy v${template.version}]\n${template.content}`,
+                    ].join('\n\n')
+                  : '')
+                .catch((error) => {
+                  console.warn('成人必用 Skill 动态副本读取失败，保留稳定 system 中的原始必用正文', error)
+                  return ''
+                })
+            : ''
           // Keep the versioned Veyr prompt byte-stable as the first system layer.
           // Turn-varying injections live in a second system message so Claude/OpenRouter
           // prompt caching can reuse the stable prefix across ordinary turns.
           const requestDynamicSystemPrompt = [
             optionalBoundaryPrompt,
             requiredSkillActivationPrompt,
+            adultRequiredDynamicPrompt,
             homeCheckPrompt,
             inputDecoderPrompt,
             memoInjectionBlock,
