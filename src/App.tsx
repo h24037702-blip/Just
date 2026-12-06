@@ -3656,10 +3656,13 @@ const App = () => {
         affectDiagnostic: latestAssistantStateMessage?.meta?.affectDiagnostic ?? null,
         responsePattern: latestAssistantStateMessage?.meta?.responsePatternState ?? null,
       }
+      const inspectorSystemPrompt = [systemPrompt, INLINE_UI_DIRECTIVE_PROMPT]
+        .filter((item): item is string => Boolean(item?.trim()))
+        .join('\n\n')
       const messagesPayload = buildOpenAiMessages(
         sessionId,
         selectedBranchMessages,
-        systemPrompt,
+        inspectorSystemPrompt,
         'daily-chat/context-inspector',
         inspectorDynamicSystemPrompt,
       )
