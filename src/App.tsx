@@ -122,6 +122,7 @@ import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { bindImageJobsToMessage } from './storage/imageJobs'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
+import { INLINE_UI_DIRECTIVE_PROMPT, parseAssistantInlineDirectives } from './lib/inlineUiDirectives'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
 import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution, shouldNeutralizeVeyrAffectForJudgment } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
@@ -1565,8 +1566,17 @@ const App = () => {
         let assistantAffectState = previousAssistantAffect
         let assistantAffectDiagnostic: NonNullable<ChatMessage['meta']>['affectDiagnostic'] | undefined
         let assistantResponsePatternState = previousResponsePatternState
+        let inlineDirectives: NonNullable<ChatMessage['meta']>['inlineDirectives'] = []
+        let inlineDirectivesFinalized = false
         let responsePatternFinalized = false
         let affectFinalized = false
+        const finalizeInlineDirectives = () => {
+          if (inlineDirectivesFinalized) return
+          const parsedInline = parseAssistantInlineDirectives(assistantContent)
+          assistantContent = parsedInline.visibleText
+          inlineDirectives = parsedInline.directives
+          inlineDirectivesFinalized = true
+        }
         const finalizeAffect = () => {
           if (affectFinalized) return
           const parsedAffect = parseVeyrAffectReply(
@@ -1746,6 +1756,9 @@ const App = () => {
           }
           if (toolStatuses.length > 0) {
             meta.toolCalls = toolStatuses.map((status) => ({ ...status }))
+          }
+          if (!streaming && inlineDirectives.length > 0) {
+            meta.inlineDirectives = inlineDirectives.map((directive) => ({ ...directive }))
           }
           if (generatedAssetIds.length > 0) {
             meta.attachmentIds = [...generatedAssetIds]
@@ -2067,10 +2080,13 @@ const App = () => {
             sessionsRef.current.find((session) => session.id === sessionId),
             messagesRef.current,
           )
+          const modelSystemPrompt = [systemPrompt, INLINE_UI_DIRECTIVE_PROMPT]
+            .filter((item): item is string => Boolean(item?.trim()))
+            .join('\n\n')
           const messagesPayload = buildOpenAiMessages(
             sessionId,
             requestBranchMessages,
-            systemPrompt,
+            modelSystemPrompt,
             'daily-chat/openrouter-chat',
             requestDynamicSystemPromptWithTimeline,
           )
@@ -3241,6 +3257,7 @@ const App = () => {
             }
           }
 
+          finalizeInlineDirectives()
           continuityDrift = detectVeyrContinuityDrift({
             userText: content,
             assistantText: assistantContent,
@@ -3295,6 +3312,7 @@ const App = () => {
           }
           flushPending()
           if (error instanceof DOMException && error.name === 'AbortError') {
+            finalizeInlineDirectives()
             continuityDrift = detectVeyrContinuityDrift({
               userText: content,
               assistantText: assistantContent,
