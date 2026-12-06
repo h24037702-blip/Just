@@ -2,8 +2,10 @@ import type { ChatInlineDirective } from '../types'
 
 export const INLINE_UI_DIRECTIVE_PROMPT = [
   '[VEYR INLINE UI]',
-  'Optional display-only tags, use sparingly: <veyr:feeling>...</veyr:feeling> <veyr:speak>...</veyr:speak>.',
-  'Never use them inside code fences or instead of a real tool/action.',
+  'Optional lightweight directives, use sparingly: <veyr:feeling>...</veyr:feeling> <veyr:speak>...</veyr:speak>.',
+  'You can also write without a model tool round: <veyr:diary title="optional" mood="optional">Markdown diary body</veyr:diary> and <veyr:timeline date="YYYY-MM-DD">short timeline summary</veyr:timeline>.',
+  'Diary/timeline directives are executed after the reply by the app; do not claim success yourself. Use real tools when you need to read, search, modify an existing item, or use the execution result for further reasoning.',
+  'Never use directives inside code fences.',
   '[/VEYR INLINE UI]',
 ].join('\n')
 
@@ -12,7 +14,7 @@ type ParsedInlineUi = {
   directives: ChatInlineDirective[]
 }
 
-const BLOCK_PATTERN = /<veyr:(feeling|speak)>[\s\S]*?<\/veyr:\1>/giu
+const BLOCK_PATTERN = /<veyr:(feeling|speak)>[\s\S]*?<\/veyr:\1>|<veyr:diary(?:\s+[^>]*)?>[\s\S]*?<\/veyr:diary>|<veyr:timeline(?:\s+[^>]*)?>[\s\S]*?<\/veyr:timeline>/giu
 
 const parsePlainSegment = (
   segment: string,
@@ -27,13 +29,32 @@ const parsePlainSegment = (
     visibleText += segment.slice(cursor, index)
     const offset = baseOffset + visibleText.length
     const whole = match[0]
-    const kind = match[1]?.toLowerCase() as 'feeling' | 'speak' | undefined
+    const openTagEnd = whole.indexOf('>')
+    const openTag = whole.slice(0, openTagEnd + 1)
+    const tagMatch = openTag.match(/^<veyr:(feeling|speak|diary|timeline)\b/iu)
+    const kind = tagMatch?.[1]?.toLowerCase() as 'feeling' | 'speak' | 'diary' | 'timeline' | undefined
 
     if (kind) {
-      const innerStart = whole.indexOf('>') + 1
       const innerEnd = whole.toLowerCase().lastIndexOf(`</veyr:${kind}>`)
-      const text = whole.slice(innerStart, innerEnd).trim()
-      if (text) directives.push({ type: kind, text: text.slice(0, 2000), offset })
+      const text = whole.slice(openTagEnd + 1, innerEnd).trim()
+      if (text) {
+        if (kind === 'feeling' || kind === 'speak') {
+          directives.push({ type: kind, text: text.slice(0, 2000), offset })
+        } else if (kind === 'diary') {
+          const title = openTag.match(/\btitle="([^"]*)"/iu)?.[1]?.trim()
+          const mood = openTag.match(/\bmood="([^"]*)"/iu)?.[1]?.trim()
+          directives.push({
+            type: 'diary',
+            text: text.slice(0, 20_000),
+            ...(title ? { title: title.slice(0, 120) } : {}),
+            ...(mood ? { mood: mood.slice(0, 40) } : {}),
+            offset,
+          })
+        } else {
+          const date = openTag.match(/\bdate="(\d{4}-\d{2}-\d{2})"/u)?.[1] ?? ''
+          if (date) directives.push({ type: 'timeline', text: text.slice(0, 4000), date, offset })
+        }
+      }
     }
     cursor = index + whole.length
   }
