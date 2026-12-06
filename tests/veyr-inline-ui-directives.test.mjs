@@ -21,7 +21,7 @@ test('inline UI directives are extracted into message meta and kept out of store
 test('inline UI parser ignores Markdown fenced code', () => {
   const parser = read('src/lib/inlineUiDirectives.ts')
   assert.match(parser, /fencePattern/u)
-  assert.match(parser, /Do not put directives inside Markdown code fences/u)
+  assert.match(parser, /Never use them inside code fences/u)
 })
 
 test('chat renders feeling sticker and on-demand speak without tool calls', () => {
