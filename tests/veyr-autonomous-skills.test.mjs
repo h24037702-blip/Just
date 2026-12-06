@@ -99,6 +99,14 @@ test('mobile Skill UI exposes required optional and off states', () => {
 })
 
 
+test('required Skills stay salient in the dynamic turn layer after stable-prefix caching', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const requiredSkillActivationPrompt = turnSkillPolicy\.required\.length > 0/u)
+  assert.match(app, /\[REQUIRED SKILLS ACTIVE\]/u)
+  assert.match(app, /full bodies of these user-required Skills are already loaded in the stable system layer/u)
+  assert.match(app, /requestDynamicSystemPrompt = \[[\s\S]*requiredSkillActivationPrompt/u)
+})
+
 test('required Skill bodies are embedded directly while optional bodies stay behind read_skill', () => {
   const dispatch = read('supabase/functions/conversation-dispatch/index.ts')
   const skillRuntime = read('src/lib/autonomousSkills.ts')
