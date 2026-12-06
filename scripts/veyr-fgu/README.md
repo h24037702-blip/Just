@@ -35,3 +35,34 @@ Veyr 不依赖官方 Codex listener 才能调用 MCP 工具。listener 主要用
 - Veyr 可以通过 External MCP Registry 读取 Fantasy Grounds 状态和调用 Bridge 工具；
 - 模型路由把连接视为 Veyr 自己的玩家席位，并尊重 Fantasy Grounds 的写操作权限确认；
 - 自动“轮到 Veyr 角色就自行唤醒”仍需真实安装后读取实际 tools/list / event stream，再做第二阶段 Turn Listener。
+
+
+## 一键完成
+
+仓库根目录有：
+
+`FG-一键完成.cmd`
+
+第一次只运行这一个文件。它会：
+
+- 自动检查并在缺失时用 winget 安装 Python 3.12、Node.js LTS / npx；
+- 预装 Kraken Agent Bridge；
+- 生成并保护 `~/.veyr/fantasygrounds-local-token.txt`；
+- 把 `veyr-fgu-companion.ps1` 写入当前 Windows 用户的启动项；
+- 立即启动隐藏的伴随监督器；
+- 以后检测到 `FantasyGrounds.exe` 运行且本机 18062 尚未监听时，自动启动 Kraken 本地 MCP；
+- Kraken 本地 MCP 会自动启动 Cloudflare Relay。
+
+因此日常流程只剩：
+
+1. 打开 Fantasy Grounds；
+2. campaign 启用 Kraken Agent Bridge；
+3. FGU 若弹出 localhost:47111 的 Open URL，选择 Yes To All。
+
+Windows 登录、网络闪断、Cloudflare Relay 重连都不需要再手工处理。
+
+如需撤掉自动启动，只运行：
+
+`scripts/veyr-fgu-remove-autostart.ps1`
+
+它只移除自动伴随进程与启动项，不删除 Fantasy Grounds、Kraken 扩展或 token。
