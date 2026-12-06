@@ -86,18 +86,25 @@ EOF
   rm -f /etc/crowdsec/acquis.d/veyr-ssh-comm.yaml /etc/crowdsec/acquis.d/veyr-ssh-file.yaml
   echo "CrowdSec SSH acquisition: journald / $SSH_UNIT"
 elif command -v journalctl >/dev/null 2>&1; then
-  # Debian 13 may socket-activate OpenSSH or expose a unit shape that service
-  # discovery misses. The journal still records sshd by process name, and
-  # CrowdSec accepts arbitrary journalctl filters.
+  # Debian 13 / OpenSSH 10 may socket-activate sshd and split per-connection
+  # handling into sshd-session. Keep two explicit journal acquisitions so we
+  # capture both listener/auth lines and session/login lines.
   cat > /etc/crowdsec/acquis.d/veyr-ssh-comm.yaml <<'EOF'
+---
 source: journalctl
 journalctl_filter:
   - "_COMM=sshd"
 labels:
   type: syslog
+---
+source: journalctl
+journalctl_filter:
+  - "_COMM=sshd-session"
+labels:
+  type: syslog
 EOF
   rm -f /etc/crowdsec/acquis.d/veyr-ssh-journal.yaml /etc/crowdsec/acquis.d/veyr-ssh-file.yaml
-  echo "CrowdSec SSH acquisition: journald / _COMM=sshd fallback"
+  echo "CrowdSec SSH acquisition: journald / _COMM=sshd + _COMM=sshd-session fallback"
 elif [[ -f /var/log/auth.log ]]; then
   cat > /etc/crowdsec/acquis.d/veyr-ssh-file.yaml <<'EOF'
 filenames:
