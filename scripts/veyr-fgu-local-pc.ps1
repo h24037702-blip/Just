@@ -48,7 +48,7 @@ Protect-VeyrSecretPath -SecretDir $secretDir -TokenFile $tokenFile
 
 $relayScript = Join-Path $PSScriptRoot "veyr-fgu-local-tunnel.ps1"
 if (Test-Path $relayScript) {
-  $relayArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $relayScript + '"
+  $relayArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $relayScript + '"'
   Start-Process -FilePath "powershell.exe" -ArgumentList $relayArgs -WindowStyle Hidden
   Write-Host "Cloudflare Relay 已自动启动；不再需要 reverse SSH。"
 }
