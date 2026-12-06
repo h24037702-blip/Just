@@ -13,6 +13,8 @@ test('inline UI directives are extracted into message meta and kept out of store
   assert.match(parser, /<veyr:feeling>/u)
   assert.match(parser, /<veyr:speak>/u)
   assert.doesNotMatch(parser, /<veyr:sticker/u)
+  assert.match(parser, /<veyr:diary/u)
+  assert.match(parser, /<veyr:timeline/u)
   assert.match(app, /parseAssistantInlineDirectives\(assistantContent\)/u)
   assert.match(app, /assistantContent = parsedInline\.visibleText/u)
   assert.match(app, /meta\.inlineDirectives = inlineDirectives/u)
@@ -39,4 +41,18 @@ test('ordinary Chat excludes the real generate_tts MCP tool because speak uses c
   assert.match(app, /Do not spend tool-schema tokens or a model tool round/u)
   const life = read('supabase/functions/hamster-life-mcp/index.ts')
   assert.match(life, /server\.registerTool\('generate_tts'/u)
+})
+
+
+test('diary and timeline inline actions execute after the reply and persist compact receipts', () => {
+  const app = read('src/App.tsx')
+  const sync = read('src/storage/supabaseSync.ts')
+  const page = read('src/pages/ChatPage.tsx')
+  assert.match(app, /executeInlineWriteActions/u)
+  assert.match(app, /void executeInlineWriteActions\(assistantMessage\)/u)
+  assert.match(app, /'add_diary_entry'/u)
+  assert.match(app, /'add_timeline'/u)
+  assert.match(sync, /export const updateRemoteMessageMeta/u)
+  assert.match(page, /inlineActionReceipts/u)
+  assert.match(page, /轻量写入回执/u)
 })
