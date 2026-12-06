@@ -1601,7 +1601,7 @@ const App = () => {
           if (!actions.length) return
 
           const writer = resolveInlineWriter()
-          const receipts: NonNullable<ChatMessage['meta']>['inlineActionReceipts'] = []
+          const receipts: NonNullable<NonNullable<ChatMessage['meta']>['inlineActionReceipts']> = []
 
           for (const directive of actions) {
             const result = directive.type === 'diary'
