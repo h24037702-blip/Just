@@ -1874,3 +1874,79 @@
 .literary-forge-selector .chip-value {
   max-width: 48px;
 }
+
+
+/* Lightweight model-authored UI directives. These are presentation-only and
+   live in message meta, so their control syntax never returns to model context. */
+.message-inline-feeling {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--border) 72%, var(--accent-gold) 28%);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-2) 92%, var(--accent-gold) 8%);
+}
+
+.message-inline-feeling .message-inline-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.message-inline-feeling > :last-child,
+.message-inline-feeling .assistant-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.message-inline-sticker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  min-height: 42px;
+  margin: 4px 6px;
+  font-size: 30px;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.message-inline-speak {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 10px;
+  align-items: center;
+  margin: 10px 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.message-inline-speak__button {
+  border: 1px solid color-mix(in srgb, var(--border) 70%, var(--accent-gold) 30%);
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  cursor: pointer;
+}
+
+.message-inline-speak__button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.message-inline-speak__text {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.message-inline-speak__error {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--danger, #b86f6f);
+}
