@@ -187,7 +187,6 @@ try {
     try {
       $socket.Options.KeepAliveInterval = [TimeSpan]::FromSeconds(20)
       $socket.Options.SetRequestHeader("X-API-Key", $token)
-      $socket.Options.SetRequestHeader("User-Agent", "Veyr-FGU-Relay/1")
 
       Write-Host ("[{0}] 正在连接 Cloudflare Relay…" -f (Get-Date).ToString("HH:mm:ss"))
       $socket.ConnectAsync(
