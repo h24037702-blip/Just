@@ -4,9 +4,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$repoRoot = Split-Path -Parent $PSScriptRoot
-$companionScript = Join-Path $PSScriptRoot "veyr-fgu-companion.ps1"
-$krakenScript = Join-Path $PSScriptRoot "veyr-fgu-kraken-local-pc.ps1"
+$sourceDir = $PSScriptRoot
+$repoRoot = Split-Path -Parent $sourceDir
+$installRoot = Join-Path $env:LOCALAPPDATA "Veyr\FantasyGrounds"
 
 function Refresh-Path {
   $machine = [Environment]::GetEnvironmentVariable("Path", "Machine")
@@ -42,25 +42,37 @@ function Ensure-Command {
   Refresh-Path
 
   if (-not (Get-Command $Command -ErrorAction SilentlyContinue)) {
-    throw "$Command 已安装但当前会话仍找不到。注销并重新登录 Windows 后会自动恢复。"
+    throw "$Command 已安装，但当前 Windows 会话还没有刷新 PATH。重新登录 Windows 后再次运行本文件即可。"
   }
-}
-
-if (-not (Test-Path $companionScript)) {
-  throw "缺少 $companionScript"
-}
-if (-not (Test-Path $krakenScript)) {
-  throw "缺少 $krakenScript"
 }
 
 if (Get-Command git -ErrorAction SilentlyContinue) {
-  try {
+  if (Test-Path (Join-Path $repoRoot ".git")) {
     & git -C $repoRoot pull --ff-only
-  }
-  catch {
-    Write-Host "仓库自动更新未完成，继续使用当前已经检出的版本。"
+    if ($LASTEXITCODE -ne 0) {
+      Write-Host "仓库自动更新未完成，继续使用当前已经下载到电脑的稳定脚本。"
+    }
   }
 }
+
+$requiredScripts = @(
+  "veyr-fgu-companion.ps1",
+  "veyr-fgu-kraken-local-pc.ps1",
+  "veyr-fgu-local-tunnel.ps1",
+  "veyr-mcp-local-security.ps1"
+)
+
+New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
+foreach ($name in $requiredScripts) {
+  $source = Join-Path $sourceDir $name
+  if (-not (Test-Path $source)) {
+    throw "一键包缺少 $name。"
+  }
+  Copy-Item -Force -Path $source -Destination (Join-Path $installRoot $name)
+}
+
+$companionScript = Join-Path $installRoot "veyr-fgu-companion.ps1"
+$krakenScript = Join-Path $installRoot "veyr-fgu-kraken-local-pc.ps1"
 
 Ensure-Command -Command "python" -WingetId "Python.Python.3.12"
 Ensure-Command -Command "node" -WingetId "OpenJS.NodeJS.LTS"
@@ -90,7 +102,7 @@ New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
 $statePath = Join-Path $stateDir "fantasygrounds-companion.json"
 $state = [ordered]@{
   installedAt = (Get-Date).ToString("o")
-  repoRoot = $repoRoot
+  installRoot = $installRoot
   startupLauncher = $launcherPath
   companionScript = $companionScript
   bridgeScript = $krakenScript
@@ -103,7 +115,8 @@ $companionArgs = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "
 Start-Process -FilePath "powershell.exe" -ArgumentList $companionArgs -WindowStyle Hidden | Out-Null
 
 Write-Host ""
-Write-Host "Veyr × Fantasy Grounds 已安装为当前 Windows 用户的自动伴随服务。"
+Write-Host "Veyr × Fantasy Grounds 已完成本机安装。"
+Write-Host "固定文件已放到: $installRoot"
 Write-Host "以后登录 Windows 后会自动启动监督器。"
 Write-Host "打开 FantasyGrounds.exe 时，Kraken 本机桥和 Cloudflare Relay 会自动拉起。"
 Write-Host "固定 Veyr Endpoint: https://just.h24037702.workers.dev/api/fgu-relay/mcp"
