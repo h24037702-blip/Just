@@ -2,12 +2,8 @@ import type { ChatInlineDirective } from '../types'
 
 export const INLINE_UI_DIRECTIVE_PROMPT = [
   '[VEYR INLINE UI]',
-  'For lightweight presentation only, you may optionally emit these inline directives as part of the normal reply:',
-  '<veyr:feeling>short feeling text</veyr:feeling>',
-  '<veyr:speak>text you specifically want available as an on-demand voice line</veyr:speak>',
-  '<veyr:sticker name="hug|happy|thinking|annoyed|sleepy|cry|proud|heart"/>',
-  'Use them only when they genuinely improve the reply. They are UI hints, not tools, and must never replace search, files, MCP, image generation, database writes, or any action whose result affects later reasoning.',
-  'Do not put directives inside Markdown code fences. Do not invent other veyr: directive names. Keep total directives per reply small.',
+  'Optional display-only tags, use sparingly: <veyr:feeling>...</veyr:feeling> <veyr:speak>...</veyr:speak> <veyr:sticker name="hug|happy|thinking|annoyed|sleepy|cry|proud|heart"/>.',
+  'Never use them inside code fences or instead of a real tool/action.',
   '[/VEYR INLINE UI]',
 ].join('\n')
 
