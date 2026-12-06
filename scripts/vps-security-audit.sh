@@ -32,6 +32,14 @@ if command -v ufw >/dev/null 2>&1; then
 else
   echo "UFW: not installed"
 fi
+if command -v nft >/dev/null 2>&1; then
+  echo "nftables: installed"
+  systemctl is-enabled nftables 2>/dev/null || true
+  systemctl is-active nftables 2>/dev/null || true
+  nft list tables 2>/dev/null || true
+else
+  echo "nftables: not installed"
+fi
 echo
 
 echo "-- Fail2ban --"
@@ -39,6 +47,24 @@ if command -v fail2ban-client >/dev/null 2>&1; then
   fail2ban-client status sshd || fail2ban-client status || true
 else
   echo "fail2ban: not installed"
+fi
+echo
+
+echo "-- CrowdSec --"
+if command -v cscli >/dev/null 2>&1; then
+  systemctl is-enabled crowdsec 2>/dev/null || true
+  systemctl is-active crowdsec 2>/dev/null || true
+  cscli collections inspect crowdsecurity/sshd 2>/dev/null | sed -n '1,80p' || true
+  cscli metrics show acquisition 2>/dev/null | sed -n '1,120p' || true
+  cscli decisions list 2>/dev/null | sed -n '1,80p' || true
+else
+  echo "crowdsec: not installed"
+fi
+if systemctl list-unit-files 2>/dev/null | grep -q '^crowdsec-firewall-bouncer'; then
+  systemctl is-enabled crowdsec-firewall-bouncer 2>/dev/null || true
+  systemctl is-active crowdsec-firewall-bouncer 2>/dev/null || true
+else
+  echo "crowdsec firewall bouncer: not installed (observation-only is safe until enforcement is explicitly enabled)"
 fi
 echo
 
@@ -87,7 +113,7 @@ echo
 
 echo "-- Veyr/Caddy services --"
 systemctl is-active caddy 2>/dev/null && echo "caddy: active" || true
-systemctl --no-pager --plain --type=service --state=running 2>/dev/null | grep -E 'veyr-|caddy|fail2ban' || true
+systemctl --no-pager --plain --type=service --state=running 2>/dev/null | grep -E 'veyr-|caddy|fail2ban|crowdsec' || true
 echo
 
 if command -v docker >/dev/null 2>&1; then
