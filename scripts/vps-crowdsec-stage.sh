@@ -83,7 +83,21 @@ journalctl_filter:
 labels:
   type: syslog
 EOF
+  rm -f /etc/crowdsec/acquis.d/veyr-ssh-comm.yaml /etc/crowdsec/acquis.d/veyr-ssh-file.yaml
   echo "CrowdSec SSH acquisition: journald / $SSH_UNIT"
+elif command -v journalctl >/dev/null 2>&1; then
+  # Debian 13 may socket-activate OpenSSH or expose a unit shape that service
+  # discovery misses. The journal still records sshd by process name, and
+  # CrowdSec accepts arbitrary journalctl filters.
+  cat > /etc/crowdsec/acquis.d/veyr-ssh-comm.yaml <<'EOF'
+source: journalctl
+journalctl_filter:
+  - "_COMM=sshd"
+labels:
+  type: syslog
+EOF
+  rm -f /etc/crowdsec/acquis.d/veyr-ssh-journal.yaml /etc/crowdsec/acquis.d/veyr-ssh-file.yaml
+  echo "CrowdSec SSH acquisition: journald / _COMM=sshd fallback"
 elif [[ -f /var/log/auth.log ]]; then
   cat > /etc/crowdsec/acquis.d/veyr-ssh-file.yaml <<'EOF'
 filenames:
@@ -91,9 +105,10 @@ filenames:
 labels:
   type: syslog
 EOF
+  rm -f /etc/crowdsec/acquis.d/veyr-ssh-journal.yaml /etc/crowdsec/acquis.d/veyr-ssh-comm.yaml
   echo "CrowdSec SSH acquisition: /var/log/auth.log"
 else
-  echo "WARNING: 未检测到 ssh.service / sshd.service 或 /var/log/auth.log；CrowdSec SSH acquisition 仍需人工核对。" >&2
+  echo "WARNING: 未检测到可用 SSH 日志源；CrowdSec SSH acquisition 保持未配置。" >&2
 fi
 
 systemctl enable --now crowdsec
