@@ -214,14 +214,22 @@ Veyr 会优先使用 weread_multi_book_notes，一次工具调用读取 2-6 本�
 5. 测试连接。
 
 ### Fantasy Grounds
-1. 安装官方 Fantasy Grounds MCP Bridge，或使用仓库提供的 Kraken Agent Bridge 路线。
-2. Windows 运行 veyr-fgu-local-pc.ps1 或 veyr-fgu-kraken-local-pc.ps1。
-3. 脚本会自动启动 Cloudflare Relay；不再运行 reverse SSH，也不需要 VPS 为 FG 开端口。
-4. 设置 → External MCP Registry → Fantasy Grounds MCP。
-5. Endpoint 已预填 https://just.h24037702.workers.dev/api/fgu-relay/mcp。
-6. 凭据 Header 使用 X-API-Key，值取 ~/.veyr/fantasygrounds-local-token.txt。
-7. 测试连接。网络闪断时 Windows Relay 会自行重连；FG MCP 仍只监听 127.0.0.1:18062。
-8. Veyr 会把这条连接当成“自己控制自己的玩家角色”，不会默认接管咪咪的 PC。
+第一次只做一次：
+1. 在 Windows 的 Veyr 仓库根目录双击 `FG-一键完成.cmd`。
+2. 它会自动准备 Python 3.12、Node/npx、Kraken Agent Bridge、本机 API Key、Windows 登录自启动和 Cloudflare Relay。
+3. 设置 → External MCP Registry → Fantasy Grounds MCP。
+4. Endpoint 已预填 `https://just.h24037702.workers.dev/api/fgu-relay/mcp`。
+5. 凭据 Header 使用 `X-API-Key`，值取 `~/.veyr/fantasygrounds-local-token.txt`。
+6. 点一次测试连接。
+
+以后日常：
+- 直接打开 Fantasy Grounds；
+- campaign 启用 Kraken Agent Bridge；
+- FGU 若弹出 `localhost:47111` 的 Open URL，选择 Yes To All；
+- 本机 MCP、Cloudflare Relay、网络闪断后的重连都自动处理；
+- 不再开 reverse SSH，不需要 VPS 为 FG 开端口，也不需要另外开两个 PowerShell 窗口。
+
+Veyr 会把这条连接当成“自己控制自己的玩家角色”，不会默认接管咪咪的 PC。
 
 ### Scrapling / Gateway / B站 / 小红书
 这些需要外部服务正在运行。设置页只有“接线口”，外部服务没部署时显示未连接是正常的。
