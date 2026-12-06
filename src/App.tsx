@@ -2438,7 +2438,7 @@ const App = () => {
 
           if (!modelToolFused && shouldDiscoverMcpTools) {
             try {
-              const listedTools = await listMcpTools(inlineActionAuth, controller.signal)
+              const listedTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
               const wikiRelationshipReviewTool = listedTools.find(
                 (tool) => tool.function.name === WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
               ) ?? null
@@ -3182,7 +3182,7 @@ const App = () => {
                     }
                   } else {
                     result = await callMcpTool(
-                      inlineActionAuth,
+                      { accessToken, anonKey },
                       call.name,
                       effectiveArgumentsText,
                       controller.signal,
@@ -3190,7 +3190,7 @@ const App = () => {
                   }
                 } else {
                   result = await callMcpTool(
-                    inlineActionAuth,
+                    { accessToken, anonKey },
                     call.name,
                     effectiveArgumentsText,
                     controller.signal,
