@@ -88,6 +88,15 @@ test('turn Skill policy is persisted and regenerate or edit branch inherits it',
   assert.match(app, /reuseUserMessage: userMessage/u)
 })
 
+test('Context Inspector exposes a five-stage adult Skill delivery receipt', () => {
+  const page = read('src/pages/ChatPage.tsx')
+  assert.match(page, /const ADULT_SKILL_NAME = 'skill_adult_intimacy'/u)
+  assert.match(page, /成人 Skill 收据/u)
+  assert.match(page, /bodyPresent/u)
+  assert.match(page, /activationPresent/u)
+  assert.match(page, /Adult Skill receipt:/u)
+})
+
 test('mobile Skill UI exposes required optional and off states', () => {
   const page = read('src/pages/ChatPage.tsx')
   const css = read('src/pages/ChatPage.css')
