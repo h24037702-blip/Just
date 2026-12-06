@@ -83,6 +83,13 @@ if (-not (Test-Path $tokenFile) -or [string]::IsNullOrWhiteSpace((Get-Content $t
 
 Protect-VeyrSecretPath -SecretDir $secretDir -TokenFile $tokenFile
 
+$relayScript = Join-Path $PSScriptRoot "veyr-fgu-local-tunnel.ps1"
+if (Test-Path $relayScript) {
+  $relayArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $relayScript + '"
+  Start-Process -FilePath "powershell.exe" -ArgumentList $relayArgs -WindowStyle Hidden
+  Write-Host "Cloudflare Relay 已自动启动；不再需要 reverse SSH。"
+}
+
 $pythonPath = (Get-Command python).Source
 $stdio = '"' + $pythonPath + '" "' + $serverPy + '"'
 
@@ -96,7 +103,7 @@ Write-Host "咪咪只需要在 FGU 做两件事："
 Write-Host "1. campaign 启用 Kraken Agent Bridge"
 Write-Host "2. FGU 出现 localhost:47111 的 Open URL 时点 Yes To All"
 Write-Host ""
-Write-Host "随后另开 PowerShell 运行现有 veyr-fgu-local-tunnel.ps1。"
+Write-Host "Cloudflare Relay 会自动在后台启动，不需要再开 reverse SSH 窗口。"
 Write-Host "这个窗口保持打开。"
 Write-Host ""
 
