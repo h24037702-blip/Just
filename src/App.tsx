@@ -1575,7 +1575,7 @@ const App = () => {
         let assistantAffectState = previousAssistantAffect
         let assistantAffectDiagnostic: NonNullable<ChatMessage['meta']>['affectDiagnostic'] | undefined
         let assistantResponsePatternState = previousResponsePatternState
-        let inlineDirectives: NonNullable<ChatMessage['meta']>['inlineDirectives'] = []
+        let inlineDirectives: NonNullable<NonNullable<ChatMessage['meta']>['inlineDirectives']> = []
         let inlineDirectivesFinalized = false
         let inlineActionAuth: { accessToken: string; anonKey: string } | null = null
         let responsePatternFinalized = false
