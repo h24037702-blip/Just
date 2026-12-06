@@ -40,6 +40,7 @@ test('CrowdSec rollout is observation-first and preserves existing SSH access', 
   assert.match(crowdsec, /crowdsecurity\/sshd/u)
   assert.match(crowdsec, /veyr-ssh-journal\.yaml/u)
   assert.match(crowdsec, /_SYSTEMD_UNIT=\$SSH_UNIT/u)
+  assert.match(crowdsec, /_COMM=sshd-session/u)
   assert.match(crowdsec, /\/var\/log\/auth\.log/u)
   assert.match(crowdsec, /crowdsec-firewall-bouncer-nftables/u)
   assert.match(crowdsec, /CrowdSec 已进入观察阶段/u)
