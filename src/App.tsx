@@ -3354,6 +3354,7 @@ const App = () => {
             }
             return
           }
+          finalizeInlineDirectives()
           finalizeAffect()
           console.warn('流式回复失败', error)
           const rawReplyError = error instanceof Error ? error.message : String(error)
