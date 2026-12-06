@@ -26,7 +26,7 @@ const externalMcpPresets = [
   { name: 'Veyr Source Gateway', slug: 'veyr_gateway', endpointUrl: '', hint: 'Railway / Serv00 / Render / VPS 上的 Veyr Source Gateway；填写当前公开 HTTPS 域名后的 /mcp。' },
   { name: 'GitHub MCP', slug: 'github', endpointUrl: '', hint: '填写 GitHub MCP 的 HTTPS Streamable HTTP endpoint。' },
   { name: 'Scrapling MCP', slug: 'scrapling', endpointUrl: '', hint: 'VPS 或独立服务侧运行 Scrapling；这里只登记 HTTPS endpoint。' },
-  { name: 'Bilibili MCP', slug: 'bilibili', endpointUrl: '', hint: '推荐 Gsxcheng/Bilibili-Agent-mcp 的远程 HTTP 模式；只读评论、字幕、弹幕和视频信息。' },
+  { name: 'Bilibili MCP', slug: 'bilibili', endpointUrl: '', hint: 'VPS 脚本完成后填 https://<现有VPS域名>/bili/mcp；凭据 Header 选 Authorization，值填 Bearer + 空格 + VPS 本机 token。token 不放 URL。只读评论、字幕、弹幕和视频信息。' },
   { name: 'Fantasy Grounds MCP', slug: 'fantasygrounds', endpointUrl: '', hint: 'Windows 本机可用官方 Fantasy Grounds MCP Bridge，或免 Forge 登录的开源 Kraken Agent Bridge；两条路线都经本机 MCP + 反向 SSH 暴露 HTTPS，Veyr 不依赖 Claude/Codex listener。' },
   { name: 'Xiaohongshu 本机浏览器（优先）', slug: 'xiaohongshu_local', endpointUrl: '', hint: '免费开源：电脑本机 Chrome/Edge 执行站内搜索；通过 Supergateway + 反向 SSH 暴露 HTTPS。在线时优先于 VPS 版。' },
   { name: 'Xiaohongshu VPS（备用）', slug: 'xiaohongshu', endpointUrl: '', hint: '备用路线。只有本机浏览器离线时才暴露；仍经过 30 分钟临时授权、限频和风控熔断。' },
@@ -296,7 +296,7 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
             type="password"
             value={draft.credentialValue}
             onChange={(event) => setDraft((value) => ({ ...value, credentialValue: event.target.value, clearCredential: false }))}
-            placeholder={draft.id ? '留空保留现有凭据' : draft.slug === 'brightdata' ? 'Bright Data API Token' : '可选凭据值'}
+            placeholder={draft.id ? '留空保留现有凭据' : draft.slug === 'brightdata' ? 'Bright Data API Token' : draft.slug === 'bilibili' ? 'Bearer <Bilibili token>' : '可选凭据值'}
             autoComplete="off"
           />
           {draft.id ? (
@@ -307,7 +307,9 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
           ) : null}
           <p className="field-hint">{draft.slug === 'brightdata'
             ? 'Bright Data 官方 hosted MCP 要求 token 查询参数。Veyr 会把 Token 只存进 private schema，并由 Edge 代理临时注入；不要把 ?token=... 写进 Endpoint。'
-            : '凭据只写入 private schema，经代理转发；浏览器不会读取或回显已有值。'}</p>
+            : draft.slug === 'bilibili'
+              ? 'Bilibili 使用固定 /bili/mcp Endpoint；Authorization 填 Bearer + 空格 + VPS token。凭据只进 private schema，不写进 URL。'
+              : '凭据只写入 private schema，经代理转发；浏览器不会读取或回显已有值。'}</p>
         </div>
         <label className="toggle-control">
           <input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />
