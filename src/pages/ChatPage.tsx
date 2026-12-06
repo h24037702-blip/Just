@@ -416,6 +416,7 @@ const ChatPage = ({
   onReturnToGame,
 }: ChatPageProps) => {
   const [draft, setDraft] = useState('')
+  const [networkOnline, setNetworkOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine)
   const latestDraftRef = useRef('')
   const draftPersistTimerRef = useRef<number | null>(null)
   const [rpBridgeMessages, setRpBridgeMessages] = useState<ChatMessage[]>([])
@@ -1017,6 +1018,16 @@ const ChatPage = ({
     document.body.classList.add('chat-page-active')
     return () => {
       document.body.classList.remove('chat-page-active')
+    }
+  }, [])
+
+  useEffect(() => {
+    const refreshNetworkState = () => setNetworkOnline(navigator.onLine)
+    window.addEventListener('online', refreshNetworkState)
+    window.addEventListener('offline', refreshNetworkState)
+    return () => {
+      window.removeEventListener('online', refreshNetworkState)
+      window.removeEventListener('offline', refreshNetworkState)
     }
   }, [])
 
@@ -1731,6 +1742,11 @@ const ChatPage = ({
             : null}
         </div>
       </header>
+      {!networkOnline ? (
+        <div className="chat-network-status" role="status">
+          网络已断开。草稿和已发送消息会保留；恢复连接后再重试，不会自动重复发送。
+        </div>
+      ) : null}
       {rpCollectMode ? (
         <div className="rp-collect-bar glass-card">
           <span>整理到 RP · 已选 {rpCollectIds.size} 条</span>
