@@ -15,6 +15,51 @@ export type AutomaticSearchIntent = {
   fingerprint: string
 }
 
+export type WebSearchFreshness = 'day' | 'week' | 'month' | 'year'
+
+export const inferWebSearchFreshness = (text: string): WebSearchFreshness | null => {
+  const normalized = text.trim()
+  if (!normalized) return null
+  if (/(?:今天|今日|当天|today|tonight)/iu.test(normalized)) return 'day'
+  if (/(?:本周|这周|最近几天|近几天|刚发布|刚更新|this\s+week|past\s+few\s+days)/iu.test(normalized)) return 'week'
+  if (/(?:最新|近期|最近(?:消息|新闻|更新|发布)|latest|recent(?:ly)?|this\s+month)/iu.test(normalized)) return 'month'
+  if (/(?:当前|现在|现价|价格|仍在(?:售|卖|提供)|还在(?:售|卖|提供)|可购买|可订阅|订阅|现行|当前版本|current|currently|still\s+(?:sold|available)|price|pricing|subscription|available\s+now)/iu.test(normalized)) return 'year'
+  return null
+}
+
+export const isExpandedWebResearchIntent = (text: string) =>
+  /(?:深入(?:搜索|检索|查证|研究)|全面(?:搜索|检索|查证|研究)|交叉(?:搜索|检索|查证|验证)|多轮(?:搜索|检索)|多来源(?:搜索|检索|查证)|deep\s+research|comprehensive\s+(?:search|research)|cross[-\s]?check)/iu.test(text)
+
+export const enrichWebSearchArguments = (
+  argumentsText: string,
+  userText: string,
+) => {
+  try {
+    const parsed = argumentsText.trim()
+      ? JSON.parse(argumentsText) as Record<string, unknown>
+      : {}
+    const inferredFreshness = inferWebSearchFreshness(userText)
+    if (
+      inferredFreshness
+      && !['day', 'week', 'month', 'year'].includes(String(parsed.freshness ?? ''))
+    ) {
+      parsed.freshness = inferredFreshness
+    }
+    return JSON.stringify(parsed)
+  } catch {
+    return argumentsText
+  }
+}
+
+export const webSearchResultHasEvidence = (text: string) => {
+  try {
+    const parsed = JSON.parse(text) as { results?: unknown }
+    return Array.isArray(parsed.results) && parsed.results.length > 0
+  } catch {
+    return false
+  }
+}
+
 export const SEARCH_SOURCE_TOOL_NAMES: Record<SearchSource, ReadonlySet<string>> = {
   web: new Set(['web_search']),
   wiki: new Set(['search_wiki', 'read_wiki']),
