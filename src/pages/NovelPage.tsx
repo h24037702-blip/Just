@@ -831,7 +831,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
           ok: true,
           source: routed.source,
           reason: routed.reason,
-          available_next_round: true,
+          available_same_user_turn_internal_call: true,
         }),
       },
     ]
@@ -869,6 +869,9 @@ const NovelPage = ({ user }: { user: User | null }) => {
         result: await callMcpTool(auth, call.function.name, call.function.arguments),
       })),
     )
+    if (!toolResults.some(({ result }) => result.ok)) {
+      throw new Error('查证工具已经执行，但没有一个成功返回证据；Writing Assist 不会把失败结果当作查证完成。')
+    }
     const finalMessages: NovelAssistMessage[] = [
       ...afterRouter,
       {
