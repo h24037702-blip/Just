@@ -2088,16 +2088,21 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
             <p className="rp-dashboard-helper">从同一套 Skill Library 复用文风、写作规则和 RP 约束。导入后会直接启用到这个房间。</p>
           </div>
           <div className="rp-section-actions">
-            <input
-              ref={skillImportRef}
-              type="file"
-              accept=".txt,.md,.json,text/plain,text/markdown,application/json"
-              className="rp-hidden-input"
-              onChange={(event) => void handleImportRpSkill(event.target.files?.[0] ?? null)}
-            />
-            <button type="button" className="primary" disabled={skillSaving} onClick={() => skillImportRef.current?.click()}>
+            <label
+              className={`primary rp-native-file-trigger${skillSaving ? ' is-disabled' : ''}`}
+              aria-disabled={skillSaving}
+            >
               {skillSaving ? '导入中…' : '导入文风 / Skill 文件'}
-            </button>
+              <input
+                ref={skillImportRef}
+                type="file"
+                accept=".txt,.md,.json,text/plain,text/markdown,application/json"
+                className="rp-native-file-input"
+                disabled={skillSaving}
+                aria-label="导入本地文风或 Skill 文件"
+                onChange={(event) => void handleImportRpSkill(event.target.files?.[0] ?? null)}
+              />
+            </label>
           </div>
         </div>
         {skillNotice ? <p className="tips">{skillNotice}</p> : null}
