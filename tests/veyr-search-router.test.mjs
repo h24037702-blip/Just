@@ -28,13 +28,17 @@ test('search_router opens one or two complementary sources in the same user turn
   assert.equal(tool.function.parameters.properties.sources.maxItems, 2)
   assert.deepEqual(parseSearchRouterArguments('{"sources":["library","web"],"reason":"need file and current context"}'), {
     sources: ['library', 'web'],
+    source: 'library',
     reason: 'need file and current context',
   })
   assert.deepEqual(parseSearchRouterArguments('{"source":"library","reason":"legacy provider shape"}'), {
     sources: ['library'],
+    source: 'library',
     reason: 'legacy provider shape',
   })
-  assert.deepEqual(parseSearchRouterArguments('{"sources":["unknown"]}').sources, [])
+  const invalid = parseSearchRouterArguments('{"sources":["unknown"]}')
+  assert.deepEqual(invalid.sources, [])
+  assert.equal(invalid.source, null)
 })
 
 test('source expansion exposes only the selected real retrieval tools', () => {
