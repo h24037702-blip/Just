@@ -20,8 +20,8 @@ test('stale lazy chunks recover instead of leaving a black route', () => {
 test('PWA cache generation advances and executable assets prefer fresh network bytes', () => {
   const worker = read('public/sw.js')
   const registration = read('src/lib/serviceWorker.ts')
-  assert.match(worker, /veyr-app-shell-v15/u)
-  assert.match(worker, /veyr-runtime-v15/u)
+  assert.match(worker, /veyr-app-shell-v16/u)
+  assert.match(worker, /veyr-runtime-v16/u)
   assert.match(worker, /forceFreshShell/u)
   assert.match(worker, /url\.searchParams\.has\('veyrFreshShell'\)/u)
   assert.match(worker, /fetch\(request, \{ cache: 'no-store' \}\)/u)

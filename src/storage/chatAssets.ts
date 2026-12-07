@@ -62,6 +62,15 @@ const sanitizeFilename = (name: string) => {
   }).join('').slice(0, 180)
 }
 
+const safeStorageExtension = (name: string) => {
+  const match = name.trim().toLowerCase().match(/\.([a-z0-9]{1,12})$/u)
+  return match ? `.${match[1]}` : ''
+}
+
+const chatAssetStorageObjectName = (displayFilename: string) =>
+  `source${safeStorageExtension(displayFilename)}`
+
+
 const readImageDimensions = (file: File): Promise<{ width: number; height: number }> =>
   new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file)
@@ -179,7 +188,7 @@ export const uploadChatAsset = async (userId: string, sessionId: string | null, 
   }
 
   const storageScope = sessionId ?? 'library'
-  const storagePath = `${userId}/${storageScope}/${assetId}/${filename}`
+  const storagePath = `${userId}/${storageScope}/${assetId}/${chatAssetStorageObjectName(filename)}`
   const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, file, {
     contentType: file.type || 'application/octet-stream',
     upsert: false,
