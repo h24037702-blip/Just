@@ -6,6 +6,10 @@ import {
   createSearchRouterTool,
   detectAutomaticSearchIntent,
   detectRepeatedUnresolvedSearchIntent,
+  enrichWebSearchArguments,
+  inferWebSearchFreshness,
+  isCurrentRecommendationIntent,
+  isExpandedWebResearchIntent,
   parseSearchRouterArguments,
   selectSearchSourceTools,
   shouldSuppressAutomaticSearch,
@@ -151,4 +155,31 @@ test('same user turn wording stays explicit after router expansion', () => {
   assert.match(app, /同一用户回合的下一次内部调用/u)
   assert.match(routing, /同一用户回合的下一次内部调用/u)
   assert.doesNotMatch(routing, /下一轮才会提供该来源/u)
+})
+
+
+test('current service recommendations are freshness-aware and batch at least eight results in one Web call', () => {
+  assert.equal(isCurrentRecommendationIntent('推荐几个现在还能用的订阅服务'), true)
+  assert.equal(isCurrentRecommendationIntent('推荐几本小说'), false)
+  assert.equal(inferWebSearchFreshness('推荐几个现在还能用的订阅服务'), 'year')
+  assert.equal(isExpandedWebResearchIntent('做一次深入搜索并交叉查证'), true)
+
+  const enriched = JSON.parse(enrichWebSearchArguments(
+    JSON.stringify({ query: 'subscription services', count: 3 }),
+    '推荐几个现在还能用的订阅服务',
+  ))
+  assert.equal(enriched.freshness, 'year')
+  assert.equal(enriched.count, 8)
+  assert.match(enriched.query, new RegExp(String(new Date().getUTCFullYear()), 'u'))
+})
+
+test('ordinary Chat caps successful Web batches instead of allowing repeated search fan-out', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /maxSuccessfulWebSearchCalls = expandedWebResearch \? 3 : 1/u)
+  assert.match(app, /maxWebSearchAttempts = expandedWebResearch \? 4 : 2/u)
+  assert.match(app, /seenWebSearchArguments/u)
+  assert.match(app, /duplicate_search_skipped/u)
+  assert.match(app, /CURRENT RECOMMENDATION AVAILABILITY GUARD/u)
+  assert.match(app, /Do not add candidates from model memory/u)
+  assert.match(app, /webSearchResultHasEvidence\(result\.text\)/u)
 })
