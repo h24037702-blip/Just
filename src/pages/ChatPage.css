@@ -1981,3 +1981,34 @@
   font-size: 12px;
   line-height: 1.45;
 }
+
+
+/* Pending assistant output stays visibly alive even before the first text delta. */
+.message-streaming-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  margin-top: 2px;
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.message-streaming-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-gold) 72%, var(--text-subtle) 28%);
+  animation: veyr-streaming-pulse 1.15s ease-in-out infinite;
+}
+
+@keyframes veyr-streaming-pulse {
+  0%, 100% { opacity: 0.38; transform: scale(0.86); }
+  50% { opacity: 0.95; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-streaming-dot { animation: none; opacity: 0.8; }
+}
