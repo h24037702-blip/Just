@@ -1877,9 +1877,23 @@ const App = () => {
           return meta
         }
 
-        // Keep provider streaming for transport/tool execution, but buffer visible
-        // assistant text in memory. Rendering every delta makes long mobile chats
-        // reflow and shifts the scroll position; final/aborted content is committed once.
+        // Keep visible streaming while protecting long mobile chats from per-token
+        // reflow. Deltas are batched with an adaptive delay, then the pending
+        // assistant row is updated in place.
+        const forceAssistantUpdate = () => {
+          applyStreamingMessage({
+            id: assistantClientId,
+            sessionId,
+            role: 'assistant',
+            clientId: assistantClientId,
+            content: assistantContent,
+            createdAt: assistantClientCreatedAt,
+            clientCreatedAt: assistantClientCreatedAt,
+            meta: buildAssistantMeta(true),
+            pending: true,
+          })
+        }
+
         const flushPending = () => {
           if (!pendingDelta && !pendingReasoningDelta) {
             return
@@ -1909,6 +1923,7 @@ const App = () => {
           flushTimer = window.setTimeout(() => {
             flushTimer = null
             flushPending()
+            forceAssistantUpdate()
           }, streamingFlushDelay())
         }
 
@@ -2696,20 +2711,6 @@ const App = () => {
               body: JSON.stringify(body),
               signal: controller.signal,
             })
-
-          const forceAssistantUpdate = () => {
-            applyStreamingMessage({
-              id: assistantClientId,
-              sessionId,
-              role: 'assistant',
-              clientId: assistantClientId,
-              content: '',
-              createdAt: assistantClientCreatedAt,
-              clientCreatedAt: assistantClientCreatedAt,
-              meta: buildAssistantMeta(true),
-              pending: true,
-            })
-          }
 
           const loopMessages: Array<Record<string, unknown>> = [...messagesPayload]
           let toolsEnabled = Boolean(mcpTools && mcpTools.length > 0)
