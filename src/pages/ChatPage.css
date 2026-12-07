@@ -2012,3 +2012,24 @@
 @media (prefers-reduced-motion: reduce) {
   .message-streaming-dot { animation: none; opacity: 0.8; }
 }
+
+
+/* Provider finish reasons must not masquerade as a normal complete reply. */
+.message-output-status {
+  margin-top: 5px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--glass-border) 72%, var(--accent-gold) 28%);
+  border-radius: 9px;
+  color: var(--text-subtle);
+  background: color-mix(in srgb, var(--surface-2) 94%, var(--accent-gold) 6%);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.message-output-status--truncated {
+  border-color: color-mix(in srgb, var(--glass-border) 62%, var(--accent-gold) 38%);
+}
+
+.message-output-status--blocked {
+  border-style: dashed;
+}
