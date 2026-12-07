@@ -2033,3 +2033,27 @@
 .message-output-status--blocked {
   border-style: dashed;
 }
+
+
+/* Android/PWA document picker: the real native file input owns the tap target. */
+.chat-native-file-trigger {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+.chat-native-file-trigger.is-disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+.chat-native-file-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 0;
+}
+.chat-native-file-input:disabled {
+  cursor: default;
+}
