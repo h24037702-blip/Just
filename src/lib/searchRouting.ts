@@ -17,13 +17,24 @@ export type AutomaticSearchIntent = {
 
 export type WebSearchFreshness = 'day' | 'week' | 'month' | 'year'
 
+export const isCurrentRecommendationIntent = (text: string) => {
+  const normalized = text.trim()
+  if (!normalized) return false
+  const recommendation = /(?:推荐|有哪些|哪个好|哪几个|比较|对比|替代(?:品|方案)?|类似(?:的)?|可选|选择|清单|列表|recommend|alternatives?|best\s+|which\s+)/iu.test(normalized)
+  const liveProduct = /(?:服务|平台|订阅|会员|软件|应用|app|产品|工具|网站|provider|service|platform|subscription|software|app|product|tool|website)/iu.test(normalized)
+  return recommendation && liveProduct
+}
+
 export const inferWebSearchFreshness = (text: string): WebSearchFreshness | null => {
   const normalized = text.trim()
   if (!normalized) return null
   if (/(?:今天|今日|当天|today|tonight)/iu.test(normalized)) return 'day'
   if (/(?:本周|这周|最近几天|近几天|刚发布|刚更新|this\s+week|past\s+few\s+days)/iu.test(normalized)) return 'week'
   if (/(?:最新|近期|最近(?:消息|新闻|更新|发布)|latest|recent(?:ly)?|this\s+month)/iu.test(normalized)) return 'month'
-  if (/(?:当前|现在|现价|价格|仍在(?:售|卖|提供)|还在(?:售|卖|提供)|可购买|可订阅|订阅|现行|当前版本|current|currently|still\s+(?:sold|available)|price|pricing|subscription|available\s+now)/iu.test(normalized)) return 'year'
+  if (
+    isCurrentRecommendationIntent(normalized)
+    || /(?:当前|现在|现价|价格|仍在(?:售|卖|提供)|还在(?:售|卖|提供)|可购买|可订阅|订阅|现行|当前版本|current|currently|still\s+(?:sold|available)|price|pricing|subscription|available\s+now)/iu.test(normalized)
+  ) return 'year'
   return null
 }
 
@@ -39,11 +50,23 @@ export const enrichWebSearchArguments = (
       ? JSON.parse(argumentsText) as Record<string, unknown>
       : {}
     const inferredFreshness = inferWebSearchFreshness(userText)
+    const currentRecommendation = isCurrentRecommendationIntent(userText)
     if (
       inferredFreshness
       && !['day', 'week', 'month', 'year'].includes(String(parsed.freshness ?? ''))
     ) {
       parsed.freshness = inferredFreshness
+    }
+    if (currentRecommendation) {
+      const currentCount = Number(parsed.count)
+      parsed.count = Number.isFinite(currentCount)
+        ? Math.min(10, Math.max(8, Math.trunc(currentCount)))
+        : 8
+      const query = typeof parsed.query === 'string' ? parsed.query.trim() : ''
+      const currentYear = new Date().getUTCFullYear()
+      if (query && !new RegExp(`\\b${currentYear}\\b`, 'u').test(query)) {
+        parsed.query = `${query} ${currentYear}`
+      }
     }
     return JSON.stringify(parsed)
   } catch {
