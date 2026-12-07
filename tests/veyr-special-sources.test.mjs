@@ -79,6 +79,6 @@ test('special_source_router cannot finalize before a real selected-source tool s
   const app = read('src/App.tsx')
   const routing = read('src/lib/specialSourceRouting.ts')
   assert.match(app, /pendingRouterName = SPECIAL_SOURCE_ROUTER_TOOL_NAME/u)
-  assert.match(app, /pendingRoutedToolNames = new Set\(sourceTools\.map/u)
+  assert.match(app, /pendingRoutedToolGroups = \[new Set\(sourceTools\.map/u)
   assert.match(routing, /同一用户回合的下一次内部调用/u)
 })
