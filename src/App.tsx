@@ -165,7 +165,6 @@ import {
   detectRepeatedUnresolvedSearchIntent,
   enrichWebSearchArguments,
   isCurrentRecommendationIntent,
-  isExpandedWebResearchIntent,
   isLibrarySourcePhrase,
   parseSearchRouterArguments,
   SEARCH_ROUTER_TOOL_NAME,
@@ -2748,11 +2747,6 @@ const App = () => {
           let pendingRouterName: string | null = null
           let routedToolExecutionRetries = 0
           const currentRecommendationSearch = isCurrentRecommendationIntent(content)
-          const expandedWebResearch = isExpandedWebResearchIntent(content)
-          const maxSuccessfulWebSearchCalls = expandedWebResearch ? 3 : 1
-          const maxWebSearchAttempts = expandedWebResearch ? 4 : 2
-          let successfulWebSearchCalls = 0
-          let webSearchAttempts = 0
           const seenWebSearchArguments = new Set<string>()
           const optionalSkillReads = new Set<string>()
           // 同名工具连续失败 2 次即熔断：后续轮次不再附带 tools，让模型直接收尾。
@@ -3119,28 +3113,16 @@ const App = () => {
                 if (call.name === 'web_search') {
                   effectiveArgumentsText = enrichWebSearchArguments(effectiveArgumentsText, content)
                   const fingerprint = effectiveArgumentsText.trim().toLowerCase()
-                  if (successfulWebSearchCalls >= maxSuccessfulWebSearchCalls || webSearchAttempts >= maxWebSearchAttempts) {
-                    mcpTools = (mcpTools ?? []).filter((tool) => tool.function.name !== 'web_search')
-                    result = {
-                      ok: true,
-                      text: JSON.stringify({
-                        search_budget_exhausted: true,
-                        successful_batches: successfulWebSearchCalls,
-                        attempts: webSearchAttempts,
-                        instruction: '本轮 Web Search 已经取得足够的一批聚合结果或达到普通检索预算；停止重复搜索，直接根据已有来源回答。',
-                      }),
-                    }
-                  } else if (seenWebSearchArguments.has(fingerprint)) {
+                  if (seenWebSearchArguments.has(fingerprint)) {
                     result = {
                       ok: true,
                       text: JSON.stringify({
                         duplicate_search_skipped: true,
-                        instruction: '本轮已经执行过完全相同的 Web Search。不要重复查询；使用已有结果，或在首批为空时改写查询一次。',
+                        instruction: '本轮已经执行过完全相同的 Web Search；不要重复打同一查询。若现有结果不够，改写成更具体、信息增量明确的新查询。',
                       }),
                     }
                   } else {
                     seenWebSearchArguments.add(fingerprint)
-                    webSearchAttempts += 1
                     result = await callMcpTool(
                       { accessToken, anonKey },
                       call.name,
@@ -3352,13 +3334,6 @@ const App = () => {
                     effectiveArgumentsText,
                     controller.signal,
                   )
-                }
-
-                if (result.ok && call.name === 'web_search' && webSearchResultHasEvidence(result.text)) {
-                  successfulWebSearchCalls += 1
-                  if (successfulWebSearchCalls >= maxSuccessfulWebSearchCalls) {
-                    mcpTools = (mcpTools ?? []).filter((tool) => tool.function.name !== 'web_search')
-                  }
                 }
 
                 if (result.ok) {
