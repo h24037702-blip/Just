@@ -19,6 +19,7 @@ test('mobile document pickers keep the native file input inside the real tap tar
   assert.doesNotMatch(chat, /onClick=\{\(\) => assetInputRef\.current\?\.click\(\)\}/u)
   assert.match(chatCss, /\.chat-native-file-input\s*\{[\s\S]*?inset:\s*0;[\s\S]*?width:\s*100%;[\s\S]*?height:\s*100%;[\s\S]*?opacity:\s*0;/u)
   assert.doesNotMatch(chatCss, /\.chat-native-file-input\s*\{[^}]*display:\s*none/u)
+  assert.match(chatCss, /\.chat-native-file-trigger\s*\{[\s\S]*?display:\s*inline-flex;[\s\S]*?align-items:\s*center;[\s\S]*?justify-content:\s*center;/u)
 
   assert.match(shelf, /className="stash-library__native-file-input"/u)
   assert.match(stashCss, /\.stash-library__native-file-input\s*\{[\s\S]*?inset:\s*0;[\s\S]*?inline-size:\s*100%;[\s\S]*?block-size:\s*100%;[\s\S]*?opacity:\s*0;/u)

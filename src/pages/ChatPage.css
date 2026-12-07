@@ -2039,7 +2039,14 @@
 .chat-native-file-trigger {
   position: relative;
   overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0;
+  line-height: 1;
   cursor: pointer;
+  user-select: none;
 }
 .chat-native-file-trigger.is-disabled {
   opacity: 0.62;
