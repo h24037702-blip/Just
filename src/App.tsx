@@ -1569,6 +1569,8 @@ const App = () => {
         let actualModel = effectiveModel
         let actualProvider = 'unknown'
         let actualProtocol: string | null = null
+        let lastFinishReason = ''
+        let lastNativeFinishReason = ''
         let pendingDelta = ''
         let pendingReasoningDelta = ''
         let flushTimer: number | null = null
@@ -1835,6 +1837,17 @@ const App = () => {
           }
         }
 
+        const captureFinishReason = (source: unknown) => {
+          if (!source || typeof source !== 'object') return
+          const record = source as Record<string, unknown>
+          if (typeof record.finish_reason === 'string' && record.finish_reason.trim()) {
+            lastFinishReason = record.finish_reason.trim()
+          }
+          if (typeof record.native_finish_reason === 'string' && record.native_finish_reason.trim()) {
+            lastNativeFinishReason = record.native_finish_reason.trim()
+          }
+        }
+
         const buildAssistantMeta = (streaming: boolean): ChatMessage['meta'] => {
           const meta: ChatMessage['meta'] = {
             model: actualModel,
@@ -1842,6 +1855,17 @@ const App = () => {
             ...(actualProtocol ? { protocol: actualProtocol } : {}),
             streaming,
             params: paramsSnapshot,
+          }
+          if (!streaming && lastFinishReason) {
+            meta.finishReason = lastFinishReason
+          }
+          if (!streaming && lastNativeFinishReason) {
+            meta.nativeFinishReason = lastNativeFinishReason
+          }
+          if (!streaming && (lastFinishReason || lastNativeFinishReason)) {
+            const finishSignature = `${lastFinishReason} ${lastNativeFinishReason}`.toLowerCase()
+            meta.outputTruncated = /(?:length|max[_ -]?tokens|max[_ -]?output[_ -]?tokens|token[_ -]?limit)/u.test(finishSignature)
+            meta.outputBlocked = /(?:content[_ -]?filter|refusal|safety|blocked)/u.test(finishSignature)
           }
           if (!streaming && reasoningContent) {
             meta.reasoning = reasoningContent
@@ -2790,6 +2814,8 @@ const App = () => {
             const roundToolCalls: Array<{ id?: string; name: string; argumentsText: string }> = []
             let roundUsage: Record<string, unknown> | null = null
             flushPending()
+            lastFinishReason = ''
+            lastNativeFinishReason = ''
             const contentLengthAtRoundStart = assistantContent.length
 
             const contentType = response.headers.get('content-type') ?? ''
@@ -2804,6 +2830,7 @@ const App = () => {
               const choice = (payload as { choices?: unknown[] })?.choices?.[0] as
                 | Record<string, unknown>
                 | undefined
+              captureFinishReason(choice)
               const message = (choice?.message as Record<string, unknown>) ?? choice ?? {}
               const content =
                 typeof message?.content === 'string'
@@ -2895,7 +2922,9 @@ const App = () => {
                 }
                 try {
                   const payload = JSON.parse(data)
-                  const deltaPayload = payload?.choices?.[0]?.delta ?? {}
+                  const choicePayload = payload?.choices?.[0] ?? {}
+                  captureFinishReason(choicePayload)
+                  const deltaPayload = choicePayload?.delta ?? {}
                   const delta = typeof deltaPayload?.content === 'string' ? deltaPayload.content : ''
                   if (payload?.model) {
                     actualModel = payload.model
