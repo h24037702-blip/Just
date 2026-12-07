@@ -3190,7 +3190,7 @@ const App = () => {
                           source: request.source,
                           reason: request.reason || null,
                           available_next_round: sourceTools.map((tool) => tool.function.name),
-                          instruction: '下一轮使用开放的精选来源工具取得证据；不要把 special_source_router 本身当成检索结果。',
+                          instruction: '同一用户回合的下一次内部调用必须使用开放的精选来源工具取得证据；不要把 special_source_router 本身当成检索结果。',
                         }),
                       }
                     }
@@ -3227,7 +3227,7 @@ const App = () => {
                           source: request.source,
                           reason: request.reason || null,
                           available_next_round: sourceTools.map((tool) => tool.function.name),
-                          instruction: '下一轮使用新开放的真实检索工具取得证据；不要把 search_router 本身当成搜索结果。',
+                          instruction: '同一用户回合的下一次内部调用必须使用新开放的真实检索工具取得证据；不要把 search_router 本身当成搜索结果。',
                         }),
                       }
                     }
