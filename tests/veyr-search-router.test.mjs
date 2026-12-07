@@ -158,7 +158,7 @@ test('same user turn wording stays explicit after router expansion', () => {
 })
 
 
-test('current service recommendations are freshness-aware and batch at least eight results in one Web call', () => {
+test('current service recommendations are freshness-aware and batch ten results in one Web call', () => {
   assert.equal(isCurrentRecommendationIntent('推荐几个现在还能用的订阅服务'), true)
   assert.equal(isCurrentRecommendationIntent('推荐几本小说'), false)
   assert.equal(inferWebSearchFreshness('推荐几个现在还能用的订阅服务'), 'year')
@@ -169,17 +169,16 @@ test('current service recommendations are freshness-aware and batch at least eig
     '推荐几个现在还能用的订阅服务',
   ))
   assert.equal(enriched.freshness, 'year')
-  assert.equal(enriched.count, 8)
+  assert.equal(enriched.count, 10)
   assert.match(enriched.query, new RegExp(String(new Date().getUTCFullYear()), 'u'))
 })
 
-test('ordinary Chat caps successful Web batches instead of allowing repeated search fan-out', () => {
+test('ordinary Chat batches recommendations without hard-capping distinct follow-up searches', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /maxSuccessfulWebSearchCalls = expandedWebResearch \? 3 : 1/u)
-  assert.match(app, /maxWebSearchAttempts = expandedWebResearch \? 4 : 2/u)
   assert.match(app, /seenWebSearchArguments/u)
   assert.match(app, /duplicate_search_skipped/u)
   assert.match(app, /CURRENT RECOMMENDATION AVAILABILITY GUARD/u)
   assert.match(app, /Do not add candidates from model memory/u)
   assert.match(app, /webSearchResultHasEvidence\(result\.text\)/u)
+  assert.doesNotMatch(app, /maxSuccessfulWebSearchCalls|maxWebSearchAttempts|search_budget_exhausted/u)
 })
