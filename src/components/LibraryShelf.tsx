@@ -194,7 +194,15 @@ const LibraryShelf = ({
           </button>
           <label className={busy ? 'stash-inline-btn stash-inline-btn--accent stash-library__upload is-disabled' : 'stash-inline-btn stash-inline-btn--accent stash-library__upload'}>
             + 上传文件
-            <input type="file" accept=".txt,.md,.markdown,.pdf,.docx,.epub,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip" multiple disabled={busy} onChange={handleUpload} />
+            <input
+              type="file"
+              className="stash-library__native-file-input"
+              aria-label="上传本地资料文件"
+              accept=".txt,.md,.markdown,.pdf,.docx,.epub,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip"
+              multiple
+              disabled={busy}
+              onChange={handleUpload}
+            />
           </label>
         </div>
       </div>

@@ -958,8 +958,21 @@ a.stash-item__title:hover {
   cursor: pointer;
 }
 
+.stash-library__upload {
+  position: relative;
+  overflow: hidden;
+}
 .stash-library__upload.is-disabled { opacity: 0.6; cursor: default; }
-.stash-library__upload input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none; }
+.stash-library__native-file-input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 0;
+}
+.stash-library__native-file-input:disabled { cursor: default; }
 
 .stash-library__list { display: grid; gap: 8px; }
 

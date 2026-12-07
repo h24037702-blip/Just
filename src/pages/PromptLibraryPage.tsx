@@ -300,7 +300,7 @@ const PromptLibraryPage = () => {
         {!visible.length&&status!=='loading'?<p className="tips">这一类还没有提示词。</p>:null}
       </section>
       <section className="prompt-editor-panel">
-        <div className="prompt-editor-heading"><div><h2>{selected?'编辑并发布新版本':'新建提示词'}</h2><p>{selected?`${selected.name} · v${selected.version}`:'名称会转换成稳定内部标识。'}</p></div><input ref={importRef} type="file" className="rp-hidden-input" accept=".txt,.md,.json,text/plain,text/markdown,application/json" onChange={(event)=>void importFile(event.target.files?.[0]??null)}/><button className="ghost" onClick={()=>importRef.current?.click()}>从文件导入</button></div>
+        <div className="prompt-editor-heading"><div><h2>{selected?'编辑并发布新版本':'新建提示词'}</h2><p>{selected?`${selected.name} · v${selected.version}`:'名称会转换成稳定内部标识。'}</p></div><label className="ghost prompt-native-file-trigger">从文件导入<input ref={importRef} type="file" className="prompt-native-file-input" accept=".txt,.md,.json,text/plain,text/markdown,application/json" aria-label="从本地文件导入提示词" onChange={(event)=>void importFile(event.target.files?.[0]??null)}/></label></div>
         {!selected?<input value={name} onChange={(event)=>setName(event.target.value)} placeholder="名称，例如 前小说文风 / 逐句围读"/>:null}
         <label>类型<select value={category} onChange={(event)=>setCategory(event.target.value as PromptCategory)}><option value="base">核心 / 背景</option><option value="style">聊天表达 / 稳定约束</option><option value="scenario">行为 / 任务场景</option></select></label>
         {selected || name.trim() ? <p className="tips">内部名：{selected?.name ?? slugify(name)}{scopeByPrompt[selected?.name ?? slugify(name)]?.length ? ` · 作用域：${scopeByPrompt[selected?.name ?? slugify(name)].join(' / ')}` : ''}</p> : null}
