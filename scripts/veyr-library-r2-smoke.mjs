@@ -1,3 +1,4 @@
+// Production re-verification trigger: keep this smoke tied to the deployed R2 bridge and Supabase wiring.
 import { randomUUID } from 'node:crypto'
 
 const baseUrl = String(process.env.VEYR_LIBRARY_R2_URL || '').trim().replace(/\/+$/, '')
