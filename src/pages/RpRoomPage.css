@@ -599,3 +599,25 @@
 .rp-history-label,.rp-history-divider{width:100%;box-sizing:border-box;text-align:center;font-size:12px;color:var(--text-secondary);padding:8px 10px}
 .rp-history-original{border-left:2px solid rgba(169,170,164,.22);padding-left:8px}
 .rp-history-divider{margin:10px 0 6px;border-top:1px solid var(--glass-border)}
+
+
+/* Android/PWA local Skill picker: keep the native input in the actual tap path. */
+.rp-native-file-trigger {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+.rp-native-file-trigger.is-disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+.rp-native-file-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 0;
+}
+.rp-native-file-input:disabled { cursor: default; }
