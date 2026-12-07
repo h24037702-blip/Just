@@ -3163,7 +3163,7 @@ const App = () => {
                       text: JSON.stringify({
                         server_slug: request.serverSlug,
                         reason: request.reason || null,
-                        available_next_round: serverTools.map((tool) => tool.function.name),
+                        available_next_internal_call: serverTools.map((tool) => tool.function.name),
                         instruction: '同一用户回合的下一次内部调用必须调用这个 External MCP server 的真实工具；不要把 router 结果当作外部数据。',
                       }),
                     }
@@ -3196,7 +3196,7 @@ const App = () => {
                         text: JSON.stringify({
                           source: request.source,
                           reason: request.reason || null,
-                          available_next_round: sourceTools.map((tool) => tool.function.name),
+                          available_next_internal_call: sourceTools.map((tool) => tool.function.name),
                           instruction: '同一用户回合的下一次内部调用必须使用开放的精选来源工具取得证据；不要把 special_source_router 本身当成检索结果。',
                         }),
                       }
@@ -3234,7 +3234,7 @@ const App = () => {
                         text: JSON.stringify({
                           source: request.source,
                           reason: request.reason || null,
-                          available_next_round: sourceTools.map((tool) => tool.function.name),
+                          available_next_internal_call: sourceTools.map((tool) => tool.function.name),
                           instruction: '同一用户回合的下一次内部调用必须使用新开放的真实检索工具取得证据；不要把 search_router 本身当成搜索结果。',
                         }),
                       }
