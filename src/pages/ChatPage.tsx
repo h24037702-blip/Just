@@ -1908,6 +1908,17 @@ const ChatPage = ({
                       已排除上下文
                     </div>
                   ) : null}
+                  {message.role === 'assistant' && !message.pending && message.meta?.outputTruncated ? (
+                    <div className="message-output-status message-output-status--truncated" role="status">
+                      输出达到本轮上限，回复可能在这里截断。
+                    </div>
+                  ) : null}
+                  {message.role === 'assistant' && !message.pending && message.meta?.outputBlocked ? (
+                    <div className="message-output-status message-output-status--blocked" role="status">
+                      上游提前停止了本轮输出
+                      {message.meta.finishReason ? ` · ${message.meta.finishReason}` : ''}
+                    </div>
+                  ) : null}
                   {message.role === 'assistant' && !message.pending && message.content.trim() ? (
                     <>
                       {message.meta?.model ? (
