@@ -27,12 +27,19 @@ const canonicalizeUrl = (raw: string): string | null => {
 export type WebSearchPresentedResult = WebSearchNormalizedResult & {
   sourceId: string
   domain: string
+  availabilitySignal: 'inactive' | 'unknown'
 }
 
 export type PreparedWebSearchResults = {
   results: WebSearchPresentedResult[]
   domains: string[]
 }
+
+const INACTIVE_AVAILABILITY_RE =
+  /(?:shut\s*down|shutdown|closed\s+(?:down|permanently)|discontinued|sunset(?:ted)?|ceased\s+operations|no\s+longer\s+available|service\s+(?:ended|terminated|closure)|end(?:ed)?\s+of\s+service|停运|停止运营|关停|永久关闭|已关闭|下线|停止服务|终止服务|停止提供|停售|停止销售|退市)/iu
+
+const availabilitySignalForResult = (row: WebSearchNormalizedResult): 'inactive' | 'unknown' =>
+  INACTIVE_AVAILABILITY_RE.test(`${row.title}\n${row.snippet}`) ? 'inactive' : 'unknown'
 
 export const prepareWebSearchResults = (
   rows: WebSearchNormalizedResult[],
@@ -50,6 +57,7 @@ export const prepareWebSearchResults = (
       url,
       sourceId: `S${results.length + 1}`,
       domain,
+      availabilitySignal: availabilitySignalForResult(row),
     })
   }
 
