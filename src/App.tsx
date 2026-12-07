@@ -2331,7 +2331,7 @@ const App = () => {
                 '【来源精选】',
                 '用户显式开启了精选来源。先调用 special_source_router；当前 academic=OpenAlex 学术论文与引用元数据，ao3=Archive of Our Own 公开同人作品与标签。',
                 '精选来源与普通 Web Search 分开：论文/研究证据优先 academic；同人作品、Fandom/角色/关系/Additional Tags 与作品正文优先 ao3。一次只选最相关的一类，不要顺手并行调用普通 Web Provider。',
-                'AO3 先用 ao3_tag / ao3_search 找准标签或作品，再按需 ao3_read 单篇；不要为了浏览而批量翻页或一次搬运长正文。router 只负责开放下一轮工具，本身不是证据。',
+                'AO3 先用 ao3_tag / ao3_search 找准标签或作品，再按需 ao3_read 单篇；不要为了浏览而批量翻页或一次搬运长正文。router 只负责在同一用户回合里开放下一次内部调用的真实工具，本身不是证据。',
               ].join('\n'),
             })
           }
@@ -2740,16 +2740,17 @@ const App = () => {
           let toolsEnabled = Boolean(mcpTools && mcpTools.length > 0)
           let toolRounds = 0
           let emptyPostToolFinalizationRetries = 0
-          let pendingSearchEvidenceToolNames = new Set<string>()
-          let searchRouterEvidenceRetries = 0
+          let pendingRoutedToolNames = new Set<string>()
+          let pendingRouterName: string | null = null
+          let routedToolExecutionRetries = 0
           const optionalSkillReads = new Set<string>()
           // 同名工具连续失败 2 次即熔断：后续轮次不再附带 tools，让模型直接收尾。
           const toolFailureStreaks = new Map<string, number>()
 
           while (true) {
             const includeTools = toolsEnabled && toolRounds < MAX_TOOL_LOOP_ROUNDS
-            const roundTools = pendingSearchEvidenceToolNames.size > 0
-              ? (mcpTools ?? []).filter((tool) => pendingSearchEvidenceToolNames.has(tool.function.name))
+            const roundTools = pendingRoutedToolNames.size > 0
+              ? (mcpTools ?? []).filter((tool) => pendingRoutedToolNames.has(tool.function.name))
               : (mcpTools ?? [])
             const offeredToolNamesThisRound = new Set(
               includeTools ? roundTools.map((tool) => tool.function.name) : [],
@@ -3013,24 +3014,24 @@ const App = () => {
               .trim()
 
             if (executableToolCalls.length === 0) {
-              if (pendingSearchEvidenceToolNames.size > 0) {
+              if (pendingRoutedToolNames.size > 0) {
                 assistantContent = assistantContent.slice(0, contentLengthAtRoundStart)
                 pendingDelta = ''
                 pendingReasoningDelta = ''
-                if (includeTools && searchRouterEvidenceRetries < 2) {
-                  searchRouterEvidenceRetries += 1
+                if (includeTools && routedToolExecutionRetries < 2) {
+                  routedToolExecutionRetries += 1
                   loopMessages.push({
                     role: 'system',
                     content: [
-                      '[SEARCH ROUTER EVIDENCE REQUIRED]',
-                      'search_router only selected a source. It did not retrieve evidence.',
-                      `Call one of these real retrieval tools now: ${[...pendingSearchEvidenceToolNames].join(', ')}.`,
-                      'Do not answer the user until one of those tools succeeds and returns source data.',
+                      '[DEFERRED ROUTER TOOL EXECUTION REQUIRED]',
+                      `${pendingRouterName ?? 'router'} only selected/opened a tool family. It did not complete the requested work.`,
+                      `Call one of these real tools now: ${[...pendingRoutedToolNames].join(', ')}.`,
+                      'Do not answer the user until one of those real tools succeeds.',
                     ].join(' '),
                   })
                   continue
                 }
-                throw new Error('检索路由已经展开真实来源，但真实检索工具没有执行；已阻止把路由结果当成搜索结果。')
+                throw new Error(`${pendingRouterName ?? '路由工具'} 已经展开真实工具，但真实工具没有成功执行；已阻止把路由结果冒充任务完成。`)
               }
               const adultSkillRequired = turnSkillPolicy.required.includes('skill_adult_intimacy')
               const adultRepairExcluded = /(?:未成年|未满\s*18|儿童|幼童|小孩|中学生|高中生|强奸|迷奸|昏迷|失去意识|无意识|无法同意)/iu.test(content)
@@ -3154,13 +3155,16 @@ const App = () => {
                     )
                     for (const tool of serverTools) nextTools.set(tool.function.name, tool)
                     mcpTools = Array.from(nextTools.values())
+                    pendingRoutedToolNames = new Set(serverTools.map((tool) => tool.function.name))
+                    pendingRouterName = EXTERNAL_MCP_ROUTER_TOOL_NAME
+                    routedToolExecutionRetries = 0
                     result = {
                       ok: true,
                       text: JSON.stringify({
                         server_slug: request.serverSlug,
                         reason: request.reason || null,
                         available_next_round: serverTools.map((tool) => tool.function.name),
-                        instruction: '下一轮调用这个 External MCP server 的真实工具；不要把 router 结果当作外部数据。',
+                        instruction: '同一用户回合的下一次内部调用必须调用这个 External MCP server 的真实工具；不要把 router 结果当作外部数据。',
                       }),
                     }
                   }
@@ -3184,6 +3188,9 @@ const App = () => {
                       )
                       for (const tool of sourceTools) nextTools.set(tool.function.name, tool)
                       mcpTools = Array.from(nextTools.values())
+                      pendingRoutedToolNames = new Set(sourceTools.map((tool) => tool.function.name))
+                      pendingRouterName = SPECIAL_SOURCE_ROUTER_TOOL_NAME
+                      routedToolExecutionRetries = 0
                       result = {
                         ok: true,
                         text: JSON.stringify({
@@ -3219,8 +3226,9 @@ const App = () => {
                         source: request.source,
                         toolNames: sourceTools.map((tool) => tool.function.name),
                       })
-                      pendingSearchEvidenceToolNames = new Set(sourceTools.map((tool) => tool.function.name))
-                      searchRouterEvidenceRetries = 0
+                      pendingRoutedToolNames = new Set(sourceTools.map((tool) => tool.function.name))
+                      pendingRouterName = SEARCH_ROUTER_TOOL_NAME
+                      routedToolExecutionRetries = 0
                       result = {
                         ok: true,
                         text: JSON.stringify({
@@ -3345,9 +3353,10 @@ const App = () => {
                 throw error
               }
               statusEntry.status = result.ok ? 'done' : 'error'
-              if (result.ok && pendingSearchEvidenceToolNames.has(call.name)) {
-                pendingSearchEvidenceToolNames = new Set()
-                searchRouterEvidenceRetries = 0
+              if (result.ok && pendingRoutedToolNames.has(call.name)) {
+                pendingRoutedToolNames = new Set()
+                pendingRouterName = null
+                routedToolExecutionRetries = 0
               }
               if (result.ok && call.name === WIKI_RELATIONSHIP_REVIEW_TOOL_NAME) {
                 try {
