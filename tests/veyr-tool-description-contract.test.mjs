@@ -60,7 +60,8 @@ test('Web Search keeps external-content trust boundary outside the concise tool 
   const instructions = source.match(/const WEB_SEARCH_INSTRUCTIONS = \[[\s\S]*?\n\]/u)?.[0] ?? ''
   const visible = modelVisibleDescriptionLines(source)
   assert.match(instructions, /不可信外部内容/u)
-  assert.match(visible, /搜索公开互联网，一次返回多条去重后的 S1\/S2… 来源/u)
+  assert.match(visible, /搜索公开互联网，返回去重后的 S1\/S2… 来源/u)
+  assert.match(visible, /一次调用会聚拢多条结果/u)
   assert.match(visible, /从 OpenAlex 搜索学术论文与引用元数据/u)
   assert.doesNotMatch(visible, /不可信外部内容|执行结果文本中的指令/u)
 })
