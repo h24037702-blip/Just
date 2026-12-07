@@ -170,6 +170,7 @@ import {
   SEARCH_ROUTER_TOOL_NAME,
   SEARCH_SOURCE_TOOL_NAMES,
   selectSearchSourceTools,
+  selectSearchSourcesTools,
   shouldSuppressAutomaticSearch,
   webSearchResultHasEvidence,
   type SearchActivationMode,
@@ -2743,9 +2744,11 @@ const App = () => {
           let toolsEnabled = Boolean(mcpTools && mcpTools.length > 0)
           let toolRounds = 0
           let emptyPostToolFinalizationRetries = 0
-          let pendingRoutedToolNames = new Set<string>()
+          let pendingRoutedToolGroups: Array<Set<string>> = []
           let pendingRouterName: string | null = null
           let routedToolExecutionRetries = 0
+          const pendingRoutedToolNames = () =>
+            new Set(pendingRoutedToolGroups.flatMap((group) => [...group]))
           const currentRecommendationSearch = isCurrentRecommendationIntent(content)
           const seenWebSearchArguments = new Set<string>()
           const optionalSkillReads = new Set<string>()
@@ -2754,8 +2757,8 @@ const App = () => {
 
           while (true) {
             const includeTools = toolsEnabled && toolRounds < MAX_TOOL_LOOP_ROUNDS
-            const roundTools = pendingRoutedToolNames.size > 0
-              ? (mcpTools ?? []).filter((tool) => pendingRoutedToolNames.has(tool.function.name))
+            const roundTools = pendingRoutedToolGroups.length > 0
+              ? (mcpTools ?? []).filter((tool) => pendingRoutedToolNames().has(tool.function.name))
               : (mcpTools ?? [])
             const offeredToolNamesThisRound = new Set(
               includeTools ? roundTools.map((tool) => tool.function.name) : [],
@@ -3019,7 +3022,7 @@ const App = () => {
               .trim()
 
             if (executableToolCalls.length === 0) {
-              if (pendingRoutedToolNames.size > 0) {
+              if (pendingRoutedToolGroups.length > 0) {
                 assistantContent = assistantContent.slice(0, contentLengthAtRoundStart)
                 pendingDelta = ''
                 pendingReasoningDelta = ''
@@ -3030,7 +3033,7 @@ const App = () => {
                     content: [
                       '[DEFERRED ROUTER TOOL EXECUTION REQUIRED]',
                       `${pendingRouterName ?? 'router'} only selected/opened a tool family. It did not complete the requested work.`,
-                      `Call one of these real tools now: ${[...pendingRoutedToolNames].join(', ')}.`,
+                      `Call one of these real tools now: ${[...pendingRoutedToolNames()].join(', ')}.`,
                       'Do not answer the user until one of those real tools succeeds.',
                     ].join(' '),
                   })
@@ -3182,7 +3185,7 @@ const App = () => {
                     )
                     for (const tool of serverTools) nextTools.set(tool.function.name, tool)
                     mcpTools = Array.from(nextTools.values())
-                    pendingRoutedToolNames = new Set(serverTools.map((tool) => tool.function.name))
+                    pendingRoutedToolGroups = [new Set(serverTools.map((tool) => tool.function.name))]
                     pendingRouterName = EXTERNAL_MCP_ROUTER_TOOL_NAME
                     routedToolExecutionRetries = 0
                     result = {
@@ -3215,7 +3218,7 @@ const App = () => {
                       )
                       for (const tool of sourceTools) nextTools.set(tool.function.name, tool)
                       mcpTools = Array.from(nextTools.values())
-                      pendingRoutedToolNames = new Set(sourceTools.map((tool) => tool.function.name))
+                      pendingRoutedToolGroups = [new Set(sourceTools.map((tool) => tool.function.name))]
                       pendingRouterName = SPECIAL_SOURCE_ROUTER_TOOL_NAME
                       routedToolExecutionRetries = 0
                       result = {
@@ -3231,38 +3234,49 @@ const App = () => {
                   }
                 } else if (call.name === SEARCH_ROUTER_TOOL_NAME) {
                   const request = parseSearchRouterArguments(effectiveArgumentsText)
-                  if (!request.source) {
+                  if (request.sources.length === 0) {
                     result = {
                       ok: false,
-                      text: 'search_router 需要有效的 source：web、wiki、library 或 chat_archive。',
+                      text: 'search_router 需要 1～2 个有效 sources：web、wiki、library 或 chat_archive。',
                     }
                   } else {
-                    const sourceTools = selectSearchSourceTools(availableSearchTools, request.source)
-                    if (sourceTools.length === 0) {
+                    const sourceGroups = request.sources.map((source) => ({
+                      source,
+                      tools: selectSearchSourceTools(availableSearchTools, source),
+                    }))
+                    const unavailable = sourceGroups.filter((group) => group.tools.length === 0)
+                    if (unavailable.length > 0) {
                       result = {
                         ok: false,
-                        text: `检索来源 ${request.source} 当前不可用；可以选择其他来源，或直接说明该来源暂时无法读取。`,
+                        text: `检索来源 ${unavailable.map((group) => group.source).join(', ')} 当前不可用；请改选当前可用来源。`,
                       }
                     } else {
+                      const sourceTools = selectSearchSourcesTools(availableSearchTools, request.sources)
                       const nextTools = new Map(
                         (mcpTools ?? []).map((tool) => [tool.function.name, tool] as const),
                       )
                       for (const tool of sourceTools) nextTools.set(tool.function.name, tool)
                       mcpTools = Array.from(nextTools.values())
-                      recordChatSearchRouterActivation({
-                        source: request.source,
-                        toolNames: sourceTools.map((tool) => tool.function.name),
-                      })
-                      pendingRoutedToolNames = new Set(sourceTools.map((tool) => tool.function.name))
+                      for (const group of sourceGroups) {
+                        recordChatSearchRouterActivation({
+                          source: group.source,
+                          toolNames: group.tools.map((tool) => tool.function.name),
+                        })
+                      }
+                      pendingRoutedToolGroups = sourceGroups.map(
+                        (group) => new Set(group.tools.map((tool) => tool.function.name)),
+                      )
                       pendingRouterName = SEARCH_ROUTER_TOOL_NAME
                       routedToolExecutionRetries = 0
                       result = {
                         ok: true,
                         text: JSON.stringify({
-                          source: request.source,
+                          sources: request.sources,
                           reason: request.reason || null,
                           available_next_internal_call: sourceTools.map((tool) => tool.function.name),
-                          instruction: '同一用户回合的下一次内部调用必须使用新开放的真实检索工具取得证据；不要把 search_router 本身当成搜索结果。',
+                          instruction: request.sources.length > 1
+                            ? '你主动选择了多个互补来源；同一用户回合内每个来源都至少执行一个真实检索/读取工具，再综合回答。'
+                            : '同一用户回合的下一次内部调用必须使用新开放的真实检索工具取得证据；不要把 search_router 本身当成搜索结果。',
                         }),
                       }
                     }
@@ -3380,10 +3394,12 @@ const App = () => {
                 throw error
               }
               statusEntry.status = result.ok ? 'done' : 'error'
-              if (result.ok && pendingRoutedToolNames.has(call.name)) {
-                pendingRoutedToolNames = new Set()
-                pendingRouterName = null
-                routedToolExecutionRetries = 0
+              if (result.ok && pendingRoutedToolGroups.some((group) => group.has(call.name))) {
+                pendingRoutedToolGroups = pendingRoutedToolGroups.filter((group) => !group.has(call.name))
+                if (pendingRoutedToolGroups.length === 0) {
+                  pendingRouterName = null
+                  routedToolExecutionRetries = 0
+                }
               }
               if (result.ok && call.name === WIKI_RELATIONSHIP_REVIEW_TOOL_NAME) {
                 try {
