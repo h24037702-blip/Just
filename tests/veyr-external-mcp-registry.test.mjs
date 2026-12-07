@@ -147,6 +147,6 @@ test('external_mcp_router cannot finalize before one real external tool succeeds
   const app = read('src/App.tsx')
   const routing = read('src/lib/externalMcpRouting.ts')
   assert.match(app, /pendingRouterName = EXTERNAL_MCP_ROUTER_TOOL_NAME/u)
-  assert.match(app, /pendingRoutedToolNames = new Set\(serverTools\.map/u)
+  assert.match(app, /pendingRoutedToolGroups = \[new Set\(serverTools\.map/u)
   assert.match(routing, /same user turn/u)
 })
