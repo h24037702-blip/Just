@@ -3110,7 +3110,7 @@ const App = () => {
               const statusEntry: ChatToolCallStatus = { name: call.name, status: 'running' }
               toolStatuses.push(statusEntry)
               forceAssistantUpdate()
-              let result: McpToolCallResult
+              let result: McpToolCallResult | null = null
               let effectiveArgumentsText = call.argumentsText
               try {
                 if (call.name === 'web_search') {
