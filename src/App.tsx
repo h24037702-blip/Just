@@ -3350,6 +3350,10 @@ const App = () => {
                   )
                 }
 
+                if (!result) {
+                  throw new Error(`工具 ${call.name} 没有返回执行结果。`)
+                }
+
                 if (result.ok) {
                   result = await maybePrefilterScraplingToolResult({
                     accessToken,
