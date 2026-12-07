@@ -14,10 +14,12 @@ test('manual Memory creation can target confirmed or pending without changing ca
   assert.match(page, /handleCreate\('pending'\)/u)
 })
 
-test('empty pending assistants stay invisible and TTS is per-message on demand', () => {
+test('pending assistants stay visibly alive and TTS is per-message on demand', () => {
   const page = read('src/pages/ChatPage.tsx')
   const tts = read('src/hooks/useTtsPlayback.ts')
-  assert.match(page, /message\.role === 'assistant'[\s\S]*?message\.pending[\s\S]*?!message\.content\.trim\(\)[\s\S]*?return null/u)
+  assert.match(page, /message\.role === 'assistant' && message\.pending[\s\S]*?message-streaming-indicator/u)
+  assert.match(page, /message\.content\.trim\(\) \? '正在继续生成…' : '正在生成…'/u)
+  assert.doesNotMatch(page, /message\.role === 'assistant'[\s\S]*?message\.pending[\s\S]*?!message\.content\.trim\(\)[\s\S]*?return null/u)
   assert.doesNotMatch(page, /message-tts-estimate/u)
   assert.match(page, /朗读本条/u)
   assert.match(tts, /ttsCacheRef\.current\.clear\(\)/u)
