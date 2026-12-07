@@ -185,6 +185,7 @@ export const createSearchRouterTool = (): McpToolDefinition => ({
 
 export const parseSearchRouterArguments = (argumentsText: string): {
   sources: SearchSource[]
+  source: SearchSource | null
   reason: string
 } => {
   try {
@@ -203,10 +204,11 @@ export const parseSearchRouterArguments = (argumentsText: string): {
       .slice(0, 2)
     return {
       sources,
+      source: sources[0] ?? null,
       reason: typeof parsed.reason === 'string' ? parsed.reason.trim().slice(0, 160) : '',
     }
   } catch {
-    return { sources: [], reason: '' }
+    return { sources: [], source: null, reason: '' }
   }
 }
 
