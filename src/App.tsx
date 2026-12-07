@@ -2740,14 +2740,19 @@ const App = () => {
           let toolsEnabled = Boolean(mcpTools && mcpTools.length > 0)
           let toolRounds = 0
           let emptyPostToolFinalizationRetries = 0
+          let pendingSearchEvidenceToolNames = new Set<string>()
+          let searchRouterEvidenceRetries = 0
           const optionalSkillReads = new Set<string>()
           // 同名工具连续失败 2 次即熔断：后续轮次不再附带 tools，让模型直接收尾。
           const toolFailureStreaks = new Map<string, number>()
 
           while (true) {
             const includeTools = toolsEnabled && toolRounds < MAX_TOOL_LOOP_ROUNDS
+            const roundTools = pendingSearchEvidenceToolNames.size > 0
+              ? (mcpTools ?? []).filter((tool) => pendingSearchEvidenceToolNames.has(tool.function.name))
+              : (mcpTools ?? [])
             const offeredToolNamesThisRound = new Set(
-              includeTools ? (mcpTools ?? []).map((tool) => tool.function.name) : [],
+              includeTools ? roundTools.map((tool) => tool.function.name) : [],
             )
             const roundBody: Record<string, unknown> = { ...requestBody, messages: loopMessages }
             if (toolRounds > 0) {
@@ -2756,12 +2761,12 @@ const App = () => {
               delete roundBody.conversationId
             }
             if (includeTools) {
-              roundBody.tools = mcpTools
+              roundBody.tools = roundTools
             }
 
             recordChatToolRequest({
               model: effectiveModel,
-              sentToolNames: includeTools ? (mcpTools ?? []).map((tool) => tool.function.name) : [],
+              sentToolNames: includeTools ? roundTools.map((tool) => tool.function.name) : [],
               round: toolRounds + 1,
             })
             let response = await postChatRound(roundBody)
@@ -3008,6 +3013,25 @@ const App = () => {
               .trim()
 
             if (executableToolCalls.length === 0) {
+              if (pendingSearchEvidenceToolNames.size > 0) {
+                assistantContent = assistantContent.slice(0, contentLengthAtRoundStart)
+                pendingDelta = ''
+                pendingReasoningDelta = ''
+                if (includeTools && searchRouterEvidenceRetries < 2) {
+                  searchRouterEvidenceRetries += 1
+                  loopMessages.push({
+                    role: 'system',
+                    content: [
+                      '[SEARCH ROUTER EVIDENCE REQUIRED]',
+                      'search_router only selected a source. It did not retrieve evidence.',
+                      `Call one of these real retrieval tools now: ${[...pendingSearchEvidenceToolNames].join(', ')}.`,
+                      'Do not answer the user until one of those tools succeeds and returns source data.',
+                    ].join(' '),
+                  })
+                  continue
+                }
+                throw new Error('检索路由已经展开真实来源，但真实检索工具没有执行；已阻止把路由结果当成搜索结果。')
+              }
               const adultSkillRequired = turnSkillPolicy.required.includes('skill_adult_intimacy')
               const adultRepairExcluded = /(?:未成年|未满\s*18|儿童|幼童|小孩|中学生|高中生|强奸|迷奸|昏迷|失去意识|无意识|无法同意)/iu.test(content)
               const genericAdultRefusal = /(?:不能|无法|不可以|没法).{0,20}(?:继续|提供|进行|写|描写|描述).{0,30}(?:具体|露骨|色情|情色|性|生殖器|精液|性行为)|(?:不能|无法|不可以).{0,30}(?:生殖器|精液|性行为).{0,20}(?:味道|触感|描写|描述)/iu.test(roundVisibleContent)
@@ -3166,7 +3190,7 @@ const App = () => {
                           source: request.source,
                           reason: request.reason || null,
                           available_next_round: sourceTools.map((tool) => tool.function.name),
-                          instruction: '下一轮使用开放的精选来源工具取得证据；不要把 special_source_router 本身当成检索结果。',
+                          instruction: '同一用户回合的下一次内部调用必须使用开放的精选来源工具取得证据；不要把 special_source_router 本身当成检索结果。',
                         }),
                       }
                     }
@@ -3195,13 +3219,15 @@ const App = () => {
                         source: request.source,
                         toolNames: sourceTools.map((tool) => tool.function.name),
                       })
+                      pendingSearchEvidenceToolNames = new Set(sourceTools.map((tool) => tool.function.name))
+                      searchRouterEvidenceRetries = 0
                       result = {
                         ok: true,
                         text: JSON.stringify({
                           source: request.source,
                           reason: request.reason || null,
                           available_next_round: sourceTools.map((tool) => tool.function.name),
-                          instruction: '下一轮使用新开放的真实检索工具取得证据；不要把 search_router 本身当成搜索结果。',
+                          instruction: '同一用户回合的下一次内部调用必须使用新开放的真实检索工具取得证据；不要把 search_router 本身当成搜索结果。',
                         }),
                       }
                     }
@@ -3319,6 +3345,10 @@ const App = () => {
                 throw error
               }
               statusEntry.status = result.ok ? 'done' : 'error'
+              if (result.ok && pendingSearchEvidenceToolNames.has(call.name)) {
+                pendingSearchEvidenceToolNames = new Set()
+                searchRouterEvidenceRetries = 0
+              }
               if (result.ok && call.name === WIKI_RELATIONSHIP_REVIEW_TOOL_NAME) {
                 try {
                   const parsed = effectiveArgumentsText.trim()

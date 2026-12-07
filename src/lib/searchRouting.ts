@@ -91,7 +91,7 @@ export const createSearchRouterTool = (): McpToolDefinition => ({
   type: 'function',
   function: {
     name: SEARCH_ROUTER_TOOL_NAME,
-    description: '为当前问题按需开启一个最合适的检索来源。先选择 Web、Wiki、资料库或聊天档案；下一轮才会提供该来源的真实搜索/读取工具。',
+    description: '为当前问题按需开启一个最合适的检索来源。先选择 Web、Wiki、资料库或聊天档案；同一用户回合的下一次内部调用才会提供该来源的真实搜索/读取工具。',
     parameters: {
       type: 'object',
       properties: {
