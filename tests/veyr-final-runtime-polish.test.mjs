@@ -36,8 +36,11 @@ test('long-stream rendering avoids full snapshots and keeps Markdown memoized wi
   const markdown = read('src/components/MarkdownRenderer.tsx')
   const css = read('src/pages/ChatPage.css')
   assert.match(app, /const applyStreamingMessage = useCallback/u)
-  assert.match(app, /applyStreamingMessage\(\{[\s\S]*?pending: true/u)
+  assert.match(app, /applyStreamingMessage\(\{[\s\S]*?content: assistantContent[\s\S]*?pending: true/u)
+  assert.match(app, /flushPending\(\)\s*forceAssistantUpdate\(\)/u)
   assert.match(page, /message\.pending && message\.content\.length > 4_096/u)
+  assert.match(page, /message-streaming-indicator/u)
+  assert.match(css, /message-streaming-dot/u)
   assert.match(markdown, /export default memo\(MarkdownRenderer\)/u)
   assert.doesNotMatch(css, /content-visibility:\\s*auto/u)
   assert.doesNotMatch(css, /contain-intrinsic-size:/u)
@@ -53,6 +56,9 @@ test('model context supports Auto Max Custom and dispatch no longer budgets from
   assert.match(providers, /known_max_context_length/u)
   assert.match(settings, /handleSaveContextStrategy\('max'\)/u)
   assert.match(settings, /handleSaveContextStrategy\('custom'\)/u)
+  assert.match(settings, /const maxFallback = selectedModelRecord\.knownMaxContextLength/u)
+  assert.match(settings, /aria-pressed=\{selectedModelRecord\?\.contextMode === 'max'\}/u)
+  assert.match(settings, /当前策略：<strong>/u)
   assert.doesNotMatch(context, /DEFAULT_CONTEXT_LIMIT = 32_000/u)
   assert.match(context, /contextLimit\?: number \| null/u)
   assert.match(dispatch, /loadEffectiveModelContextLimit/u)
@@ -139,7 +145,7 @@ test('RP and compression reserve Provider context for output and tool schemas', 
 })
 
 
-test('chat buffers streamed assistant text and preserves user scroll position', () => {
+test('chat visibly streams in adaptive batches and preserves user scroll position', () => {
   const app = read('src/App.tsx')
   const page = read('src/pages/ChatPage.tsx')
 
@@ -148,7 +154,12 @@ test('chat buffers streamed assistant text and preserves user scroll position', 
   const flushBody = app.slice(flushStart, flushEnd)
   assert.ok(flushStart >= 0 && flushEnd > flushStart)
   assert.doesNotMatch(flushBody, /applyStreamingMessage/u)
-  assert.match(app, /const forceAssistantUpdate = \(\) => \{[\s\S]*?content: ''/u)
+  assert.match(app, /const forceAssistantUpdate = \(\) => \{[\s\S]*?content: assistantContent/u)
+  assert.match(app, /window\.setTimeout\(\(\) => \{[\s\S]*?flushPending\(\)[\s\S]*?forceAssistantUpdate\(\)/u)
+  assert.match(app, /if \(length < 8_000\) return 50/u)
+  assert.match(app, /if \(length < 24_000\) return 100/u)
+  assert.match(app, /if \(length < 64_000\) return 180/u)
+  assert.match(app, /return 300/u)
   assert.match(app, /if \(!streaming && reasoningContent\)/u)
 
   assert.match(page, /const chatMessagesRef = useRef<HTMLElement \| null>\(null\)/u)

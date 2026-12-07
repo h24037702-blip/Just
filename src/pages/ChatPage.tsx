@@ -1859,22 +1859,6 @@ const ChatPage = ({
             )
             const interruptedImageJobs = messageImageJobs.filter((job) => job.status === 'interrupted')
             const failedImageJobs = messageImageJobs.filter((job) => job.status === 'fail')
-            const hasPendingVisibleState = Boolean(
-              message.meta?.reasoning_text?.trim()
-              || message.meta?.reasoning?.trim()
-              || message.meta?.toolCalls?.length
-              || messageGalleryAssetIds.length
-              || message.meta?.imageJobIds?.length
-              || message.meta?.referenceAssetIds?.length,
-            )
-            if (
-              message.role === 'assistant'
-              && message.pending
-              && !message.content.trim()
-              && !hasPendingVisibleState
-            ) {
-              return null
-            }
             return (
               <div
                 key={message.id}
@@ -1892,6 +1876,12 @@ const ChatPage = ({
                     ttsStates={ttsStates}
                     ttsErrors={ttsErrors}
                   />
+                  {message.role === 'assistant' && message.pending ? (
+                    <div className="message-streaming-indicator" role="status" aria-live="polite">
+                      <span className="message-streaming-dot" aria-hidden="true" />
+                      <span>{message.content.trim() ? '正在继续生成…' : '正在生成…'}</span>
+                    </div>
+                  ) : null}
                   {messageGalleryAssetIds.length ? (
                     <ChatAssetGallery assetIds={messageGalleryAssetIds} onReference={handleReferenceAsset} />
                   ) : null}
