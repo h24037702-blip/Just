@@ -2283,14 +2283,6 @@ const ChatPage = ({
         ) : null}
         <div className="composer-row">
           <input
-            ref={assetInputRef}
-            type="file"
-            multiple
-            accept=".txt,.md,.pdf,.docx,.epub,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip"
-            className="chat-asset-input"
-            onChange={(event) => void handleAssetFiles(event.target.files)}
-          />
-          <input
             ref={imageAssetInputRef}
             type="file"
             multiple
@@ -2298,16 +2290,23 @@ const ChatPage = ({
             className="chat-asset-input"
             onChange={(event) => void handleAssetFiles(event.target.files)}
           />
-          <button
-            type="button"
-            className="attachment-trigger"
+          <label
+            className={`attachment-trigger chat-native-file-trigger${assetUploading ? ' is-disabled' : ''}`}
             aria-label="添加文件"
             title="添加 TXT / MD / PDF / DOCX / EPUB"
-            disabled={assetUploading}
-            onClick={() => assetInputRef.current?.click()}
+            aria-disabled={assetUploading}
           >
             {assetUploading ? '…' : '📎'}
-          </button>
+            <input
+              ref={assetInputRef}
+              type="file"
+              multiple
+              accept=".txt,.md,.pdf,.docx,.epub,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip"
+              className="chat-native-file-input"
+              disabled={assetUploading}
+              onChange={(event) => void handleAssetFiles(event.target.files)}
+            />
+          </label>
           <button
             type="button"
             className="attachment-trigger"
