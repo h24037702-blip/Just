@@ -145,7 +145,7 @@ test('RP and compression reserve Provider context for output and tool schemas', 
 })
 
 
-test('chat buffers streamed assistant text and preserves user scroll position', () => {
+test('chat visibly streams in adaptive batches and preserves user scroll position', () => {
   const app = read('src/App.tsx')
   const page = read('src/pages/ChatPage.tsx')
 
@@ -154,7 +154,12 @@ test('chat buffers streamed assistant text and preserves user scroll position', 
   const flushBody = app.slice(flushStart, flushEnd)
   assert.ok(flushStart >= 0 && flushEnd > flushStart)
   assert.doesNotMatch(flushBody, /applyStreamingMessage/u)
-  assert.match(app, /const forceAssistantUpdate = \(\) => \{[\s\S]*?content: ''/u)
+  assert.match(app, /const forceAssistantUpdate = \(\) => \{[\s\S]*?content: assistantContent/u)
+  assert.match(app, /window\.setTimeout\(\(\) => \{[\s\S]*?flushPending\(\)[\s\S]*?forceAssistantUpdate\(\)/u)
+  assert.match(app, /if \(length < 8_000\) return 50/u)
+  assert.match(app, /if \(length < 24_000\) return 100/u)
+  assert.match(app, /if \(length < 64_000\) return 180/u)
+  assert.match(app, /return 300/u)
   assert.match(app, /if \(!streaming && reasoningContent\)/u)
 
   assert.match(page, /const chatMessagesRef = useRef<HTMLElement \| null>\(null\)/u)
