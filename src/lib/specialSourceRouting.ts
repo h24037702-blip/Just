@@ -26,7 +26,7 @@ export const createSpecialSourceRouterTool = (): McpToolDefinition => ({
   type: 'function',
   function: {
     name: SPECIAL_SOURCE_ROUTER_TOOL_NAME,
-    description: '按需开启一个精选专业来源。academic=学术论文；ao3=Archive of Our Own 同人作品与标签。精选来源与普通 Web Search 独立，下一轮才开放该来源的真实工具。',
+    description: '按需开启一个精选专业来源。academic=学术论文；ao3=Archive of Our Own 同人作品与标签。精选来源与普通 Web Search 独立；选中来源后，在同一用户回合的下一次内部调用开放该来源的真实工具。',
     parameters: {
       type: 'object',
       properties: {

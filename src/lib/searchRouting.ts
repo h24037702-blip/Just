@@ -15,6 +15,71 @@ export type AutomaticSearchIntent = {
   fingerprint: string
 }
 
+export type WebSearchFreshness = 'day' | 'week' | 'month' | 'year'
+
+export const isCurrentRecommendationIntent = (text: string) => {
+  const normalized = text.trim()
+  if (!normalized) return false
+  const recommendation = /(?:推荐|有哪些|哪个好|哪几个|比较|对比|替代(?:品|方案)?|类似(?:的)?|可选|选择|清单|列表|recommend|alternatives?|best\s+|which\s+)/iu.test(normalized)
+  const liveProduct = /(?:服务|平台|订阅|会员|软件|应用|app|产品|工具|网站|provider|service|platform|subscription|software|app|product|tool|website)/iu.test(normalized)
+  return recommendation && liveProduct
+}
+
+export const inferWebSearchFreshness = (text: string): WebSearchFreshness | null => {
+  const normalized = text.trim()
+  if (!normalized) return null
+  if (/(?:今天|今日|当天|today|tonight)/iu.test(normalized)) return 'day'
+  if (/(?:本周|这周|最近几天|近几天|刚发布|刚更新|this\s+week|past\s+few\s+days)/iu.test(normalized)) return 'week'
+  if (/(?:最新|近期|最近(?:消息|新闻|更新|发布)|latest|recent(?:ly)?|this\s+month)/iu.test(normalized)) return 'month'
+  if (
+    isCurrentRecommendationIntent(normalized)
+    || /(?:当前|现在|现价|价格|仍在(?:售|卖|提供)|还在(?:售|卖|提供)|可购买|可订阅|订阅|现行|当前版本|current|currently|still\s+(?:sold|available)|price|pricing|subscription|available\s+now)/iu.test(normalized)
+  ) return 'year'
+  return null
+}
+
+export const isExpandedWebResearchIntent = (text: string) =>
+  /(?:深入(?:搜索|检索|查证|研究)|全面(?:搜索|检索|查证|研究)|交叉(?:搜索|检索|查证|验证)|多轮(?:搜索|检索)|多来源(?:搜索|检索|查证)|deep\s+research|comprehensive\s+(?:search|research)|cross[-\s]?check)/iu.test(text)
+
+export const enrichWebSearchArguments = (
+  argumentsText: string,
+  userText: string,
+) => {
+  try {
+    const parsed = argumentsText.trim()
+      ? JSON.parse(argumentsText) as Record<string, unknown>
+      : {}
+    const inferredFreshness = inferWebSearchFreshness(userText)
+    const currentRecommendation = isCurrentRecommendationIntent(userText)
+    if (
+      inferredFreshness
+      && !['day', 'week', 'month', 'year'].includes(String(parsed.freshness ?? ''))
+    ) {
+      parsed.freshness = inferredFreshness
+    }
+    if (currentRecommendation) {
+      parsed.count = 10
+      const query = typeof parsed.query === 'string' ? parsed.query.trim() : ''
+      const currentYear = new Date().getUTCFullYear()
+      if (query && !new RegExp(`\\b${currentYear}\\b`, 'u').test(query)) {
+        parsed.query = `${query} ${currentYear}`
+      }
+    }
+    return JSON.stringify(parsed)
+  } catch {
+    return argumentsText
+  }
+}
+
+export const webSearchResultHasEvidence = (text: string) => {
+  try {
+    const parsed = JSON.parse(text) as { results?: unknown }
+    return Array.isArray(parsed.results) && parsed.results.length > 0
+  } catch {
+    return false
+  }
+}
+
 export const SEARCH_SOURCE_TOOL_NAMES: Record<SearchSource, ReadonlySet<string>> = {
   web: new Set(['web_search']),
   wiki: new Set(['search_wiki', 'read_wiki']),
@@ -91,44 +156,59 @@ export const createSearchRouterTool = (): McpToolDefinition => ({
   type: 'function',
   function: {
     name: SEARCH_ROUTER_TOOL_NAME,
-    description: '为当前问题按需开启一个最合适的检索来源。先选择 Web、Wiki、资料库或聊天档案；同一用户回合的下一次内部调用才会提供该来源的真实搜索/读取工具。',
+    description: '为当前问题按需开启 1～2 个互补检索来源。一个来源足够时只选一个；只有第二来源能补充明显不同的证据时才同时选择两个。可选 Web、Wiki、资料库、聊天档案；同一用户回合的下一次内部调用会提供所选来源的真实搜索/读取工具。',
     parameters: {
       type: 'object',
       properties: {
-        source: {
-          type: 'string',
-          enum: ['web', 'wiki', 'library', 'chat_archive'],
-          description: 'web=外部实时资料；wiki=固定人物/术语/关系卡；library=长文档/小说/文件；chat_archive=以前聊天原话与上下文',
+        sources: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 2,
+          uniqueItems: true,
+          items: {
+            type: 'string',
+            enum: ['web', 'wiki', 'library', 'chat_archive'],
+          },
+          description: '按优先级排列。web=外部实时资料；wiki=固定人物/术语/关系卡；library=长文档/小说/文件；chat_archive=以前聊天原话与上下文',
         },
         reason: {
           type: 'string',
           maxLength: 160,
-          description: '为什么当前问题需要这个来源；简短说明即可',
+          description: '为什么这些来源最适合当前问题；简短说明即可',
         },
       },
-      required: ['source'],
+      required: ['sources'],
       additionalProperties: false,
     },
   },
 })
 
 export const parseSearchRouterArguments = (argumentsText: string): {
+  sources: SearchSource[]
   source: SearchSource | null
   reason: string
 } => {
   try {
     const parsed = argumentsText.trim()
-      ? JSON.parse(argumentsText) as { source?: unknown; reason?: unknown }
+      ? JSON.parse(argumentsText) as { sources?: unknown; source?: unknown; reason?: unknown }
       : {}
-    const source = typeof parsed.source === 'string' && parsed.source in SEARCH_SOURCE_TOOL_NAMES
-      ? parsed.source as SearchSource
-      : null
+    const rawSources = Array.isArray(parsed.sources)
+      ? parsed.sources
+      : typeof parsed.source === 'string'
+        ? [parsed.source]
+        : []
+    const sources = [...new Set(rawSources)]
+      .filter((value): value is SearchSource =>
+        typeof value === 'string' && value in SEARCH_SOURCE_TOOL_NAMES
+      )
+      .slice(0, 2)
     return {
-      source,
+      sources,
+      source: sources[0] ?? null,
       reason: typeof parsed.reason === 'string' ? parsed.reason.trim().slice(0, 160) : '',
     }
   } catch {
-    return { source: null, reason: '' }
+    return { sources: [], source: null, reason: '' }
   }
 }
 
@@ -136,6 +216,14 @@ export const selectSearchSourceTools = (
   tools: McpToolDefinition[],
   source: SearchSource,
 ) => tools.filter((tool) => SEARCH_SOURCE_TOOL_NAMES[source].has(tool.function.name))
+
+export const selectSearchSourcesTools = (
+  tools: McpToolDefinition[],
+  sources: SearchSource[],
+) => {
+  const allowed = new Set(sources.flatMap((source) => [...SEARCH_SOURCE_TOOL_NAMES[source]]))
+  return tools.filter((tool) => allowed.has(tool.function.name))
+}
 
 export const shouldSuppressAutomaticSearch = ({
   intent,

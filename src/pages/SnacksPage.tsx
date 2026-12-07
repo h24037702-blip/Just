@@ -759,10 +759,20 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       return { ...result, content: result.content || '（空回复）' }
     }
 
-    // Round 1: local search router. It selects one evidence source but does not call it yet.
-    const routed = await requestPracticeModel(messagesPayload, auth, [createSearchRouterTool()])
-    const routerCall = routed.toolCalls.find((call) => call.function.name === SEARCH_ROUTER_TOOL_NAME)
-    if (!routerCall) return { ...routed, content: routed.content || '（空回复）' }
+    // Internal step 1 of the same user turn: choose one source, then continue immediately.
+    let routed = await requestPracticeModel(messagesPayload, auth, [createSearchRouterTool()])
+    let routerCall = routed.toolCalls.find((call) => call.function.name === SEARCH_ROUTER_TOOL_NAME)
+    if (!routerCall) {
+      routed = await requestPracticeModel([
+        ...messagesPayload,
+        {
+          role: 'system',
+          content: 'Search is enabled for this user turn. Call search_router now; do not answer the practice request before selecting a source.',
+        },
+      ], auth, [createSearchRouterTool()])
+      routerCall = routed.toolCalls.find((call) => call.function.name === SEARCH_ROUTER_TOOL_NAME)
+    }
+    if (!routerCall) throw new Error('本轮已经开启查证，但模型没有执行 search_router。')
 
     const route = parseSearchRouterArguments(routerCall.function.arguments)
     const routedMessages: PracticeMessage[] = [
@@ -781,29 +791,35 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       },
     ]
     if (!route.source) {
-      const finalResult = await requestPracticeModel(routedMessages, auth)
-      return { ...finalResult, content: finalResult.content || '（空回复）' }
+      throw new Error('本轮已经开启查证，但 search_router 没有返回有效来源。')
     }
 
     const allTools = await listMcpTools(auth)
     const sourceTools = selectSearchSourceTools(allTools, route.source)
     if (sourceTools.length === 0) {
-      routedMessages.push({
-        role: 'system',
-        content: `当前 ${route.source} 检索工具不可用。继续完成语言练习，不要声称已经查证。`,
-      })
-      const finalResult = await requestPracticeModel(routedMessages, auth)
-      return { ...finalResult, content: finalResult.content || '（空回复）' }
+      throw new Error(`本轮已经选择 ${route.source} 查证，但对应的真实检索工具当前不可用。`)
     }
 
-    // Round 2: expose only the selected source. Execute at most two calls, then force a final prose answer.
-    const searched = await requestPracticeModel(routedMessages, auth, sourceTools)
+    // Internal step 2 of the same user turn: a real source tool must run before prose can finalize.
     const allowedNames = new Set(sourceTools.map((tool) => tool.function.name))
-    const actualCalls = searched.toolCalls
+    let searched = await requestPracticeModel(routedMessages, auth, sourceTools)
+    let actualCalls = searched.toolCalls
       .filter((call) => allowedNames.has(call.function.name))
       .slice(0, 2)
     if (actualCalls.length === 0) {
-      return { ...searched, content: searched.content || '（空回复）' }
+      searched = await requestPracticeModel([
+        ...routedMessages,
+        {
+          role: 'system',
+          content: `The source has already been selected. Call one real retrieval tool now: ${[...allowedNames].join(', ')}. Do not answer the user before a real tool returns evidence.`,
+        },
+      ], auth, sourceTools)
+      actualCalls = searched.toolCalls
+        .filter((call) => allowedNames.has(call.function.name))
+        .slice(0, 2)
+    }
+    if (actualCalls.length === 0) {
+      throw new Error('检索来源已经选定，但模型没有执行真实检索工具；已阻止把路由结果当成查证完成。')
     }
 
     const searchedMessages: PracticeMessage[] = [
@@ -818,6 +834,9 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       call,
       result: await callMcpTool(auth, call.function.name, call.function.arguments),
     })))
+    if (!results.some(({ result }) => result.ok)) {
+      throw new Error('真实检索工具已经执行，但没有一个成功返回证据；本轮不会把失败结果冒充查证完成。')
+    }
     for (const { call, result } of results) {
       searchedMessages.push({
         role: 'tool',

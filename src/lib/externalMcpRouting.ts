@@ -32,7 +32,7 @@ export const createExternalMcpRouterTool = (
       description: `Open one enabled External MCP server for this turn. Available servers: ${[...serverEntries].map(([slug, label]) => {
         const hint = EXTERNAL_MCP_ROUTER_HINTS[slug]
         return `${slug} (${label})${hint ? `: ${hint}` : ''}`
-      }).join(', ')}. Call only when that server is relevant; its real tools become available on the next tool round.`,
+      }).join(', ')}. Call only when that server is relevant; its real tools become available on the next internal tool round within the same user turn.`,
       parameters: {
         type: 'object',
         additionalProperties: false,

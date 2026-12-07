@@ -114,3 +114,17 @@ test('Web provider reuses identical successful queries briefly to save quota', (
   assert.match(provider, /writeSearchCache\(cacheKey, results\)/u)
 })
 
+
+
+test('Web Search marks explicit shutdown evidence instead of treating stale dead services as live candidates', () => {
+  const quality = read('supabase/functions/_shared/web-search-quality.ts')
+  const mcp = read('supabase/functions/veyr-web-search-mcp/index.ts')
+  assert.match(quality, /INACTIVE_AVAILABILITY_RE/u)
+  assert.match(quality, /availabilitySignal/u)
+  assert.match(quality, /shut\\s\*down/u)
+  assert.match(quality, /停运/u)
+  assert.match(quality, /停止服务/u)
+  assert.match(mcp, /availabilitySignal=inactive/u)
+  assert.match(mcp, /当前推荐不要用模型记忆补齐名单/u)
+  assert.match(mcp, /一个 web_search 本身会返回多条去重结果/u)
+})

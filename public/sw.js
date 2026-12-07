@@ -1,5 +1,5 @@
-const APP_SHELL_CACHE = 'veyr-app-shell-v16'
-const RUNTIME_CACHE = 'veyr-runtime-v16'
+const APP_SHELL_CACHE = 'veyr-app-shell-v17'
+const RUNTIME_CACHE = 'veyr-runtime-v17'
 const META_CACHE = 'veyr-meta-v1'
 const LOW_DATA_REVALIDATE_MS = 24 * 60 * 60 * 1000
 const LAST_NAVIGATION_CHECK_URL = './__veyr_meta__/last-navigation-check'

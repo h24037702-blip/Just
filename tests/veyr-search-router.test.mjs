@@ -6,25 +6,39 @@ import {
   createSearchRouterTool,
   detectAutomaticSearchIntent,
   detectRepeatedUnresolvedSearchIntent,
+  enrichWebSearchArguments,
+  inferWebSearchFreshness,
+  isCurrentRecommendationIntent,
+  isExpandedWebResearchIntent,
   parseSearchRouterArguments,
   selectSearchSourceTools,
+  selectSearchSourcesTools,
   shouldSuppressAutomaticSearch,
 } from '../src/lib/searchRouting.ts'
 
 const read = (path) => fs.readFileSync(path, 'utf8')
 
-test('search_router is a tiny real tool that opens one source at a time', () => {
+test('search_router opens one or two complementary sources in the same user turn', () => {
   const tool = createSearchRouterTool()
   assert.equal(tool.function.name, 'search_router')
   assert.deepEqual(
-    tool.function.parameters.properties.source.enum,
+    tool.function.parameters.properties.sources.items.enum,
     ['web', 'wiki', 'library', 'chat_archive'],
   )
-  assert.deepEqual(parseSearchRouterArguments('{"source":"library","reason":"need the full file"}'), {
+  assert.equal(tool.function.parameters.properties.sources.maxItems, 2)
+  assert.deepEqual(parseSearchRouterArguments('{"sources":["library","web"],"reason":"need file and current context"}'), {
+    sources: ['library', 'web'],
     source: 'library',
-    reason: 'need the full file',
+    reason: 'need file and current context',
   })
-  assert.equal(parseSearchRouterArguments('{"source":"unknown"}').source, null)
+  assert.deepEqual(parseSearchRouterArguments('{"source":"library","reason":"legacy provider shape"}'), {
+    sources: ['library'],
+    source: 'library',
+    reason: 'legacy provider shape',
+  })
+  const invalid = parseSearchRouterArguments('{"sources":["unknown"]}')
+  assert.deepEqual(invalid.sources, [])
+  assert.equal(invalid.source, null)
 })
 
 test('source expansion exposes only the selected real retrieval tools', () => {
@@ -39,6 +53,10 @@ test('source expansion exposes only the selected real retrieval tools', () => {
   assert.deepEqual(
     selectSearchSourceTools(tools, 'web').map((tool) => tool.function.name),
     ['web_search'],
+  )
+  assert.deepEqual(
+    selectSearchSourcesTools(tools, ['web', 'wiki']).map((tool) => tool.function.name),
+    ['web_search', 'search_wiki', 'read_wiki'],
   )
 })
 
@@ -76,7 +94,7 @@ test('Chat uses the router only when manual search cannot infer a source', () =>
   assert.match(app, /previewInferredSearchSource/u)
   assert.match(app, /call\.name === SEARCH_ROUTER_TOOL_NAME/u)
   assert.match(app, /mcpTools = Array\.from\(nextTools\.values\(\)\)/u)
-  assert.match(app, /available_next_round/u)
+  assert.match(app, /available_next_internal_call/u)
 })
 
 test('manual automatic and off search states are visible in diagnostics and Inspector', () => {
@@ -134,14 +152,14 @@ test('runtime and Inspector both consider repeated unresolved search intent', ()
   assert.match(app, /previewRepeatedUnresolvedSearchIntent = detectRepeatedUnresolvedSearchIntent/u)
 })
 
-test('Chat does not let search_router masquerade as completed retrieval', () => {
+test('Chat does not let deferred routers masquerade as completed work', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /pendingSearchEvidenceToolNames/u)
-  assert.match(app, /SEARCH ROUTER EVIDENCE REQUIRED/u)
-  assert.match(app, /roundTools = pendingSearchEvidenceToolNames\.size > 0/u)
-  assert.match(app, /pendingSearchEvidenceToolNames = new Set\(sourceTools\.map/u)
-  assert.match(app, /pendingSearchEvidenceToolNames\.has\(call\.name\)/u)
-  assert.match(app, /真实检索工具没有执行/u)
+  assert.match(app, /pendingRoutedToolGroups/u)
+  assert.match(app, /DEFERRED ROUTER TOOL EXECUTION REQUIRED/u)
+  assert.match(app, /roundTools = pendingRoutedToolGroups\.length > 0/u)
+  assert.match(app, /pendingRouterName = SEARCH_ROUTER_TOOL_NAME/u)
+  assert.match(app, /pendingRoutedToolGroups\.some\(\(group\) => group\.has\(call\.name\)\)/u)
+  assert.match(app, /已阻止把路由结果冒充任务完成/u)
 })
 
 
@@ -151,4 +169,30 @@ test('same user turn wording stays explicit after router expansion', () => {
   assert.match(app, /同一用户回合的下一次内部调用/u)
   assert.match(routing, /同一用户回合的下一次内部调用/u)
   assert.doesNotMatch(routing, /下一轮才会提供该来源/u)
+})
+
+
+test('current service recommendations are freshness-aware and batch ten results in one Web call', () => {
+  assert.equal(isCurrentRecommendationIntent('推荐几个现在还能用的订阅服务'), true)
+  assert.equal(isCurrentRecommendationIntent('推荐几本小说'), false)
+  assert.equal(inferWebSearchFreshness('推荐几个现在还能用的订阅服务'), 'year')
+  assert.equal(isExpandedWebResearchIntent('做一次深入搜索并交叉查证'), true)
+
+  const enriched = JSON.parse(enrichWebSearchArguments(
+    JSON.stringify({ query: 'subscription services', count: 3 }),
+    '推荐几个现在还能用的订阅服务',
+  ))
+  assert.equal(enriched.freshness, 'year')
+  assert.equal(enriched.count, 10)
+  assert.match(enriched.query, new RegExp(String(new Date().getUTCFullYear()), 'u'))
+})
+
+test('ordinary Chat batches recommendations without hard-capping distinct follow-up searches', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /seenWebSearchArguments/u)
+  assert.match(app, /duplicate_search_skipped/u)
+  assert.match(app, /CURRENT RECOMMENDATION AVAILABILITY GUARD/u)
+  assert.match(app, /Do not add candidates from model memory/u)
+  assert.match(app, /webSearchResultHasEvidence\(result\.text\)/u)
+  assert.doesNotMatch(app, /maxSuccessfulWebSearchCalls|maxWebSearchAttempts|search_budget_exhausted/u)
 })
