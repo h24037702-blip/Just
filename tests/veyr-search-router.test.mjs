@@ -12,23 +12,29 @@ import {
   isExpandedWebResearchIntent,
   parseSearchRouterArguments,
   selectSearchSourceTools,
+  selectSearchSourcesTools,
   shouldSuppressAutomaticSearch,
 } from '../src/lib/searchRouting.ts'
 
 const read = (path) => fs.readFileSync(path, 'utf8')
 
-test('search_router is a tiny real tool that opens one source at a time', () => {
+test('search_router opens one or two complementary sources in the same user turn', () => {
   const tool = createSearchRouterTool()
   assert.equal(tool.function.name, 'search_router')
   assert.deepEqual(
-    tool.function.parameters.properties.source.enum,
+    tool.function.parameters.properties.sources.items.enum,
     ['web', 'wiki', 'library', 'chat_archive'],
   )
-  assert.deepEqual(parseSearchRouterArguments('{"source":"library","reason":"need the full file"}'), {
-    source: 'library',
-    reason: 'need the full file',
+  assert.equal(tool.function.parameters.properties.sources.maxItems, 2)
+  assert.deepEqual(parseSearchRouterArguments('{"sources":["library","web"],"reason":"need file and current context"}'), {
+    sources: ['library', 'web'],
+    reason: 'need file and current context',
   })
-  assert.equal(parseSearchRouterArguments('{"source":"unknown"}').source, null)
+  assert.deepEqual(parseSearchRouterArguments('{"source":"library","reason":"legacy provider shape"}'), {
+    sources: ['library'],
+    reason: 'legacy provider shape',
+  })
+  assert.deepEqual(parseSearchRouterArguments('{"sources":["unknown"]}').sources, [])
 })
 
 test('source expansion exposes only the selected real retrieval tools', () => {
@@ -43,6 +49,10 @@ test('source expansion exposes only the selected real retrieval tools', () => {
   assert.deepEqual(
     selectSearchSourceTools(tools, 'web').map((tool) => tool.function.name),
     ['web_search'],
+  )
+  assert.deepEqual(
+    selectSearchSourcesTools(tools, ['web', 'wiki']).map((tool) => tool.function.name),
+    ['web_search', 'search_wiki', 'read_wiki'],
   )
 })
 
@@ -140,11 +150,11 @@ test('runtime and Inspector both consider repeated unresolved search intent', ()
 
 test('Chat does not let deferred routers masquerade as completed work', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /pendingRoutedToolNames/u)
+  assert.match(app, /pendingRoutedToolGroups/u)
   assert.match(app, /DEFERRED ROUTER TOOL EXECUTION REQUIRED/u)
-  assert.match(app, /roundTools = pendingRoutedToolNames\.size > 0/u)
+  assert.match(app, /roundTools = pendingRoutedToolGroups\.length > 0/u)
   assert.match(app, /pendingRouterName = SEARCH_ROUTER_TOOL_NAME/u)
-  assert.match(app, /pendingRoutedToolNames\.has\(call\.name\)/u)
+  assert.match(app, /pendingRoutedToolGroups\.some\(\(group\) => group\.has\(call\.name\)\)/u)
   assert.match(app, /已阻止把路由结果冒充任务完成/u)
 })
 
