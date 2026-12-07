@@ -3161,7 +3161,7 @@ const App = () => {
                   }
                 }
                 if (call.name === 'web_search') {
-                  // Already executed or intentionally skipped by the per-turn Web Search budget above.
+                  // Already executed or intentionally skipped by the same-query duplicate guard above.
                 } else if (call.name === MAP_ATLAS_TOOL_NAME) {
                   result = await callMapAtlasTool(effectiveArgumentsText, sessionId)
                 } else if (call.name === MAP_ATLAS_WRITE_TOOL_NAME) {
