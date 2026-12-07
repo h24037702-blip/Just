@@ -76,7 +76,7 @@ test('Chat uses the router only when manual search cannot infer a source', () =>
   assert.match(app, /previewInferredSearchSource/u)
   assert.match(app, /call\.name === SEARCH_ROUTER_TOOL_NAME/u)
   assert.match(app, /mcpTools = Array\.from\(nextTools\.values\(\)\)/u)
-  assert.match(app, /available_next_round/u)
+  assert.match(app, /available_next_internal_call/u)
 })
 
 test('manual automatic and off search states are visible in diagnostics and Inspector', () => {
