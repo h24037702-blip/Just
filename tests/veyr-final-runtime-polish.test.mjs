@@ -46,6 +46,19 @@ test('long-stream rendering avoids full snapshots and keeps Markdown memoized wi
   assert.doesNotMatch(css, /contain-intrinsic-size:/u)
 })
 
+test('chat persists provider finish reasons and visibly marks truncated output', () => {
+  const app = read('src/App.tsx')
+  const page = read('src/pages/ChatPage.tsx')
+  const types = read('src/types.ts')
+  assert.match(types, /finishReason\?: string/u)
+  assert.match(types, /outputTruncated\?: boolean/u)
+  assert.match(app, /captureFinishReason\(choice\)/u)
+  assert.match(app, /captureFinishReason\(choicePayload\)/u)
+  assert.match(app, /meta\.outputTruncated = \/\(\?:length\|max/u)
+  assert.match(page, /输出达到本轮上限，回复可能在这里截断。/u)
+  assert.match(page, /message-output-status--truncated/u)
+})
+
 test('model context supports Auto Max Custom and dispatch no longer budgets from 32k', () => {
   const providers = read('src/storage/llmProviders.ts')
   const settings = read('src/pages/SettingsPage.tsx')
