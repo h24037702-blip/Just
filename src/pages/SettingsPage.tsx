@@ -2233,9 +2233,22 @@ const SettingsPage = ({
   const handleSaveContextStrategy = async (mode: 'auto' | 'max' | 'custom') => {
     if (!user || !activeProvider || !selectedModelRecord) return
     const parsed = Number.parseInt(contextOverrideInput, 10)
-    if (mode !== 'auto' && (!Number.isFinite(parsed) || parsed < 1024)) {
+    const parsedOverride = Number.isFinite(parsed) && parsed >= 1024 ? parsed : null
+    const maxFallback = selectedModelRecord.knownMaxContextLength
+      ?? selectedModelRecord.reportedContextLength
+      ?? selectedModelRecord.contextLength
+    const resolvedValue = mode === 'auto'
+      ? null
+      : mode === 'max'
+        ? parsedOverride ?? maxFallback
+        : parsedOverride
+    if (mode !== 'auto' && !resolvedValue) {
       setModelStatus('error')
-      setModelError('Max / 自定义上下文至少填写 1024 tokens。')
+      setModelError(
+        mode === 'max'
+          ? '这个模型还没有可用的上下文窗口数值；请填入已知上限后再选 Max。'
+          : '自定义上下文至少填写 1024 tokens。',
+      )
       return
     }
     setModelStatus('saving')
@@ -2243,7 +2256,7 @@ const SettingsPage = ({
     try {
       await updateModelContextStrategy(user.id, activeProvider.id, selectedModelRecord.modelId, {
         mode,
-        value: mode === 'auto' ? null : parsed,
+        value: resolvedValue,
         reportedContextLength: selectedModelRecord.reportedContextLength,
       })
       const rows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
@@ -3749,6 +3762,7 @@ const SettingsPage = ({
                 <button
                   type="button"
                   className={selectedModelRecord?.contextMode === 'auto' ? 'primary small' : 'ghost small'}
+                  aria-pressed={selectedModelRecord?.contextMode === 'auto'}
                   disabled={!selectedModelRecord || modelStatus === 'saving'}
                   onClick={() => void handleSaveContextStrategy('auto')}
                 >
@@ -3757,6 +3771,7 @@ const SettingsPage = ({
                 <button
                   type="button"
                   className={selectedModelRecord?.contextMode === 'max' ? 'primary small' : 'ghost small'}
+                  aria-pressed={selectedModelRecord?.contextMode === 'max'}
                   disabled={!selectedModelRecord || modelStatus === 'saving'}
                   onClick={() => void handleSaveContextStrategy('max')}
                 >
@@ -3765,12 +3780,24 @@ const SettingsPage = ({
                 <button
                   type="button"
                   className={selectedModelRecord?.contextMode === 'custom' ? 'primary small' : 'ghost small'}
+                  aria-pressed={selectedModelRecord?.contextMode === 'custom'}
                   disabled={!selectedModelRecord || modelStatus === 'saving'}
                   onClick={() => void handleSaveContextStrategy('custom')}
                 >
                   自定义
                 </button>
               </div>
+              <p className="field-hint" aria-live="polite">
+                当前策略：<strong>
+                  {selectedModelRecord?.contextMode === 'max'
+                    ? 'Max'
+                    : selectedModelRecord?.contextMode === 'custom'
+                      ? '自定义'
+                      : '自动'}
+                </strong>
+                {' · '}当前有效预算：
+                <strong>{selectedModelRecord?.contextLength?.toLocaleString() ?? '未知'} tokens</strong>
+              </p>
               <input
                 type="number"
                 min="1024"
