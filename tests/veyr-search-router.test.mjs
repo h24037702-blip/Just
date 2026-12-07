@@ -134,14 +134,14 @@ test('runtime and Inspector both consider repeated unresolved search intent', ()
   assert.match(app, /previewRepeatedUnresolvedSearchIntent = detectRepeatedUnresolvedSearchIntent/u)
 })
 
-test('Chat does not let search_router masquerade as completed retrieval', () => {
+test('Chat does not let deferred routers masquerade as completed work', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /pendingSearchEvidenceToolNames/u)
-  assert.match(app, /SEARCH ROUTER EVIDENCE REQUIRED/u)
-  assert.match(app, /roundTools = pendingSearchEvidenceToolNames\.size > 0/u)
-  assert.match(app, /pendingSearchEvidenceToolNames = new Set\(sourceTools\.map/u)
-  assert.match(app, /pendingSearchEvidenceToolNames\.has\(call\.name\)/u)
-  assert.match(app, /真实检索工具没有执行/u)
+  assert.match(app, /pendingRoutedToolNames/u)
+  assert.match(app, /DEFERRED ROUTER TOOL EXECUTION REQUIRED/u)
+  assert.match(app, /roundTools = pendingRoutedToolNames\.size > 0/u)
+  assert.match(app, /pendingRouterName = SEARCH_ROUTER_TOOL_NAME/u)
+  assert.match(app, /pendingRoutedToolNames\.has\(call\.name\)/u)
+  assert.match(app, /已阻止把路由结果冒充任务完成/u)
 })
 
 
