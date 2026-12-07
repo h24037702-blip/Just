@@ -143,3 +143,12 @@ test('Chat does not let search_router masquerade as completed retrieval', () => 
   assert.match(app, /pendingSearchEvidenceToolNames\.has\(call\.name\)/u)
   assert.match(app, /真实检索工具没有执行/u)
 })
+
+
+test('same user turn wording stays explicit after router expansion', () => {
+  const app = read('src/App.tsx')
+  const routing = read('src/lib/searchRouting.ts')
+  assert.match(app, /同一用户回合的下一次内部调用/u)
+  assert.match(routing, /同一用户回合的下一次内部调用/u)
+  assert.doesNotMatch(routing, /下一轮才会提供该来源/u)
+})
