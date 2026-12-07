@@ -156,44 +156,57 @@ export const createSearchRouterTool = (): McpToolDefinition => ({
   type: 'function',
   function: {
     name: SEARCH_ROUTER_TOOL_NAME,
-    description: '为当前问题按需开启一个最合适的检索来源。先选择 Web、Wiki、资料库或聊天档案；同一用户回合的下一次内部调用才会提供该来源的真实搜索/读取工具。',
+    description: '为当前问题按需开启 1～2 个互补检索来源。一个来源足够时只选一个；只有第二来源能补充明显不同的证据时才同时选择两个。可选 Web、Wiki、资料库、聊天档案；同一用户回合的下一次内部调用会提供所选来源的真实搜索/读取工具。',
     parameters: {
       type: 'object',
       properties: {
-        source: {
-          type: 'string',
-          enum: ['web', 'wiki', 'library', 'chat_archive'],
-          description: 'web=外部实时资料；wiki=固定人物/术语/关系卡；library=长文档/小说/文件；chat_archive=以前聊天原话与上下文',
+        sources: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 2,
+          uniqueItems: true,
+          items: {
+            type: 'string',
+            enum: ['web', 'wiki', 'library', 'chat_archive'],
+          },
+          description: '按优先级排列。web=外部实时资料；wiki=固定人物/术语/关系卡；library=长文档/小说/文件；chat_archive=以前聊天原话与上下文',
         },
         reason: {
           type: 'string',
           maxLength: 160,
-          description: '为什么当前问题需要这个来源；简短说明即可',
+          description: '为什么这些来源最适合当前问题；简短说明即可',
         },
       },
-      required: ['source'],
+      required: ['sources'],
       additionalProperties: false,
     },
   },
 })
 
 export const parseSearchRouterArguments = (argumentsText: string): {
-  source: SearchSource | null
+  sources: SearchSource[]
   reason: string
 } => {
   try {
     const parsed = argumentsText.trim()
-      ? JSON.parse(argumentsText) as { source?: unknown; reason?: unknown }
+      ? JSON.parse(argumentsText) as { sources?: unknown; source?: unknown; reason?: unknown }
       : {}
-    const source = typeof parsed.source === 'string' && parsed.source in SEARCH_SOURCE_TOOL_NAMES
-      ? parsed.source as SearchSource
-      : null
+    const rawSources = Array.isArray(parsed.sources)
+      ? parsed.sources
+      : typeof parsed.source === 'string'
+        ? [parsed.source]
+        : []
+    const sources = [...new Set(rawSources)]
+      .filter((value): value is SearchSource =>
+        typeof value === 'string' && value in SEARCH_SOURCE_TOOL_NAMES
+      )
+      .slice(0, 2)
     return {
-      source,
+      sources,
       reason: typeof parsed.reason === 'string' ? parsed.reason.trim().slice(0, 160) : '',
     }
   } catch {
-    return { source: null, reason: '' }
+    return { sources: [], reason: '' }
   }
 }
 
@@ -201,6 +214,14 @@ export const selectSearchSourceTools = (
   tools: McpToolDefinition[],
   source: SearchSource,
 ) => tools.filter((tool) => SEARCH_SOURCE_TOOL_NAMES[source].has(tool.function.name))
+
+export const selectSearchSourcesTools = (
+  tools: McpToolDefinition[],
+  sources: SearchSource[],
+) => {
+  const allowed = new Set(sources.flatMap((source) => [...SEARCH_SOURCE_TOOL_NAMES[source]]))
+  return tools.filter((tool) => allowed.has(tool.function.name))
+}
 
 export const shouldSuppressAutomaticSearch = ({
   intent,
