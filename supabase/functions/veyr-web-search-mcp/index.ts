@@ -197,7 +197,7 @@ serveMcp('veyr-web-search-mcp', async (server) => {
 
   server.registerTool('web_search', {
       title: 'Search the Web',
-      description: '搜索公开互联网，一次返回多条去重后的 S1/S2… 来源、标题、URL、摘要、域名、可用发布时间与明确的停运信号；普通问题优先一次调用聚拢证据。',
+      description: '搜索公开互联网，返回去重后的 S1/S2… 来源、标题、URL、摘要、域名与可用发布时间。一次调用会聚拢多条结果，并附带明确的停运信号；普通问题优先一次调用。',
       annotations: { readOnlyHint: true, openWorldHint: true },
       inputSchema: {
         query: z.string().min(1).max(500).describe('搜索查询'),
