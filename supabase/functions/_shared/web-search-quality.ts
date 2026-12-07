@@ -54,7 +54,7 @@ export const prepareWebSearchResults = (
     const domain = new URL(url).hostname.toLowerCase().replace(/^www\./u, '')
     results.push({
       ...row,
-      snippet: row.snippet.slice(0, 1_000),
+      snippet: row.snippet.slice(0, 1_600),
       url,
       sourceId: `S${results.length + 1}`,
       domain,
