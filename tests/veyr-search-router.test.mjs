@@ -133,3 +133,13 @@ test('runtime and Inspector both consider repeated unresolved search intent', ()
   assert.match(app, /repeatedUnresolvedSearchIntent = detectRepeatedUnresolvedSearchIntent/u)
   assert.match(app, /previewRepeatedUnresolvedSearchIntent = detectRepeatedUnresolvedSearchIntent/u)
 })
+
+test('Chat does not let search_router masquerade as completed retrieval', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /pendingSearchEvidenceToolNames/u)
+  assert.match(app, /SEARCH ROUTER EVIDENCE REQUIRED/u)
+  assert.match(app, /roundTools = pendingSearchEvidenceToolNames\.size > 0/u)
+  assert.match(app, /pendingSearchEvidenceToolNames = new Set\(sourceTools\.map/u)
+  assert.match(app, /pendingSearchEvidenceToolNames\.has\(call\.name\)/u)
+  assert.match(app, /真实检索工具没有执行/u)
+})
