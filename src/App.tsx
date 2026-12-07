@@ -163,12 +163,16 @@ import {
   createSearchRouterTool,
   detectAutomaticSearchIntent,
   detectRepeatedUnresolvedSearchIntent,
+  enrichWebSearchArguments,
+  isCurrentRecommendationIntent,
+  isExpandedWebResearchIntent,
   isLibrarySourcePhrase,
   parseSearchRouterArguments,
   SEARCH_ROUTER_TOOL_NAME,
   SEARCH_SOURCE_TOOL_NAMES,
   selectSearchSourceTools,
   shouldSuppressAutomaticSearch,
+  webSearchResultHasEvidence,
   type SearchActivationMode,
 } from './lib/searchRouting'
 import {
@@ -2743,6 +2747,13 @@ const App = () => {
           let pendingRoutedToolNames = new Set<string>()
           let pendingRouterName: string | null = null
           let routedToolExecutionRetries = 0
+          const currentRecommendationSearch = isCurrentRecommendationIntent(content)
+          const expandedWebResearch = isExpandedWebResearchIntent(content)
+          const maxSuccessfulWebSearchCalls = expandedWebResearch ? 3 : 1
+          const maxWebSearchAttempts = expandedWebResearch ? 4 : 2
+          let successfulWebSearchCalls = 0
+          let webSearchAttempts = 0
+          const seenWebSearchArguments = new Set<string>()
           const optionalSkillReads = new Set<string>()
           // 同名工具连续失败 2 次即熔断：后续轮次不再附带 tools，让模型直接收尾。
           const toolFailureStreaks = new Map<string, number>()
@@ -3105,7 +3116,39 @@ const App = () => {
               let result: McpToolCallResult
               let effectiveArgumentsText = call.argumentsText
               try {
-                if (
+                if (call.name === 'web_search') {
+                  effectiveArgumentsText = enrichWebSearchArguments(effectiveArgumentsText, content)
+                  const fingerprint = effectiveArgumentsText.trim().toLowerCase()
+                  if (successfulWebSearchCalls >= maxSuccessfulWebSearchCalls || webSearchAttempts >= maxWebSearchAttempts) {
+                    mcpTools = (mcpTools ?? []).filter((tool) => tool.function.name !== 'web_search')
+                    result = {
+                      ok: true,
+                      text: JSON.stringify({
+                        search_budget_exhausted: true,
+                        successful_batches: successfulWebSearchCalls,
+                        attempts: webSearchAttempts,
+                        instruction: '本轮 Web Search 已经取得足够的一批聚合结果或达到普通检索预算；停止重复搜索，直接根据已有来源回答。',
+                      }),
+                    }
+                  } else if (seenWebSearchArguments.has(fingerprint)) {
+                    result = {
+                      ok: true,
+                      text: JSON.stringify({
+                        duplicate_search_skipped: true,
+                        instruction: '本轮已经执行过完全相同的 Web Search。不要重复查询；使用已有结果，或在首批为空时改写查询一次。',
+                      }),
+                    }
+                  } else {
+                    seenWebSearchArguments.add(fingerprint)
+                    webSearchAttempts += 1
+                    result = await callMcpTool(
+                      { accessToken, anonKey },
+                      call.name,
+                      effectiveArgumentsText,
+                      controller.signal,
+                    )
+                  }
+                } else if (
                   call.name === 'leave_voss_question'
                   || call.name === IMAGE_GENERATION_TOOL_NAME
                   || call.name === IMAGE_JOB_RECOVERY_TOOL_NAME
@@ -3135,7 +3178,9 @@ const App = () => {
                     console.warn('补充工具会话参数失败，将交由工具返回参数错误', error)
                   }
                 }
-                if (call.name === MAP_ATLAS_TOOL_NAME) {
+                if (call.name === 'web_search') {
+                  // Already executed or intentionally skipped by the per-turn Web Search budget above.
+                } else if (call.name === MAP_ATLAS_TOOL_NAME) {
                   result = await callMapAtlasTool(effectiveArgumentsText, sessionId)
                 } else if (call.name === MAP_ATLAS_WRITE_TOOL_NAME) {
                   result = await callMapLoreWriteTool(effectiveArgumentsText, sessionId)
@@ -3309,6 +3354,13 @@ const App = () => {
                   )
                 }
 
+                if (result.ok && call.name === 'web_search' && webSearchResultHasEvidence(result.text)) {
+                  successfulWebSearchCalls += 1
+                  if (successfulWebSearchCalls >= maxSuccessfulWebSearchCalls) {
+                    mcpTools = (mcpTools ?? []).filter((tool) => tool.function.name !== 'web_search')
+                  }
+                }
+
                 if (result.ok) {
                   result = await maybePrefilterScraplingToolResult({
                     accessToken,
@@ -3456,6 +3508,24 @@ const App = () => {
                 tool_call_id: call.id,
                 content: result.text,
               })
+              if (
+                currentRecommendationSearch
+                && call.name === 'web_search'
+                && result.ok
+                && webSearchResultHasEvidence(result.text)
+              ) {
+                loopMessages.push({
+                  role: 'system',
+                  content: [
+                    '[CURRENT RECOMMENDATION AVAILABILITY GUARD]',
+                    'This is a current recommendation/list request.',
+                    'Recommend only candidates supported by this user turn\'s Web Search batch as currently operating/available.',
+                    'Do not add candidates from model memory merely to make the list longer.',
+                    'Any source title/snippet indicating shutdown, closure, discontinuation, sunset, service termination, no-longer-available status, 停运、关停、下线、停止服务、停售 or similar is disqualifying for a current recommendation.',
+                    'If the batch does not establish that a candidate is currently available, omit it. Return fewer candidates instead of inventing certainty or launching repeated searches just to pad the list.',
+                  ].join(' '),
+                })
+              }
             }
           }
 
