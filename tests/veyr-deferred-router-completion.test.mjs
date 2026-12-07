@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => fs.readFileSync(path, 'utf8')
+
+test('Language Practice search cannot stop after routing or an unexecuted source', () => {
+  const snacks = read('src/pages/SnacksPage.tsx')
+  assert.match(snacks, /Internal step 1 of the same user turn/u)
+  assert.match(snacks, /模型没有执行 search_router/u)
+  assert.match(snacks, /Internal step 2 of the same user turn/u)
+  assert.match(snacks, /已阻止把路由结果当成查证完成/u)
+  assert.match(snacks, /results\.some\(\(\{ result \}\) => result\.ok\)/u)
+  assert.doesNotMatch(snacks, /actualCalls\.length === 0\) \{\s*return \{ \.\.\.searched/u)
+})
+
+test('Novel sourced assist requires at least one successful real retrieval result', () => {
+  const novel = read('src/pages/NovelPage.tsx')
+  assert.match(novel, /已选定查证来源，但模型没有执行检索工具/u)
+  assert.match(novel, /toolResults\.some\(\(\{ result \}\) => result\.ok\)/u)
+  assert.match(novel, /Writing Assist 不会把失败结果当作查证完成/u)
+  assert.match(novel, /available_same_user_turn_internal_call/u)
+})
+
+test('ordinary Chat applies one completion gate to search, selected sources, and External MCP routers', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /pendingRouterName = SEARCH_ROUTER_TOOL_NAME/u)
+  assert.match(app, /pendingRouterName = SPECIAL_SOURCE_ROUTER_TOOL_NAME/u)
+  assert.match(app, /pendingRouterName = EXTERNAL_MCP_ROUTER_TOOL_NAME/u)
+  assert.match(app, /DEFERRED ROUTER TOOL EXECUTION REQUIRED/u)
+  assert.match(app, /pendingRoutedToolNames\.has\(call\.name\)/u)
+})
