@@ -58,10 +58,7 @@ export const enrichWebSearchArguments = (
       parsed.freshness = inferredFreshness
     }
     if (currentRecommendation) {
-      const currentCount = Number(parsed.count)
-      parsed.count = Number.isFinite(currentCount)
-        ? Math.min(10, Math.max(8, Math.trunc(currentCount)))
-        : 8
+      parsed.count = 10
       const query = typeof parsed.query === 'string' ? parsed.query.trim() : ''
       const currentYear = new Date().getUTCFullYear()
       if (query && !new RegExp(`\\b${currentYear}\\b`, 'u').test(query)) {
