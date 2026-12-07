@@ -141,3 +141,12 @@ test('changing an External MCP endpoint invalidates the old private credential u
   assert.match(migration, /delete from private\.veyr_external_mcp_credentials/u)
   assert.match(migration, /elsif v_header_value is not null/u)
 })
+
+
+test('external_mcp_router cannot finalize before one real external tool succeeds', () => {
+  const app = read('src/App.tsx')
+  const routing = read('src/lib/externalMcpRouting.ts')
+  assert.match(app, /pendingRouterName = EXTERNAL_MCP_ROUTER_TOOL_NAME/u)
+  assert.match(app, /pendingRoutedToolNames = new Set\(serverTools\.map/u)
+  assert.match(routing, /same user turn/u)
+})
