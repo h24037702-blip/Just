@@ -51,6 +51,10 @@ export type ChatMessage = {
     protocol?: string
     model?: string
     streaming?: boolean
+    finishReason?: string
+    nativeFinishReason?: string
+    outputTruncated?: boolean
+    outputBlocked?: boolean
     reasoning?: string
     reasoning_text?: string
     reasoning_type?: 'reasoning' | 'thinking'
