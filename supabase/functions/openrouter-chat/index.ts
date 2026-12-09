@@ -60,6 +60,8 @@ type OpenRouterPayload = {
   debug?: boolean
   extra?: Record<string, unknown>
   visionAssetIds?: string[]
+  pinnedPrefixMessageCount?: number
+  workflowTailReminder?: string
   veyrBase?: {
     surface?: 'lounge' | 'bubble' | string
     enabled?: boolean
@@ -177,6 +179,48 @@ const buildMemoryMessage = (confirmedMemories: string[], pendingMemories: string
       : ['- （无）']),
   ].join('\n'),
 })
+
+const resolvePinnedPrefixMessageCount = (
+  payload: OpenRouterPayload,
+  messages: OpenAiMessage[],
+) => {
+  const raw = payload.pinnedPrefixMessageCount
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0
+  return Math.min(messages.length, Math.max(0, Math.trunc(raw)))
+}
+
+const resolvePinnedContextMessages = (
+  payload: OpenRouterPayload,
+  messages: OpenAiMessage[],
+) => {
+  const pinnedCount = resolvePinnedPrefixMessageCount(payload, messages)
+  const pinned = messages.slice(0, pinnedCount)
+  const laterInstructionMessages = messages
+    .slice(pinnedCount)
+    .filter((message) => message.role === 'system' || message.role === 'developer')
+  return [...pinned, ...laterInstructionMessages]
+}
+
+const appendWorkflowTailReminder = (
+  messages: OpenAiMessage[],
+  reminder: string | null | undefined,
+): OpenAiMessage[] => {
+  const trimmed = reminder?.trim()
+  if (!trimmed) return messages
+  const next = [...messages]
+  for (let index = next.length - 1; index >= 0; index -= 1) {
+    const message = next[index]
+    if (message?.role !== 'user') continue
+    const current = chatMessageContentText(message.content)
+    if (current.endsWith(trimmed)) return next
+    next[index] = {
+      ...message,
+      content: current ? `${current}\n\n${trimmed}` : trimmed,
+    }
+    return next
+  }
+  return next
+}
 
 const injectMemoryBlock = (messages: OpenAiMessage[], memoryMessage: OpenAiMessage) => {
   if (messages.length === 0) {
@@ -2841,7 +2885,7 @@ const maybeCompressRuntimeContext = async (
     return { messages, cacheWriteFailed: false, cacheWriteSucceeded: false, cacheWriteErrorMessage: null }
   }
 
-  const systemMessages = messages.filter((message) => message.role === 'system')
+  const systemMessages = resolvePinnedContextMessages(payload, messages)
   const origin = new URL(reqUrl).origin
 
   let cacheWriteFailed = false
@@ -3203,11 +3247,14 @@ const inspectRuntimeContext = async (
 ): Promise<RuntimeContextInspection> => {
   const compressionModule = resolveCompressionModule(payload)
   const conversationId = payload.conversationId?.trim()
+  const suppliedHistoryMessages = messages
+    .slice(resolvePinnedPrefixMessageCount(payload, messages))
+    .filter((message) => message.role !== 'system' && message.role !== 'developer')
   const fallback = (source: RuntimeContextInspection['compression']['source'] = 'none'): RuntimeContextInspection => ({
     exact: true,
     messages,
     tokenEstimate: estimateTotalTokens(messages),
-    historyMessageCount: messages.filter((message) => message.role !== 'system').length,
+    historyMessageCount: suppliedHistoryMessages.length,
     branchTipMessageId: payload.branchTipMessageId?.trim() || null,
     compression: {
       module: compressionModule,
@@ -3225,7 +3272,7 @@ const inspectRuntimeContext = async (
   if (!compressionModule || !conversationId) return fallback()
 
   const origin = new URL(reqUrl).origin
-  const systemMessages = messages.filter((message) => message.role === 'system')
+  const systemMessages = resolvePinnedContextMessages(payload, messages)
   const userSettings = await fetchUserCompressionSettings(origin, authHeader, apiKeyHeader, userId)
   const compressionEnabled = userSettings?.compression_enabled ?? true
   const compressionTriggerRatio = userSettings?.compression_trigger_ratio ?? DEFAULT_CONTEXT_TRIGGER_RATIO
@@ -3278,7 +3325,7 @@ const inspectRuntimeContext = async (
   // client explicitly knows it already holds the complete current branch and that
   // branch is safely below the compression boundary. Long/partial/branched histories
   // keep using the authoritative database path below.
-  const suppliedHistoryCount = messages.filter((message) => message.role !== 'system').length
+  const suppliedHistoryCount = suppliedHistoryMessages.length
   const suppliedTokenEstimate = estimateTotalTokens(messages)
   const canUseCompleteClientHistory =
     compressionModule === 'chat'
@@ -3966,8 +4013,12 @@ serve(async (req) => {
       runtimeProvider,
       userId,
     )
+    const workflowAwareInspectionMessages = appendWorkflowTailReminder(
+      inspection.messages,
+      resolvedPayload.workflowTailReminder,
+    )
     const veyrBaseInspection = await applyVeyrBaseInjection(
-      inspection.messages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
+      workflowAwareInspectionMessages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
     )
     const capabilities = runtimeProvider.capabilitiesByModel[resolvedModelId] ?? { text: true }
     const visionRequested = Array.isArray(payload.visionAssetIds) ? payload.visionAssetIds.length : 0
@@ -4039,7 +4090,10 @@ serve(async (req) => {
       runtimeProvider,
       userId,
     )
-    messages = compressionResult.messages
+    messages = appendWorkflowTailReminder(
+      compressionResult.messages,
+      resolvedPayload.workflowTailReminder,
+    )
     compressionCacheWriteFailed = compressionResult.cacheWriteFailed
     compressionCacheWriteSucceeded = compressionResult.cacheWriteSucceeded
     compressionCacheWriteErrorMessage = compressionResult.cacheWriteErrorMessage
