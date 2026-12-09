@@ -13,6 +13,11 @@ const hydratedUsers = new Set<string>()
 
 const storageKey = (userId: string) => `${STORAGE_PREFIX}${userId}`
 
+const db = () => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  return supabase
+}
+
 const writeLocal = (userId: string, config: WorkflowInstructionConfig) => {
   memoryCache.set(userId, config)
   if (typeof window !== 'undefined') {
@@ -49,7 +54,7 @@ export const loadWorkflowInstructionConfig = async (
   }
 
   const local = readCachedWorkflowInstructionConfig(userId)
-  const { data, error } = await supabase
+  const { data, error } = await db()
     .from('workflow_instruction_configs')
     .select('config')
     .eq('user_id', userId)
@@ -79,7 +84,7 @@ export const saveWorkflowInstructionConfig = async (
   const config = normalizeWorkflowInstructionConfig(input)
   writeLocal(userId, config)
 
-  const { error } = await supabase
+  const { error } = await db()
     .from('workflow_instruction_configs')
     .upsert({
       user_id: userId,
