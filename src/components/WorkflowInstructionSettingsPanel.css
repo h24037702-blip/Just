@@ -1,0 +1,219 @@
+.workflow-instructions-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.workflow-instructions-toolbar,
+.workflow-save-row,
+.workflow-order-actions,
+.workflow-preset-create,
+.workflow-preset-title-row,
+.workflow-example-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.workflow-file-input {
+  display: none;
+}
+
+.workflow-default-preset,
+.workflow-presets,
+.workflow-instruction-card,
+.workflow-preset-card,
+.workflow-example-pair {
+  border: 1px solid #514b63;
+  border-radius: 14px;
+  background: #292735;
+}
+
+.workflow-default-preset {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+.workflow-default-preset label,
+.workflow-instruction-editor label,
+.workflow-example-pair label {
+  display: grid;
+  gap: 6px;
+  color: #ded9da;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.workflow-default-preset p,
+.workflow-presets p,
+.workflow-field-hint,
+.workflow-empty,
+.workflow-instructions-status {
+  margin: 0;
+  color: #a9a2b0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.workflow-instruction-list,
+.workflow-preset-list,
+.workflow-example-list {
+  display: grid;
+  gap: 10px;
+}
+
+.workflow-instruction-card {
+  overflow: hidden;
+}
+
+.workflow-instruction-card > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  padding: 11px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.workflow-instruction-card > summary::-webkit-details-marker {
+  display: none;
+}
+
+.workflow-instruction-summary-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+}
+
+.workflow-instruction-summary-main strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #f0eee7;
+}
+
+.workflow-instruction-summary-main small {
+  color: #a9a2b0;
+  white-space: nowrap;
+}
+
+.workflow-instruction-editor {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-top: 1px solid #514b63;
+}
+
+.workflow-instruction-editor input:not([type='checkbox']),
+.workflow-instruction-editor select,
+.workflow-instruction-editor textarea,
+.workflow-default-preset select,
+.workflow-preset-create input,
+.workflow-preset-title-row input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #514b63;
+  border-radius: 10px;
+  background: #24222f;
+  color: #ded9da;
+  padding: 9px 10px;
+  font: inherit;
+}
+
+.workflow-instruction-editor textarea,
+.workflow-example-pair textarea {
+  resize: vertical;
+  min-height: 92px;
+  line-height: 1.5;
+}
+
+.workflow-example-pair {
+  display: grid;
+  gap: 10px;
+  padding: 11px;
+}
+
+.workflow-example-heading,
+.workflow-preset-title-row {
+  justify-content: space-between;
+}
+
+.workflow-presets {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+}
+
+.workflow-presets-heading {
+  display: grid;
+  gap: 10px;
+}
+
+.workflow-presets-heading h3 {
+  margin: 0 0 4px;
+  color: #f0eee7;
+  font-size: 14px;
+}
+
+.workflow-preset-create {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.workflow-preset-card {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+}
+
+.workflow-preset-title-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.workflow-preset-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.workflow-preset-checks label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: #d8d2d8;
+  font-size: 12px;
+}
+
+.workflow-order-actions {
+  flex-wrap: nowrap;
+}
+
+.workflow-save-row {
+  min-height: 36px;
+}
+
+@media (max-width: 720px) {
+  .workflow-instruction-card > summary {
+    align-items: flex-start;
+  }
+
+  .workflow-instruction-summary-main {
+    flex-wrap: wrap;
+  }
+
+  .workflow-instruction-summary-main small {
+    width: 100%;
+    padding-left: 27px;
+  }
+
+  .workflow-preset-create,
+  .workflow-preset-title-row {
+    grid-template-columns: 1fr;
+  }
+}
