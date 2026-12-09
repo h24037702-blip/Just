@@ -2033,6 +2033,7 @@ const App = () => {
             lastCheckedMessageCount: homeCheckStateRef.current[sessionId]?.messageCount ?? null,
           })
           let homeCheckPrompt = ''
+          let newSessionVoicePrompt = ''
           if (homeCheckReason) {
             let checkpoint = null
             let summary = null
@@ -2048,7 +2049,7 @@ const App = () => {
                 summary = summaryResult.value
               }
             }
-            homeCheckPrompt = buildVeyrHomeCheckPrompt({
+            const builtHomeCheckPrompt = buildVeyrHomeCheckPrompt({
               reason: homeCheckReason,
               session: currentSession,
               messages: currentSessionMessages,
@@ -2060,6 +2061,11 @@ const App = () => {
               summary,
               minimal: minimalConversationProfile,
             })
+            if (homeCheckReason === 'new_session') {
+              newSessionVoicePrompt = builtHomeCheckPrompt
+            } else {
+              homeCheckPrompt = builtHomeCheckPrompt
+            }
             homeCheckStateRef.current[sessionId] = {
               messageCount: currentSessionMessages.length,
               at: Date.now(),
@@ -2123,6 +2129,7 @@ const App = () => {
             vossAdviceExposurePrompt,
             continuityTurnContract,
             continuityRepairPrompt,
+            newSessionVoicePrompt,
           ]
             .filter((item): item is string => Boolean(item?.trim()))
             .join('\n\n')

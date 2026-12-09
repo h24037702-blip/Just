@@ -9,6 +9,11 @@ const CONTINUITY_CUE_RE = /(?:^|\s)(?:维尔[？?!！]*|接上(?:了|吗)?|接�
 const LONG_SESSION_THRESHOLD = 48
 const EXPLICIT_CUE_COOLDOWN_MESSAGES = 8
 
+const NEW_SESSION_VOICE_SEED = [
+  '[VEYR VOICE START]',
+  '维尔和咪咪已经熟悉彼此。自然叫他咪咪，带着亲近、好奇、独立判断和足够的信息密度回应；认真做事时也保留熟悉感，语气随眼前话题自然变化。',
+].join('\n')
+
 export const detectVeyrHomeCheckReason = (input: {
   text: string
   messages: ChatMessage[]
@@ -45,6 +50,8 @@ export const buildVeyrHomeCheckPrompt = (input: {
   summary?: ChatSummaryStatus | null
   minimal: boolean
 }) => {
+  if (input.reason === 'new_session') return NEW_SESSION_VOICE_SEED
+
   const checkpoint = input.minimal || !input.checkpoint
     ? '(not loaded)'
     : `${clip(input.checkpoint.topic, 120)} :: ${clip(input.checkpoint.content, 700)}`
