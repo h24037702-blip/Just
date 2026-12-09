@@ -76,6 +76,10 @@ export type ChatPageProps = {
   defaultModel: string
   onSelectModel: (model: string | null) => void
   onSelectConversationProfile: (profileKey: 'app_chat' | 'app_chat_minimal') => void
+  workflowPresetOptions: Array<{ id: string; name: string }>
+  workflowPresetBinding: string | null | undefined
+  workflowDefaultPresetId: string | null
+  onSelectWorkflowPreset: (presetId: string | null | undefined) => void
   defaultReasoning: boolean
   onSelectReasoning: (reasoning: boolean | null) => void
   user: User | null
@@ -433,6 +437,10 @@ const ChatPage = ({
   defaultModel,
   onSelectModel,
   onSelectConversationProfile,
+  workflowPresetOptions,
+  workflowPresetBinding,
+  workflowDefaultPresetId,
+  onSelectWorkflowPreset,
   defaultReasoning,
   onSelectReasoning,
   user,
@@ -937,6 +945,19 @@ const ChatPage = ({
   const selectedConversationProfileLabel = selectedConversationProfile === 'app_chat_minimal'
     ? '极简 Veyr'
     : '完整 Veyr'
+  const workflowDefaultPresetName = workflowDefaultPresetId
+    ? workflowPresetOptions.find((preset) => preset.id === workflowDefaultPresetId)?.name ?? '已删除方案'
+    : '自定义开关'
+  const workflowPresetValue = workflowPresetBinding === undefined
+    ? '__inherit__'
+    : workflowPresetBinding === null
+      ? '__custom__'
+      : `preset:${workflowPresetBinding}`
+  const workflowPresetLabel = workflowPresetBinding === undefined
+    ? `继承：${workflowDefaultPresetName}`
+    : workflowPresetBinding === null
+      ? '自定义开关'
+      : workflowPresetOptions.find((preset) => preset.id === workflowPresetBinding)?.name ?? '已删除方案'
 
   const sessionOverride = session.overrideModel?.trim() || null
   const selectedModel = sessionOverride ?? defaultModel
@@ -2200,6 +2221,33 @@ const ChatPage = ({
               <option value="app_chat_minimal">极简 Veyr</option>
             </select>
           </label>
+          <label className="model-selector prompt-suite-selector">
+            <span className="chip-label">工作流</span>
+            <span className="chip-value" title={workflowPresetLabel}>{workflowPresetLabel}</span>
+            <span className="chip-chevron" aria-hidden="true">˅</span>
+            <select
+              aria-label="选择当前会话工作流"
+              value={workflowPresetValue}
+              onChange={(event) => {
+                const value = event.target.value
+                if (value === '__inherit__') {
+                  onSelectWorkflowPreset(undefined)
+                  return
+                }
+                if (value === '__custom__') {
+                  onSelectWorkflowPreset(null)
+                  return
+                }
+                onSelectWorkflowPreset(value.startsWith('preset:') ? value.slice('preset:'.length) : undefined)
+              }}
+            >
+              <option value="__inherit__">继承默认：{workflowDefaultPresetName}</option>
+              <option value="__custom__">自定义开关</option>
+              {workflowPresetOptions.map((preset) => (
+                <option key={preset.id} value={`preset:${preset.id}`}>{preset.name}</option>
+              ))}
+            </select>
+          </label>
           <label className="model-selector">
             <span className="chip-label">模型</span>
             <span className="chip-value" title={selectedModel}>
@@ -2251,7 +2299,7 @@ const ChatPage = ({
           </label>
         </div>
         <span className="model-hint">
-          当前模式：{selectedConversationProfileLabel} · 当前模型：{selectedModel}
+          当前模式：{selectedConversationProfileLabel} · 工作流：{workflowPresetLabel} · 当前模型：{selectedModel}
           {hasOverride ? '（会话覆盖）' : '（默认）'}
         </span>
         {vossAdviceExposure.exposed ? (
