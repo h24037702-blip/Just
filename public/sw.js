@@ -1,5 +1,5 @@
-const APP_SHELL_CACHE = 'veyr-app-shell-v18'
-const RUNTIME_CACHE = 'veyr-runtime-v18'
+const APP_SHELL_CACHE = 'veyr-app-shell-v19'
+const RUNTIME_CACHE = 'veyr-runtime-v19'
 const META_CACHE = 'veyr-meta-v1'
 const LAST_NAVIGATION_CHECK_URL = './__veyr_meta__/last-navigation-check'
 const LETTERS_HASH = '#/letters'
@@ -97,6 +97,23 @@ self.addEventListener('install', (event) => {
   )
 })
 
+const refreshOpenAppClients = async () => {
+  const appClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  await Promise.all(
+    appClients.map(async (client) => {
+      if (!('navigate' in client)) return
+      try {
+        const clientUrl = new URL(client.url)
+        if (!clientUrl.href.startsWith(self.registration.scope)) return
+        clientUrl.searchParams.set('veyrFreshShell', String(Date.now()))
+        await client.navigate(clientUrl.href)
+      } catch {
+        // A closed or no-longer-navigable client must not block worker activation.
+      }
+    }),
+  )
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
@@ -108,7 +125,8 @@ self.addEventListener('activate', (event) => {
             .map((key) => caches.delete(key)),
         ),
       )
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())
+      .then(() => refreshOpenAppClients()),
   )
 })
 
