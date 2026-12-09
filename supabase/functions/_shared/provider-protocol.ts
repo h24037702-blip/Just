@@ -124,7 +124,7 @@ export type ChatImageUrlPart = {
 export type ChatMessageContent = string | Array<ChatTextPart | ChatImageUrlPart>
 
 export type ChatLikeMessage = {
-  role: 'system' | 'user' | 'assistant' | 'tool'
+  role: 'system' | 'developer' | 'user' | 'assistant' | 'tool'
   content: ChatMessageContent
   tool_calls?: unknown
   tool_call_id?: string
