@@ -123,6 +123,19 @@ import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { bindImageJobsToMessage } from './storage/imageJobs'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
+import {
+  appendWorkflowTailReminder,
+  createDefaultWorkflowInstructionConfig,
+  resolveWorkflowInstructionLayers,
+  type WorkflowInstructionConfig,
+  type WorkflowInstructionLayers,
+  type WorkflowRequestMessage,
+} from './lib/workflowInstructions'
+import {
+  loadWorkflowInstructionConfig,
+  setSessionWorkflowPreset,
+  WORKFLOW_INSTRUCTIONS_UPDATED_EVENT,
+} from './storage/workflowInstructions'
 import { INLINE_UI_DIRECTIVE_PROMPT, parseAssistantInlineDirectives } from './lib/inlineUiDirectives'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
 import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution, shouldNeutralizeVeyrAffectForJudgment } from './lib/affectEngine'
@@ -534,10 +547,12 @@ const buildOpenAiMessages = (
   stableSystemPrompt?: string,
   sendSurface: string = 'unknown',
   dynamicSystemPrompt?: string,
-) => {
+  workflowLayers?: WorkflowInstructionLayers,
+  applyTailReminder: boolean = true,
+): WorkflowRequestMessage[] => {
   const trimmedPrompt = stableSystemPrompt?.trim()
   const trimmedDynamicPrompt = dynamicSystemPrompt?.trim()
-  const history = messages
+  const history: WorkflowRequestMessage[] = messages
     .filter(
       (message) =>
         message.sessionId === sessionId &&
@@ -545,12 +560,18 @@ const buildOpenAiMessages = (
         !message.meta?.streaming,
     )
     .map((message) => ({ role: message.role, content: message.content }))
-  const systemLayers: Array<{ role: 'system'; content: string }> = []
+  const fixedLayers: WorkflowRequestMessage[] = []
   if (trimmedPrompt) {
-    systemLayers.push({ role: 'system', content: trimmedPrompt })
+    fixedLayers.push({ role: 'system', content: trimmedPrompt })
+  }
+  if (workflowLayers?.prefixMessages.length) {
+    fixedLayers.push(...workflowLayers.prefixMessages)
+  }
+  if (workflowLayers?.exampleMessages.length) {
+    fixedLayers.push(...workflowLayers.exampleMessages)
   }
   if (trimmedDynamicPrompt) {
-    systemLayers.push({ role: 'system', content: trimmedDynamicPrompt })
+    fixedLayers.push({ role: 'system', content: trimmedDynamicPrompt })
   }
   if (TIMELINE_MANUAL_DEBUG) {
     console.info('[timeline-manual][request-builder]', {
@@ -558,10 +579,14 @@ const buildOpenAiMessages = (
       systemPromptLength: trimmedPrompt?.length ?? 0,
       dynamicSystemPromptLength: trimmedDynamicPrompt?.length ?? 0,
       systemPromptHasTimelineHeader: Boolean(trimmedDynamicPrompt?.includes('【时间轴】')),
-      systemLayerCount: systemLayers.length,
+      workflowPrefixCount: workflowLayers?.prefixMessages.length ?? 0,
+      workflowExampleCount: workflowLayers?.exampleMessages.length ?? 0,
     })
   }
-  return [...systemLayers, ...history]
+  const requestMessages = [...fixedLayers, ...history]
+  return applyTailReminder && workflowLayers?.tailReminder
+    ? appendWorkflowTailReminder(requestMessages, workflowLayers.tailReminder)
+    : requestMessages
 }
 
 const buildRecentExtractionMessages = (
@@ -592,6 +617,7 @@ const App = () => {
   const [syncing, setSyncing] = useState(false)
   const [isStreaming, setIsStreaming] = useState(false)
   const [userSettings, setUserSettings] = useState<UserSettings | null>(null)
+  const [workflowInstructionConfig, setWorkflowInstructionConfig] = useState<WorkflowInstructionConfig>(createDefaultWorkflowInstructionConfig)
   const [veyrBaseInheritance, setVeyrBaseInheritance] = useState<VeyrBaseInheritanceConfig>(DEFAULT_VEYR_BASE_INHERITANCE)
   const [settingsReady, setSettingsReady] = useState(false)
   const [sessionsReady, setSessionsReady] = useState(false)
@@ -679,6 +705,34 @@ const App = () => {
     maxTokens: activeSettings.bubbleChatMaxTokens,
     veyrBase: veyrBaseInheritance.bubble,
   }), [activeSettings.bubbleChatModel, activeSettings.bubbleChatSystemPrompt, activeSettings.bubbleChatTemperature, activeSettings.bubbleChatMaxTokens, defaultModelId, veyrBaseInheritance.bubble])
+
+  useEffect(() => {
+    if (!user) {
+      setWorkflowInstructionConfig(createDefaultWorkflowInstructionConfig())
+      return
+    }
+    let cancelled = false
+    const load = async () => {
+      try {
+        const loaded = await loadWorkflowInstructionConfig(user.id)
+        if (!cancelled) setWorkflowInstructionConfig(loaded)
+      } catch (error) {
+        console.warn('读取工作流与外部规范失败', error)
+      }
+    }
+    const handleUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ userId?: string; config?: WorkflowInstructionConfig }>).detail
+      if (detail?.userId === user.id && detail.config) {
+        setWorkflowInstructionConfig(detail.config)
+      }
+    }
+    void load()
+    window.addEventListener(WORKFLOW_INSTRUCTIONS_UPDATED_EVENT, handleUpdated)
+    return () => {
+      cancelled = true
+      window.removeEventListener(WORKFLOW_INSTRUCTIONS_UPDATED_EVENT, handleUpdated)
+    }
+  }, [user])
 
   useEffect(() => {
     if (!user) {
@@ -2246,13 +2300,27 @@ const App = () => {
           const modelSystemPrompt = [systemPrompt, INLINE_UI_DIRECTIVE_PROMPT]
             .filter((item): item is string => Boolean(item?.trim()))
             .join('\n\n')
+          const workflowLayers = user
+            ? resolveWorkflowInstructionLayers(workflowInstructionConfig, sessionId)
+            : undefined
           const messagesPayload = buildOpenAiMessages(
             sessionId,
             requestBranchMessages,
             modelSystemPrompt,
             'daily-chat/openrouter-chat',
             requestDynamicSystemPromptWithTimeline,
+            workflowLayers,
+            true,
           )
+          const workflowHistoryMessageCount = requestBranchMessages.filter(
+            (message) =>
+              message.sessionId === sessionId
+              && message.content.trim().length > 0
+              && !message.meta?.streaming,
+          ).length
+          const workflowPinnedPrefixMessageCount = workflowLayers?.activeInstructionIds.length
+            ? Math.max(0, messagesPayload.length - workflowHistoryMessageCount)
+            : 0
           if (searchMode !== 'off') {
             if (directLibraryScope) {
               const scopeLines = localLibraryScope?.file
@@ -2424,6 +2492,12 @@ const App = () => {
             conversationId: sessionId,
             branchTipMessageId: savedUserMessageId ?? undefined,
             messages: messagesPayload,
+            ...(workflowPinnedPrefixMessageCount > 0
+              ? { pinnedPrefixMessageCount: workflowPinnedPrefixMessageCount }
+              : {}),
+            ...(workflowLayers?.tailReminder.trim()
+              ? { workflowTailReminder: workflowLayers.tailReminder }
+              : {}),
             ...(paramsSnapshot.temperature !== undefined ? { temperature: paramsSnapshot.temperature } : {}),
             ...(paramsSnapshot.top_p !== undefined ? { top_p: paramsSnapshot.top_p } : {}),
             ...(paramsSnapshot.frequency_penalty !== undefined
@@ -3676,7 +3750,7 @@ const App = () => {
 
       void persist()
     },
-    [applySnapshot, applyStreamingMessage, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, user],
+    [applySnapshot, applyStreamingMessage, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, user, workflowInstructionConfig],
   )
 
   const editChatMessage = useCallback(
@@ -3854,13 +3928,27 @@ const App = () => {
       const inspectorSystemPrompt = [systemPrompt, INLINE_UI_DIRECTIVE_PROMPT]
         .filter((item): item is string => Boolean(item?.trim()))
         .join('\n\n')
+      const workflowLayers = user
+        ? resolveWorkflowInstructionLayers(workflowInstructionConfig, sessionId)
+        : undefined
       const messagesPayload = buildOpenAiMessages(
         sessionId,
         selectedBranchMessages,
         inspectorSystemPrompt,
         'daily-chat/context-inspector',
         inspectorDynamicSystemPrompt,
+        workflowLayers,
+        false,
       )
+      const inspectorHistoryMessageCount = selectedBranchMessages.filter(
+        (message) =>
+          message.sessionId === sessionId
+          && message.content.trim().length > 0
+          && !message.meta?.streaming,
+      ).length
+      const workflowPinnedPrefixMessageCount = workflowLayers?.activeInstructionIds.length
+        ? Math.max(0, messagesPayload.length - inspectorHistoryMessageCount)
+        : 0
       const persistedMessages = messagesRef.current
         .filter((message) => message.sessionId === sessionId && !message.pending)
         .sort(
@@ -3882,6 +3970,12 @@ const App = () => {
         branchTipMessageId,
         clientHistoryComplete: inspectionOptions?.historyComplete === true,
         module: 'chitchat',
+        ...(workflowPinnedPrefixMessageCount > 0
+          ? { pinnedPrefixMessageCount: workflowPinnedPrefixMessageCount }
+          : {}),
+        ...(workflowLayers?.tailReminder.trim()
+          ? { workflowTailReminder: workflowLayers.tailReminder }
+          : {}),
         reasoning: reasoningEnabled ? { effort: activeSettings.chatReasoningEffort } : false,
       })
 
@@ -4143,7 +4237,7 @@ const App = () => {
         },
       }
     },
-    [activeSettings.chatReasoningEffort, activeSettings.systemPrompt, resolveSessionModel, resolveSessionReasoning, user],
+    [activeSettings.chatReasoningEffort, activeSettings.systemPrompt, resolveSessionModel, resolveSessionReasoning, user, workflowInstructionConfig],
   )
 
   const setSessionSkills = useCallback(
@@ -4377,6 +4471,15 @@ const App = () => {
     },
     [applySnapshot, user],
   )
+
+  const handleSessionWorkflowPresetChange = useCallback(async (
+    sessionId: string,
+    presetId: string | null | undefined,
+  ) => {
+    if (!user) return
+    const next = await setSessionWorkflowPreset(user.id, sessionId, presetId)
+    setWorkflowInstructionConfig(next)
+  }, [user])
 
   const handleSaveSettings = useCallback(async (nextSettings: UserSettings) => {
     if (user && supabase) {
@@ -4820,6 +4923,8 @@ const App = () => {
                 onRegenerateMessage={regenerateAssistant}
                 onInspectContext={inspectSessionContext}
                 onSetSessionSkills={setSessionSkills}
+                workflowInstructionConfig={workflowInstructionConfig}
+                onSelectWorkflowPreset={handleSessionWorkflowPresetChange}
                 onSetMessageContextExcluded={setMessageContextExcluded}
                 onSwitchBranch={switchChatBranch}
                 onDeleteMessage={removeMessage}
@@ -5290,6 +5395,8 @@ const ChatRoute = ({
   onRegenerateMessage,
   onInspectContext,
   onSetSessionSkills,
+  workflowInstructionConfig,
+  onSelectWorkflowPreset,
   onSetMessageContextExcluded,
   onSwitchBranch,
   onDeleteMessage,
@@ -5329,6 +5436,8 @@ const ChatRoute = ({
   onRegenerateMessage: (sessionId: string, assistantMessageId: string) => Promise<void>
   onInspectContext: (sessionId: string, options?: ChatInspectionOptions) => Promise<ContextInspectorResult>
   onSetSessionSkills: (sessionId: string, requiredNames: string[], optionalNames: string[]) => Promise<void>
+  workflowInstructionConfig: WorkflowInstructionConfig
+  onSelectWorkflowPreset: (sessionId: string, presetId: string | null | undefined) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
   onSwitchBranch: (sessionId: string, messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => Promise<void>
@@ -5458,6 +5567,12 @@ const ChatRoute = ({
         onRegenerateMessage={(assistantMessageId) => onRegenerateMessage(activeSession.id, assistantMessageId)}
         onInspectContext={(options) => onInspectContext(activeSession.id, options)}
         onSetSessionSkills={(requiredNames, optionalNames) => onSetSessionSkills(activeSession.id, requiredNames, optionalNames)}
+        workflowPresetOptions={workflowInstructionConfig.presets.map((preset) => ({ id: preset.id, name: preset.name }))}
+        workflowPresetBinding={Object.prototype.hasOwnProperty.call(workflowInstructionConfig.sessionPresetIds, activeSession.id)
+          ? workflowInstructionConfig.sessionPresetIds[activeSession.id]
+          : undefined}
+        workflowDefaultPresetId={workflowInstructionConfig.defaultPresetId}
+        onSelectWorkflowPreset={(presetId) => onSelectWorkflowPreset(activeSession.id, presetId)}
         onSetMessageContextExcluded={onSetMessageContextExcluded}
         onSwitchBranch={(messageId, direction) => onSwitchBranch(activeSession.id, messageId, direction)}
         onDeleteMessage={onDeleteMessage}

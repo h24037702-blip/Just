@@ -32,7 +32,7 @@ import { callProviderEmbeddings } from '../_shared/embedding-provider.ts'
 const DAILY_QUOTA = 1000
 
 type OpenAiMessage = {
-  role: 'user' | 'assistant' | 'system' | 'tool'
+  role: 'user' | 'assistant' | 'system' | 'developer' | 'tool'
   content: ChatMessageContent
   tool_calls?: unknown
   tool_call_id?: string
@@ -60,6 +60,8 @@ type OpenRouterPayload = {
   debug?: boolean
   extra?: Record<string, unknown>
   visionAssetIds?: string[]
+  pinnedPrefixMessageCount?: number
+  workflowTailReminder?: string
   veyrBase?: {
     surface?: 'lounge' | 'bubble' | string
     enabled?: boolean
@@ -178,6 +180,48 @@ const buildMemoryMessage = (confirmedMemories: string[], pendingMemories: string
   ].join('\n'),
 })
 
+const resolvePinnedPrefixMessageCount = (
+  payload: OpenRouterPayload,
+  messages: OpenAiMessage[],
+) => {
+  const raw = payload.pinnedPrefixMessageCount
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0
+  return Math.min(messages.length, Math.max(0, Math.trunc(raw)))
+}
+
+const resolvePinnedContextMessages = (
+  payload: OpenRouterPayload,
+  messages: OpenAiMessage[],
+) => {
+  const pinnedCount = resolvePinnedPrefixMessageCount(payload, messages)
+  const pinned = messages.slice(0, pinnedCount)
+  const laterInstructionMessages = messages
+    .slice(pinnedCount)
+    .filter((message) => message.role === 'system' || message.role === 'developer')
+  return [...pinned, ...laterInstructionMessages]
+}
+
+const appendWorkflowTailReminder = (
+  messages: OpenAiMessage[],
+  reminder: string | null | undefined,
+): OpenAiMessage[] => {
+  const trimmed = reminder?.trim()
+  if (!trimmed) return messages
+  const next = [...messages]
+  for (let index = next.length - 1; index >= 0; index -= 1) {
+    const message = next[index]
+    if (message?.role !== 'user') continue
+    const current = chatMessageContentText(message.content)
+    if (current.endsWith(trimmed)) return next
+    next[index] = {
+      ...message,
+      content: current ? `${current}\n\n${trimmed}` : trimmed,
+    }
+    return next
+  }
+  return next
+}
+
 const injectMemoryBlock = (messages: OpenAiMessage[], memoryMessage: OpenAiMessage) => {
   if (messages.length === 0) {
     return [memoryMessage]
@@ -280,6 +324,28 @@ const isClaudeModelId = (modelId: string) => modelId.toLowerCase().includes('cla
 const isGpt5FamilyModelId = (modelId: string) => /^gpt-5(?:[.-]|$)/i.test(modelId)
 
 const normalizeCapabilityKey = (value: string) => value.trim().toLowerCase().replace(/[\s-]+/g, '_')
+
+const providerSupportsDeveloperRole = (
+  provider: RuntimeProviderConfig,
+  modelId: string,
+) => {
+  const providerName = normalizeProviderName(provider.provider)
+  const upstreamModelId = normalizeModelIdForProvider(modelId, provider.provider)
+  if (providerName === 'openai') return true
+  if (providerName === 'openrouter' && /^openai\//i.test(modelId)) return true
+  return isGpt5FamilyModelId(upstreamModelId)
+}
+
+const normalizeDeveloperRoleMessages = (
+  provider: RuntimeProviderConfig,
+  modelId: string,
+  messages: OpenAiMessage[],
+): OpenAiMessage[] => {
+  if (providerSupportsDeveloperRole(provider, modelId)) return messages
+  return messages.map((message) =>
+    message.role === 'developer' ? { ...message, role: 'system' as const } : message
+  )
+}
 
 const modelSupportsVision = (provider: RuntimeProviderConfig, modelId: string) => {
   const capabilities = provider.capabilitiesByModel[modelId] ?? {}
@@ -478,6 +544,7 @@ const buildProviderRequestPayload = (
   options: BuildProviderRequestOptions,
 ): Record<string, unknown> => {
   const { resolvedModelId, messages, temperature, top_p, frequency_penalty, max_tokens, tools, tool_choice, stream, endpointUrl } = options
+  const normalizedMessages = normalizeDeveloperRoleMessages(provider, resolvedModelId, messages)
   const normalizedProviderName = normalizeProviderName(provider.provider)
   const isOpenRouter = normalizedProviderName === 'openrouter'
   const isAiHubMix = normalizedProviderName === 'aihubmix'
@@ -495,15 +562,15 @@ const buildProviderRequestPayload = (
   const shouldHoistSystemToTopLevel = isClaudeModel
     && (isAnthropicNativeEndpoint || (isAiHubMix && /\/chat\/completions\/?$/.test(endpointUrl ?? '')))
 
-  let outgoingMessages: OpenAiMessage[] = messages
+  let outgoingMessages: OpenAiMessage[] = normalizedMessages
   let topLevelSystem: string | Array<{ type: 'text'; text: string }> | null = null
 
   if (shouldHoistSystemToTopLevel) {
-    const systemContents = messages
+    const systemContents = normalizedMessages
       .filter((message) => message.role === 'system')
       .map((message) => chatMessageContentText(message.content))
       .filter((content) => content.length > 0)
-    outgoingMessages = messages.filter(
+    outgoingMessages = normalizedMessages.filter(
       (message) => message.role === 'user' || message.role === 'assistant' || message.role === 'tool',
     )
     if (systemContents.length > 0) {
@@ -599,9 +666,14 @@ const buildResponsesRequestPayload = (
   options: BuildProviderRequestOptions,
 ): Record<string, unknown> => {
   const upstreamModelId = normalizeModelIdForProvider(options.resolvedModelId, provider.provider)
+  const normalizedMessages = normalizeDeveloperRoleMessages(
+    provider,
+    options.resolvedModelId,
+    options.messages,
+  )
   const payload: Record<string, unknown> = {
     model: upstreamModelId,
-    input: buildResponsesInput(options.messages),
+    input: buildResponsesInput(normalizedMessages),
     stream: options.stream,
   }
   if (options.temperature !== undefined) payload.temperature = options.temperature
@@ -2813,7 +2885,7 @@ const maybeCompressRuntimeContext = async (
     return { messages, cacheWriteFailed: false, cacheWriteSucceeded: false, cacheWriteErrorMessage: null }
   }
 
-  const systemMessages = messages.filter((message) => message.role === 'system')
+  const systemMessages = resolvePinnedContextMessages(payload, messages)
   const origin = new URL(reqUrl).origin
 
   let cacheWriteFailed = false
@@ -3175,11 +3247,14 @@ const inspectRuntimeContext = async (
 ): Promise<RuntimeContextInspection> => {
   const compressionModule = resolveCompressionModule(payload)
   const conversationId = payload.conversationId?.trim()
+  const suppliedHistoryMessages = messages
+    .slice(resolvePinnedPrefixMessageCount(payload, messages))
+    .filter((message) => message.role !== 'system' && message.role !== 'developer')
   const fallback = (source: RuntimeContextInspection['compression']['source'] = 'none'): RuntimeContextInspection => ({
     exact: true,
     messages,
     tokenEstimate: estimateTotalTokens(messages),
-    historyMessageCount: messages.filter((message) => message.role !== 'system').length,
+    historyMessageCount: suppliedHistoryMessages.length,
     branchTipMessageId: payload.branchTipMessageId?.trim() || null,
     compression: {
       module: compressionModule,
@@ -3197,7 +3272,7 @@ const inspectRuntimeContext = async (
   if (!compressionModule || !conversationId) return fallback()
 
   const origin = new URL(reqUrl).origin
-  const systemMessages = messages.filter((message) => message.role === 'system')
+  const systemMessages = resolvePinnedContextMessages(payload, messages)
   const userSettings = await fetchUserCompressionSettings(origin, authHeader, apiKeyHeader, userId)
   const compressionEnabled = userSettings?.compression_enabled ?? true
   const compressionTriggerRatio = userSettings?.compression_trigger_ratio ?? DEFAULT_CONTEXT_TRIGGER_RATIO
@@ -3250,7 +3325,7 @@ const inspectRuntimeContext = async (
   // client explicitly knows it already holds the complete current branch and that
   // branch is safely below the compression boundary. Long/partial/branched histories
   // keep using the authoritative database path below.
-  const suppliedHistoryCount = messages.filter((message) => message.role !== 'system').length
+  const suppliedHistoryCount = suppliedHistoryMessages.length
   const suppliedTokenEstimate = estimateTotalTokens(messages)
   const canUseCompleteClientHistory =
     compressionModule === 'chat'
@@ -3614,13 +3689,26 @@ const maybeInjectMemory = async (
   }
 
   try {
-    const queryText = latestUserText(messages)
+    const latestText = latestUserText(messages)
+    const workflowTail = payload.workflowTailReminder?.trim() ?? ''
+    const queryText = workflowTail && latestText.endsWith(workflowTail)
+      ? latestText.slice(0, -workflowTail.length).trimEnd()
+      : latestText
     const limits = shouldInjectLanguagePracticeMemory(payload)
       ? LANGUAGE_PRACTICE_MEMORY_LIMITS
       : DEFAULT_MEMORY_RETRIEVAL_LIMITS
     const memory = await retrieveMemoryContext(userId, queryText, limits)
     if (memory.confirmed.length === 0 && memory.pending.length === 0) return messages
-    return injectMemoryBlock(messages, buildMemoryMessage(memory.confirmed, memory.pending))
+    const memoryMessage = buildMemoryMessage(memory.confirmed, memory.pending)
+    const pinnedPrefixCount = resolvePinnedPrefixMessageCount(payload, messages)
+    if (pinnedPrefixCount > 0) {
+      return [
+        ...messages.slice(0, pinnedPrefixCount),
+        memoryMessage,
+        ...messages.slice(pinnedPrefixCount),
+      ]
+    }
+    return injectMemoryBlock(messages, memoryMessage)
   } catch (error) {
     console.warn('[openrouter-chat] memory retrieval failed; continuing without memory', {
       error: error instanceof Error ? error.message : String(error),
@@ -3938,8 +4026,12 @@ serve(async (req) => {
       runtimeProvider,
       userId,
     )
+    const workflowAwareInspectionMessages = appendWorkflowTailReminder(
+      inspection.messages,
+      resolvedPayload.workflowTailReminder,
+    )
     const veyrBaseInspection = await applyVeyrBaseInjection(
-      inspection.messages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
+      workflowAwareInspectionMessages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
     )
     const capabilities = runtimeProvider.capabilitiesByModel[resolvedModelId] ?? { text: true }
     const visionRequested = Array.isArray(payload.visionAssetIds) ? payload.visionAssetIds.length : 0
@@ -4011,7 +4103,10 @@ serve(async (req) => {
       runtimeProvider,
       userId,
     )
-    messages = compressionResult.messages
+    messages = appendWorkflowTailReminder(
+      compressionResult.messages,
+      resolvedPayload.workflowTailReminder,
+    )
     compressionCacheWriteFailed = compressionResult.cacheWriteFailed
     compressionCacheWriteSucceeded = compressionResult.cacheWriteSucceeded
     compressionCacheWriteErrorMessage = compressionResult.cacheWriteErrorMessage

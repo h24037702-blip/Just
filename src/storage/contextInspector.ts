@@ -4,7 +4,7 @@ import { supabase, supabasePublicConfig } from '../supabase/client'
 
 export type ContextInspectorMessage = {
   index: number
-  role: 'system' | 'user' | 'assistant' | 'tool'
+  role: 'system' | 'developer' | 'user' | 'assistant' | 'tool'
   content: string
   imagePlaceholderCount: number
 }
@@ -108,13 +108,15 @@ export type ContextInspectorResult = {
 }
 
 export type InspectChatContextRequest = {
-  messages: Array<{ role: 'system' | 'user' | 'assistant' | 'tool'; content: string }>
+  messages: Array<{ role: 'system' | 'developer' | 'user' | 'assistant' | 'tool'; content: string }>
   modelId: string
   conversationId: string
   branchTipMessageId?: string | null
   clientHistoryComplete?: boolean
   module?: string
   visionAssetIds?: string[]
+  pinnedPrefixMessageCount?: number
+  workflowTailReminder?: string
   reasoning?: boolean | { effort?: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' }
   veyrBase?: {
     surface?: 'lounge' | 'bubble' | string
