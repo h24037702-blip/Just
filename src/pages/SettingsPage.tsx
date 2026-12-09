@@ -11,6 +11,7 @@ import DataUsageSettingsPanel from '../components/DataUsageSettingsPanel'
 import AppUpdateSettingsPanel from '../components/AppUpdateSettingsPanel'
 import TtsSettingsPanel from '../components/TtsSettingsPanel'
 import RoleProviderQuickAdd from '../components/RoleProviderQuickAdd'
+import WorkflowInstructionSettingsPanel from '../components/WorkflowInstructionSettingsPanel'
 import type { ReasoningEffort, UserSettings } from '../types'
 import { supabase, supabasePublicConfig } from '../supabase/client'
 import {
@@ -274,6 +275,7 @@ const SETTINGS_SECTION_KEYS = [
   'generation',
   'reasoning',
   'compression',
+  'workflow-instructions',
   'fallback-prompt',
   'snack',
   'syzygy',
@@ -337,6 +339,7 @@ const SettingsPage = ({
   const [generationSectionExpanded, setGenerationSectionExpanded] = useState(() => lastSettingsSection === 'generation')
   const [reasoningSectionExpanded, setReasoningSectionExpanded] = useState(() => lastSettingsSection === 'reasoning')
   const [compressionSectionExpanded, setCompressionSectionExpanded] = useState(() => lastSettingsSection === 'compression')
+  const [workflowInstructionsSectionExpanded, setWorkflowInstructionsSectionExpanded] = useState(() => lastSettingsSection === 'workflow-instructions')
   const [systemPromptSectionExpanded, setSystemPromptSectionExpanded] = useState(() => lastSettingsSection === 'fallback-prompt')
   const [draftEnabledModels, setDraftEnabledModels] = useState<string[]>([])
   const [enabledModelRecords, setEnabledModelRecords] = useState<EnabledModelRecord[]>([])
@@ -392,6 +395,7 @@ const SettingsPage = ({
       case 'generation': setGenerationSectionExpanded(true); break
       case 'reasoning': setReasoningSectionExpanded(true); break
       case 'compression': setCompressionSectionExpanded(true); break
+      case 'workflow-instructions': setWorkflowInstructionsSectionExpanded(true); break
       case 'fallback-prompt': setSystemPromptSectionExpanded(true); break
       case 'snack': setSnackSectionExpanded(true); break
       case 'syzygy': setSyzygySectionExpanded(true); break
@@ -2708,6 +2712,7 @@ const SettingsPage = ({
               <button type="button" onClick={() => openSettingsSection('generation')}>生成参数</button>
               <button type="button" onClick={() => openSettingsSection('reasoning')}>思考链</button>
               <button type="button" onClick={() => openSettingsSection('compression')}>上下文压缩</button>
+              <button type="button" onClick={() => openSettingsSection('workflow-instructions')}>工作流与外部规范</button>
               <button type="button" onClick={() => openSettingsSection('fallback-prompt')}>回退提示词</button>
             </div>
           </div>
@@ -4163,6 +4168,31 @@ const SettingsPage = ({
               {generationStatus === 'saved' ? <span className="system-prompt-status">已保存</span> : null}
               {generationStatus === 'error' ? <span className="field-error">{generationError}</span> : null}
             </div>
+          </div>
+        ) : null}
+      </section>
+
+      <section id={settingsSectionElementId('workflow-instructions')} className="settings-section" role="listitem">
+        <button
+          type="button"
+          className="collapse-header"
+          onClick={() => toggleSettingsSection('workflow-instructions', setWorkflowInstructionsSectionExpanded)}
+          aria-expanded={workflowInstructionsSectionExpanded}
+        >
+          <span className="section-title">
+            <span className="section-icon" aria-hidden="true">📚</span>
+            <h2 className="ui-title">工作流与外部规范</h2>
+            <p>导入 Markdown / TXT，按位置挂载固定规范与示范，并保存可复用方案。不同聊天线程可独立选择。</p>
+          </span>
+          <span className="collapse-indicator" aria-hidden="true">›</span>
+        </button>
+        {workflowInstructionsSectionExpanded ? (
+          <div className="accordion-content">
+            {user ? (
+              <WorkflowInstructionSettingsPanel userId={user.id} />
+            ) : (
+              <p className="field-hint">登录后可编辑并同步工作流与外部规范。</p>
+            )}
           </div>
         ) : null}
       </section>
