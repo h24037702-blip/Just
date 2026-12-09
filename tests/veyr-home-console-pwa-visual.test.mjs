@@ -23,11 +23,12 @@ test('Veyr home keeps an inhabited dark texture and a PWA install door', () => {
   assert.match(homeCss, /\.home-page:not\(\.home-page--settings\) \.home-page__content[\s\S]*?overflow: visible;/u)
   assert.match(skin, /rgba\(181,145,104,.17\)/u)
   assert.match(manifest, /"display": "standalone"/u)
-  assert.match(sw, /veyr-app-shell-v15/u)
-  assert.match(sw, /veyr-runtime-v15/u)
-  assert.match(sw, /LOW_DATA_REVALIDATE_MS = 24 \* 60 \* 60 \* 1000/u)
+  assert.match(sw, /veyr-app-shell-v18/u)
+  assert.match(sw, /veyr-runtime-v18/u)
   assert.match(sw, /VEYR_CHECK_APP_UPDATE/u)
   assert.match(sw, /LAST_NAVIGATION_CHECK_URL/u)
+  assert.match(sw, /Always revalidate the HTML shell on navigation/u)
+  assert.doesNotMatch(sw, /if \(lowDataMode && cachedShell\)/u)
 })
 
 test('Veyr console final guard covers legacy status cards and controls', () => {

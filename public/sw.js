@@ -1,7 +1,6 @@
-const APP_SHELL_CACHE = 'veyr-app-shell-v17'
-const RUNTIME_CACHE = 'veyr-runtime-v17'
+const APP_SHELL_CACHE = 'veyr-app-shell-v18'
+const RUNTIME_CACHE = 'veyr-runtime-v18'
 const META_CACHE = 'veyr-meta-v1'
-const LOW_DATA_REVALIDATE_MS = 24 * 60 * 60 * 1000
 const LAST_NAVIGATION_CHECK_URL = './__veyr_meta__/last-navigation-check'
 const LETTERS_HASH = '#/letters'
 const DEFAULT_NOTIFICATION_TITLE = 'Veyr'
@@ -142,28 +141,16 @@ self.addEventListener('fetch', (event) => {
         }
       }
 
-      if (lowDataMode && cachedShell) {
-        const metaCache = await caches.open(META_CACHE)
-        const marker = await metaCache.match(LAST_NAVIGATION_CHECK_URL)
-        const lastCheckedAt = marker ? Number(await marker.text()) : 0
-        if (Number.isFinite(lastCheckedAt) && Date.now() - lastCheckedAt < LOW_DATA_REVALIDATE_MS) {
-          return cachedShell
-        }
-        try {
-          const response = await fetch(request, { cache: 'no-store' })
-          if (response.ok) {
-            await shellCache.put('./', response.clone())
-            await metaCache.put(LAST_NAVIGATION_CHECK_URL, new Response(String(Date.now())))
-          }
-          return response
-        } catch {
-          return cachedShell
-        }
-      }
-
+      // Always revalidate the HTML shell on navigation, even in low-data mode.
+      // Hashed JS/CSS assets can stay cache-first, but stale index.html can point
+      // at chunks removed by a newer deployment and leave the PWA completely blank.
       try {
         const response = await fetch(request, { cache: 'no-store' })
-        if (response.ok) await shellCache.put('./', response.clone())
+        if (response.ok) {
+          await shellCache.put('./', response.clone())
+          const metaCache = await caches.open(META_CACHE)
+          await metaCache.put(LAST_NAVIGATION_CHECK_URL, new Response(String(Date.now())))
+        }
         return response
       } catch {
         return cachedShell ?? Response.error()
