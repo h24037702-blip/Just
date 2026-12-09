@@ -84,7 +84,7 @@ test('Cloudflare root deployment and service worker paths are scope aware', () =
   assert.doesNotMatch(vite, /GITHUB_REPOSITORY/)
   assert.doesNotMatch(vite, /\/Hamster-Nest\//)
   assert.match(sw, /self\.registration\.scope/)
-  assert.match(sw, /veyr-app-shell-v18/)
+  assert.match(sw, /veyr-app-shell-v19/)
   assert.doesNotMatch(sw, /const LETTERS_PATH = '\/#\/letters'/)
 })
 
