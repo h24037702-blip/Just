@@ -4449,6 +4449,15 @@ const App = () => {
     [applySnapshot, user],
   )
 
+  const handleSessionWorkflowPresetChange = useCallback(async (
+    sessionId: string,
+    presetId: string | null | undefined,
+  ) => {
+    if (!user) return
+    const next = await setSessionWorkflowPreset(user.id, sessionId, presetId)
+    setWorkflowInstructionConfig(next)
+  }, [user])
+
   const handleSaveSettings = useCallback(async (nextSettings: UserSettings) => {
     if (user && supabase) {
       await updateUserSettings(nextSettings)
@@ -4891,6 +4900,8 @@ const App = () => {
                 onRegenerateMessage={regenerateAssistant}
                 onInspectContext={inspectSessionContext}
                 onSetSessionSkills={setSessionSkills}
+                workflowInstructionConfig={workflowInstructionConfig}
+                onSelectWorkflowPreset={handleSessionWorkflowPresetChange}
                 onSetMessageContextExcluded={setMessageContextExcluded}
                 onSwitchBranch={switchChatBranch}
                 onDeleteMessage={removeMessage}
@@ -5361,6 +5372,8 @@ const ChatRoute = ({
   onRegenerateMessage,
   onInspectContext,
   onSetSessionSkills,
+  workflowInstructionConfig,
+  onSelectWorkflowPreset,
   onSetMessageContextExcluded,
   onSwitchBranch,
   onDeleteMessage,
@@ -5400,6 +5413,8 @@ const ChatRoute = ({
   onRegenerateMessage: (sessionId: string, assistantMessageId: string) => Promise<void>
   onInspectContext: (sessionId: string, options?: ChatInspectionOptions) => Promise<ContextInspectorResult>
   onSetSessionSkills: (sessionId: string, requiredNames: string[], optionalNames: string[]) => Promise<void>
+  workflowInstructionConfig: WorkflowInstructionConfig
+  onSelectWorkflowPreset: (sessionId: string, presetId: string | null | undefined) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
   onSwitchBranch: (sessionId: string, messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => Promise<void>
@@ -5529,6 +5544,12 @@ const ChatRoute = ({
         onRegenerateMessage={(assistantMessageId) => onRegenerateMessage(activeSession.id, assistantMessageId)}
         onInspectContext={(options) => onInspectContext(activeSession.id, options)}
         onSetSessionSkills={(requiredNames, optionalNames) => onSetSessionSkills(activeSession.id, requiredNames, optionalNames)}
+        workflowPresetOptions={workflowInstructionConfig.presets.map((preset) => ({ id: preset.id, name: preset.name }))}
+        workflowPresetBinding={Object.prototype.hasOwnProperty.call(workflowInstructionConfig.sessionPresetIds, activeSession.id)
+          ? workflowInstructionConfig.sessionPresetIds[activeSession.id]
+          : undefined}
+        workflowDefaultPresetId={workflowInstructionConfig.defaultPresetId}
+        onSelectWorkflowPreset={(presetId) => onSelectWorkflowPreset(activeSession.id, presetId)}
         onSetMessageContextExcluded={onSetMessageContextExcluded}
         onSwitchBranch={(messageId, direction) => onSwitchBranch(activeSession.id, messageId, direction)}
         onDeleteMessage={onDeleteMessage}
