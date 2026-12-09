@@ -2300,12 +2300,17 @@ const App = () => {
           const modelSystemPrompt = [systemPrompt, INLINE_UI_DIRECTIVE_PROMPT]
             .filter((item): item is string => Boolean(item?.trim()))
             .join('\n\n')
+          const workflowLayers = user
+            ? resolveWorkflowInstructionLayers(workflowInstructionConfig, sessionId)
+            : undefined
           const messagesPayload = buildOpenAiMessages(
             sessionId,
             requestBranchMessages,
             modelSystemPrompt,
             'daily-chat/openrouter-chat',
             requestDynamicSystemPromptWithTimeline,
+            workflowLayers,
+            true,
           )
           if (searchMode !== 'off') {
             if (directLibraryScope) {
@@ -3730,7 +3735,7 @@ const App = () => {
 
       void persist()
     },
-    [applySnapshot, applyStreamingMessage, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, user],
+    [applySnapshot, applyStreamingMessage, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, user, workflowInstructionConfig],
   )
 
   const editChatMessage = useCallback(
@@ -3908,12 +3913,24 @@ const App = () => {
       const inspectorSystemPrompt = [systemPrompt, INLINE_UI_DIRECTIVE_PROMPT]
         .filter((item): item is string => Boolean(item?.trim()))
         .join('\n\n')
+      const workflowLayers = user
+        ? resolveWorkflowInstructionLayers(workflowInstructionConfig, sessionId)
+        : undefined
+      const inspectorWorkflowTail = workflowLayers?.tailReminder?.trim()
+        ? [
+            inspectorDynamicSystemPrompt,
+            '[WORKFLOW TAIL REMINDER PREVIEW]',
+            workflowLayers.tailReminder,
+          ].filter(Boolean).join('\n\n')
+        : inspectorDynamicSystemPrompt
       const messagesPayload = buildOpenAiMessages(
         sessionId,
         selectedBranchMessages,
         inspectorSystemPrompt,
         'daily-chat/context-inspector',
-        inspectorDynamicSystemPrompt,
+        inspectorWorkflowTail,
+        workflowLayers,
+        false,
       )
       const persistedMessages = messagesRef.current
         .filter((message) => message.sessionId === sessionId && !message.pending)
@@ -4197,7 +4214,7 @@ const App = () => {
         },
       }
     },
-    [activeSettings.chatReasoningEffort, activeSettings.systemPrompt, resolveSessionModel, resolveSessionReasoning, user],
+    [activeSettings.chatReasoningEffort, activeSettings.systemPrompt, resolveSessionModel, resolveSessionReasoning, user, workflowInstructionConfig],
   )
 
   const setSessionSkills = useCallback(
