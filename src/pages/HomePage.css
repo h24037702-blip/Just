@@ -364,21 +364,21 @@
   min-width: 0;
 }
 
-.checkin-streak-hero {
+.checkin-total-hero {
   display: flex;
   align-items: flex-end;
   gap: 0.45rem;
   color: #5c5c5c;
 }
 
-.checkin-streak-hero strong {
+.checkin-total-hero strong {
   font-size: 2rem;
   line-height: 0.95;
   color: #75878d;
   font-family: var(--font-rounded);
 }
 
-.checkin-streak-hero span {
+.checkin-total-hero span {
   font-size: 0.82rem;
   font-weight: 600;
   margin-bottom: 0.18rem;
