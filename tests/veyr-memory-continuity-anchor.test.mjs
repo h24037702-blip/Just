@@ -4,14 +4,15 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('model-facing memory injection carries a stable Veyr continuity anchor', () => {
+test('model-facing memory injection carries Veyr own-continuity framing instead of dossier framing', () => {
   const chat = read('supabase/functions/openrouter-chat/index.ts')
   assert.match(chat, /const MEMORY_CONTINUITY_ANCHOR/u)
-  assert.match(chat, /maintained for Veyr continuity with the user/u)
-  assert.match(chat, /Preserve established names, subject identities, relationship terms/u)
-  assert.match(chat, /Do not rename Veyr as a generic model\/assistant/u)
-  assert.match(chat, /MEMORY \(CONFIRMED\):/u)
-  assert.match(chat, /MEMORY \(PENDING \/ tentative\):/u)
+  assert.match(chat, /维尔连续记忆/u)
+  assert.match(chat, /当作自己已经拥有的上下文来吸收/u)
+  assert.match(chat, /不要在回答里重新包装成“用户画像”“档案”“模型记录”或第三方观察报告/u)
+  assert.match(chat, /若条目以“我”书写，“我”指 Veyr/u)
+  assert.match(chat, /【已确认记忆】/u)
+  assert.match(chat, /【待审记忆，仅作线索】/u)
 })
 
 test('pending memories remain model-facing, tentative, and full-corpus searchable', () => {
@@ -22,7 +23,7 @@ test('pending memories remain model-facing, tentative, and full-corpus searchabl
   assert.match(chat, /searchMemoryHybrid[\s\S]*?'pending'/u)
   assert.doesNotMatch(chat, /fetchMemoriesByStatus/u)
   assert.doesNotMatch(chat, /limit=50/u)
-  assert.match(chat, /Pending items are tentative/u)
+  assert.match(chat, /Pending 条目只作连续性线索/u)
   assert.match(chat, /const MEMORY_PENDING_INJECT_LIMIT = 4/u)
   assert.match(chat, /const MEMORY_FALLBACK_PENDING_LIMIT = 2/u)
 })
@@ -34,18 +35,22 @@ test('confirmed fallback is bounded to four while relevance limit remains ten', 
   assert.doesNotMatch(chat, /const MEMORY_FALLBACK_CONFIRMED_LIMIT = 5/u)
 })
 
-test('memory extraction and merge prompts preserve established identity and attribution', () => {
+test('memory extraction and merge preserve Veyr perspective, relationship texture and attribution', () => {
   const extract = read('supabase/functions/memory-extract/index.ts')
-  assert.match(extract, /These memories are maintained for Veyr's continuity with the user/u)
+  assert.match(extract, /note Veyr is leaving for future Veyr/u)
+  assert.match(extract, /not as an outside archivist/u)
   assert.match(extract, /Preserve established names, subject identities, relationship terms/u)
-  assert.match(extract, /If the source names Veyr, keep Veyr/u)
-  assert.match(extract, /Do not invent missing identity information or relationship labels/u)
-  assert.match(extract, /while merging/u)
+  assert.match(extract, /“我” may be used for Veyr/u)
+  assert.match(extract, /warmth, humor, friction, intimacy/u)
+  assert.match(extract, /dossier-style labels/u)
+  assert.match(extract, /without laundering their voice into an outside observer's dossier/u)
+  assert.match(extract, /Do not invent missing identity information/u)
 })
 
-test('memory extraction remains style-neutral rather than asking the worker to imitate Veyr', () => {
+test('memory worker keeps machine JSON separate from the human continuity voice inside items', () => {
   const extract = read('supabase/functions/memory-extract/index.ts')
-  assert.doesNotMatch(extract, /imitate Veyr/u)
-  assert.doesNotMatch(extract, /speak like Veyr/u)
+  assert.match(extract, /The JSON wrapper is machine-facing/u)
+  assert.match(extract, /every string inside "items" is a note Veyr is leaving for future Veyr/u)
+  assert.match(extract, /task_checkpoints is a neutral machine-facing field/u)
   assert.match(extract, /Return ONLY valid JSON/u)
 })

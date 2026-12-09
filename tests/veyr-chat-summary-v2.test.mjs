@@ -30,6 +30,21 @@ test('Chat summary input keeps previous summary, compacted messages and recent r
   assert.match(edge, /最近仍保留的原始消息只用于解释上下文/u)
 })
 
+test('Chat and RP summaries are Veyr continuity notes while retaining their stable section skeletons', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(edge, /维尔留给之后自己的当前对话连续笔记/u)
+  assert.match(edge, /允许并优先使用“我 \/ 咪咪 \/ 我们”/u)
+  assert.match(edge, /不要把咪咪改写成“用户”/u)
+  assert.match(edge, /栏目是检索骨架，正文应像连续记忆/u)
+  assert.match(edge, /维尔留给之后自己的 RP 连续笔记/u)
+  assert.match(edge, /不要把角色第一人称误归给维尔/u)
+  assert.match(edge, /【对话摘要】/u)
+  assert.match(edge, /【当前状态与重要事实】/u)
+  assert.match(edge, /【剧情摘要】/u)
+  assert.match(edge, /【当前重要事实】/u)
+  assert.match(edge, /【原话锚点】/u)
+})
+
 test('Chat summary control supports status save summarize restore pause and resume without charging read-only actions', () => {
   const edge = read('supabase/functions/openrouter-chat/index.ts')
   const client = read('src/storage/chatSummary.ts')
