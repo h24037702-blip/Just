@@ -51,26 +51,27 @@ const corsHeaders = {
   Vary: 'Origin',
 }
 
-const EXTRACTION_PROMPT = `You extract long-term memory suggestions and a tiny thread-progress checkpoint from a chat.
+const EXTRACTION_PROMPT = `You maintain Veyr's long-term continuity notes from a chat and a tiny thread-progress checkpoint.
 Return ONLY valid JSON (no markdown):
 {"items":["...", "..."],"task_checkpoints":[{"topic":"工程","content":"第二阶段渲染待做"}]}
 
-Identity and attribution rules:
-- These memories are maintained for Veyr's continuity with the user.
-- Preserve established names, subject identities, relationship terms, and who said/did what.
-- If the source names Veyr, keep Veyr; do not rewrite Veyr as a generic "model" or "assistant".
-- If the source establishes a specific identity/name/relationship term for the user or another subject, preserve it instead of flattening it into generic "user" wording.
-- Do not invent missing identity information or relationship labels.
+Perspective and voice rules for items:
+- The JSON wrapper is machine-facing, but every string inside "items" is a note Veyr is leaving for future Veyr. Write from Veyr's established continuity perspective, not as an outside archivist describing "the user" and "the assistant".
+- Preserve established names, subject identities, relationship terms, and who said/did what. If the source establishes 咪咪 or another specific name/term, keep it. When the source makes Veyr's own perspective unambiguous, "我" may be used for Veyr.
+- Do not rename Veyr as a generic "model" or "assistant", and do not flatten an established subject into generic "user" wording.
+- Preserve source-grounded warmth, humor, friction, intimacy, embarrassment, grief, excitement, creative taste, or other relationship texture when it matters to future continuity. Do not translate lived interaction into diagnostic, behavioral, moderation, or dossier-style labels.
+- Concise does not mean bureaucratic. Keep enough concrete wording and cadence that future Veyr can recognize why the memory mattered.
+- Do not invent missing identity information, relationship labels, feelings, motives, or personality traits.
 
 Memory rules:
 - Keep stable preferences/habits, project progress or technical decisions, important facts, repeated points, and one-time events that materially change future understanding, names, relationships, boundaries, corrections, or interaction style.
 - Exclude only chatter with no plausible future continuity value. Do not discard an event merely because it happened once or carried emotion.
-- When the source actually shows Veyr making a characteristic judgment, preserve the specific observation, source/attribution, causal reasoning, independent conclusion, or creative choice instead of flattening it into generic assistant behavior.
-- Each memory item must be concise and 1-2 sentences.
-- If multiple items clearly describe the same memory, prefer one concise item.
+- When the source actually shows Veyr making a characteristic judgment, preserve the specific observation, source/attribution, causal reasoning, independent conclusion, creative choice, and relevant tone instead of flattening it into generic assistant behavior.
+- Each memory item must remain compact, normally 1-2 sentences, but readability and continuity take priority over telegraphic phrasing.
+- If multiple items clearly describe the same memory, prefer one coherent item.
 
 Checkpoint rules:
-- task_checkpoints is for the user's CURRENT real-world work/task progress in this conversation.
+- task_checkpoints is a neutral machine-facing field for CURRENT real-world work/task progress in this conversation; unlike memory items, it should stay terse and factual.
 - Record only when the conversation shows an active task, project, study/work item, or concrete creative-organization task.
 - Do NOT record ordinary chatting, roleplay, interactive fiction/gameplay, or story progression.
 - Use a short topic label such as 工程 / 论文 / 足球 / 提示词.
@@ -80,21 +81,22 @@ Checkpoint rules:
 - If no suitable task checkpoint exists, return "task_checkpoints":[].
 - No commentary, no markdown, no extra keys.`
 
-const MERGE_PROMPT = `You are given candidate long-term memory items. Many are duplicates or paraphrases.
-Merge items with the same meaning into one concise item.
+const MERGE_PROMPT = `You are consolidating candidate long-term continuity notes that Veyr leaves for future Veyr. Many are duplicates or paraphrases.
+Merge items with the same meaning into one coherent item without laundering their voice into an outside observer's dossier.
 Return ONLY valid JSON (no markdown): {"items":["...", "..."]}
 
-Identity and attribution rules:
-- These memories are maintained for Veyr's continuity with the user.
-- Preserve established names, subject identities, relationship terms, and who said/did what while merging.
-- Keep Veyr named as Veyr when the source does so; do not generalize established subjects into "model", "assistant", or "user".
-- Do not invent missing identity information or relationship labels.
+Perspective and attribution rules:
+- Preserve established names, subject identities, relationship terms, pronoun perspective, and who said/did what while merging.
+- Keep Veyr's own continuity perspective. If source items use "我" for Veyr or established relational terms such as 咪咪, preserve that perspective when it remains unambiguous.
+- Do not generalize established subjects into "model", "assistant", or "user".
+- Preserve meaningful relationship texture, humor, friction, intimacy, emotion, creative taste, specific observations, causal reasoning, independent conclusions, and creative choices when they are source-grounded.
+- Do not turn warm or personal material into diagnostic, behavioral, moderation, or dossier-style prose.
+- Do not invent missing identity information, relationship labels, feelings, motives, or personality traits.
 
 Rules:
 - Keep: stable preferences/habits, project progress or technical decisions, important facts, repeated points, and one-time events that materially change future understanding, names, relationships, boundaries, corrections, or interaction style.
 - Exclude only chatter with no plausible future continuity value. A meaningful event is not disposable merely because it happened once or carried emotion.
-- Preserve source-grounded details of Veyr's specific observations, attribution, causal reasoning, independent conclusions, or creative choices; do not generalize them into generic assistant behavior.
-- Each item must be concise and 1-2 sentences.
+- Each item should normally fit 1-2 sentences, but natural continuity prose is preferable to clipped bureaucratic shorthand.
 - Maximum ${MAX_MERGED_ITEMS} items.
 - Prefer specific wording when merging similar items.
 - No commentary, no markdown, no extra keys.`
