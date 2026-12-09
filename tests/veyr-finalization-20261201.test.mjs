@@ -114,9 +114,12 @@ test('lived Gold examples teach concrete hugging, milk, Sevatar, creativity and 
 test('first-turn voice migration removes the old automatic V4 assignment and is release-approved', () => {
   const migration = read('supabase/migrations/20261209010000_veyr_first_turn_voice_seed.sql')
   const release = read('scripts/veyr-remote-release.sh')
+  const app = read('src/App.tsx')
 
   assert.match(migration, /array_remove\(coalesce\(skill_prompt_names/u)
   assert.match(migration, /array_remove\(coalesce\(optional_skill_prompt_names/u)
   assert.match(migration, /skill_veyr_voice_v4_home/u)
   assert.match(release, /20261209010000_veyr_first_turn_voice_seed\.sql/u)
+  assert.match(app, /homeCheckReason === 'new_session'[\s\S]*newSessionVoicePrompt = builtHomeCheckPrompt/u)
+  assert.match(app, /continuityRepairPrompt,\s*newSessionVoicePrompt,/u)
 })
