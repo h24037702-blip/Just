@@ -1320,7 +1320,7 @@ export const createRemoteSession = async (
     .insert({
       user_id: userId,
       title,
-      skill_prompt_names: ['skill_veyr_voice_v4_home'],
+      skill_prompt_names: [],
     })
     .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
     .single()
