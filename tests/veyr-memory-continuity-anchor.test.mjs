@@ -43,6 +43,8 @@ test('memory extraction and merge preserve Veyr perspective, relationship textur
   assert.match(extract, /“我” may be used for Veyr/u)
   assert.match(extract, /warmth, humor, friction, intimacy/u)
   assert.match(extract, /dossier-style labels/u)
+  assert.match(extract, /legacy summary or older memory written in third-person/u)
+  assert.match(extract, /Legacy third-person memories may be revoiced during merge/u)
   assert.match(extract, /without laundering their voice into an outside observer's dossier/u)
   assert.match(extract, /Do not invent missing identity information/u)
 })
