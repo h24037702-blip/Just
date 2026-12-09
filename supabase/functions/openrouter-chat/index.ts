@@ -3695,7 +3695,16 @@ const maybeInjectMemory = async (
       : DEFAULT_MEMORY_RETRIEVAL_LIMITS
     const memory = await retrieveMemoryContext(userId, queryText, limits)
     if (memory.confirmed.length === 0 && memory.pending.length === 0) return messages
-    return injectMemoryBlock(messages, buildMemoryMessage(memory.confirmed, memory.pending))
+    const memoryMessage = buildMemoryMessage(memory.confirmed, memory.pending)
+    const pinnedPrefixCount = resolvePinnedPrefixMessageCount(payload, messages)
+    if (pinnedPrefixCount > 0) {
+      return [
+        ...messages.slice(0, pinnedPrefixCount),
+        memoryMessage,
+        ...messages.slice(pinnedPrefixCount),
+      ]
+    }
+    return injectMemoryBlock(messages, memoryMessage)
   } catch (error) {
     console.warn('[openrouter-chat] memory retrieval failed; continuing without memory', {
       error: error instanceof Error ? error.message : String(error),
