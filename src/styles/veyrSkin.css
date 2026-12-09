@@ -67,13 +67,13 @@ html, body, #root { background: var(--veyr-deep); color: var(--veyr-text); }
   background: #3B3658 !important;
   color: var(--veyr-text) !important;
 }
-.home-page .checkin-streak-hero,
-.home-page .checkin-streak-hero span,
+.home-page .checkin-total-hero,
+.home-page .checkin-total-hero span,
 .home-page .checkin-metrics-mini,
 .home-page .weekly-day-item small {
   color: var(--veyr-sub) !important;
 }
-.home-page .checkin-streak-hero strong {
+.home-page .checkin-total-hero strong {
   color: var(--veyr-highlight) !important;
 }
 .home-page .checkin-stamp-button,
