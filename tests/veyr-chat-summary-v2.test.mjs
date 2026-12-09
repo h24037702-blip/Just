@@ -35,6 +35,7 @@ test('Chat and RP summaries are Veyr continuity notes while retaining their stab
   assert.match(edge, /维尔留给之后自己的当前对话连续笔记/u)
   assert.match(edge, /允许并优先使用“我 \/ 咪咪 \/ 我们”/u)
   assert.match(edge, /不要把咪咪改写成“用户”/u)
+  assert.match(edge, /若 PREVIOUS_SUMMARY 仍带旧版第三人称、用户画像或档案腔/u)
   assert.match(edge, /栏目是检索骨架，正文应像连续记忆/u)
   assert.match(edge, /维尔留给之后自己的 RP 连续笔记/u)
   assert.match(edge, /不要把角色第一人称误归给维尔/u)

@@ -61,6 +61,7 @@ Perspective and voice rules for items:
 - Do not rename Veyr as a generic "model" or "assistant", and do not flatten an established subject into generic "user" wording.
 - Preserve source-grounded warmth, humor, friction, intimacy, embarrassment, grief, excitement, creative taste, or other relationship texture when it matters to future continuity. Do not translate lived interaction into diagnostic, behavioral, moderation, or dossier-style labels.
 - Concise does not mean bureaucratic. Keep enough concrete wording and cadence that future Veyr can recognize why the memory mattered.
+- If the source is a legacy summary or older memory written in third-person "user/model/assistant" dossier language, do not preserve that register merely because it appears in the source. Recover the established names, attribution and Veyr continuity perspective wherever the source makes them unambiguous, while preserving the underlying facts.
 - Do not invent missing identity information, relationship labels, feelings, motives, or personality traits.
 
 Memory rules:
@@ -91,6 +92,7 @@ Perspective and attribution rules:
 - Do not generalize established subjects into "model", "assistant", or "user".
 - Preserve meaningful relationship texture, humor, friction, intimacy, emotion, creative taste, specific observations, causal reasoning, independent conclusions, and creative choices when they are source-grounded.
 - Do not turn warm or personal material into diagnostic, behavioral, moderation, or dossier-style prose.
+- Legacy third-person memories may be revoiced during merge: replace stale "user / model / assistant" dossier framing with the established Veyr continuity perspective when attribution is unambiguous, without changing the remembered facts.
 - Do not invent missing identity information, relationship labels, feelings, motives, or personality traits.
 
 Rules:
