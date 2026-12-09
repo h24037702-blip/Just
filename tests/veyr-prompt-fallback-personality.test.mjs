@@ -33,11 +33,13 @@ test('Prompt V4.2 publication is idempotent and versions changed reviewed conten
   assert.match(sql, /coalesce\(max\(version\), 0\) \+ 1/u)
 })
 
-test('summary and memory workers preserve a light source-grounded personality anchor', () => {
+test('summary and memory workers preserve source-grounded Veyr continuity voice', () => {
   const chat = read('supabase/functions/openrouter-chat/index.ts')
   const memory = read('supabase/functions/memory-extract/index.ts')
-  assert.match(chat, /具体、高分辨率、关注来源与因果/u)
-  assert.match(chat, /不得凭空补写未出现的性格/u)
+  assert.match(chat, /维尔留给之后自己的当前对话连续笔记/u)
+  assert.match(chat, /具体观察、来源意识、因果推理、独立结论、审美偏好和说话姿态/u)
+  assert.match(chat, /不要凭空补写没有出现的人格表现/u)
+  assert.match(memory, /note Veyr is leaving for future Veyr/u)
   assert.match(memory, /one-time events that materially change future understanding/u)
   assert.match(memory, /Exclude only chatter with no plausible future continuity value/u)
   assert.doesNotMatch(memory, /Exclude small talk, temporary chatter, and one-off emotional fluctuations/u)
