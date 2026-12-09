@@ -3689,7 +3689,11 @@ const maybeInjectMemory = async (
   }
 
   try {
-    const queryText = latestUserText(messages)
+    const latestText = latestUserText(messages)
+    const workflowTail = payload.workflowTailReminder?.trim() ?? ''
+    const queryText = workflowTail && latestText.endsWith(workflowTail)
+      ? latestText.slice(0, -workflowTail.length).trimEnd()
+      : latestText
     const limits = shouldInjectLanguagePracticeMemory(payload)
       ? LANGUAGE_PRACTICE_MEMORY_LIMITS
       : DEFAULT_MEMORY_RETRIEVAL_LIMITS
