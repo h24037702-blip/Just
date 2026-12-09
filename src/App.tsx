@@ -123,6 +123,19 @@ import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { bindImageJobsToMessage } from './storage/imageJobs'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
+import {
+  appendWorkflowTailReminder,
+  createDefaultWorkflowInstructionConfig,
+  resolveWorkflowInstructionLayers,
+  type WorkflowInstructionConfig,
+  type WorkflowInstructionLayers,
+  type WorkflowRequestMessage,
+} from './lib/workflowInstructions'
+import {
+  loadWorkflowInstructionConfig,
+  setSessionWorkflowPreset,
+  WORKFLOW_INSTRUCTIONS_UPDATED_EVENT,
+} from './storage/workflowInstructions'
 import { INLINE_UI_DIRECTIVE_PROMPT, parseAssistantInlineDirectives } from './lib/inlineUiDirectives'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
 import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution, shouldNeutralizeVeyrAffectForJudgment } from './lib/affectEngine'
@@ -534,10 +547,12 @@ const buildOpenAiMessages = (
   stableSystemPrompt?: string,
   sendSurface: string = 'unknown',
   dynamicSystemPrompt?: string,
-) => {
+  workflowLayers?: WorkflowInstructionLayers,
+  applyTailReminder: boolean = true,
+): WorkflowRequestMessage[] => {
   const trimmedPrompt = stableSystemPrompt?.trim()
   const trimmedDynamicPrompt = dynamicSystemPrompt?.trim()
-  const history = messages
+  const history: WorkflowRequestMessage[] = messages
     .filter(
       (message) =>
         message.sessionId === sessionId &&
@@ -545,12 +560,18 @@ const buildOpenAiMessages = (
         !message.meta?.streaming,
     )
     .map((message) => ({ role: message.role, content: message.content }))
-  const systemLayers: Array<{ role: 'system'; content: string }> = []
+  const fixedLayers: WorkflowRequestMessage[] = []
   if (trimmedPrompt) {
-    systemLayers.push({ role: 'system', content: trimmedPrompt })
+    fixedLayers.push({ role: 'system', content: trimmedPrompt })
+  }
+  if (workflowLayers?.prefixMessages.length) {
+    fixedLayers.push(...workflowLayers.prefixMessages)
+  }
+  if (workflowLayers?.exampleMessages.length) {
+    fixedLayers.push(...workflowLayers.exampleMessages)
   }
   if (trimmedDynamicPrompt) {
-    systemLayers.push({ role: 'system', content: trimmedDynamicPrompt })
+    fixedLayers.push({ role: 'system', content: trimmedDynamicPrompt })
   }
   if (TIMELINE_MANUAL_DEBUG) {
     console.info('[timeline-manual][request-builder]', {
@@ -558,10 +579,14 @@ const buildOpenAiMessages = (
       systemPromptLength: trimmedPrompt?.length ?? 0,
       dynamicSystemPromptLength: trimmedDynamicPrompt?.length ?? 0,
       systemPromptHasTimelineHeader: Boolean(trimmedDynamicPrompt?.includes('【时间轴】')),
-      systemLayerCount: systemLayers.length,
+      workflowPrefixCount: workflowLayers?.prefixMessages.length ?? 0,
+      workflowExampleCount: workflowLayers?.exampleMessages.length ?? 0,
     })
   }
-  return [...systemLayers, ...history]
+  const requestMessages = [...fixedLayers, ...history]
+  return applyTailReminder && workflowLayers?.tailReminder
+    ? appendWorkflowTailReminder(requestMessages, workflowLayers.tailReminder)
+    : requestMessages
 }
 
 const buildRecentExtractionMessages = (
@@ -592,6 +617,7 @@ const App = () => {
   const [syncing, setSyncing] = useState(false)
   const [isStreaming, setIsStreaming] = useState(false)
   const [userSettings, setUserSettings] = useState<UserSettings | null>(null)
+  const [workflowInstructionConfig, setWorkflowInstructionConfig] = useState<WorkflowInstructionConfig>(createDefaultWorkflowInstructionConfig)
   const [veyrBaseInheritance, setVeyrBaseInheritance] = useState<VeyrBaseInheritanceConfig>(DEFAULT_VEYR_BASE_INHERITANCE)
   const [settingsReady, setSettingsReady] = useState(false)
   const [sessionsReady, setSessionsReady] = useState(false)
@@ -679,6 +705,34 @@ const App = () => {
     maxTokens: activeSettings.bubbleChatMaxTokens,
     veyrBase: veyrBaseInheritance.bubble,
   }), [activeSettings.bubbleChatModel, activeSettings.bubbleChatSystemPrompt, activeSettings.bubbleChatTemperature, activeSettings.bubbleChatMaxTokens, defaultModelId, veyrBaseInheritance.bubble])
+
+  useEffect(() => {
+    if (!user) {
+      setWorkflowInstructionConfig(createDefaultWorkflowInstructionConfig())
+      return
+    }
+    let cancelled = false
+    const load = async () => {
+      try {
+        const loaded = await loadWorkflowInstructionConfig(user.id)
+        if (!cancelled) setWorkflowInstructionConfig(loaded)
+      } catch (error) {
+        console.warn('读取工作流与外部规范失败', error)
+      }
+    }
+    const handleUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ userId?: string; config?: WorkflowInstructionConfig }>).detail
+      if (detail?.userId === user.id && detail.config) {
+        setWorkflowInstructionConfig(detail.config)
+      }
+    }
+    void load()
+    window.addEventListener(WORKFLOW_INSTRUCTIONS_UPDATED_EVENT, handleUpdated)
+    return () => {
+      cancelled = true
+      window.removeEventListener(WORKFLOW_INSTRUCTIONS_UPDATED_EVENT, handleUpdated)
+    }
+  }, [user])
 
   useEffect(() => {
     if (!user) {
