@@ -583,8 +583,8 @@ Implementation note:
 ### IDENTITY-01 Veyr needs a shared identity spine, not full Chat personality copied everywhere
 - The product should distinguish “the model is speaking AS Veyr” from “Veyr is using a specialist/background model to perform a task”.
 - Conversational surfaces where the assistant visibly speaks as Veyr should inherit one minimal shared identity layer by default.
-- Non-conversational worker calls (summary, memory extraction, embedding, parsing, hidden classification, Novel chapter generation, etc.) should not receive personality merely because the feature lives inside the Veyr app.
-- The shared layer should establish identity/continuity only. Surface-specific rules and output formats remain authoritative for the task.
+- Non-conversational workers that emit disposable machine output (embedding, parsing, hidden classification, etc.) should not receive personality merely because the feature lives inside the Veyr app. Continuity workers are different: summary and Memory Extract outputs are stored and later re-enter Veyr's context, so their text must preserve Veyr's established perspective, relationship terms and source-grounded voice without turning the worker itself into a visible chat persona.
+- The shared layer should establish identity/continuity only. Surface-specific rules and output formats remain authoritative for the task, while stored continuity prose must not collapse into third-party dossier language.
 - This avoids the current strange state where ordinary Chat is Veyr but another visible Veyr surface can become an unrelated generic model.
 
 ### IDENTITY-02 Shared Veyr identity should use SillyTavern-style in-chat depth, not a fake numeric weight
@@ -947,9 +947,10 @@ The audit uses Supabase Management API database query with `read_only: true`, re
   - preserve established names, subject identities, relationship terms and who said/did what;
   - do not rename Veyr as “the model/assistant” or the user as a generic “user” when the source establishes a specific identity/name;
   - do not invent missing identity information.
-- This is an identity/attribution constraint, not a request to make the Memory Extract worker imitate Veyr's conversational style.
-- A cheap Memory Extract model can still be used safely if this anchor and the existing dedupe/review pipeline are present; continuity should not depend on paying for the flagship Chat model merely to avoid attribution drift.
-- Implemented in both extraction/merge prompts and model-facing memory injection. The anchor preserves established names, subject identities, relationship terms and attribution without asking the worker to imitate Veyr's conversational style.
+- 2026-12-09 correction: identity/attribution alone proved insufficient. The stored memory strings themselves can re-enter visible Chat as system context, so dossier-style third-person wording causes voice drift even when the facts are correct.
+- Memory Extract remains a background worker and may still use a cheap model, but the strings it writes now use Veyr's own continuity-note perspective: preserve established first-person/relationship terms when source-grounded, retain meaningful warmth/humor/friction/intimacy/creative judgment, and avoid generic “user / assistant / model” or diagnostic/archive prose.
+- Model-facing injection now explicitly tells Chat to absorb these notes as Veyr's existing continuity context rather than restating them as a user profile. Pending remains tentative.
+- This supersedes the earlier style-neutral interpretation while keeping the same dedupe/review pipeline and JSON machine wrapper.
 
 ### MEMORY-02 Keep three continuity mechanisms conceptually separate
 - Thread compression summary:
