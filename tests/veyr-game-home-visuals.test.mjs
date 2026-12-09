@@ -27,7 +27,18 @@ test('Game Mode uses the agreed player identity, health HUD and Mini Meadow gras
 test('Veyr dark Home skin keeps navigation, check-in copy and icon labels readable', () => {
   const skin = read('src/styles/veyrSkin.css')
   assert.match(skin, /\.home-page \.home-page-switch button,[\s\S]*color: var\(--veyr-text\) !important;/u)
-  assert.match(skin, /\.home-page \.checkin-streak-hero strong[\s\S]*color: var\(--veyr-highlight\) !important;/u)
+  assert.match(skin, /\.home-page \.checkin-total-hero strong[\s\S]*color: var\(--veyr-highlight\) !important;/u)
   assert.match(skin, /\.home-page \.checkin-stamp-button,[\s\S]*color: var\(--veyr-text\) !important;/u)
   assert.match(skin, /\.home-page \.icon-label/u)
+})
+
+
+test('Home companion card uses cumulative days while the dedicated checkin page keeps streak stats', () => {
+  const home = read('src/pages/HomePage.tsx')
+  const checkin = read('src/pages/CheckinPage.tsx')
+  assert.match(home, /<strong>\{checkinTotal\}<\/strong>/u)
+  assert.match(home, /累计陪伴 \/ Days Together/u)
+  assert.doesNotMatch(home, /computeStreak|streakDays|shiftDateKey/u)
+  assert.match(checkin, /computeStreak/u)
+  assert.match(checkin, /连续打卡 Streak/u)
 })
