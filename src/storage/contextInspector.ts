@@ -115,6 +115,8 @@ export type InspectChatContextRequest = {
   clientHistoryComplete?: boolean
   module?: string
   visionAssetIds?: string[]
+  pinnedPrefixMessageCount?: number
+  workflowTailReminder?: string
   reasoning?: boolean | { effort?: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' }
   veyrBase?: {
     surface?: 'lounge' | 'bubble' | string
