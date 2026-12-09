@@ -168,33 +168,6 @@ const formatDateKey = (date: Date) => {
   return `${year}-${month}-${day}`;
 };
 
-const shiftDateKey = (dateKey: string, daysDelta: number) => {
-  const base = new Date(`${dateKey}T00:00:00`);
-  base.setDate(base.getDate() + daysDelta);
-  return formatDateKey(base);
-};
-
-const computeStreak = (dates: string[], todayKey: string) => {
-  const uniqueDates = Array.from(new Set(dates)).sort((a, b) =>
-    b.localeCompare(a),
-  );
-  const dateSet = new Set(uniqueDates);
-  const startDate = dateSet.has(todayKey)
-    ? todayKey
-    : shiftDateKey(todayKey, -1);
-  if (!dateSet.has(startDate)) {
-    return 0;
-  }
-
-  let streak = 0;
-  let cursor = startDate;
-  while (dateSet.has(cursor)) {
-    streak += 1;
-    cursor = shiftDateKey(cursor, -1);
-  }
-  return streak;
-};
-
 const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, mode = "default" }: HomePageProps) => {
   const isSettingsPage = mode === "settings";
   const navigate = useNavigate();
@@ -401,10 +374,6 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
   const todayKey = useMemo(() => formatDateKey(now), [now]);
   const checkedToday = useMemo(
     () => checkinDates.includes(todayKey),
-    [checkinDates, todayKey],
-  );
-  const streakDays = useMemo(
-    () => computeStreak(checkinDates, todayKey),
     [checkinDates, todayKey],
   );
   const weeklyTracker = useMemo(() => {
@@ -1665,12 +1634,11 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
                             {item.size === "2x1" ? (
                               <>
                                 <div className="checkin-wide-left">
-                                  <div className="checkin-streak-hero">
-                                    <strong>{streakDays}</strong>
-                                    <span>Days Together</span>
+                                  <div className="checkin-total-hero">
+                                    <strong>{checkinTotal}</strong>
+                                    <span>累计陪伴 / Days Together</span>
                                   </div>
                                   <div className="checkin-metrics-mini">
-                                    <span>累计陪伴 {checkinTotal} 天</span>
                                     <span>{dateLabel}</span>
                                   </div>
                                   <div className="checkin-stamp-row">
@@ -1708,9 +1676,9 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
                               </>
                             ) : (
                               <>
-                                <div className="checkin-streak-hero">
-                                  <strong>{streakDays}</strong>
-                                  <span>Days Together</span>
+                                <div className="checkin-total-hero">
+                                  <strong>{checkinTotal}</strong>
+                                  <span>累计陪伴 / Days Together</span>
                                 </div>
                                 <div className="checkin-stamp-row">
                                   <button
