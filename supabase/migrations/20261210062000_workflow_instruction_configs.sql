@@ -7,27 +7,12 @@ create table if not exists public.workflow_instruction_configs (
 
 alter table public.workflow_instruction_configs enable row level security;
 
-drop policy if exists "workflow_instruction_configs_select_own" on public.workflow_instruction_configs;
-create policy "workflow_instruction_configs_select_own"
-  on public.workflow_instruction_configs
-  for select
-  using (auth.uid() = user_id);
+drop policy if exists workflow_instruction_configs_owner_all on public.workflow_instruction_configs;
+create policy workflow_instruction_configs_owner_all
+on public.workflow_instruction_configs for all to authenticated
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
 
-drop policy if exists "workflow_instruction_configs_insert_own" on public.workflow_instruction_configs;
-create policy "workflow_instruction_configs_insert_own"
-  on public.workflow_instruction_configs
-  for insert
-  with check (auth.uid() = user_id);
-
-drop policy if exists "workflow_instruction_configs_update_own" on public.workflow_instruction_configs;
-create policy "workflow_instruction_configs_update_own"
-  on public.workflow_instruction_configs
-  for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
-
-drop policy if exists "workflow_instruction_configs_delete_own" on public.workflow_instruction_configs;
-create policy "workflow_instruction_configs_delete_own"
-  on public.workflow_instruction_configs
-  for delete
-  using (auth.uid() = user_id);
+revoke all on table public.workflow_instruction_configs from public, anon;
+grant select, insert, update, delete on table public.workflow_instruction_configs to authenticated;
+grant all on table public.workflow_instruction_configs to service_role;
