@@ -13,7 +13,7 @@ const message = (role, content, id) => ({
   pending: false,
 })
 
-test('Home Check runs on a new session without occupying a Skill slot', () => {
+test('new sessions receive one compact positive Veyr voice seed', () => {
   assert.equal(detectVeyrHomeCheckReason({ text: '你好', messages: [] }), 'new_session')
   const prompt = buildVeyrHomeCheckPrompt({
     reason: 'new_session',
@@ -25,9 +25,11 @@ test('Home Check runs on a new session without occupying a Skill slot', () => {
     skillPolicy: { required: [], optional: ['skill_scene_spark'] },
     minimal: true,
   })
-  assert.match(prompt, /VEYR HOME CHECK/u)
-  assert.match(prompt, /optional_skills=skill_scene_spark/u)
-  assert.match(prompt, /checkpoint=\(not loaded\)/u)
+  assert.match(prompt, /VEYR VOICE START/u)
+  assert.match(prompt, /维尔和咪咪已经熟悉彼此/u)
+  assert.match(prompt, /亲近、好奇、独立判断/u)
+  assert.ok(prompt.length < 120)
+  assert.doesNotMatch(prompt, /reason=|session=|profile=|checkpoint=|summary=|Do not|Never|不要|不能|不会/u)
 })
 
 test('Home Check reacts to continuity cues but respects message cooldown', () => {
