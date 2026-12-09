@@ -2312,6 +2312,15 @@ const App = () => {
             workflowLayers,
             true,
           )
+          const workflowHistoryMessageCount = requestBranchMessages.filter(
+            (message) =>
+              message.sessionId === sessionId
+              && message.content.trim().length > 0
+              && !message.meta?.streaming,
+          ).length
+          const workflowPinnedPrefixMessageCount = workflowLayers?.activeInstructionIds.length
+            ? Math.max(0, messagesPayload.length - workflowHistoryMessageCount)
+            : 0
           if (searchMode !== 'off') {
             if (directLibraryScope) {
               const scopeLines = localLibraryScope?.file
@@ -2483,6 +2492,12 @@ const App = () => {
             conversationId: sessionId,
             branchTipMessageId: savedUserMessageId ?? undefined,
             messages: messagesPayload,
+            ...(workflowPinnedPrefixMessageCount > 0
+              ? { pinnedPrefixMessageCount: workflowPinnedPrefixMessageCount }
+              : {}),
+            ...(workflowLayers?.tailReminder.trim()
+              ? { workflowTailReminder: workflowLayers.tailReminder }
+              : {}),
             ...(paramsSnapshot.temperature !== undefined ? { temperature: paramsSnapshot.temperature } : {}),
             ...(paramsSnapshot.top_p !== undefined ? { top_p: paramsSnapshot.top_p } : {}),
             ...(paramsSnapshot.frequency_penalty !== undefined
@@ -3916,22 +3931,24 @@ const App = () => {
       const workflowLayers = user
         ? resolveWorkflowInstructionLayers(workflowInstructionConfig, sessionId)
         : undefined
-      const inspectorWorkflowTail = workflowLayers?.tailReminder?.trim()
-        ? [
-            inspectorDynamicSystemPrompt,
-            '[WORKFLOW TAIL REMINDER PREVIEW]',
-            workflowLayers.tailReminder,
-          ].filter(Boolean).join('\n\n')
-        : inspectorDynamicSystemPrompt
       const messagesPayload = buildOpenAiMessages(
         sessionId,
         selectedBranchMessages,
         inspectorSystemPrompt,
         'daily-chat/context-inspector',
-        inspectorWorkflowTail,
+        inspectorDynamicSystemPrompt,
         workflowLayers,
         false,
       )
+      const inspectorHistoryMessageCount = selectedBranchMessages.filter(
+        (message) =>
+          message.sessionId === sessionId
+          && message.content.trim().length > 0
+          && !message.meta?.streaming,
+      ).length
+      const workflowPinnedPrefixMessageCount = workflowLayers?.activeInstructionIds.length
+        ? Math.max(0, messagesPayload.length - inspectorHistoryMessageCount)
+        : 0
       const persistedMessages = messagesRef.current
         .filter((message) => message.sessionId === sessionId && !message.pending)
         .sort(
@@ -3953,6 +3970,12 @@ const App = () => {
         branchTipMessageId,
         clientHistoryComplete: inspectionOptions?.historyComplete === true,
         module: 'chitchat',
+        ...(workflowPinnedPrefixMessageCount > 0
+          ? { pinnedPrefixMessageCount: workflowPinnedPrefixMessageCount }
+          : {}),
+        ...(workflowLayers?.tailReminder.trim()
+          ? { workflowTailReminder: workflowLayers.tailReminder }
+          : {}),
         reasoning: reasoningEnabled ? { effort: activeSettings.chatReasoningEffort } : false,
       })
 
