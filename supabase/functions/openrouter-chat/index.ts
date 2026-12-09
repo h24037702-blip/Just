@@ -32,7 +32,7 @@ import { callProviderEmbeddings } from '../_shared/embedding-provider.ts'
 const DAILY_QUOTA = 1000
 
 type OpenAiMessage = {
-  role: 'user' | 'assistant' | 'system' | 'tool'
+  role: 'user' | 'assistant' | 'system' | 'developer' | 'tool'
   content: ChatMessageContent
   tool_calls?: unknown
   tool_call_id?: string
@@ -281,6 +281,28 @@ const isGpt5FamilyModelId = (modelId: string) => /^gpt-5(?:[.-]|$)/i.test(modelI
 
 const normalizeCapabilityKey = (value: string) => value.trim().toLowerCase().replace(/[\s-]+/g, '_')
 
+const providerSupportsDeveloperRole = (
+  provider: RuntimeProviderConfig,
+  modelId: string,
+) => {
+  const providerName = normalizeProviderName(provider.provider)
+  const upstreamModelId = normalizeModelIdForProvider(modelId, provider.provider)
+  if (providerName === 'openai') return true
+  if (providerName === 'openrouter' && /^openai\//i.test(modelId)) return true
+  return isGpt5FamilyModelId(upstreamModelId)
+}
+
+const normalizeDeveloperRoleMessages = (
+  provider: RuntimeProviderConfig,
+  modelId: string,
+  messages: OpenAiMessage[],
+): OpenAiMessage[] => {
+  if (providerSupportsDeveloperRole(provider, modelId)) return messages
+  return messages.map((message) =>
+    message.role === 'developer' ? { ...message, role: 'system' as const } : message
+  )
+}
+
 const modelSupportsVision = (provider: RuntimeProviderConfig, modelId: string) => {
   const capabilities = provider.capabilitiesByModel[modelId] ?? {}
   const enabled = new Set(
@@ -478,6 +500,7 @@ const buildProviderRequestPayload = (
   options: BuildProviderRequestOptions,
 ): Record<string, unknown> => {
   const { resolvedModelId, messages, temperature, top_p, frequency_penalty, max_tokens, tools, tool_choice, stream, endpointUrl } = options
+  const normalizedMessages = normalizeDeveloperRoleMessages(provider, resolvedModelId, messages)
   const normalizedProviderName = normalizeProviderName(provider.provider)
   const isOpenRouter = normalizedProviderName === 'openrouter'
   const isAiHubMix = normalizedProviderName === 'aihubmix'
@@ -495,15 +518,15 @@ const buildProviderRequestPayload = (
   const shouldHoistSystemToTopLevel = isClaudeModel
     && (isAnthropicNativeEndpoint || (isAiHubMix && /\/chat\/completions\/?$/.test(endpointUrl ?? '')))
 
-  let outgoingMessages: OpenAiMessage[] = messages
+  let outgoingMessages: OpenAiMessage[] = normalizedMessages
   let topLevelSystem: string | Array<{ type: 'text'; text: string }> | null = null
 
   if (shouldHoistSystemToTopLevel) {
-    const systemContents = messages
+    const systemContents = normalizedMessages
       .filter((message) => message.role === 'system')
       .map((message) => chatMessageContentText(message.content))
       .filter((content) => content.length > 0)
-    outgoingMessages = messages.filter(
+    outgoingMessages = normalizedMessages.filter(
       (message) => message.role === 'user' || message.role === 'assistant' || message.role === 'tool',
     )
     if (systemContents.length > 0) {
@@ -599,9 +622,14 @@ const buildResponsesRequestPayload = (
   options: BuildProviderRequestOptions,
 ): Record<string, unknown> => {
   const upstreamModelId = normalizeModelIdForProvider(options.resolvedModelId, provider.provider)
+  const normalizedMessages = normalizeDeveloperRoleMessages(
+    provider,
+    options.resolvedModelId,
+    options.messages,
+  )
   const payload: Record<string, unknown> = {
     model: upstreamModelId,
-    input: buildResponsesInput(options.messages),
+    input: buildResponsesInput(normalizedMessages),
     stream: options.stream,
   }
   if (options.temperature !== undefined) payload.temperature = options.temperature
