@@ -4,7 +4,7 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('legacy V3 voice migration remains auditable while new Chat defaults to cumulative V4', () => {
+test('legacy V3 voice migration remains auditable while full V4 stays opt-in', () => {
   const migration = read('supabase/migrations/20261201002000_veyr_voice_v3_prompt_v3.sql')
   const sync = read('src/storage/supabaseSync.ts')
   assert.match(migration, /skill_veyr_voice/u)
@@ -14,7 +14,8 @@ test('legacy V3 voice migration remains auditable while new Chat defaults to cum
   assert.match(migration, /skill_trpg_gameplay/u)
   assert.match(migration, /skill_adult_intimacy/u)
   assert.match(migration, /array_append\(v_required, 'skill_veyr_voice'\)/u)
-  assert.match(sync, /skill_prompt_names: \['skill_veyr_voice_v4_home'\]/u)
+  assert.doesNotMatch(sync, /skill_prompt_names: \['skill_veyr_voice_v4_home'\]/u)
+  assert.match(sync, /skill_prompt_names: \[\]/u)
 })
 
 test('affect state keeps initiative, conviction and unresolved work distinct from mood decay', () => {
@@ -107,4 +108,15 @@ test('lived Gold examples teach concrete hugging, milk, Sevatar, creativity and 
   assert.match(guard, /大爪子把咪咪圈住/u)
   assert.match(guard, /自然用 emoji/u)
   assert.match(release, /20261201005000_veyr_lived_gold_examples\.sql/u)
+})
+
+
+test('first-turn voice migration removes the old automatic V4 assignment and is release-approved', () => {
+  const migration = read('supabase/migrations/20261209010000_veyr_first_turn_voice_seed.sql')
+  const release = read('scripts/veyr-remote-release.sh')
+
+  assert.match(migration, /array_remove\(coalesce\(skill_prompt_names/u)
+  assert.match(migration, /array_remove\(coalesce\(optional_skill_prompt_names/u)
+  assert.match(migration, /skill_veyr_voice_v4_home/u)
+  assert.match(release, /20261209010000_veyr_first_turn_voice_seed\.sql/u)
 })
