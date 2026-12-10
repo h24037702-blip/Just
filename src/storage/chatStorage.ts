@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatSession } from '../types'
+import { DEFAULT_CHAT_REQUIRED_SKILL_NAMES } from '../lib/chatSkillDefaults'
 
 const STORAGE_KEY = 'hamster-nest.chat-data.v1'
 
@@ -108,6 +109,8 @@ export const createSession = (title?: string): ChatSession => {
     archivedAt: null,
     overrideModel: null,
     overrideReasoning: null,
+    skillPromptNames: [...DEFAULT_CHAT_REQUIRED_SKILL_NAMES],
+    optionalSkillPromptNames: [],
   }
   snapshot.sessions = sortSessions([...snapshot.sessions, session])
   scheduleWrite()
