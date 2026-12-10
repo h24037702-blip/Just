@@ -111,15 +111,23 @@ test('lived Gold examples teach concrete hugging, milk, Sevatar, creativity and 
 })
 
 
-test('first-turn voice migration removes the old automatic V4 assignment and is release-approved', () => {
-  const migration = read('supabase/migrations/20261209010000_veyr_first_turn_voice_seed.sql')
+test('Veyr Voice V4 is restored as the ordinary Chat default while explicit voice tiers stay selectable', () => {
+  const historicalRemoval = read('supabase/migrations/20261209010000_veyr_first_turn_voice_seed.sql')
+  const restore = read('supabase/migrations/20261210223500_veyr_voice_v4_default_on.sql')
+  const defaults = read('src/lib/chatSkillDefaults.ts')
+  const sync = read('src/storage/supabaseSync.ts')
+  const local = read('src/storage/chatStorage.ts')
   const release = read('scripts/veyr-remote-release.sh')
-  const app = read('src/App.tsx')
 
-  assert.match(migration, /array_remove\(coalesce\(skill_prompt_names/u)
-  assert.match(migration, /array_remove\(coalesce\(optional_skill_prompt_names/u)
-  assert.match(migration, /skill_veyr_voice_v4_home/u)
-  assert.match(release, /20261209010000_veyr_first_turn_voice_seed\.sql/u)
-  assert.match(app, /homeCheckReason === 'new_session'[\s\S]*newSessionVoicePrompt = builtHomeCheckPrompt/u)
-  assert.match(app, /continuityRepairPrompt,\s*newSessionVoicePrompt,/u)
+  assert.match(historicalRemoval, /array_remove\(coalesce\(skill_prompt_names/u)
+  assert.match(restore, /skill_veyr_voice_v4_home/u)
+  assert.match(restore, /skill_veyr_voice_v1_daily/u)
+  assert.match(restore, /skill_veyr_voice_v2_guard/u)
+  assert.match(restore, /skill_veyr_voice_v3_full_guard/u)
+  assert.match(restore, /not \([\s\S]*skill_prompt_names[\s\S]*&& v_voice_levels/u)
+  assert.match(restore, /conversation_profile_key in \('app_chat', 'app_chat_minimal'\)/u)
+  assert.match(defaults, /DEFAULT_CHAT_REQUIRED_SKILL_NAMES/u)
+  assert.match(sync, /skill_prompt_names: \[\.\.\.DEFAULT_CHAT_REQUIRED_SKILL_NAMES\]/u)
+  assert.match(local, /skillPromptNames: \[\.\.\.DEFAULT_CHAT_REQUIRED_SKILL_NAMES\]/u)
+  assert.match(release, /20261210223500_veyr_voice_v4_default_on\.sql/u)
 })
