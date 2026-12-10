@@ -2508,6 +2508,15 @@ const App = () => {
           const firstRoundPinnedPrefixMessageCount = canRebuildFirstRoundHistory
             ? Math.max(0, firstRoundMessages.length - 1)
             : runtimePinnedPrefixMessageCount
+          const firstPersistedHistoryIndex = messagesPayload.findIndex(
+            (message) =>
+              !runtimePinnedMessageRefs.has(message)
+              && message.role !== 'system'
+              && message.role !== 'developer',
+          )
+          const fullLoopPinnedPrefixMessageCount = firstPersistedHistoryIndex >= 0
+            ? firstPersistedHistoryIndex
+            : messagesPayload.length
 
           const requestBody: Record<string, unknown> = {
             model: effectiveModel,
@@ -2874,6 +2883,11 @@ const App = () => {
               // 工具循环的后续请求自带完整 tool 上下文；去掉 conversationId，
               // 避免服务端运行时压缩用数据库历史重建消息时丢掉工具结果。
               delete roundBody.conversationId
+              if (fullLoopPinnedPrefixMessageCount > 0) {
+                roundBody.pinnedPrefixMessageCount = fullLoopPinnedPrefixMessageCount
+              } else {
+                delete roundBody.pinnedPrefixMessageCount
+              }
             }
             if (includeTools) {
               roundBody.tools = roundTools
@@ -2901,6 +2915,7 @@ const App = () => {
                 const requiredSkillFallbackMessage = await buildRequiredSkillFallbackMessage()
                 if (requiredSkillFallbackMessage) {
                   fallbackBody.messages = [requiredSkillFallbackMessage, ...firstRoundMessages]
+                  fallbackBody.pinnedPrefixMessageCount = firstRoundPinnedPrefixMessageCount + 1
                 }
               }
               const fallbackResponse = await postChatRound(fallbackBody)
