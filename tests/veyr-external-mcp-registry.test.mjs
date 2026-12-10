@@ -150,3 +150,13 @@ test('external_mcp_router cannot finalize before one real external tool succeeds
   assert.match(app, /pendingRoutedToolGroups = \[new Set\(serverTools\.map/u)
   assert.match(routing, /same user turn/u)
 })
+
+
+test('GitHub preset points at the official Remote MCP and repository work can trigger external discovery', () => {
+  const panel = read('src/components/ExternalMcpSettingsPanel.tsx')
+  const app = read('src/App.tsx')
+  assert.match(panel, /slug: 'github'[\s\S]*?https:\/\/api\.githubcopilot\.com\/mcp\//u)
+  assert.match(panel, /fine-grained PAT/u)
+  assert.match(app, /requestsExternalMcpTool[\s\S]*?GitHub/u)
+  assert.match(app, /requestsExternalMcpTool[\s\S]*?改前端/u)
+})
