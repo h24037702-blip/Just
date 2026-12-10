@@ -2318,9 +2318,16 @@ const App = () => {
               && message.content.trim().length > 0
               && !message.meta?.streaming,
           ).length
-          const workflowPinnedPrefixMessageCount = workflowLayers?.activeInstructionIds.length
-            ? Math.max(0, messagesPayload.length - workflowHistoryMessageCount)
-            : 0
+          // Everything before persisted chat history is a request-only runtime layer
+          // (stable/dynamic system prompts plus workflow examples). Keep object identity
+          // so first-round compaction can preserve those layers after later insertions.
+          const runtimePinnedPrefixMessageCount = Math.max(
+            0,
+            messagesPayload.length - workflowHistoryMessageCount,
+          )
+          const runtimePinnedMessageRefs = new Set(
+            messagesPayload.slice(0, runtimePinnedPrefixMessageCount),
+          )
           if (searchMode !== 'off') {
             if (directLibraryScope) {
               const scopeLines = localLibraryScope?.file
@@ -2485,15 +2492,32 @@ const App = () => {
               console.warn('读取当前附件/近期视觉引用失败，本轮仍继续聊天', error)
             }
           }
+          const latestUserMessageIndex = messagesPayload
+            .map((message) => message.role)
+            .lastIndexOf('user')
+          const canRebuildFirstRoundHistory = Boolean(savedUserMessageId) && latestUserMessageIndex >= 0
+          const firstRoundMessages = canRebuildFirstRoundHistory
+            ? messagesPayload.filter(
+                (message, index) =>
+                  runtimePinnedMessageRefs.has(message)
+                  || message.role === 'system'
+                  || message.role === 'developer'
+                  || index === latestUserMessageIndex,
+              )
+            : messagesPayload
+          const firstRoundPinnedPrefixMessageCount = canRebuildFirstRoundHistory
+            ? Math.max(0, firstRoundMessages.length - 1)
+            : runtimePinnedPrefixMessageCount
+
           const requestBody: Record<string, unknown> = {
             model: effectiveModel,
             modelId: effectiveModel,
             module: 'chitchat',
             conversationId: sessionId,
             branchTipMessageId: savedUserMessageId ?? undefined,
-            messages: messagesPayload,
-            ...(workflowPinnedPrefixMessageCount > 0
-              ? { pinnedPrefixMessageCount: workflowPinnedPrefixMessageCount }
+            messages: firstRoundMessages,
+            ...(firstRoundPinnedPrefixMessageCount > 0
+              ? { pinnedPrefixMessageCount: firstRoundPinnedPrefixMessageCount }
               : {}),
             ...(workflowLayers?.tailReminder.trim()
               ? { workflowTailReminder: workflowLayers.tailReminder }
@@ -2844,7 +2868,8 @@ const App = () => {
             const offeredToolNamesThisRound = new Set(
               includeTools ? roundTools.map((tool) => tool.function.name) : [],
             )
-            const roundBody: Record<string, unknown> = { ...requestBody, messages: loopMessages }
+            const roundMessages = toolRounds === 0 ? firstRoundMessages : loopMessages
+            const roundBody: Record<string, unknown> = { ...requestBody, messages: roundMessages }
             if (toolRounds > 0) {
               // 工具循环的后续请求自带完整 tool 上下文；去掉 conversationId，
               // 避免服务端运行时压缩用数据库历史重建消息时丢掉工具结果。
@@ -2875,7 +2900,7 @@ const App = () => {
               if (toolRounds === 0) {
                 const requiredSkillFallbackMessage = await buildRequiredSkillFallbackMessage()
                 if (requiredSkillFallbackMessage) {
-                  fallbackBody.messages = [requiredSkillFallbackMessage, ...loopMessages]
+                  fallbackBody.messages = [requiredSkillFallbackMessage, ...firstRoundMessages]
                 }
               }
               const fallbackResponse = await postChatRound(fallbackBody)
