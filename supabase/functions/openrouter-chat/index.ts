@@ -3784,6 +3784,19 @@ serve(async (req) => {
     status: 401, headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
   })
 
+  let payload: OpenRouterPayload
+  try {
+    payload = await req.json()
+  } catch {
+    return new Response(JSON.stringify({ error: '请求体格式错误' }), {
+      status: 400,
+      headers: {
+        ...buildCorsHeaders(origin),
+        'Content-Type': 'application/json',
+      },
+    })
+  }
+
   const contextInspectorMode = payload.mode === 'context_inspector'
   const visionDiagnosticMode = payload.mode === 'vision_diagnostic'
   const imageDiagnosticMode = payload.mode === 'image_diagnostic'
@@ -3815,19 +3828,6 @@ serve(async (req) => {
         },
       })
     }
-  }
-
-  let payload: OpenRouterPayload
-  try {
-    payload = await req.json()
-  } catch {
-    return new Response(JSON.stringify({ error: '请求体格式错误' }), {
-      status: 400,
-      headers: {
-        ...buildCorsHeaders(origin),
-        'Content-Type': 'application/json',
-      },
-    })
   }
 
   if (internalLounge && payload.module !== 'lounge') return new Response('Forbidden', { status: 403 })
