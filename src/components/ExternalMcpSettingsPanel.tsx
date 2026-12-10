@@ -24,7 +24,7 @@ const externalMcpPresets = [
     hint: '官方 hosted MCP。这里只保存不含 token 的公开 endpoint；API Token 请填下面的私密凭据框。默认只开放搜索、抓取和只读浏览器动作，避免一次载入全部 31 个工具。',
   },
   { name: 'Veyr Source Gateway', slug: 'veyr_gateway', endpointUrl: '', hint: 'Railway / Serv00 / Render / VPS 上的 Veyr Source Gateway；填写当前公开 HTTPS 域名后的 /mcp。' },
-  { name: 'GitHub MCP', slug: 'github', endpointUrl: '', hint: '填写 GitHub MCP 的 HTTPS Streamable HTTP endpoint。' },
+  { name: 'GitHub MCP', slug: 'github', endpointUrl: 'https://api.githubcopilot.com/mcp/', hint: 'GitHub 官方 Remote MCP。凭据 Header 用 Authorization，值填 Bearer + 空格 + GitHub fine-grained PAT。建议只授权 Veyr/Just 这个仓库，并开启 Contents 读写；需要建 PR 时再加 Pull requests 读写。凭据只保存在服务端私密区，不回显给前端或模型。' },
   { name: 'Scrapling MCP', slug: 'scrapling', endpointUrl: '', hint: 'VPS 或独立服务侧运行 Scrapling；这里只登记 HTTPS endpoint。' },
   { name: 'Bilibili MCP', slug: 'bilibili', endpointUrl: '', hint: 'VPS 脚本完成后填 https://<现有VPS域名>/bili/mcp；凭据 Header 选 Authorization，值填 Bearer + 空格 + VPS 本机 token。token 不放 URL。只读评论、字幕、弹幕和视频信息。' },
   { name: 'Fantasy Grounds MCP', slug: 'fantasygrounds', endpointUrl: 'https://just.h24037702.workers.dev/api/fgu-relay/mcp', hint: 'Windows 本机可用官方 Fantasy Grounds MCP Bridge，或免 Forge 登录的开源 Kraken Agent Bridge；本机 MCP 通过现有 Cloudflare Worker 的固定 Relay 主动出站，不再依赖 reverse SSH、VPS 公网 SSH 或额外域名。凭据继续使用本机 fantasygrounds-local-token.txt 的 X-API-Key。' },
