@@ -2956,12 +2956,13 @@ const maybeCompressRuntimeContext = async (
       payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null
     const totalHistoryMessages = fullHistory.length
     const fullAsMessages: OpenAiMessage[] = formatHistoryMessagesForCompression(compressionModule, fullHistory)
+    const fullRuntimeMessages: OpenAiMessage[] = [...systemMessages, ...fullAsMessages]
     // Paging and summarization are separate concerns. Even when the user turns
     // summarization off, Chat must still rebuild the complete selected branch
     // from the database instead of sending only the browser's current page.
     if (!compressionEnabled) {
       return {
-        messages: [...systemMessages, ...fullAsMessages],
+        messages: fullRuntimeMessages,
         cacheWriteFailed,
         cacheWriteSucceeded,
         cacheWriteErrorMessage,
@@ -2972,16 +2973,15 @@ const maybeCompressRuntimeContext = async (
       // Rebuild runtime history from the selected database branch so UI paging
       // never truncates the model's current-thread context.
       return {
-        messages: [...systemMessages, ...fullAsMessages],
+        messages: fullRuntimeMessages,
         cacheWriteFailed,
         cacheWriteSucceeded,
         cacheWriteErrorMessage,
       }
     }
 
-    const preCompressionTokens = estimateTotalTokens([...systemMessages, ...fullAsMessages])
-
-    const contextEstimate = estimateTotalTokens([...systemMessages, ...fullAsMessages])
+    const contextEstimate = estimateTotalTokens(fullRuntimeMessages)
+    const preCompressionTokens = contextEstimate
     const fallbackRpContextLimitFromSettings =
       rpSessionCompressionSettings?.settings && typeof rpSessionCompressionSettings.settings.rp_context_token_limit === 'number'
         ? rpSessionCompressionSettings.settings.rp_context_token_limit
@@ -3009,7 +3009,7 @@ const maybeCompressRuntimeContext = async (
     )
     if (contextEstimate < triggerLimit) {
       return {
-        messages: [...systemMessages, ...fullAsMessages],
+        messages: fullRuntimeMessages,
         cacheWriteFailed,
         cacheWriteSucceeded,
         cacheWriteErrorMessage,
@@ -3050,7 +3050,7 @@ const maybeCompressRuntimeContext = async (
     if (summaryPaused && hasValidCachedSummary) {
       if (!hasValidCachedSummary || cacheBoundaryIndex < 0) {
         return {
-          messages: [...systemMessages, ...fullAsMessages],
+          messages: fullRuntimeMessages,
           cacheWriteFailed,
           cacheWriteSucceeded,
           cacheWriteErrorMessage,
@@ -3784,20 +3784,16 @@ serve(async (req) => {
     status: 401, headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
   })
 
-  const requestPreview = await req.clone().json().catch(() => null) as {
-    mode?: unknown
-    extra?: Record<string, unknown>
-  } | null
-  const contextInspectorMode = requestPreview?.mode === 'context_inspector'
-  const visionDiagnosticMode = requestPreview?.mode === 'vision_diagnostic'
-  const imageDiagnosticMode = requestPreview?.mode === 'image_diagnostic'
-  const rpSummaryMode = requestPreview?.mode === 'rp_summary'
-  const chatSummaryMode = requestPreview?.mode === 'chat_summary'
-  const rpSummaryAction = typeof requestPreview?.extra?.action === 'string'
-    ? requestPreview.extra.action
+  const contextInspectorMode = payload.mode === 'context_inspector'
+  const visionDiagnosticMode = payload.mode === 'vision_diagnostic'
+  const imageDiagnosticMode = payload.mode === 'image_diagnostic'
+  const rpSummaryMode = payload.mode === 'rp_summary'
+  const chatSummaryMode = payload.mode === 'chat_summary'
+  const rpSummaryAction = typeof payload.extra?.action === 'string'
+    ? payload.extra.action
     : 'status'
-  const chatSummaryAction = typeof requestPreview?.extra?.action === 'string'
-    ? requestPreview.extra.action
+  const chatSummaryAction = typeof payload.extra?.action === 'string'
+    ? payload.extra.action
     : 'status'
   const rpSummaryNeedsModel = rpSummaryMode && rpSummaryAction === 'summarize'
   const chatSummaryNeedsModel = chatSummaryMode && chatSummaryAction === 'summarize'
