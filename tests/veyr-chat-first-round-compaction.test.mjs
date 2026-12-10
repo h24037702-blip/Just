@@ -14,12 +14,16 @@ test('ordinary Chat first round does not resend persisted branch history to open
   assert.match(app, /messages: firstRoundMessages/u)
 })
 
-test('tool follow-up rounds retain full local history after first-round compaction', () => {
+test('tool follow-up rounds retain full local history and restore the full-prefix count', () => {
   assert.match(app, /const loopMessages: Array<Record<string, unknown>> = \[\.\.\.messagesPayload\]/u)
   assert.match(app, /const roundMessages = toolRounds === 0 \? firstRoundMessages : loopMessages/u)
-  assert.match(app, /if \(toolRounds > 0\)[\s\S]*?delete roundBody\.conversationId/u)
+  assert.match(
+    app,
+    /if \(toolRounds > 0\)[\s\S]*?delete roundBody\.conversationId[\s\S]*?roundBody\.pinnedPrefixMessageCount = fullLoopPinnedPrefixMessageCount/u,
+  )
 })
 
-test('toolless fallback keeps the compact first-round payload', () => {
+test('toolless fallback keeps the compact first-round payload and extends its pinned prefix', () => {
   assert.match(app, /fallbackBody\.messages = \[requiredSkillFallbackMessage, \.\.\.firstRoundMessages\]/u)
+  assert.match(app, /fallbackBody\.pinnedPrefixMessageCount = firstRoundPinnedPrefixMessageCount \+ 1/u)
 })
