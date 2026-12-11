@@ -206,6 +206,7 @@ import {
   isLibraryContinuationPhrase,
   noteCustomLibrarySectionUse,
   noteLibraryConversationUse,
+  noteLibraryFileSelectionUse,
   readLibraryConversationState,
   resolveCustomLibraryReadCache,
   resolveLocalLibraryFileSelection,
