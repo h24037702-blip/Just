@@ -4,14 +4,18 @@ import MarkdownRenderer from '../components/MarkdownRenderer'
 import guide from '../content/VEYR_FRONTEND_GUIDE.md?raw'
 import './UserGuidePage.css'
 
-const GUIDE_PAGE_STORAGE_KEY = 'veyr.user-guide.page.v1'
+const GUIDE_SECTION_STORAGE_KEY = 'veyr.user-guide.section.v2'
 
-type GuidePage = {
+type GuideSection = {
   title: string
+  shortTitle: string
   content: string
 }
 
-const buildGuidePages = (source: string): GuidePage[] => {
+const stripNumberPrefix = (value: string) =>
+  value.replace(/^\d+\.\s*/u, '').trim()
+
+const buildGuideSections = (source: string): GuideSection[] => {
   const chunks = source
     .split(/\n(?=##\s+)/u)
     .map((chunk) => chunk.trim())
@@ -19,32 +23,36 @@ const buildGuidePages = (source: string): GuidePage[] => {
 
   return chunks.map((content, index) => {
     const heading = content.match(/^##\s+(.+)$/mu)?.[1]?.trim()
+      ?? (index === 0 ? '开始' : '模块 ' + (index + 1))
     return {
-      title: heading || (index === 0 ? '开始' : `第 ${index + 1} 页`),
+      title: heading,
+      shortTitle: stripNumberPrefix(heading),
       content,
     }
   })
 }
 
-const readSavedPage = (pageCount: number) => {
+const readSavedSection = (sectionCount: number) => {
   if (typeof window === 'undefined') return 0
-  const parsed = Number.parseInt(window.localStorage.getItem(GUIDE_PAGE_STORAGE_KEY) ?? '0', 10)
-  return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0), Math.max(0, pageCount - 1)) : 0
+  const parsed = Number.parseInt(window.localStorage.getItem(GUIDE_SECTION_STORAGE_KEY) ?? '0', 10)
+  return Number.isFinite(parsed)
+    ? Math.min(Math.max(parsed, 0), Math.max(0, sectionCount - 1))
+    : 0
 }
 
 const UserGuidePage = () => {
   const navigate = useNavigate()
-  const pages = useMemo(() => buildGuidePages(guide), [])
-  const [pageIndex, setPageIndex] = useState(() => readSavedPage(pages.length))
-  const currentPage = pages[pageIndex] ?? pages[0]
+  const sections = useMemo(() => buildGuideSections(guide), [])
+  const [sectionIndex, setSectionIndex] = useState(() => readSavedSection(sections.length))
+  const currentSection = sections[sectionIndex] ?? sections[0]
 
   useEffect(() => {
-    window.localStorage.setItem(GUIDE_PAGE_STORAGE_KEY, String(pageIndex))
+    window.localStorage.setItem(GUIDE_SECTION_STORAGE_KEY, String(sectionIndex))
     window.scrollTo({ top: 0, behavior: 'auto' })
-  }, [pageIndex])
+  }, [sectionIndex])
 
-  const goToPage = (next: number) => {
-    setPageIndex(Math.min(Math.max(next, 0), pages.length - 1))
+  const goToSection = (next: number) => {
+    setSectionIndex(Math.min(Math.max(next, 0), sections.length - 1))
   }
 
   return (
@@ -53,31 +61,37 @@ const UserGuidePage = () => {
         <button type="button" className="veyr-guide-back" onClick={() => navigate('/')}>←</button>
         <div>
           <h1>📖 使用手册</h1>
-          <p>忘了功能放哪、下一步该点什么，就从这里查。手册按章节分页，回来会停在上次那一页。</p>
+          <p>先点目录，再只看当前模块。回来会停在上次看的模块。</p>
         </div>
       </header>
 
-      <nav className="veyr-guide-pager" aria-label="使用手册分页">
-        <button type="button" onClick={() => goToPage(pageIndex - 1)} disabled={pageIndex <= 0}>← 上一页</button>
-        <label>
-          <span>第 {pageIndex + 1} / {pages.length} 页</span>
-          <select value={pageIndex} onChange={(event) => goToPage(Number(event.target.value))}>
-            {pages.map((page, index) => (
-              <option key={`${index}-${page.title}`} value={index}>{page.title}</option>
-            ))}
-          </select>
-        </label>
-        <button type="button" onClick={() => goToPage(pageIndex + 1)} disabled={pageIndex >= pages.length - 1}>下一页 →</button>
+      <nav className="veyr-guide-directory" aria-label="使用手册目录">
+        <div className="veyr-guide-directory__heading">
+          <strong>目录</strong>
+          <span>{sectionIndex + 1} / {sections.length}</span>
+        </div>
+        <div className="veyr-guide-directory__grid">
+          {sections.map((section, index) => (
+            <button
+              key={index + '-' + section.title}
+              type="button"
+              className={index === sectionIndex ? 'is-active' : ''}
+              aria-current={index === sectionIndex ? 'page' : undefined}
+              onClick={() => goToSection(index)}
+            >
+              <span>{section.shortTitle}</span>
+            </button>
+          ))}
+        </div>
       </nav>
-
-      <section className="veyr-guide-card" aria-label={currentPage?.title ?? '使用手册'}>
-        <MarkdownRenderer content={currentPage?.content ?? guide} />
+      <section className="veyr-guide-card" aria-label={currentSection?.title ?? '使用手册'}>
+        <MarkdownRenderer content={currentSection?.content ?? guide} />
       </section>
 
       <footer className="veyr-guide-footer">
-        <button type="button" onClick={() => goToPage(pageIndex - 1)} disabled={pageIndex <= 0}>← 上一页</button>
-        <span>{currentPage?.title ?? '使用手册'}</span>
-        <button type="button" onClick={() => goToPage(pageIndex + 1)} disabled={pageIndex >= pages.length - 1}>下一页 →</button>
+        <button type="button" onClick={() => goToSection(sectionIndex - 1)} disabled={sectionIndex <= 0}>← 上一模块</button>
+        <span>{currentSection?.shortTitle ?? '使用手册'}</span>
+        <button type="button" onClick={() => goToSection(sectionIndex + 1)} disabled={sectionIndex >= sections.length - 1}>下一模块 →</button>
       </footer>
     </main>
   )
