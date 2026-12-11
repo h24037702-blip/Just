@@ -4128,6 +4128,12 @@ const App = () => {
         : previewAutomaticSearchIntent
           ? 'automatic'
           : 'off'
+      const previewLibraryFileSelection = isLibrarySourcePhrase(previewDraftText)
+        ? await resolveLocalLibraryFileSelection(previewDraftText).catch(() => null)
+        : null
+      const previewScopedLibraryFiles = previewLibraryFileSelection?.files ?? []
+      const previewLibraryFileScopeLocked = previewScopedLibraryFiles.length > 0
+        || Boolean(previewLibraryFileSelection?.requestedTitles.length)
       const toolSelection = {
         dailyEnabled: Boolean(inspectionOptions?.dailyToolsEnabled),
         archiveEnabled: Boolean(inspectionOptions?.archiveToolsEnabled),
@@ -4255,10 +4261,14 @@ const App = () => {
             }
 
             const imageToolEnabled = alwaysOnNames.has(IMAGE_GENERATION_TOOL_NAME)
-            const eligibleTools = listedTools.filter((tool) =>
-              (tool.function.name !== IMAGE_GENERATION_TOOL_NAME || imageToolEnabled)
-              && !GATED_WIKI_RELATIONSHIP_TOOL_NAMES.has(tool.function.name)
+            const eligibleTools = scopeLibraryToolsToFiles(
+              listedTools.filter((tool) =>
+                (tool.function.name !== IMAGE_GENERATION_TOOL_NAME || imageToolEnabled)
+                && !GATED_WIKI_RELATIONSHIP_TOOL_NAMES.has(tool.function.name)
                 && !GENERIC_CHAT_EXCLUDED_TOOL_NAMES.has(tool.function.name),
+              ),
+              previewScopedLibraryFiles,
+              previewLibraryFileScopeLocked,
             )
             const selectedTools = new Map<string, McpToolDefinition>()
             const previewFreeGatewayFallbackWebTools = previewFreeGatewayIntent
