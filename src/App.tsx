@@ -2384,7 +2384,18 @@ const App = () => {
                           '文件已定位，但自建章/范围仍未唯一命中时继续使用 Library 工具纠正；不要把错误输入写进缓存。',
                         ]),
                   ]
-                : customLibrarySectionRequested
+                : libraryFileScopeLocked
+                  ? [
+                      `本轮资料库文件范围已锁定为 ${scopedLibraryFiles.length} 本：${scopedLibraryFiles.map((file) => `${file.fileName} (file_id=${file.id})`).join('；') || '未唯一匹配到指定书名'}。`,
+                      ...(localLibraryFileSelection?.requestedTitles.length
+                        ? [`用户显式指定书名：${localLibraryFileSelection.requestedTitles.map((title) => `《${title}》`).join('、')}。`]
+                        : []),
+                      ...(localLibraryFileSelection?.ambiguousFileNames.length
+                        ? [`存在歧义候选：${localLibraryFileSelection.ambiguousFileNames.join(' / ')}。`]
+                        : []),
+                      '禁止调用全库列表/标签，也不要访问范围外 file_id；多本书时分别在指定 file_id 内搜索或读取。',
+                    ]
+                  : customLibrarySectionRequested
                   ? [
                       '用户明确使用了「自建章」，本地没有唯一命中。',
                       ...(localLibraryScope?.ambiguousFileNames.length
@@ -2686,10 +2697,14 @@ const App = () => {
                 }
               }
               const imageToolEnabled = alwaysOnNames.has(IMAGE_GENERATION_TOOL_NAME)
-              const eligibleTools = listedTools.filter((tool) =>
-                (tool.function.name !== IMAGE_GENERATION_TOOL_NAME || imageToolEnabled)
-                && !GATED_WIKI_RELATIONSHIP_TOOL_NAMES.has(tool.function.name)
-                && !GENERIC_CHAT_EXCLUDED_TOOL_NAMES.has(tool.function.name),
+              const eligibleTools = scopeLibraryToolsToFiles(
+                listedTools.filter((tool) =>
+                  (tool.function.name !== IMAGE_GENERATION_TOOL_NAME || imageToolEnabled)
+                  && !GATED_WIKI_RELATIONSHIP_TOOL_NAMES.has(tool.function.name)
+                  && !GENERIC_CHAT_EXCLUDED_TOOL_NAMES.has(tool.function.name),
+                ),
+                scopedLibraryFiles,
+                libraryFileScopeLocked,
               )
               availableSearchTools = selectToolsByNames(eligibleTools, SEARCH_TOOL_NAMES)
               availableSpecialSourceTools = eligibleTools.filter((tool) => tool.function.name === 'academic_search' || tool.function.name.startsWith('ao3_'))
