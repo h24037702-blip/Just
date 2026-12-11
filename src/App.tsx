@@ -3339,7 +3339,22 @@ const App = () => {
                     console.warn('补充工具会话参数失败，将交由工具返回参数错误', error)
                   }
                 }
-                if (call.name === 'web_search') {
+                if (libraryFileScopeLocked && call.name.startsWith('library_')) {
+                  const scoped = validateScopedLibraryToolArguments(
+                    call.name,
+                    effectiveArgumentsText,
+                    scopedLibraryFiles,
+                    libraryFileScopeLocked,
+                  )
+                  if (!scoped.ok) {
+                    result = { ok: false, text: scoped.message }
+                  } else {
+                    effectiveArgumentsText = scoped.argumentsText
+                  }
+                }
+                if (result) {
+                  // Already executed (for example Web Search) or rejected by a local scope guard.
+                } else if (call.name === 'web_search') {
                   // Already executed or intentionally skipped by the same-query duplicate guard above.
                 } else if (call.name === MAP_ATLAS_TOOL_NAME) {
                   result = await callMapAtlasTool(effectiveArgumentsText, sessionId)
@@ -3543,6 +3558,9 @@ const App = () => {
 
                 if (result.ok && SEARCH_SOURCE_TOOL_NAMES.library.has(call.name)) {
                   noteLibraryConversationUse(currentLibraryStateKey)
+                  if (libraryFileScopeLocked && scopedLibraryFiles.length > 0) {
+                    noteLibraryFileSelectionUse(currentLibraryStateKey, scopedLibraryFiles)
+                  }
                   if (customLibrarySectionRequested) {
                     if (localLibraryScope?.file && localLibraryScope.section) {
                       noteCustomLibrarySectionUse(currentLibraryStateKey, {
