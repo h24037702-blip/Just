@@ -13,7 +13,7 @@
 }
 .veyr-guide-header,
 .veyr-guide-card,
-.veyr-guide-pager,
+.veyr-guide-directory,
 .veyr-guide-footer{
   width:min(980px,100%);
   box-sizing:border-box;
@@ -84,6 +84,45 @@
 }
 .veyr-guide-pager button:disabled,
 .veyr-guide-footer button:disabled{opacity:.38}
+.veyr-guide-directory{
+  margin-bottom:10px;
+  padding:12px;
+  border:1px solid rgba(168,139,98,.20);
+  border-radius:16px;
+  background:#252532;
+}
+.veyr-guide-directory__heading{
+  display:flex;
+  justify-content:space-between;
+  gap:12px;
+  align-items:center;
+  margin-bottom:9px;
+  color:#c8b79b;
+}
+.veyr-guide-directory__heading span{color:#8f8992;font-size:12px}
+.veyr-guide-directory__grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:7px;
+}
+.veyr-guide-directory button{
+  border:1px solid rgba(168,139,98,.22);
+  border-radius:11px;
+  background:#31313e;
+  color:#bbb5bd;
+  min-height:40px;
+  padding:8px 10px;
+  font:inherit;
+  cursor:pointer;
+  text-align:left;
+  line-height:1.35;
+}
+.veyr-guide-directory button.is-active{
+  border-color:rgba(196,164,116,.62);
+  background:#403b38;
+  color:#efe5d4;
+}
+.veyr-guide-directory button span{display:block;overflow-wrap:anywhere}
 .veyr-guide-card{
   border:1px solid rgba(168,139,98,.20);
   border-radius:18px;
@@ -113,6 +152,9 @@
 @media(max-width:700px){
   .veyr-guide-page{padding:12px 10px calc(42px + env(safe-area-inset-bottom))}
   .veyr-guide-card{padding:13px;border-radius:16px}
-  .veyr-guide-pager,.veyr-guide-footer{grid-template-columns:1fr 1.4fr 1fr}
-  .veyr-guide-pager button,.veyr-guide-footer button{padding:7px 8px;font-size:12px}
+  .veyr-guide-directory{padding:10px}
+  .veyr-guide-directory__grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .veyr-guide-directory button{font-size:12px;padding:8px}
+  .veyr-guide-footer{grid-template-columns:1fr 1.4fr 1fr}
+  .veyr-guide-footer button{padding:7px 8px;font-size:12px}
 }
