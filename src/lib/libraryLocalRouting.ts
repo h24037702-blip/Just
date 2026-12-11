@@ -543,9 +543,13 @@ const resolveExplicitFileSelections = (
 export const scopeLibraryToolsToFiles = (
   tools: McpToolDefinition[],
   files: LocalLibrarySelectedFile[],
+  scopeRequested = files.length > 0,
 ): McpToolDefinition[] => {
   const ids = [...new Set(files.map((file) => file.id))]
-  if (ids.length === 0) return tools
+  if (!scopeRequested) return tools
+  if (ids.length === 0) {
+    return tools.filter((tool) => !tool.function.name.startsWith('library_'))
+  }
 
   const fileLabels = files.map((file) => `${file.fileName}=${file.id}`).join('；')
   const hiddenWhenScoped = new Set(['library_list', 'library_tags', 'library_neighbors'])
@@ -601,7 +605,15 @@ export const validateScopedLibraryToolArguments = (
   toolName: string,
   argumentsText: string,
   files: LocalLibrarySelectedFile[],
+  scopeRequested = files.length > 0,
 ): { ok: true; argumentsText: string } | { ok: false; message: string } => {
+  if (!scopeRequested) return { ok: true, argumentsText }
+  if (files.length === 0 && toolName.startsWith('library_')) {
+    return {
+      ok: false,
+      message: '本轮指定的资料库书名没有唯一匹配到文件，因此没有开放全库工具。请核对书名后重试。',
+    }
+  }
   if (files.length === 0) return { ok: true, argumentsText }
   const blocked = new Set(['library_list', 'library_tags', 'library_neighbors'])
   if (blocked.has(toolName)) {
