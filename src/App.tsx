@@ -2237,13 +2237,38 @@ const App = () => {
                 return null
               })
             : null
+          const localLibraryFileSelection = librarySourceRequested
+            ? await resolveLocalLibraryFileSelection(content).catch((scopeError) => {
+                console.warn('本地资料库书名范围解析失败，退回普通 Library 检索', scopeError)
+                return null
+              })
+            : null
+          const explicitLibraryTitleScopeRequested = Boolean(
+            localLibraryFileSelection?.requestedTitles.length,
+          )
+          const scopedLibraryFiles: LocalLibrarySelectedFile[] = localLibraryScope?.file
+            ? [{
+                id: localLibraryScope.file.id,
+                fileName: localLibraryScope.file.fileName,
+                matchedBy: localLibraryScope.file.matchedBy,
+                matchedValue: localLibraryScope.file.matchedValue,
+              }]
+            : localLibraryFileSelection?.files.length
+              ? localLibraryFileSelection.files
+              : cachedLibraryContinuation
+                ? libraryConversationState.selectedFiles
+                : []
+          const libraryFileScopeLocked = scopedLibraryFiles.length > 0
+            || explicitLibraryTitleScopeRequested
           const directLibraryScope = Boolean(
             librarySourceRequested
             || customLibrarySectionRequested
             || libraryBookSequenceRequested
             || cachedLibraryContinuation
+            || libraryFileScopeLocked
             || localLibraryScope?.file
-            || localLibraryScope?.ambiguousFileNames.length,
+            || localLibraryScope?.ambiguousFileNames.length
+            || localLibraryFileSelection?.ambiguousFileNames.length,
           )
           const freeGatewayIntent = directLibraryScope || wereadIntentRequested
             ? null
