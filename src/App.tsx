@@ -2260,6 +2260,16 @@ const App = () => {
                 : []
           const libraryFileScopeLocked = scopedLibraryFiles.length > 0
             || explicitLibraryTitleScopeRequested
+          if (
+            librarySourceRequested
+            || libraryBookSequenceRequested
+            || localLibraryScope?.file
+          ) {
+            // Explicitly entering Library establishes the scope for short "继续" turns.
+            // Bare 库读 intentionally writes an empty selection, clearing any older
+            // book lock instead of accidentally inheriting it.
+            noteLibraryFileSelectionUse(currentLibraryStateKey, scopedLibraryFiles)
+          }
           const directLibraryScope = Boolean(
             librarySourceRequested
             || customLibrarySectionRequested
