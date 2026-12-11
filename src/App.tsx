@@ -2753,6 +2753,7 @@ const App = () => {
                 searchMode !== 'off'
                 && directSearchSource
                 && searchTools.length === 0
+                && !libraryFileScopeLocked
               ) {
                 // Keep the old router as a compatibility fallback when the inferred
                 // source is temporarily unavailable in the discovered tool catalog.
@@ -4312,7 +4313,12 @@ const App = () => {
               : previewSearchMode !== 'off' && previewInferredSearchSource
                 ? selectSearchSourceTools(eligibleTools, previewInferredSearchSource)
                 : []
-            if (previewSearchMode !== 'off' && previewInferredSearchSource && searchTools.length === 0) {
+            if (
+              previewSearchMode !== 'off'
+              && previewInferredSearchSource
+              && searchTools.length === 0
+              && !previewLibraryFileScopeLocked
+            ) {
               selectedTools.set(SEARCH_ROUTER_TOOL_NAME, previewSearchRouterTool)
             }
             const specialSourceTools: McpToolDefinition[] = []
