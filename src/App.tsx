@@ -2275,9 +2275,12 @@ const App = () => {
                 : wereadIntentRequested
                   ? '当前处于微信读书连续话题，优先账户工具，不自动转去 Web Search。'
                   : null
-          const inferredSearchSource = directLibraryScope
-            ? 'library'
-            : automaticSearchIntent?.suggestedSource ?? null
+          const manualLibraryWebSearch = searchMode === 'manual' && directLibraryScope
+          const inferredSearchSource = manualLibraryWebSearch
+            ? null
+            : directLibraryScope
+              ? 'library'
+              : automaticSearchIntent?.suggestedSource ?? null
           const inferredSpecialSource = turnInjectionOptions.specialSourceEnabled
             ? inferSpecialSourceFromText(content)
             : null
@@ -2373,6 +2376,11 @@ const App = () => {
                           '用户使用「库读」明确打开 Library。',
                           '「库读」本身只负责开放 Library 工具；书名、第一章/第二章等普通自然语言交给模型和 Library 工具处理。',
                         ]
+              if (manualLibraryWebSearch) {
+                scopeLines.push(
+                  '本轮用户同时手动打开了「搜索」：Library 与 Web Search 必须保持并行可用，资料库直达不能屏蔽 web_search。问题涉及外部事实、当前信息、补充资料或交叉查证时，应在读取 Library 的同时调用 web_search。',
+                )
+              }
               const libraryTurnSystem = {
                 role: 'system' as const,
                 content: ['【本轮资料库直达】', ...scopeLines].join('\n'),
@@ -2670,7 +2678,7 @@ const App = () => {
               const selectedTools = new Map<string, McpToolDefinition>()
               if (readSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, readSkillTool)
               if (mapAtlasTool) selectedTools.set(MAP_ATLAS_TOOL_NAME, mapAtlasTool)
-              if (searchMode === 'manual' && !inferredSearchSource) {
+              if (searchMode === 'manual' && !inferredSearchSource && !manualLibraryWebSearch) {
                 selectedTools.set(SEARCH_ROUTER_TOOL_NAME, searchRouterTool)
               }
               if (turnInjectionOptions.specialSourceEnabled && !inferredSpecialSource) {
@@ -2688,9 +2696,11 @@ const App = () => {
                 ? selectToolsByNames(eligibleTools, selectArchiveToolNamesForText(content))
                 : []
               const directSearchSource = inferredSearchSource
-              const searchTools: McpToolDefinition[] = directSearchSource
-                ? selectSearchSourceTools(availableSearchTools, directSearchSource)
-                : []
+              const searchTools: McpToolDefinition[] = manualLibraryWebSearch
+                ? selectSearchSourcesTools(availableSearchTools, ['library', 'web'])
+                : directSearchSource
+                  ? selectSearchSourceTools(availableSearchTools, directSearchSource)
+                  : []
               const specialSourceTools: McpToolDefinition[] = inferredSpecialSource
                 ? selectSpecialSourceTools(availableSpecialSourceTools, inferredSpecialSource)
                 : []
@@ -4193,8 +4203,17 @@ const App = () => {
               : []
             if (previewReadSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, previewReadSkillTool)
             if (previewMapAtlasTool) selectedTools.set(MAP_ATLAS_TOOL_NAME, previewMapAtlasTool)
-            const previewInferredSearchSource = previewAutomaticSearchIntent?.suggestedSource ?? null
-            if (previewSearchMode !== 'off' && !previewInferredSearchSource) {
+            const previewDirectLibraryScope = Boolean(
+              isLibrarySourcePhrase(previewDraftText)
+              || isCustomLibrarySectionPhrase(previewDraftText)
+              || isLibraryBookSequencePhrase(previewDraftText)
+              || isLibraryContinuationPhrase(previewDraftText),
+            )
+            const previewManualLibraryWebSearch = previewSearchMode === 'manual' && previewDirectLibraryScope
+            const previewInferredSearchSource = previewManualLibraryWebSearch
+              ? null
+              : previewAutomaticSearchIntent?.suggestedSource ?? null
+            if (previewSearchMode !== 'off' && !previewInferredSearchSource && !previewManualLibraryWebSearch) {
               selectedTools.set(SEARCH_ROUTER_TOOL_NAME, previewSearchRouterTool)
             }
             if (inspectionOptions?.specialSourceEnabled) {
@@ -4215,9 +4234,11 @@ const App = () => {
             const archiveTools = inspectionOptions?.archiveToolsEnabled
               ? selectToolsByNames(eligibleTools, selectArchiveToolNamesForText(previewDraftText))
               : []
-            const searchTools: McpToolDefinition[] = previewSearchMode !== 'off' && previewInferredSearchSource
-              ? selectSearchSourceTools(eligibleTools, previewInferredSearchSource)
-              : []
+            const searchTools: McpToolDefinition[] = previewManualLibraryWebSearch
+              ? selectSearchSourcesTools(eligibleTools, ['library', 'web'])
+              : previewSearchMode !== 'off' && previewInferredSearchSource
+                ? selectSearchSourceTools(eligibleTools, previewInferredSearchSource)
+                : []
             if (previewSearchMode !== 'off' && previewInferredSearchSource && searchTools.length === 0) {
               selectedTools.set(SEARCH_ROUTER_TOOL_NAME, previewSearchRouterTool)
             }
