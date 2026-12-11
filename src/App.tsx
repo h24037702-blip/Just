@@ -208,8 +208,12 @@ import {
   noteLibraryConversationUse,
   readLibraryConversationState,
   resolveCustomLibraryReadCache,
+  resolveLocalLibraryFileSelection,
   resolveLocalLibraryScope,
+  scopeLibraryToolsToFiles,
   shouldTryLocalLibraryScope,
+  validateScopedLibraryToolArguments,
+  type LocalLibrarySelectedFile,
 } from './lib/libraryLocalRouting'
 import {
   MAP_ATLAS_TOOL_NAME,
