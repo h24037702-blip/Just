@@ -1,4 +1,5 @@
 import { supabase } from '../supabase/client'
+import type { McpToolDefinition } from './mcpTools'
 
 const SECTION_NAMES_PREFIX = 'veyr.library.reader.section-names.v1:'
 const SEGMENT_SIZE_PREFIX = 'veyr.library.reader.segment-size.v1:'
@@ -24,6 +25,20 @@ export type LocalLibraryScopeResolution = {
   } | null
   section: LocalLibrarySectionScope | null
   ambiguousFileNames: string[]
+}
+
+export type LocalLibrarySelectedFile = {
+  id: string
+  fileName: string
+  matchedBy: 'file_name' | 'tag' | 'sequence'
+  matchedValue: string
+}
+
+export type LocalLibraryFileSelection = {
+  requested: boolean
+  files: LocalLibrarySelectedFile[]
+  ambiguousFileNames: string[]
+  requestedTitles: string[]
 }
 
 export type CustomLibrarySectionCache = {
@@ -179,6 +194,18 @@ export const isCustomLibrarySectionPhrase = (text: string) =>
 
 export const isLibraryContinuationPhrase = (text: string) =>
   /^\s*(?:继续\s*库读|接着\s*库读|继续(?:读|看)?|接着(?:读|看)?|往下(?:读|看)?|下一段)(?:\s|$|[，。！？])/u.test(text)
+
+export const extractExplicitLibraryBookNames = (text: string) => {
+  const marker = text.search(/库读/u)
+  if (marker < 0) return []
+  const tail = text.slice(marker)
+  return [...tail.matchAll(/《([^》]{1,200})》/gu)]
+    .map((match) => match[1]?.trim() ?? '')
+    .filter(Boolean)
+}
+
+export const isExplicitLibraryBookSelectionPhrase = (text: string) =>
+  /库读/u.test(text) && extractExplicitLibraryBookNames(text).length > 0
 
 const chineseNumber = (raw: string): number | null => {
   const value = raw.trim()
@@ -437,6 +464,208 @@ const resolveCandidate = (text: string, candidates: Candidate[]) => {
     }
   }
   return { match: best, ambiguous: [] as string[] }
+}
+
+const resolveExplicitFileSelections = (
+  text: string,
+  candidates: Candidate[],
+): { files: LocalLibrarySelectedFile[]; ambiguous: string[]; requestedTitles: string[] } => {
+  const requestedTitles = extractExplicitLibraryBookNames(text)
+  const selected = new Map<string, LocalLibrarySelectedFile>()
+  const ambiguous = new Set<string>()
+
+  const addResolved = (sourceText: string) => {
+    const resolved = resolveCandidate(sourceText, candidates)
+    for (const name of resolved.ambiguous) ambiguous.add(name)
+    if (!resolved.match) return
+    selected.set(resolved.match.candidate.id, {
+      id: resolved.match.candidate.id,
+      fileName: resolved.match.candidate.file_name,
+      matchedBy: resolved.match.by,
+      matchedValue: resolved.match.raw,
+    })
+  }
+
+  if (requestedTitles.length > 0) {
+    for (const title of requestedTitles) addResolved(title)
+  } else {
+    // "库读 书名A 和 书名B" 也支持：只收录真正出现在库读文本里的
+    // 唯一文件名/唯一标签，不把没有被点名的书带进范围。
+    const normalizedText = normalize(text)
+    const tokenOwners = new Map<string, Set<string>>()
+    for (const candidate of candidates) {
+      const tokens = [
+        usableToken(candidate.file_name),
+        ...(candidate.tags ?? []).map(usableToken),
+      ].filter((token) => token.length >= 2)
+      for (const token of tokens) {
+        const owners = tokenOwners.get(token) ?? new Set<string>()
+        owners.add(candidate.id)
+        tokenOwners.set(token, owners)
+      }
+    }
+    for (const candidate of candidates) {
+      const fileToken = usableToken(candidate.file_name)
+      if (fileToken && normalizedText.includes(fileToken)) {
+        selected.set(candidate.id, {
+          id: candidate.id,
+          fileName: candidate.file_name,
+          matchedBy: 'file_name',
+          matchedValue: candidate.file_name,
+        })
+        continue
+      }
+      const uniqueTag = (candidate.tags ?? [])
+        .find((tag) => {
+          const token = usableToken(tag)
+          return token
+            && normalizedText.includes(token)
+            && (tokenOwners.get(token)?.size ?? 0) === 1
+        })
+      if (uniqueTag) {
+        selected.set(candidate.id, {
+          id: candidate.id,
+          fileName: candidate.file_name,
+          matchedBy: 'tag',
+          matchedValue: uniqueTag,
+        })
+      }
+    }
+  }
+
+  return {
+    files: [...selected.values()],
+    ambiguous: [...ambiguous],
+    requestedTitles,
+  }
+}
+
+export const scopeLibraryToolsToFiles = (
+  tools: McpToolDefinition[],
+  files: LocalLibrarySelectedFile[],
+): McpToolDefinition[] => {
+  const ids = [...new Set(files.map((file) => file.id))]
+  if (ids.length === 0) return tools
+
+  const fileLabels = files.map((file) => `${file.fileName}=${file.id}`).join('；')
+  const hiddenWhenScoped = new Set(['library_list', 'library_tags', 'library_neighbors'])
+  const fileScopedTools = new Set([
+    'library_search',
+    'library_read',
+    'library_find_in_file',
+    'library_patch_file',
+    'library_toc',
+  ])
+
+  return tools
+    .filter((tool) => !hiddenWhenScoped.has(tool.function.name))
+    .map((tool) => {
+      if (!fileScopedTools.has(tool.function.name)) return tool
+      const parameters = tool.function.parameters ?? {}
+      const properties = parameters.properties && typeof parameters.properties === 'object'
+        ? parameters.properties as Record<string, unknown>
+        : {}
+      const previousFileId = properties.file_id && typeof properties.file_id === 'object'
+        ? properties.file_id as Record<string, unknown>
+        : {}
+      const required = Array.isArray(parameters.required)
+        ? parameters.required.filter((value): value is string => typeof value === 'string')
+        : []
+      return {
+        ...tool,
+        function: {
+          ...tool.function,
+          description: [
+            tool.function.description ?? tool.function.name,
+            `本轮资料库范围已锁定：${fileLabels}。不得访问范围外文件。`,
+          ].join(' '),
+          parameters: {
+            ...parameters,
+            properties: {
+              ...properties,
+              file_id: {
+                ...previousFileId,
+                type: 'string',
+                enum: ids,
+                description: `本轮必须从以下已指定 Library file UUID 中选择：${fileLabels}`,
+              },
+            },
+            required: [...new Set([...required, 'file_id'])],
+          },
+        },
+      }
+    })
+}
+
+export const validateScopedLibraryToolArguments = (
+  toolName: string,
+  argumentsText: string,
+  files: LocalLibrarySelectedFile[],
+): { ok: true; argumentsText: string } | { ok: false; message: string } => {
+  if (files.length === 0) return { ok: true, argumentsText }
+  const blocked = new Set(['library_list', 'library_tags', 'library_neighbors'])
+  if (blocked.has(toolName)) {
+    return {
+      ok: false,
+      message: '本轮已经指定资料库文件；全库列表、标签和跨文件邻居读取已关闭。',
+    }
+  }
+  const fileScoped = new Set([
+    'library_search',
+    'library_read',
+    'library_find_in_file',
+    'library_patch_file',
+    'library_toc',
+  ])
+  if (!fileScoped.has(toolName)) return { ok: true, argumentsText }
+
+  let parsed: Record<string, unknown>
+  try {
+    parsed = argumentsText.trim() ? JSON.parse(argumentsText) as Record<string, unknown> : {}
+  } catch {
+    return { ok: false, message: '资料库工具参数不是有效 JSON。' }
+  }
+  const allowedIds = new Set(files.map((file) => file.id))
+  const fileId = typeof parsed.file_id === 'string' ? parsed.file_id : ''
+  if (!fileId && files.length === 1) {
+    parsed.file_id = files[0].id
+    return { ok: true, argumentsText: JSON.stringify(parsed) }
+  }
+  if (!fileId) {
+    return {
+      ok: false,
+      message: `本轮指定了 ${files.length} 本书，请先从允许的 file_id 中选择一本：${files.map((file) => `${file.fileName}=${file.id}`).join('；')}`,
+    }
+  }
+  if (!allowedIds.has(fileId)) {
+    return {
+      ok: false,
+      message: `本轮资料库范围不包含 file_id=${fileId}。允许范围：${files.map((file) => `${file.fileName}=${file.id}`).join('；')}`,
+    }
+  }
+  return { ok: true, argumentsText: JSON.stringify(parsed) }
+}
+
+export const resolveLocalLibraryFileSelection = async (
+  text: string,
+): Promise<LocalLibraryFileSelection | null> => {
+  if (!/库读/u.test(text) || !supabase) return null
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db = supabase as any
+  const { data, error } = await db.from('veyr_library_files')
+    .select('id,file_name,tags,page_count,parse_status,created_at')
+    .order('created_at', { ascending: true })
+    .limit(1000)
+  if (error) throw error
+  const candidates = (data ?? []) as Candidate[]
+  const resolved = resolveExplicitFileSelections(text, candidates)
+  return {
+    requested: true,
+    files: resolved.files,
+    ambiguousFileNames: resolved.ambiguous,
+    requestedTitles: resolved.requestedTitles,
+  }
 }
 
 const stripKnownSectionLanguage = (text: string, knownSectionNames: Record<string, string>) => {
