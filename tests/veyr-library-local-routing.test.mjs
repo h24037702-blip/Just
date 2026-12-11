@@ -85,3 +85,36 @@ test('bare 库读 keeps full-library discovery while quoted titles fail closed w
   assert.match(app, /libraryFileScopeLocked/u)
   assert.match(app, /本轮资料库文件范围已锁定/u)
 })
+
+
+test('Library book scope distinguishes bare discovery, named books, and custom-section narrowing', () => {
+  const routing = read('src/lib/libraryLocalRouting.ts')
+  const app = read('src/App.tsx')
+
+  assert.match(routing, /extractExplicitLibraryBookNames/u)
+  assert.match(routing, /matchAll\(\/《\(\[\^》\]\{1,200\}\)》\/gu\)/u)
+  assert.match(routing, /resolveLocalLibraryFileSelection/u)
+  assert.match(routing, /scopeLibraryToolsToFiles/u)
+  assert.match(routing, /hiddenWhenScoped = new Set\(\['library_list', 'library_tags', 'library_neighbors'\]\)/u)
+  assert.match(routing, /enum: ids/u)
+  assert.match(routing, /required: \[\.\.\.new Set\(\[\.\.\.required, 'file_id'\]\)\]/u)
+  assert.match(routing, /validateScopedLibraryToolArguments/u)
+
+  assert.match(app, /const localLibraryFileSelection = librarySourceRequested/u)
+  assert.match(app, /const scopedLibraryFiles: LocalLibrarySelectedFile\[\]/u)
+  assert.match(app, /scopeLibraryToolsToFiles\([\s\S]*?scopedLibraryFiles,[\s\S]*?libraryFileScopeLocked/u)
+  assert.match(app, /validateScopedLibraryToolArguments\([\s\S]*?scopedLibraryFiles,[\s\S]*?libraryFileScopeLocked/u)
+  assert.match(app, /本轮资料库文件范围已锁定为/u)
+})
+
+test('Library book scope survives short continuation turns and bare 库读 clears an older book lock', () => {
+  const routing = read('src/lib/libraryLocalRouting.ts')
+  const app = read('src/App.tsx')
+
+  assert.match(routing, /selectedFiles: LocalLibrarySelectedFile\[\]/u)
+  assert.match(routing, /selectedFilesExpiresAfterTurn/u)
+  assert.match(routing, /noteLibraryFileSelectionUse/u)
+  assert.match(app, /cachedLibraryContinuation[\s\S]*?libraryConversationState\.selectedFiles/u)
+  assert.match(app, /Bare 库读 intentionally writes an empty selection/u)
+  assert.match(app, /noteLibraryFileSelectionUse\(currentLibraryStateKey, scopedLibraryFiles\)/u)
+})
