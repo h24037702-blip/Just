@@ -30,7 +30,7 @@ export type LocalLibraryScopeResolution = {
 export type LocalLibrarySelectedFile = {
   id: string
   fileName: string
-  matchedBy: 'file_name' | 'tag' | 'sequence'
+  matchedBy: 'file_name' | 'tag' | 'sequence' | 'cache'
   matchedValue: string
 }
 
