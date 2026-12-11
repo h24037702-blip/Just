@@ -84,14 +84,14 @@ test('automatic search cooldown suppresses only the same recent intent', () => {
   }), false)
 })
 
-test('Chat uses the router only when manual search cannot infer a source', () => {
+test('manual search composes with direct Library access instead of letting Library suppress Web', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /const inferredSearchSource = directLibraryScope[\s\S]*?automaticSearchIntent\?\.suggestedSource/u)
-  assert.match(app, /searchMode === 'manual' && !inferredSearchSource/u)
-  assert.match(app, /const directSearchSource = inferredSearchSource/u)
-  assert.match(app, /selectSearchSourceTools\(availableSearchTools, directSearchSource\)/u)
-  assert.match(app, /searchMode !== 'off'[\s\S]*?searchTools\.length === 0[\s\S]*?selectedTools\.set\(SEARCH_ROUTER_TOOL_NAME, searchRouterTool\)/u)
-  assert.match(app, /previewInferredSearchSource/u)
+  assert.match(app, /const manualLibraryWebSearch = searchMode === 'manual' && directLibraryScope/u)
+  assert.match(app, /manualLibraryWebSearch[\s\S]*?selectSearchSourcesTools\(availableSearchTools, \['library', 'web'\]\)/u)
+  assert.match(app, /Library 与 Web Search 必须保持并行可用/u)
+  assert.match(app, /资料库直达不能屏蔽 web_search/u)
+  assert.match(app, /previewManualLibraryWebSearch[\s\S]*?selectSearchSourcesTools\(eligibleTools, \['library', 'web'\]\)/u)
+  assert.match(app, /searchMode === 'manual' && !inferredSearchSource && !manualLibraryWebSearch/u)
   assert.match(app, /call\.name === SEARCH_ROUTER_TOOL_NAME/u)
   assert.match(app, /mcpTools = Array\.from\(nextTools\.values\(\)\)/u)
   assert.match(app, /available_next_internal_call/u)
