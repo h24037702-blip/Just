@@ -52,6 +52,7 @@ export type LibraryConversationState = {
   turnIndex: number
   libraryRecent: boolean
   customSection: CustomLibrarySectionCache | null
+  selectedFiles: LocalLibrarySelectedFile[]
 }
 
 type StoredCustomSectionCache = CustomLibrarySectionCache & {
@@ -63,6 +64,8 @@ type LibraryConversationSnapshot = {
   turnIndex: number
   libraryExpiresAfterTurn: number | null
   customSection: StoredCustomSectionCache | null
+  selectedFiles: LocalLibrarySelectedFile[]
+  selectedFilesExpiresAfterTurn: number | null
 }
 
 type Candidate = {
@@ -109,7 +112,11 @@ const publicState = (
         maxPosition: storedCustom.maxPosition,
       }
     : null
-  return { turnIndex: currentTurn, libraryRecent, customSection }
+  const selectedFiles = snapshot?.selectedFilesExpiresAfterTurn != null
+    && snapshot.selectedFilesExpiresAfterTurn >= currentTurn
+    ? snapshot.selectedFiles
+    : []
+  return { turnIndex: currentTurn, libraryRecent, customSection, selectedFiles }
 }
 
 export const beginLibraryConversationTurn = ({
@@ -129,7 +136,7 @@ export const beginLibraryConversationTurn = ({
     : null
   const inherited = previous?.sessionId === sessionId
     ? publicState(previous, turnIndex)
-    : { turnIndex, libraryRecent: false, customSection: null }
+    : { turnIndex, libraryRecent: false, customSection: null, selectedFiles: [] }
 
   const previousLibraryExpiry = inherited.libraryRecent
     ? previous?.libraryExpiresAfterTurn ?? null
@@ -137,12 +144,20 @@ export const beginLibraryConversationTurn = ({
   const previousCustom = inherited.customSection && previous?.customSection
     ? previous.customSection
     : null
+  const previousSelectedFiles = inherited.selectedFiles.length > 0
+    ? inherited.selectedFiles
+    : []
+  const previousSelectedFilesExpiry = inherited.selectedFiles.length > 0
+    ? previous?.selectedFilesExpiresAfterTurn ?? null
+    : null
 
   conversationSnapshots.set(currentUserMessageKey, {
     sessionId,
     turnIndex,
     libraryExpiresAfterTurn: previousLibraryExpiry,
     customSection: previousCustom,
+    selectedFiles: previousSelectedFiles,
+    selectedFilesExpiresAfterTurn: previousSelectedFilesExpiry,
   })
 
   for (const [key, snapshot] of conversationSnapshots) {
@@ -161,7 +176,7 @@ export const readLibraryConversationState = (
   const currentTurn = sessionTurnCounters.get(sessionId) ?? 0
   const snapshot = conversationSnapshots.get(userMessageKey)
   if (!snapshot || snapshot.sessionId !== sessionId) {
-    return { turnIndex: currentTurn, libraryRecent: false, customSection: null }
+    return { turnIndex: currentTurn, libraryRecent: false, customSection: null, selectedFiles: [] }
   }
   return publicState(snapshot, currentTurn)
 }
@@ -170,6 +185,18 @@ export const noteLibraryConversationUse = (userMessageKey: string) => {
   const snapshot = conversationSnapshots.get(userMessageKey)
   if (!snapshot) return
   snapshot.libraryExpiresAfterTurn = snapshot.turnIndex + LIBRARY_RECENT_TTL_TURNS
+}
+
+export const noteLibraryFileSelectionUse = (
+  userMessageKey: string,
+  files: LocalLibrarySelectedFile[],
+) => {
+  const snapshot = conversationSnapshots.get(userMessageKey)
+  if (!snapshot) return
+  snapshot.selectedFiles = [...files]
+  snapshot.selectedFilesExpiresAfterTurn = files.length > 0
+    ? snapshot.turnIndex + LIBRARY_RECENT_TTL_TURNS
+    : null
 }
 
 export const noteCustomLibrarySectionUse = (
