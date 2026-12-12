@@ -189,10 +189,6 @@ begin
           || substr(v_content, v_end);
       end if;
 
-      if position('[VEYR AUTONOMY + TASK FIRST]' in v_content) = 0 then
-        v_content := rtrim(v_content) || E'\n\n' || trim(v_autonomy);
-      end if;
-
       if v_content = v_current.content then
         continue;
       end if;
