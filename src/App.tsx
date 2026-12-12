@@ -158,6 +158,7 @@ import { loadRemoteRecoverableGenerations, upsertRemoteGeneration } from './stor
 import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
+import { buildReplyQuotePrompt, normalizeReplyQuotes } from './lib/messageReplyQuotes'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { splitOptionalChatBoundaries } from './lib/chatBoundaryLayer'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
@@ -1476,6 +1477,9 @@ const App = () => {
         ...(inheritedGenerationConfig ?? {}),
         ...(injectionOptions ?? {}),
       }
+      const turnReplyQuotes = normalizeReplyQuotes(
+        injectionOptions?.replyQuotes ?? reusedUserMessage?.meta?.replyQuotes,
+      )
       const turnGenerationConfig = {
         memoEnabled: Boolean(turnInjectionOptions.memoEnabled),
         timelineEnabled: Boolean(turnInjectionOptions.timelineEnabled),
@@ -1554,6 +1558,7 @@ const App = () => {
         meta: {
           attachmentIds: turnInjectionOptions.attachmentIds ?? [],
           referenceAssetIds: turnInjectionOptions.referenceAssetIds ?? [],
+          replyQuotes: turnReplyQuotes,
           skillPolicy: turnSkillPolicy,
           generationConfig: turnGenerationConfig,
         },
@@ -1721,6 +1726,7 @@ const App = () => {
               {
                 attachmentIds: turnInjectionOptions.attachmentIds ?? [],
                 referenceAssetIds: turnInjectionOptions.referenceAssetIds ?? [],
+                replyQuotes: turnReplyQuotes,
                 skillPolicy: turnSkillPolicy,
                 generationConfig: turnGenerationConfig,
               },
@@ -2527,6 +2533,14 @@ const App = () => {
           const runtimePinnedMessageRefs = new Set(
             messagesPayload.slice(0, runtimePinnedPrefixMessageCount),
           )
+          const replyQuotePrompt = buildReplyQuotePrompt(turnReplyQuotes)
+          if (replyQuotePrompt) {
+            const lastUserIndex = messagesPayload.map((message) => message.role).lastIndexOf('user')
+            messagesPayload.splice(Math.max(0, lastUserIndex), 0, {
+              role: 'system',
+              content: replyQuotePrompt,
+            })
+          }
           if (searchMode !== 'off') {
             if (directLibraryScope) {
               const scopeLines = localLibraryScope?.file
