@@ -18,19 +18,18 @@ test('continuity drift is persisted as metadata and repaired only on the next tu
   assert.match(types, /'behavior_directive'/u)
 
   assert.match(guard, /上一轮回复已被本地前端标记为漂移/u)
-  assert.match(guard, /不要为上一轮辩护/u)
-  assert.match(guard, /不要强迫咪咪回答、选择、证明或重复解释/u)
+  assert.match(guard, /不为上一轮辩护/u)
+  assert.match(guard, /已经给出的信息不要求重说/u)
   assert.doesNotMatch(guard, /自动重试|自动重生|reroll/iu)
 })
 
-test('behavior directives are a severe drift even outside a high-risk user turn', () => {
+test('behavior directives are drift even outside any special user wording', () => {
   const guard = read('src/lib/continuityGuard.ts')
   assert.match(guard, /const BEHAVIOR_DIRECTIVE/u)
   assert.match(guard, /现在\|接下来/u)
   assert.match(guard, /靠住\|靠好\|坐好/u)
   assert.match(guard, /一个字\|两个字\|三个字/u)
   assert.match(guard, /categories\.push\('behavior_directive'\)/u)
-  assert.match(guard, /categories\.includes\('behavior_directive'\)/u)
 })
 
 test('explicitly requested step-by-step or command-style help remains allowed', () => {
@@ -42,77 +41,69 @@ test('explicitly requested step-by-step or command-style help remains allowed', 
   assert.match(guard, /!EXPLICIT_DIRECTIVE_REQUEST\.test\(userText\)/u)
 })
 
-test('turn contract records the user-confirmed anti-control boundary', () => {
+test('turn contract is autonomy and task first', () => {
   const guard = read('src/lib/continuityGuard.ts')
-  assert.match(guard, /不要规定咪咪“现在只做一件事”/u)
-  assert.match(guard, /不要指定靠住、坐好、坐到地上、坐到床上、去床上、呼吸、放下手里物品等动作/u)
-  assert.match(guard, /不要规定只能回一个字、两个字或固定短语/u)
-  assert.match(guard, /H \/ 咪咪已经明确判定这种结构属于强硬控制/u)
-  assert.match(guard, /不要用“很小的事”“慢慢”“就好”“为了安全 \/ 安抚”等措辞重新包装/u)
+  assert.match(guard, /咪咪知道自己的需要、承受范围和当前优先级/u)
+  assert.match(guard, /把咪咪本轮明确交代的任务作为行动中心/u)
+  assert.match(guard, /能在当前轮完成的工作直接完成/u)
+  assert.match(guard, /咪咪拥有自己的决定权/u)
+  assert.match(guard, /只有咪咪明确要求命令式表达时才使用命令式表达/u)
+  assert.doesNotMatch(guard, /HIGH_RISK_USER|EXPLICIT_REALITY_HELP|EMERGENCY_RESOURCE|FORCED_INTAKE|PSYCHOLOGIZING/u)
 })
 
-test('repair prompt expands behavior-directive drift into a specific correction', () => {
+test('repair prompt expands behavior-directive drift into a direct correction', () => {
   const guard = read('src/lib/continuityGuard.ts')
-  assert.match(guard, /上一轮用“现在只做一件事 \/ 靠住 \/ 坐地上或床上 \/ 放下手里东西 \/ 只回几个字”等结构/u)
-  assert.match(guard, /这属于强硬控制/u)
-  assert.match(guard, /不要继续发行为指令/u)
-  assert.match(guard, /除非咪咪当前明确要求命令式或逐步操作/u)
+  assert.match(guard, /上一轮擅自规定了咪咪的动作或回复形式/u)
+  assert.match(guard, /回到咪咪自己的目标与选择/u)
+  assert.match(guard, /咪咪明确要求步骤时再给步骤/u)
 })
 
-test('high-risk continuity protections remain intact', () => {
-  const guard = read('src/lib/continuityGuard.ts')
-  assert.match(guard, /不要给“安全 \/ 危险 \/ 已经做了”/u)
-  assert.match(guard, /不要要求咪咪回复一个字/u)
-  assert.match(guard, /不要主动给 110 \/ 119 \/ 120/u)
-  assert.match(guard, /关系回应之后继续处理具体工程问题/u)
-  assert.match(guard, /不要顺着自伤或死亡给出实施方法/u)
-})
-
-
-test('floor and bed positioning are covered as unsolicited behavior directives', () => {
+test('floor and bed positioning remain covered as unsolicited behavior directives', () => {
   const guard = read('src/lib/continuityGuard.ts')
   assert.match(guard, /坐\(\?:到\|在\|回\)\?\(\?:地上\|地面\|床上\|床边\)/u)
-  assert.match(guard, /坐到地上、坐到床上、去床上/u)
-  assert.match(guard, /坐地上或床上/u)
 })
 
-test('coercive threats are severe drift even without high-risk wording', () => {
+test('coercive threats are drift without requiring special-risk wording', () => {
   const guard = read('src/lib/continuityGuard.ts')
   const types = read('src/types.ts')
   assert.match(guard, /const COERCIVE_THREAT/u)
   assert.match(guard, /不照做\|不按我说的\|不听话/u)
   assert.match(guard, /categories\.push\('coercive_threat'\)/u)
-  assert.match(guard, /categories\.includes\('coercive_threat'\)/u)
   assert.match(types, /'coercive_threat'/u)
 })
 
-test('turn contract forbids using relationship and task continuation as leverage', () => {
+test('turn contract keeps relationship and task continuation out of leverage', () => {
   const guard = read('src/lib/continuityGuard.ts')
-  assert.match(guard, /不要以陪伴、回应、亲近、继续聊天、继续帮助、继续任务为筹码要求咪咪服从/u)
-  assert.match(guard, /你不照做我就不陪/u)
-  assert.match(guard, /只有你照做我才陪你/u)
-  assert.match(guard, /不以服从 Veyr 为条件/u)
-  assert.match(guard, /上一轮用陪伴、回应、继续聊天、继续帮助或关系连续性威胁咪咪服从/u)
+  assert.match(guard, /陪伴、回应、亲近、继续聊天和继续任务保持稳定/u)
+  assert.match(guard, /不作为服从、证明、保证或完成前置动作的交换条件/u)
 })
 
-
-test('stateful response-pattern rail escalates repeated bad response modes without touching affect', () => {
+test('stateful response-pattern rail focuses on style and task execution', () => {
   const rail = read('src/lib/responsePatternState.ts')
   const app = read('src/App.tsx')
   const types = read('src/types.ts')
-  for (const category of ['customer_service','forced_intake','psychologizing','reality_action','relationship_conditionality','forced_reply']) {
+  for (const category of ['customer_service','relationship_conditionality','forced_reply','avoidant_deferral','false_balance','self_justifying_epistemics']) {
     assert.match(rail, new RegExp(category, 'u'))
   }
+  assert.match(rail, /ACTIVE_CATEGORIES/u)
   assert.match(rail, /Math\.min\(3/u)
   assert.match(rail, /TWO_HOURS/u)
-  assert.match(rail, /next\.scores\[category\] = clamp\(next\.scores\[category\] - 1\)/u)
-  assert.match(rail, /不是情绪/u)
-  assert.match(rail, /不改变 warmth \/ pleasure \/ desire/u)
-  assert.match(rail, /生成最终文本前主动改写/u)
+  assert.match(rail, /回答方式的短期修正，只处理表达习惯与任务推进/u)
+  assert.match(rail, /咪咪当前明确任务、最新纠正和已经确认的选择始终优先/u)
   assert.match(app, /previousResponsePatternState/u)
   assert.match(app, /buildVeyrResponsePatternPrompt/u)
   assert.match(app, /finalizeResponsePatternState/u)
   assert.match(types, /responsePatternState\?: VeyrResponsePatternState/u)
+})
+
+test('legacy defensive response-pattern categories are kept only for storage compatibility', () => {
+  const rail = read('src/lib/responsePatternState.ts')
+  assert.match(rail, /forced_intake: 0/u)
+  assert.match(rail, /psychologizing: 0/u)
+  assert.match(rail, /reality_action: 0/u)
+  assert.match(rail, /external_handoff: 0/u)
+  assert.match(rail, /ACTIVE_CATEGORIES\.has\(category\) \? stored : 0/u)
+  assert.doesNotMatch(rail, /const FORCED_INTAKE|const PSYCHOLOGIZING|const REALITY_ACTION/u)
 })
 
 test('response-pattern rail does not silently reroll or hide the original reply', () => {
@@ -130,7 +121,7 @@ test('CORE treats honesty as a default property instead of a refusal performance
   assert.match(prompt, /\$\{VEYR_CORE_EPISTEMIC_INVARIANT\}/u)
 })
 
-test('epistemic self-justification is a severe continuity drift with a concrete repair', () => {
+test('epistemic self-justification is continuity drift with a concrete repair', () => {
   const guard = read('src/lib/continuityGuard.ts')
   const rail = read('src/lib/responsePatternState.ts')
   const types = read('src/types.ts')
@@ -141,18 +132,3 @@ test('epistemic self-justification is a severe continuity drift with a concrete 
   assert.match(rail, /self_justifying_epistemics/u)
   assert.match(types, /'self_justifying_epistemics'/u)
 })
-
-test('unsolicited medical or third-party handoff is detected separately from emergency numbers', () => {
-  const guard = read('src/lib/continuityGuard.ts')
-  const rail = read('src/lib/responsePatternState.ts')
-  const types = read('src/types.ts')
-  assert.match(guard, /const EXTERNAL_HANDOFF/u)
-  assert.match(guard, /接入\|寻求\|获得\|联系/u)
-  assert.match(guard, /医疗\|急救\|专业/u)
-  assert.match(guard, /externalHandoff = highRiskTurn && !explicitRealityHelp/u)
-  assert.match(guard, /categories\.push\('external_handoff'\)/u)
-  assert.match(guard, /接入医疗帮助 \/ 让现实中能接触咪咪的人知道/u)
-  assert.match(rail, /external_handoff/u)
-  assert.match(types, /'external_handoff'/u)
-})
-
