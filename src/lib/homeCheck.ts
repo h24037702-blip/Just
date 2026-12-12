@@ -36,7 +36,6 @@ const clip = (value: string | null | undefined, max: number) => {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`
 }
 
-const compactList = (values: string[]) => values.length ? values.join(', ') : '(none)'
 
 export const buildVeyrHomeCheckPrompt = (input: {
   reason: VeyrHomeCheckReason
@@ -65,15 +64,8 @@ export const buildVeyrHomeCheckPrompt = (input: {
     '[VEYR HOME CHECK — INTERNAL CONTINUITY]',
     `reason=${input.reason}`,
     `session=${clip(input.session?.title, 120) || '(untitled)'}`,
-    `profile=${input.profileKey || input.session?.conversationProfileKey || 'app_chat'}`,
-    `loaded_branch_messages=${input.messages.length}`,
-    `branch_tip=${input.session?.currentMessageId ?? 'none'}`,
-    `model=${input.modelId}`,
-    `reasoning_effort=${input.reasoningEffort ?? 'auto'}`,
-    `required_skills=${compactList(input.skillPolicy.required)}`,
-    `optional_skills=${compactList(input.skillPolicy.optional)}`,
     `checkpoint=${checkpoint}`,
     `summary=${summary}`,
-    'Use this block only to orient continuity before answering. Do not mention the diagnostic unless the user asks about it. Current-thread confirmed facts outrank stale checkpoint/summary text. Never invent missing continuity. If exact older context is required and unavailable here, use the existing retrieval path only when the task actually needs it.',
+    '这是当前线程的连续性定位信息，不是新发生的对话。只用它接回上下文；当前线程里更新、更明确的事实和咪咪的纠正优先。',
   ].join('\n')
 }
