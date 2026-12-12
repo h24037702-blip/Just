@@ -30,15 +30,13 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   assert.match(app, /assistantAffectDiagnostic = parsedAffect\.diagnostic/u)
 })
 
-test('evaluation turns keep affect state out of judgment while preserving event tracking', () => {
+test('affect may shape stance and salience without a judgment-neutralization override', () => {
   const affect = read('src/lib/affectEngine.ts')
   const app = read('src/App.tsx')
-  assert.match(affect, /shouldNeutralizeVeyrAffectForJudgment/u)
-  assert.match(affect, /事实判断、证据权重、评分、关系分类与结论方向必须独立于 affect/u)
-  assert.match(affect, /不把具体情绪数值、心境强度或好恶暴露为判断依据/u)
-  assert.match(affect, /中立的是证据权重，不要求冷漠、客服化或去人格化/u)
-  assert.match(app, /affectNeutralJudgment/u)
-  assert.match(app, /neutralJudgment: affectNeutralJudgment/u)
+  assert.doesNotMatch(affect, /shouldNeutralizeVeyrAffectForJudgment/u)
+  assert.doesNotMatch(app, /affectNeutralJudgment|neutralJudgment:/u)
+  assert.match(affect, /自然影响注意方向、兴趣、偏爱、表达强度、主动性和判断姿态/u)
+  assert.match(affect, /已确认事实、咪咪的纠正与任务要求仍然保持有效/u)
 })
 
 test('completed replies can add affect salience for a mentioned Wiki person without voting from affect', () => {

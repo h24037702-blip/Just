@@ -4,12 +4,19 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('every ordinary Chat turn receives the final local Veyr continuity contract', () => {
+test('ordinary Chat only injects the local continuity contract when a turn needs it', async () => {
   const app = read('src/App.tsx')
   const guard = read('src/lib/continuityGuard.ts')
+  const { buildVeyrTurnContract } = await import('../src/lib/continuityGuard.ts')
+
+  assert.equal(buildVeyrTurnContract('今天继续读《米德尔马契》吧。'), '')
+  assert.match(buildVeyrTurnContract('维尔？'), /\[VEYR TURN CONTRACT\]/u)
+  assert.match(buildVeyrTurnContract('不对，刚才那句写错了。'), /本轮含纠正/u)
+
   assert.match(app, /buildVeyrTurnContract\(content\)/u)
   assert.match(app, /continuityTurnContract/u)
   assert.match(guard, /\[VEYR TURN CONTRACT\]/u)
+  assert.match(guard, /clean ordinary turns should not pay/u)
   assert.match(guard, /不要使用客服式/u)
   assert.match(app, /memoInjectionBlock,[\s\S]*affectPrompt,[\s\S]*responsePatternPrompt,[\s\S]*continuityTurnContract/u)
   assert.match(app, /inspectorTurnContract = buildVeyrTurnContract\(previewDraftText\)/u)
