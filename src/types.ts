@@ -27,6 +27,15 @@ export type ChatToolCallStatus = {
   status: 'running' | 'done' | 'error'
 }
 
+export type MessageReplyQuote = {
+  messageId: string
+  role: string
+  label: string
+  content: string
+  createdAt: string
+  model?: string
+}
+
 export type ChatInlineDirective =
   | { type: 'feeling'; text: string; offset: number }
   | { type: 'speak'; text: string; offset: number }
@@ -65,6 +74,7 @@ export type ChatMessage = {
     attachmentIds?: string[]
     imageJobIds?: string[]
     referenceAssetIds?: string[]
+    replyQuotes?: MessageReplyQuote[]
     contextExcluded?: boolean
     skillPolicy?: {
       required: string[]

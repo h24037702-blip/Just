@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { FormEvent, ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
-import type { ChatMessage, ChatSession, ChatTimelineItem, ExtractMessageInput, LetterEntry, RpSession } from '../types'
+import type { ChatMessage, ChatSession, ChatTimelineItem, ExtractMessageInput, LetterEntry, MessageReplyQuote, RpSession } from '../types'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ChatAssetGallery from '../components/ChatAssetGallery'
@@ -11,6 +11,7 @@ import { fetchChatAssets, uploadChatAsset, type ChatAsset } from '../storage/cha
 import { fetchImageJobs, type ImageJob } from '../storage/imageJobs'
 import ReasoningPanel from '../components/ReasoningPanel'
 import FileArtifactDialog from '../components/FileArtifactDialog'
+import ReplyQuoteStack from '../components/ReplyQuoteStack'
 import { chatTranscriptMarkdown } from '../lib/fileArtifacts'
 import { fetchLettersByConversation, fetchRpSessions, updateRpSessionDashboard } from '../storage/supabaseSync'
 import { useTtsPlayback, type TtsPlaybackState } from '../hooks/useTtsPlayback'
@@ -24,6 +25,7 @@ import { detectVossAdviceExposure } from '../lib/vossAdviceExposure'
 import { LITERARY_FORGE_SKILL_NAME } from '../lib/literaryStyleForge'
 import { reconcileChatTimeline, type ChatTimelineCache } from '../lib/stableChatTimeline'
 import { fetchCostInspector, type CostInspectorRow } from '../storage/costInspector'
+import { appendReplyQuote, normalizeReplyQuotes } from '../lib/messageReplyQuotes'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -37,6 +39,7 @@ export type ChatInjectionOptions = {
   archiveToolsEnabled?: boolean
   attachmentIds?: string[]
   referenceAssetIds?: string[]
+  replyQuotes?: MessageReplyQuote[]
 }
 
 export type ChatInspectionOptions = {
@@ -533,6 +536,7 @@ const ChatPage = ({
   const [boundaryLayerToggle, setBoundaryLayerToggle] = useState(true)
   const [dailyToolsToggle, setDailyToolsToggle] = useState(false)
   const [archiveToolsToggle, setArchiveToolsToggle] = useState(false)
+  const [replyQuotes, setReplyQuotes] = useState<MessageReplyQuote[]>([])
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
   const [actionsMenuPosition, setActionsMenuPosition] = useState<{ top: number; left: number } | null>(null)
   const [memoryNearbyMessage, setMemoryNearbyMessage] = useState<ChatMessage | null>(null)
@@ -617,6 +621,10 @@ const ChatPage = ({
   }, [session.id, session.skillPromptNames, session.optionalSkillPromptNames, onSetSessionSkills])
 
   useEffect(() => {
+    setReplyQuotes([])
+  }, [session.id])
+
+  useEffect(() => {
     const pending = sessionStorage.getItem('veyr.chat.pending-draft.v1')
     if (!pending) return
     sessionStorage.removeItem('veyr.chat.pending-draft.v1')
@@ -678,6 +686,7 @@ const ChatPage = ({
       archiveToolsEnabled: archiveToolsToggle,
       attachmentIds: pendingAssets.map((asset) => asset.id),
       referenceAssetIds: referenceAssets.map((asset) => asset.id),
+      replyQuotes,
     }
     shouldStickToBottomRef.current = true
     try {
@@ -699,6 +708,7 @@ const ChatPage = ({
     setDraft('')
     setPendingAssets([])
     setReferenceAssets([])
+    setReplyQuotes([])
   }
 
   const handleAssetFiles = async (files: FileList | null) => {
@@ -722,6 +732,29 @@ const ChatPage = ({
 
   const handleReferenceAsset = (asset: ChatAsset) => {
     setReferenceAssets((current) => current.some((item) => item.id === asset.id) ? current : [...current, asset])
+  }
+
+  const jumpToReplyTarget = (messageId: string) => {
+    document.getElementById(`chat-message-${messageId}`)?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    })
+  }
+
+  const addMessageReplyQuote = (message: ChatMessage) => {
+    const quotedContent = message.content.trim()
+    if (message.pending || !quotedContent) return
+    const quote: MessageReplyQuote = {
+      messageId: message.id,
+      role: message.role,
+      label: message.role === 'assistant' ? 'Veyr' : '咪咪',
+      content: message.content,
+      createdAt: message.createdAt,
+      ...(message.role === 'assistant' && message.meta?.model ? { model: message.meta.model } : {}),
+    }
+    setReplyQuotes((current) => appendReplyQuote(current, quote))
+    setOpenActionsId(null)
+    setActionsMenuPosition(null)
   }
 
   const handleSubmit = async (event: FormEvent) => {
@@ -1895,6 +1928,7 @@ const ChatPage = ({
             return (
               <div
                 key={message.id}
+                id={`chat-message-${message.id}`}
                 className={`message ${message.role === 'user' ? 'out' : 'in'}${rpCollectIds.has(message.id) ? ' message--rp-selected' : ''}`}
               >
                 {rpCollectMode ? (
@@ -1903,6 +1937,10 @@ const ChatPage = ({
                   </button>
                 ) : null}
                 <div className="bubble">
+                  <ReplyQuoteStack
+                    quotes={normalizeReplyQuotes(message.meta?.replyQuotes)}
+                    onJump={jumpToReplyTarget}
+                  />
                   <MessageContent
                     message={message}
                     onSpeak={(id, text) => void handleTtsClick(id, text)}
@@ -2025,6 +2063,17 @@ const ChatPage = ({
                 }}
               >
                 复制
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={Boolean(messages.find((message) => message.id === openActionsId)?.pending)}
+                onClick={() => {
+                  const targetMessage = messages.find((message) => message.id === openActionsId)
+                  if (targetMessage) addMessageReplyQuote(targetMessage)
+                }}
+              >
+                引用回复
               </button>
               {(() => {
                 const targetMessage = messages.find((message) => message.id === openActionsId)
@@ -2216,6 +2265,12 @@ const ChatPage = ({
           )
         : null}
       <form className="chat-composer glass-card" onSubmit={handleSubmit}>
+        <ReplyQuoteStack
+          quotes={replyQuotes}
+          className="reply-quote-stack--composer"
+          onJump={jumpToReplyTarget}
+          onRemove={(messageId) => setReplyQuotes((current) => current.filter((quote) => quote.messageId !== messageId))}
+        />
         {isStreaming ? (
           <div className="streaming-status">
             <span>生成中…</span>
