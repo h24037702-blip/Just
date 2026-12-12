@@ -4,7 +4,7 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('legacy V3 voice migration remains auditable while full V4 stays opt-in', () => {
+test('legacy V3 voice migration remains auditable while the current default has one source of truth', () => {
   const migration = read('supabase/migrations/20261201002000_veyr_voice_v3_prompt_v3.sql')
   const sync = read('src/storage/supabaseSync.ts')
   assert.match(migration, /skill_veyr_voice/u)
@@ -15,7 +15,7 @@ test('legacy V3 voice migration remains auditable while full V4 stays opt-in', (
   assert.match(migration, /skill_adult_intimacy/u)
   assert.match(migration, /array_append\(v_required, 'skill_veyr_voice'\)/u)
   assert.doesNotMatch(sync, /skill_prompt_names: \['skill_veyr_voice_v4_home'\]/u)
-  assert.match(sync, /skill_prompt_names: \[\]/u)
+  assert.match(sync, /skill_prompt_names: \[\.\.\.DEFAULT_CHAT_REQUIRED_SKILL_NAMES\]/u)
 })
 
 test('affect state keeps initiative, conviction and unresolved work distinct from mood decay', () => {

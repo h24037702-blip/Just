@@ -2317,6 +2317,10 @@ export type Database = {
       }
       llm_usage: {
         Row: {
+          context_build_ms: number | null
+          db_fetch_ms: number | null
+          duplicate_search_calls_prevented: number
+          duplicate_tool_calls_prevented: number
           cache_write_tokens: number | null
           cached_tokens: number | null
           completion_tokens: number | null
@@ -2324,13 +2328,31 @@ export type Database = {
           cost_usd: number | null
           created_at: string
           id: string
+          final_persistence_ms: number | null
+          history_bytes: number | null
+          metadata: Json
           model: string | null
           module: string | null
+          provider: string | null
+          provider_ttft_ms: number | null
           prompt_tokens: number | null
           raw: Json | null
+          request_payload_bytes: number | null
+          retrieval_bytes: number | null
+          retrieval_ms: number | null
+          stream_duration_ms: number | null
+          success: boolean | null
+          system_prompt_bytes: number | null
+          tool_rounds: number | null
+          tool_schema_bytes: number | null
+          total_latency_ms: number | null
           total_tokens: number | null
         }
         Insert: {
+          context_build_ms?: number | null
+          db_fetch_ms?: number | null
+          duplicate_search_calls_prevented?: number
+          duplicate_tool_calls_prevented?: number
           cache_write_tokens?: number | null
           cached_tokens?: number | null
           completion_tokens?: number | null
@@ -2338,13 +2360,31 @@ export type Database = {
           cost_usd?: number | null
           created_at?: string
           id?: string
+          final_persistence_ms?: number | null
+          history_bytes?: number | null
+          metadata?: Json
           model?: string | null
           module?: string | null
+          provider?: string | null
+          provider_ttft_ms?: number | null
           prompt_tokens?: number | null
           raw?: Json | null
+          request_payload_bytes?: number | null
+          retrieval_bytes?: number | null
+          retrieval_ms?: number | null
+          stream_duration_ms?: number | null
+          success?: boolean | null
+          system_prompt_bytes?: number | null
+          tool_rounds?: number | null
+          tool_schema_bytes?: number | null
+          total_latency_ms?: number | null
           total_tokens?: number | null
         }
         Update: {
+          context_build_ms?: number | null
+          db_fetch_ms?: number | null
+          duplicate_search_calls_prevented?: number
+          duplicate_tool_calls_prevented?: number
           cache_write_tokens?: number | null
           cached_tokens?: number | null
           completion_tokens?: number | null
@@ -2352,10 +2392,24 @@ export type Database = {
           cost_usd?: number | null
           created_at?: string
           id?: string
+          final_persistence_ms?: number | null
+          history_bytes?: number | null
+          metadata?: Json
           model?: string | null
           module?: string | null
+          provider?: string | null
+          provider_ttft_ms?: number | null
           prompt_tokens?: number | null
           raw?: Json | null
+          request_payload_bytes?: number | null
+          retrieval_bytes?: number | null
+          retrieval_ms?: number | null
+          stream_duration_ms?: number | null
+          success?: boolean | null
+          system_prompt_bytes?: number | null
+          tool_rounds?: number | null
+          tool_schema_bytes?: number | null
+          total_latency_ms?: number | null
           total_tokens?: number | null
         }
         Relationships: []
@@ -3666,8 +3720,10 @@ export type Database = {
           archived_at: string | null
           conversation_kind: string
           conversation_profile_key: string | null
+          context_revision: number
           created_at: string
           current_message_id: string | null
+          cross_thread_handoff_enabled: boolean
           external_conversation_id: string | null
           handler: string
           id: string
@@ -3690,8 +3746,10 @@ export type Database = {
           archived_at?: string | null
           conversation_kind?: string
           conversation_profile_key?: string | null
+          context_revision?: number
           created_at?: string
           current_message_id?: string | null
+          cross_thread_handoff_enabled?: boolean
           external_conversation_id?: string | null
           handler?: string
           id?: string
@@ -3714,8 +3772,10 @@ export type Database = {
           archived_at?: string | null
           conversation_kind?: string
           conversation_profile_key?: string | null
+          context_revision?: number
           created_at?: string
           current_message_id?: string | null
+          cross_thread_handoff_enabled?: boolean
           external_conversation_id?: string | null
           handler?: string
           id?: string
@@ -4591,6 +4651,7 @@ export type Database = {
           frequency_penalty: number
           input_decoder_config: Json
           letter_reply_system_prompt: string | null
+          latest_chat_handoff_id: string | null
           lounge_scene_prompt: string | null
           max_tokens: number
           memory_auto_extract_cooldown_minutes: number
@@ -4630,6 +4691,7 @@ export type Database = {
           frequency_penalty?: number
           input_decoder_config?: Json
           letter_reply_system_prompt?: string | null
+          latest_chat_handoff_id?: string | null
           lounge_scene_prompt?: string | null
           max_tokens?: number
           memory_auto_extract_cooldown_minutes?: number
@@ -4669,6 +4731,7 @@ export type Database = {
           frequency_penalty?: number
           input_decoder_config?: Json
           letter_reply_system_prompt?: string | null
+          latest_chat_handoff_id?: string | null
           lounge_scene_prompt?: string | null
           max_tokens?: number
           memory_auto_extract_cooldown_minutes?: number
@@ -4699,6 +4762,7 @@ export type Database = {
           previous_saved_at: string | null
           previous_summary_text: string | null
           summary_paused: boolean
+          summary_refresh_count: number
           summary_text: string
           updated_at: string
           user_id: string
@@ -4711,6 +4775,7 @@ export type Database = {
           previous_saved_at?: string | null
           previous_summary_text?: string | null
           summary_paused?: boolean
+          summary_refresh_count?: number
           summary_text: string
           updated_at?: string
           user_id: string
@@ -4723,6 +4788,7 @@ export type Database = {
           previous_saved_at?: string | null
           previous_summary_text?: string | null
           summary_paused?: boolean
+          summary_refresh_count?: number
           summary_text?: string
           updated_at?: string
           user_id?: string
@@ -4776,6 +4842,11 @@ export type Database = {
           thumbnail_path: string | null
           user_id: string
           width: number | null
+          visual_digest: string | null
+          visual_digest_content_hash: string | null
+          visual_digest_model: string | null
+          visual_digest_updated_at: string | null
+          visual_visible_until_turn: number
         }
         Insert: {
           content_hash?: string | null
@@ -4797,6 +4868,11 @@ export type Database = {
           thumbnail_path?: string | null
           user_id: string
           width?: number | null
+          visual_digest?: string | null
+          visual_digest_content_hash?: string | null
+          visual_digest_model?: string | null
+          visual_digest_updated_at?: string | null
+          visual_visible_until_turn?: number
         }
         Update: {
           content_hash?: string | null
@@ -4818,6 +4894,11 @@ export type Database = {
           thumbnail_path?: string | null
           user_id?: string
           width?: number | null
+          visual_digest?: string | null
+          visual_digest_content_hash?: string | null
+          visual_digest_model?: string | null
+          visual_digest_updated_at?: string | null
+          visual_visible_until_turn?: number
         }
         Relationships: [
           {
@@ -4842,6 +4923,207 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      veyr_chat_generations: {
+        Row: {
+          assistant_client_id: string
+          assistant_message_id: string | null
+          attempt: number
+          created_at: string
+          error_code: string | null
+          error_message: string | null
+          id: string
+          model: string | null
+          partial_content: string
+          partial_reasoning: string
+          provider: string | null
+          provider_completed_at: string | null
+          provider_started_at: string | null
+          request_fingerprint: string
+          request_snapshot: Json
+          session_id: string
+          state: string
+          stop_requested: boolean
+          tool_rounds: number
+          updated_at: string
+          user_id: string
+          user_message_id: string | null
+        }
+        Insert: {
+          assistant_client_id: string
+          assistant_message_id?: string | null
+          attempt?: number
+          created_at?: string
+          error_code?: string | null
+          error_message?: string | null
+          id: string
+          model?: string | null
+          partial_content?: string
+          partial_reasoning?: string
+          provider?: string | null
+          provider_completed_at?: string | null
+          provider_started_at?: string | null
+          request_fingerprint: string
+          request_snapshot?: Json
+          session_id: string
+          state: string
+          stop_requested?: boolean
+          tool_rounds?: number
+          updated_at?: string
+          user_id: string
+          user_message_id?: string | null
+        }
+        Update: {
+          assistant_client_id?: string
+          assistant_message_id?: string | null
+          attempt?: number
+          created_at?: string
+          error_code?: string | null
+          error_message?: string | null
+          id?: string
+          model?: string | null
+          partial_content?: string
+          partial_reasoning?: string
+          provider?: string | null
+          provider_completed_at?: string | null
+          provider_started_at?: string | null
+          request_fingerprint?: string
+          request_snapshot?: Json
+          session_id?: string
+          state?: string
+          stop_requested?: boolean
+          tool_rounds?: number
+          updated_at?: string
+          user_id?: string
+          user_message_id?: string | null
+        }
+        Relationships: []
+      }
+      veyr_chat_generation_rounds: {
+        Row: {
+          created_at: string
+          error_message: string | null
+          generation_id: string
+          request_fingerprint: string
+          response_body: string | null
+          response_content_type: string | null
+          response_headers: Json
+          response_status: number | null
+          round_index: number
+          state: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          error_message?: string | null
+          generation_id: string
+          request_fingerprint: string
+          response_body?: string | null
+          response_content_type?: string | null
+          response_headers?: Json
+          response_status?: number | null
+          round_index: number
+          state?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          error_message?: string | null
+          generation_id?: string
+          request_fingerprint?: string
+          response_body?: string | null
+          response_content_type?: string | null
+          response_headers?: Json
+          response_status?: number | null
+          round_index?: number
+          state?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_chat_handoffs: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          source_branch_tip_message_id: string | null
+          source_session_id: string
+          summary_refresh_count: number
+          user_id: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          id?: string
+          source_branch_tip_message_id?: string | null
+          source_session_id: string
+          summary_refresh_count: number
+          user_id: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          source_branch_tip_message_id?: string | null
+          source_session_id?: string
+          summary_refresh_count?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_context_runtime_snapshots: {
+        Row: {
+          branch_tip_message_id: string
+          config_fingerprint: string
+          context_revision: number
+          created_at: string
+          history_payload: Json
+          id: string
+          message_count: number
+          metadata: Json
+          payload_bytes: number
+          runtime_fingerprint: string
+          session_id: string
+          token_estimate: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          branch_tip_message_id: string
+          config_fingerprint: string
+          context_revision: number
+          created_at?: string
+          history_payload: Json
+          id?: string
+          message_count?: number
+          metadata?: Json
+          payload_bytes?: number
+          runtime_fingerprint: string
+          session_id: string
+          token_estimate?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          branch_tip_message_id?: string
+          config_fingerprint?: string
+          context_revision?: number
+          created_at?: string
+          history_payload?: Json
+          id?: string
+          message_count?: number
+          metadata?: Json
+          payload_bytes?: number
+          runtime_fingerprint?: string
+          session_id?: string
+          token_estimate?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       veyr_embedding_jobs: {
         Row: {
@@ -5983,6 +6265,12 @@ export type Database = {
     Views: {
       llm_usage_daily: {
         Row: {
+          avg_context_build_ms: number | null
+          avg_db_fetch_ms: number | null
+          avg_provider_ttft_ms: number | null
+          avg_retrieval_ms: number | null
+          avg_stream_duration_ms: number | null
+          avg_total_latency_ms: number | null
           cache_write_tokens: number | null
           cached_tokens: number | null
           calls: number | null
@@ -5991,7 +6279,15 @@ export type Database = {
           day: string | null
           model: string | null
           module: string | null
+          provider: string | null
           prompt_tokens: number | null
+          request_payload_bytes: number | null
+          retrieval_bytes: number | null
+          success: boolean | null
+          system_prompt_bytes: number | null
+          tool_rounds: number | null
+          tool_schema_bytes: number | null
+          history_bytes: number | null
           total_tokens: number | null
         }
         Relationships: []
@@ -6746,6 +7042,10 @@ export type Database = {
           role: string
           session_id: string
         }[]
+      }
+      veyr_chat_branch_delta: {
+        Args: { p_from_tip: string; p_session_id: string; p_to_tip: string }
+        Returns: Json
       }
       veyr_chat_branch_segment: {
         Args: {

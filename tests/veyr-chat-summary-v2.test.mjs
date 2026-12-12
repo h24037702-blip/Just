@@ -112,7 +112,7 @@ test('summary output budgets are persisted and visible instead of hard-coded in 
   assert.match(migration, /chat_summary_max_tokens integer not null default 1800/u)
   assert.match(migration, /rp_summary_max_tokens integer not null default 2800/u)
   assert.match(edge, /resolveSummaryMaxTokens/u)
-  assert.match(edge, /max_tokens: summaryMaxTokens/u)
+  assert.match(edge, /max_tokens: includeHandoff && !isRp \? summaryMaxTokens \+ 700 : summaryMaxTokens/u)
   assert.doesNotMatch(edge, /const RP_SUMMARY_MAX_TOKENS|const CHAT_SUMMARY_MAX_TOKENS/u)
   assert.match(page, /Chat 摘要最大输出 Token/u)
   assert.match(page, /RP 摘要最大输出 Token/u)

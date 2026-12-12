@@ -146,7 +146,7 @@ test('Novel Writing Assist keeps correction memory inside the current book and l
   assert.match(page, /chengyu\/idiom density/u)
   assert.match(page, /morphology\/word formation/u)
   assert.match(page, /confessional\/private-novel self-exposure/u)
-  assert.match(page, /familiar metaphor, trope, idiom, proverb, chengyu/u)
+  assert.match(page, /Do not treat a familiar image, trope, or ordinary phrase as automatically bad/u)
   assert.match(page, /novel-style-forge-mask/u)
   assert.match(page, /sourceResult\.toolCalls[\s\S]*?\.slice\(0, 2\)/u)
   assert.match(page, /标记定义/u)

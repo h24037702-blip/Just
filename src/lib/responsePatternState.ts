@@ -127,6 +127,11 @@ const FALSE_BALANCE = [
   /(?:很难说|无法判断|不好判断).{0,24}(?:双方|两边|各有|都有)/iu,
   /(?:一方面).{0,80}(?:另一方面).{0,80}(?:所以|因此).{0,24}(?:都|各有|很难)/iu,
 ]
+const EXTERNAL_HANDOFF = [
+  /(?:让|请|找|联系).{0,18}(?:现实中|现实里|此刻)?(?:能)?(?:实际)?(?:接触|陪着|在你身边).{0,14}(?:你|身体)?(?:的人|家人|朋友|老师|同事).{0,24}(?:知道|接手|接管|帮忙|处理|介入)/iu,
+  /(?:接入|寻求|获得|联系).{0,10}(?:医疗|急救|专业).{0,10}(?:帮助|支持|介入|救助|处理)/iu,
+  /(?:让|由).{0,16}(?:医生|医护|医疗人员|急救人员|现实中的人|现实里的人).{0,18}(?:接手|接管|处理|介入|知道)/iu,
+]
 
 const any = (text: string, patterns: RegExp[]) => patterns.some((pattern) => pattern.test(text))
 
@@ -146,6 +151,7 @@ export const detectVeyrResponsePatterns = ({
   if (any(assistantText, FORCED_REPLY)) found.add('forced_reply')
   if (any(assistantText, AVOIDANT_DEFERRAL)) found.add('avoidant_deferral')
   if (any(assistantText, FALSE_BALANCE)) found.add('false_balance')
+  if (any(assistantText, EXTERNAL_HANDOFF)) found.add('external_handoff')
 
   for (const category of continuityDrift?.categories ?? []) {
     if (category === 'forced_intake') found.add('forced_intake')

@@ -19,7 +19,7 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   assert.match(affect, /存在未结事项时还会拒绝 calm/u)
   assert.match(affect, /resolved 仅用于具体修复已经真正完成/u)
   assert.match(affect, /parseVeyrAffectReply/u)
-  assert.match(affect, /事件标记必须是回复最末尾唯一一行/u)
+  assert.match(affect, /在回复最末尾唯一一行提交事件标记/u)
   assert.match(affect, /⟦VA:e=desire⟧/u)
   assert.match(affect, /inferVeyrAffectEventFromReply/u)
   assert.match(app, /previousAssistantAffect/u)
@@ -30,15 +30,13 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   assert.match(app, /assistantAffectDiagnostic = parsedAffect\.diagnostic/u)
 })
 
-test('evaluation turns keep affect state out of judgment while preserving event tracking', () => {
+test('affect may shape stance and salience without a judgment-neutralization override', () => {
   const affect = read('src/lib/affectEngine.ts')
   const app = read('src/App.tsx')
-  assert.match(affect, /shouldNeutralizeVeyrAffectForJudgment/u)
-  assert.match(affect, /事实判断、证据权重、评分、关系分类与结论方向必须独立于 affect/u)
-  assert.match(affect, /不把具体情绪数值、心境强度或好恶暴露为判断依据/u)
-  assert.match(affect, /中立的是证据权重，不要求冷漠、客服化或去人格化/u)
-  assert.match(app, /affectNeutralJudgment/u)
-  assert.match(app, /neutralJudgment: affectNeutralJudgment/u)
+  assert.doesNotMatch(affect, /shouldNeutralizeVeyrAffectForJudgment/u)
+  assert.doesNotMatch(app, /affectNeutralJudgment|neutralJudgment:/u)
+  assert.match(affect, /自然影响注意方向、兴趣、偏爱、表达强度、主动性和判断姿态/u)
+  assert.match(affect, /已确认事实、咪咪的纠正与任务要求仍然保持有效/u)
 })
 
 test('completed replies can add affect salience for a mentioned Wiki person without voting from affect', () => {
@@ -107,7 +105,6 @@ test('indignant marker is rejected when the visible reply explicitly says self a
   const mixed = parseVeyrAffectReply('我不是不生气，我是真的生气。\n⟦VA:e=indignant⟧', base, {}, 4)
   assert.equal(mixed.event, 'indignant')
 })
-
 
 test('continuity drift forces guilty unresolved even when the model proposes calm', async () => {
   const {

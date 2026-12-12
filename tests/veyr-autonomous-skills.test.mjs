@@ -70,7 +70,7 @@ test('Chat executes read_skill locally and keeps Skill bodies inside the current
   assert.match(app, /optionalSkillReads/u)
   assert.match(app, /content: template\.content/u)
   assert.match(app, /buildRequiredSkillFallbackMessage/u)
-  assert.match(app, /fallbackBody\.messages = \[requiredSkillFallbackMessage, \.\.\.loopMessages\]/u)
+  assert.match(app, /fallbackBody\.messages = \[requiredSkillFallbackMessage, \.\.\.firstRoundMessages\]/u)
   assert.match(app, /const loopMessages[^]*= \[\.\.\.messagesPayload\]/u)
   assert.doesNotMatch(app, /setSessionSkillPromptNames/u)
 })

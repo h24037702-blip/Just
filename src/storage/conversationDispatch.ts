@@ -36,6 +36,8 @@ export type ConversationRuntimePromptLayer = {
   name: string
   version: number | null
   source: 'prompt_templates' | 'legacy_system_prompt'
+  characters: number
+  estimatedTokens: number
 }
 
 export type ConversationRuntimeContextRecipe = {
@@ -51,6 +53,7 @@ export type ConversationRuntimePrompt = {
   optionalSkillPromptNames: string[]
   skillCatalog: SkillRuntimeCatalogItem[]
   contextRecipe: ConversationRuntimeContextRecipe
+  compositionFingerprint: string
 }
 
 export const resolveConversationRuntimePrompt = async (
@@ -113,6 +116,7 @@ export const resolveConversationRuntimePrompt = async (
     optional_skill_prompt_names?: unknown
     skill_catalog?: unknown
     context_recipe?: unknown
+    composition_fingerprint?: unknown
   }
   if (typeof payload.system_prompt !== 'string') {
     throw new Error('会话 Prompt 解析结果无效')
@@ -123,7 +127,15 @@ export const resolveConversationRuntimePrompt = async (
         if (!item || typeof item !== 'object' || Array.isArray(item)) return false
         const row = item as Record<string, unknown>
         return typeof row.slot === 'string' && typeof row.name === 'string' && typeof row.source === 'string'
-      })
+      }).map((item) => ({
+        ...item,
+        characters: typeof (item as unknown as Record<string, unknown>).characters === 'number'
+          ? Number((item as unknown as Record<string, unknown>).characters)
+          : 0,
+        estimatedTokens: typeof (item as unknown as Record<string, unknown>).estimated_tokens === 'number'
+          ? Number((item as unknown as Record<string, unknown>).estimated_tokens)
+          : 0,
+      }))
     : []
   const skillPromptNames = Array.isArray(payload.skill_prompt_names)
     ? payload.skill_prompt_names.filter((item): item is string => typeof item === 'string')
@@ -164,6 +176,9 @@ export const resolveConversationRuntimePrompt = async (
     optionalSkillPromptNames: policy.optional,
     skillCatalog,
     contextRecipe,
+    compositionFingerprint: typeof payload.composition_fingerprint === 'string'
+      ? payload.composition_fingerprint
+      : '',
   }
 }
 

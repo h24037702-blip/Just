@@ -12,7 +12,7 @@ test('explicit cross-thread recall phrases auto-enable only archive tools', () =
 })
 
 test('manual daily and archive toggles expose only their static allowlists while unified search stays separate', () => {
-  assert.match(app, /const eligibleTools = listedTools\.filter/)
+  assert.match(app, /const eligibleTools = scopeLibraryToolsToFiles\([\s\S]*?listedTools\.filter/)
   assert.match(app, /tool\.function\.name !== IMAGE_GENERATION_TOOL_NAME \|\| imageToolEnabled/)
   assert.match(app, /turnInjectionOptions\.dailyToolsEnabled/)
   assert.match(app, /turnInjectionOptions\.archiveToolsEnabled/)

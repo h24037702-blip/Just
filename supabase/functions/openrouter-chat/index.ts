@@ -28,6 +28,19 @@ import { assertProviderCredentialBinding, assertSafeProviderBaseUrl, resolveProv
 import { probeImageProvider } from '../_shared/image-provider.ts'
 import { resolveLlmProviderById } from '../_shared/llm-provider.ts'
 import { callProviderEmbeddings } from '../_shared/embedding-provider.ts'
+import {
+  estimateTextTokens as estimateMessageTokens,
+  estimateToolSchemaTokens,
+  sha256Hex,
+  stableSerialize,
+} from '../_shared/veyr_context_runtime.ts'
+import {
+  parseSummaryRefreshOutput,
+  shouldRefreshHandoff,
+  type SummaryRefreshOutput,
+} from '../_shared/veyr_handoff.ts'
+
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
 
 const DAILY_QUOTA = 1000
 
@@ -60,8 +73,12 @@ type OpenRouterPayload = {
   debug?: boolean
   extra?: Record<string, unknown>
   visionAssetIds?: string[]
+  visionDigestAssetIds?: string[]
   pinnedPrefixMessageCount?: number
   workflowTailReminder?: string
+  generationId?: string
+  generationAttempt?: number
+  generationRound?: number
   veyrBase?: {
     surface?: 'lounge' | 'bubble' | string
     enabled?: boolean
@@ -87,6 +104,7 @@ type CompressionCacheRow = {
   previous_summary_text?: string | null
   previous_compressed_up_to_message_id?: string | null
   previous_saved_at?: string | null
+  summary_refresh_count?: number
 }
 
 type UserCompressionSettings = {
@@ -116,6 +134,11 @@ type RpSummaryPreviousSnapshot = {
 type AuthUserResponse = {
   id: string
 }
+
+type GenerationRoundClaim =
+  | { action: 'none' | 'execute' }
+  | { action: 'pending' | 'failed'; message: string }
+  | { action: 'replay'; status: number; contentType: string; body: string; headers: Record<string, string> }
 
 type RuntimeCompressionResult = {
   messages: OpenAiMessage[]
@@ -803,7 +826,6 @@ const DEFAULT_CONTEXT_TRIGGER_RATIO = 0.65
 const DEFAULT_RP_CONTEXT_TOKEN_LIMIT = 32000
 const MIN_RP_CONTEXT_TOKEN_LIMIT = 8000
 const MAX_RP_CONTEXT_TOKEN_LIMIT = 128000
-const TOKEN_OVERHEAD_PER_MESSAGE = 8
 const CHAT_SUMMARY_MARKER = 'CHAT SUMMARY:'
 const RP_SUMMARY_MARKER = '以下为截至目前的剧情摘要：'
 const DEFAULT_SUMMARIZER_MODEL = 'openai/gpt-4o-mini'
@@ -821,32 +843,10 @@ const MODEL_MAX_CONTEXT_TOKENS: Record<string, number> = {
   'google/gemini-2.0-flash': 1000000,
 }
 
-const estimateMessageTokens = (content: string) => {
-  const trimmed = content.trim()
-  if (!trimmed) {
-    return TOKEN_OVERHEAD_PER_MESSAGE
-  }
-  const chineseChars = (trimmed.match(/[\u4e00-\u9fff]/g) ?? []).length
-  const englishWords = (trimmed.match(/[A-Za-z0-9_]+/g) ?? []).length
-  const otherChars = Math.max(trimmed.length - chineseChars, 0)
-  return Math.ceil(chineseChars * 1.7 + englishWords * 1.1 + otherChars * 0.3 + TOKEN_OVERHEAD_PER_MESSAGE)
-}
-
 const estimateTotalTokens = (messages: OpenAiMessage[]) =>
   messages.reduce((sum, message) => sum + estimateMessageTokens(chatMessageContentText(message.content)), 0)
 
 const CONTEXT_SAFETY_TOKENS = 1_024
-
-const estimateToolSchemaTokens = (tools: unknown[] | undefined) => {
-  if (!Array.isArray(tools) || tools.length === 0) return 0
-  try {
-    return estimateMessageTokens(JSON.stringify(tools))
-  } catch {
-    // A malformed/non-serializable tool definition will fail provider serialization later;
-    // do not let the budget estimator become a second failure mode.
-    return 0
-  }
-}
 
 const resolveHardInputLimit = (contextLimit: number, payload: OpenRouterPayload) => {
   const outputReserve =
@@ -1027,7 +1027,43 @@ const fetchConversationMessages = async (
   conversationId: string,
   branchTipMessageId: string | null | undefined,
   userId: string,
+  configFingerprint = 'canonical-history-v1',
 ): Promise<StoredMessageRow[]> => {
+  // Incremental runtime owns canonical branch preparation. It reuses a bounded,
+  // revision-validated snapshot and reads only the delta for ordinary appends.
+  // Cache loss or deployment skew falls through to the canonical RPC below.
+  try {
+    const runtimeResponse = await fetch(`${origin}/functions/v1/veyr-context-runtime`, {
+      method: 'POST',
+      headers: {
+        apikey,
+        Authorization: authHeader,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        sessionId: conversationId,
+        branchTipMessageId: branchTipMessageId ?? null,
+        configFingerprint,
+      }),
+    })
+    if (runtimeResponse.ok) {
+      const runtime = await runtimeResponse.json() as Record<string, unknown>
+      const rows = Array.isArray(runtime.messages)
+        ? runtime.messages as Array<Record<string, unknown>>
+        : []
+      return normalizeConversationRows(rows)
+    }
+    console.warn('[openrouter-chat] context runtime unavailable; using branch RPC', {
+      status: runtimeResponse.status,
+      conversationId,
+    })
+  } catch (error) {
+    console.warn('[openrouter-chat] context runtime failed; using branch RPC', {
+      detail: error instanceof Error ? error.message : String(error),
+      conversationId,
+    })
+  }
+
   // Preferred path: the database RPC returns only the selected parent chain.
   const response = await fetch(`${origin}/rest/v1/rpc/veyr_chat_branch_path`, {
     method: 'POST',
@@ -1076,6 +1112,97 @@ const buildSupabaseServiceRoleClient = () => {
   }
 
   return createClient(supabaseUrl, getSupabaseAdminKey())
+}
+
+const claimGenerationRound = async (
+  payload: OpenRouterPayload,
+  userId: string,
+): Promise<GenerationRoundClaim> => {
+  const generationId = payload.generationId?.trim()
+  if (!generationId) return { action: 'none' }
+  const roundIndex = Number.isInteger(payload.generationRound) && Number(payload.generationRound) >= 0
+    ? Number(payload.generationRound)
+    : 0
+  const client = buildSupabaseServiceRoleClient()
+  const { data: generation } = await client.from('veyr_chat_generations')
+    .select('id')
+    .eq('id', generationId)
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (!generation) return { action: 'failed', message: 'generation identity is not persisted' }
+  const requestFingerprint = await sha256Hex(stableSerialize({ ...payload, generationRound: roundIndex }))
+  const { error: insertError } = await client.from('veyr_chat_generation_rounds').insert({
+    generation_id: generationId,
+    user_id: userId,
+    round_index: roundIndex,
+    request_fingerprint: requestFingerprint,
+    state: 'processing',
+  })
+  if (!insertError) return { action: 'execute' }
+  if (insertError.code !== '23505') return { action: 'failed', message: insertError.message }
+  const { data: existing, error } = await client.from('veyr_chat_generation_rounds')
+    .select('request_fingerprint,state,response_status,response_content_type,response_body,response_headers,error_message')
+    .eq('generation_id', generationId)
+    .eq('round_index', roundIndex)
+    .maybeSingle()
+  if (error || !existing) return { action: 'failed', message: error?.message ?? 'generation round lookup failed' }
+  if (existing.request_fingerprint !== requestFingerprint) {
+    return { action: 'failed', message: 'generation round payload does not match the original request' }
+  }
+  if (existing.state === 'completed' && typeof existing.response_body === 'string') {
+    const headers = existing.response_headers && typeof existing.response_headers === 'object' && !Array.isArray(existing.response_headers)
+      ? Object.fromEntries(Object.entries(existing.response_headers).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+      : {}
+    return {
+      action: 'replay',
+      status: existing.response_status ?? 200,
+      contentType: existing.response_content_type ?? 'text/event-stream; charset=utf-8',
+      body: existing.response_body,
+      headers,
+    }
+  }
+  if (existing.state === 'failed') return { action: 'failed', message: existing.error_message ?? 'original provider round failed' }
+  return { action: 'pending', message: 'provider round already in progress' }
+}
+
+const persistGenerationRoundResponse = async (args: {
+  payload: OpenRouterPayload
+  userId: string
+  body: string
+  status: number
+  contentType: string
+  headers: Record<string, string>
+}) => {
+  const generationId = args.payload.generationId?.trim()
+  if (!generationId) return
+  const roundIndex = Number.isInteger(args.payload.generationRound) ? Number(args.payload.generationRound) : 0
+  const client = buildSupabaseServiceRoleClient()
+  const oversized = new TextEncoder().encode(args.body).byteLength > 4 * 1024 * 1024
+  await client.from('veyr_chat_generation_rounds').update({
+    state: oversized ? 'failed' : 'completed',
+    response_status: args.status,
+    response_content_type: args.contentType,
+    response_body: oversized ? null : args.body,
+    response_headers: args.headers,
+    error_message: oversized ? 'provider response exceeded durable replay limit' : null,
+    updated_at: new Date().toISOString(),
+  }).eq('generation_id', generationId).eq('round_index', roundIndex).eq('user_id', args.userId)
+}
+
+const persistGenerationRoundFailure = async (
+  payload: OpenRouterPayload,
+  userId: string,
+  errorMessage: string,
+) => {
+  const generationId = payload.generationId?.trim()
+  if (!generationId) return
+  const roundIndex = Number.isInteger(payload.generationRound) ? Number(payload.generationRound) : 0
+  const client = buildSupabaseServiceRoleClient()
+  await client.from('veyr_chat_generation_rounds').update({
+    state: 'failed',
+    error_message: errorMessage.slice(0, 2_000),
+    updated_at: new Date().toISOString(),
+  }).eq('generation_id', generationId).eq('round_index', roundIndex).eq('user_id', userId).eq('state', 'processing')
 }
 
 type VeyrBaseInjectionDiagnostic = {
@@ -1399,6 +1526,56 @@ const injectVisionObservation = (messages: OpenAiMessage[], observation: string)
   const lastUserIndex = [...messages].map((message) => message.role).lastIndexOf('user')
   if (lastUserIndex < 0) return [...messages, visualNote]
   return [...messages.slice(0, lastUserIndex), visualNote, ...messages.slice(lastUserIndex)]
+}
+
+const injectStoredVisionDigests = async (
+  messages: OpenAiMessage[],
+  assetIds: string[],
+  userId: string,
+): Promise<OpenAiMessage[]> => {
+  if (assetIds.length === 0) return messages
+  const { data, error } = await buildSupabaseServiceRoleClient()
+    .from('veyr_chat_assets')
+    .select('id,content_hash,visual_digest,visual_digest_content_hash')
+    .eq('user_id', userId)
+    .in('id', [...new Set(assetIds)])
+  if (error) {
+    console.warn('[openrouter-chat] visual digest lookup failed', error.message)
+    return messages
+  }
+  const digests = (data ?? [])
+    .filter((row) => row.visual_digest?.trim()
+      && row.content_hash
+      && row.visual_digest_content_hash === row.content_hash)
+    .map((row) => `- asset ${row.id}: ${row.visual_digest.trim()}`)
+  if (digests.length === 0) return messages
+  return injectVisionObservation(messages, [
+    'REUSED VISUAL DIGESTS (pixels were not retransmitted this turn):',
+    ...digests,
+  ].join('\n'))
+}
+
+const persistVisionDigest = async (
+  userId: string,
+  assetIds: string[],
+  observation: string,
+  modelId: string,
+) => {
+  const client = buildSupabaseServiceRoleClient()
+  const { data, error } = await client.from('veyr_chat_assets')
+    .select('content_hash')
+    .eq('user_id', userId)
+    .in('id', [...new Set(assetIds)])
+  if (error) return
+  const hashes = [...new Set((data ?? []).map((row) => row.content_hash).filter((value): value is string => Boolean(value)))]
+  for (const hash of hashes) {
+    await client.from('veyr_chat_assets').update({
+      visual_digest: observation,
+      visual_digest_content_hash: hash,
+      visual_digest_model: modelId,
+      visual_digest_updated_at: new Date().toISOString(),
+    }).eq('user_id', userId).eq('content_hash', hash)
+  }
 }
 
 const runVisionPrepass = async (input: {
@@ -1792,7 +1969,7 @@ const fetchCompressionCache = async (
   if (module === 'chat') {
     const { data, error } = await supabase
       .from('veyr_branch_compression_cache')
-      .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,summary_paused,previous_summary_text,previous_compressed_up_to_message_id,previous_saved_at,updated_at')
+      .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,summary_paused,summary_refresh_count,previous_summary_text,previous_compressed_up_to_message_id,previous_saved_at,updated_at')
       .eq('user_id', userId)
       .eq('conversation_id', conversationId)
       .order('updated_at', { ascending: false })
@@ -2175,6 +2352,13 @@ const RP_SUMMARY_PROMPT_LINES = [
   '【原话锚点】',
 ] as const
 
+const HANDOFF_PROMPT_LINES = [
+  '本次还要在同一个回答里留一份“上一个 Chat 窗口”交给下一窗口的短笺；这不是第二次总结，也不得虚构当前窗口尚未发生的内容。',
+  '短笺自然使用“我 / 咪咪 / 我们”，写清正在做什么、为什么重要、已经确认的事实、我当前的判断、重要关系温度、私人笑点与未完成事项。',
+  '若我前面判断错误、后来被纠正，明确写成“我前面看错了，后来确认……”，只保留纠正后的有效结论，不把新旧判断并列成同等观点。',
+  '严格输出两个标签块：[CURRENT_SUMMARY]...[/CURRENT_SUMMARY] 与 [PREVIOUS_CHAT_HANDOFF]...[/PREVIOUS_CHAT_HANDOFF]。',
+] as const
+
 const formatCompressionInputMessages = (
   compressionModule: 'chat' | 'rp',
   rows: StoredMessageRow[],
@@ -2199,7 +2383,8 @@ const summarizeCompressedWindow = async (
   recentRawMessages: StoredMessageRow[] = [],
   summaryMaxTokens: number,
   rpPromptOverride?: string | null,
-) => {
+  includeHandoff = false,
+): Promise<SummaryRefreshOutput> => {
   const isRp = compressionModule === 'rp'
   const instructionLines = isRp
     ? (rpPromptOverride?.trim() ? [rpPromptOverride.trim()] : [...RP_SUMMARY_PROMPT_LINES])
@@ -2213,6 +2398,7 @@ const summarizeCompressedWindow = async (
     : 'RECENT_RAW_MESSAGES_KEPT:\n(none)'
   const wrapper = [
     ...instructionLines,
+    ...(includeHandoff && !isRp ? HANDOFF_PROMPT_LINES : []),
     '以下三段输入职责不同：已有摘要是可修订的当前连续状态；待压缩消息按时间更新它；最近仍保留的原始消息只用于解释上下文，不要重复抄入摘要，除非它改变了持久状态或包含必须保留的原话锚点。',
     previousSummaryBlock,
     compactedBlock,
@@ -2232,7 +2418,7 @@ const summarizeCompressedWindow = async (
     ],
     temperature: 0.2,
     top_p: undefined,
-    max_tokens: summaryMaxTokens,
+    max_tokens: includeHandoff && !isRp ? summaryMaxTokens + 700 : summaryMaxTokens,
     reasoning: undefined,
     stream: false,
   })
@@ -2243,7 +2429,7 @@ const summarizeCompressedWindow = async (
   const payload = normalizeProviderPayload(result.protocol, rawPayload, summarizerModel)
   const choice = (payload.choices as Array<Record<string, unknown>> | undefined)?.[0]
   const message = (choice?.message as Record<string, unknown> | undefined) ?? {}
-  return typeof message.content === 'string' ? message.content.trim() : ''
+  return parseSummaryRefreshOutput(typeof message.content === 'string' ? message.content : '', includeHandoff && !isRp)
 }
 
 type ChatSummaryControlResult = {
@@ -2270,6 +2456,7 @@ const writeChatSummaryCache = async (args: {
   previousSummaryText?: string | null
   previousCompressedUpToMessageId?: string | null
   previousSavedAt?: string | null
+  summaryRefreshCount?: number
 }) => {
   const supabase = buildSupabaseServiceRoleClient()
   const payload: Record<string, unknown> = {
@@ -2286,10 +2473,42 @@ const writeChatSummaryCache = async (args: {
     payload.previous_compressed_up_to_message_id = args.previousCompressedUpToMessageId
   }
   if (args.previousSavedAt !== undefined) payload.previous_saved_at = args.previousSavedAt
+  if (args.summaryRefreshCount !== undefined) payload.summary_refresh_count = args.summaryRefreshCount
   const { error } = await supabase
     .from('veyr_branch_compression_cache')
     .upsert(payload, { onConflict: 'user_id,conversation_id,branch_tip_message_id' })
   if (error) throw new Error(`保存 Chat 摘要失败：${error.message}`)
+}
+
+const persistChatHandoff = async (args: {
+  userId: string
+  sourceSessionId: string
+  sourceBranchTipMessageId: string
+  summaryRefreshCount: number
+  body: string | null
+}) => {
+  if (!args.body?.trim() || !shouldRefreshHandoff(args.summaryRefreshCount)) return false
+  const client = buildSupabaseServiceRoleClient()
+  const { data: session } = await client
+    .from('sessions')
+    .select('cross_thread_handoff_enabled')
+    .eq('user_id', args.userId)
+    .eq('id', args.sourceSessionId)
+    .maybeSingle()
+  if (session?.cross_thread_handoff_enabled === false) return false
+  const { data, error } = await client.from('veyr_chat_handoffs').upsert({
+    user_id: args.userId,
+    source_session_id: args.sourceSessionId,
+    source_branch_tip_message_id: args.sourceBranchTipMessageId,
+    summary_refresh_count: args.summaryRefreshCount,
+    body: args.body.trim(),
+  }, { onConflict: 'user_id,source_session_id,summary_refresh_count' }).select('id').single()
+  if (error) throw new Error(`保存跨线程 Handoff 失败：${error.message}`)
+  const { error: pointerError } = await client.from('user_settings')
+    .update({ latest_chat_handoff_id: data.id })
+    .eq('user_id', args.userId)
+  if (pointerError) throw new Error(`更新 Handoff 指针失败：${pointerError.message}`)
+  return true
 }
 
 const resolveSummarizerRuntime = async (
@@ -2550,6 +2769,8 @@ const runChatSummaryControl = async (
   const runtime = await resolveSummarizerRuntime(userId, userSettings)
   const compacted = history.slice(startIndex, targetBoundaryIndex + 1)
   const recentRaw = history.slice(targetBoundaryIndex + 1)
+  const summaryRefreshCount = (validCache?.summary_refresh_count ?? 0) + 1
+  const includeHandoff = shouldRefreshHandoff(summaryRefreshCount)
   const refreshed = await summarizeCompressedWindow(
     runtime.provider,
     runtime.model,
@@ -2558,8 +2779,10 @@ const runChatSummaryControl = async (
     compacted,
     recentRaw,
     summaryMaxTokens,
+    undefined,
+    includeHandoff,
   )
-  if (!refreshed) throw new Error('Summarizer 返回了空摘要')
+  if (!refreshed.summaryText) throw new Error('Summarizer 返回了空摘要')
   const boundaryId = history[targetBoundaryIndex]?.id
   if (!boundaryId) throw new Error('无法确定 Chat 摘要边界')
   const previousText = validCache?.summary_text?.trim() || null
@@ -2570,14 +2793,22 @@ const runChatSummaryControl = async (
     conversationId,
     branchTipMessageId,
     compressedUpToMessageId: boundaryId,
-    summaryText: refreshed,
+    summaryText: refreshed.summaryText,
     summaryPaused: branchPaused,
     previousSummaryText: previousText,
     previousCompressedUpToMessageId: previousBoundary,
     previousSavedAt,
+    summaryRefreshCount,
+  })
+  await persistChatHandoff({
+    userId,
+    sourceSessionId: conversationId,
+    sourceBranchTipMessageId: branchTipMessageId,
+    summaryRefreshCount,
+    body: refreshed.handoffText,
   })
   return result(
-    refreshed,
+    refreshed.summaryText,
     boundaryId,
     true,
     requestedBoundaryId
@@ -2589,9 +2820,9 @@ const runChatSummaryControl = async (
         conversation_id: conversationId,
         branch_tip_message_id: branchTipMessageId,
         compressed_up_to_message_id: boundaryId,
-        summary_text: refreshed,
+        summary_text: refreshed.summaryText,
       }),
-      summary_text: refreshed,
+      summary_text: refreshed.summaryText,
       compressed_up_to_message_id: boundaryId,
       previous_summary_text: previousText,
       previous_compressed_up_to_message_id: previousBoundary,
@@ -2833,7 +3064,7 @@ const runRpSummaryControl = async (
   if (!summarizerProvider.apiKey) throw new Error('Summarizer Provider 未配置可用密钥')
 
   const newMessages = history.slice(newChunkStart, targetBoundaryIndex + 1)
-  const refreshedSummary = await summarizeCompressedWindow(
+  const refreshed = await summarizeCompressedWindow(
     summarizerProvider,
     summarizerModel,
     'rp',
@@ -2843,7 +3074,7 @@ const runRpSummaryControl = async (
     summaryMaxTokens,
     customPrompt,
   )
-  if (!refreshedSummary) throw new Error('Summarizer 返回了空摘要')
+  if (!refreshed.summaryText) throw new Error('Summarizer 返回了空摘要')
 
   const boundaryId = history[targetBoundaryIndex]?.id
   if (!boundaryId) throw new Error('无法确定 RP 摘要边界')
@@ -2853,7 +3084,7 @@ const runRpSummaryControl = async (
     conversationId,
     userId,
     boundaryId,
-    refreshedSummary,
+    refreshed.summaryText,
     branchTipMessageId,
   )
   if (error) throw new Error(`写入 RP 摘要失败：${error.message}`)
@@ -2861,7 +3092,7 @@ const runRpSummaryControl = async (
   const savedPrevious = parseRpSummaryPrevious(savedSession.settings?.rp_summary_previous)
 
   return buildResult(
-    refreshedSummary,
+    refreshed.summaryText,
     boundaryId,
     true,
     `已保留最近 ${keepRecent} 条消息原文。`,
@@ -2922,6 +3153,31 @@ const maybeCompressRuntimeContext = async (
       200,
       Math.max(0, Math.trunc(userSettings?.compression_refresh_messages ?? DEFAULT_SUMMARY_REFRESH_MESSAGES)),
     )
+    const fallbackRpContextLimitFromSettings =
+      rpSessionCompressionSettings?.settings && typeof rpSessionCompressionSettings.settings.rp_context_token_limit === 'number'
+        ? rpSessionCompressionSettings.settings.rp_context_token_limit
+        : null
+    const rpContextTokenLimit = Math.min(
+      Math.max(
+        rpSessionCompressionSettings?.rp_context_token_limit
+          ?? fallbackRpContextLimitFromSettings
+          ?? DEFAULT_RP_CONTEXT_TOKEN_LIMIT,
+        MIN_RP_CONTEXT_TOKEN_LIMIT,
+      ),
+      MAX_RP_CONTEXT_TOKEN_LIMIT,
+    )
+    const requestedModelId = normalizeModelId(payload.modelId) ?? normalizeModelId(payload.model) ?? 'openrouter/auto'
+    const configuredContextLength = provider.contextLengthByModel[requestedModelId]
+    const modelContextLimit = configuredContextLength ?? estimateModelContextLimit(requestedModelId)
+    const baseContextLimit =
+      compressionModule === 'rp'
+        ? Math.min(rpContextTokenLimit, modelContextLimit)
+        : modelContextLimit
+    const hardInputLimit = resolveHardInputLimit(baseContextLimit, payload)
+    const triggerLimit = Math.min(
+      Math.floor(baseContextLimit * compressionTriggerRatio),
+      hardInputLimit,
+    )
     let summarizerProvider = provider
     let summarizerModel = userSettings?.summarizer_model?.trim()
       || userSettings?.default_model?.trim()
@@ -2935,6 +3191,18 @@ const maybeCompressRuntimeContext = async (
       }
     }
 
+    const runtimeConfigFingerprint = await sha256Hex(stableSerialize({
+      model: payload.modelId ?? payload.model ?? null,
+      stablePrompt: systemMessages.map((message) => ({ role: message.role, content: chatMessageContentText(message.content) })),
+      toolSchemas: payload.tools ?? [],
+      compression: {
+        enabled: compressionEnabled,
+        triggerRatio: compressionTriggerRatio,
+        keepRecentMessages,
+        summaryRefreshMessages,
+        contextLimit: baseContextLimit,
+      },
+    }))
     const fullHistory =
       compressionModule === 'rp'
         ? await fetchRpConversationMessages(
@@ -2951,6 +3219,7 @@ const maybeCompressRuntimeContext = async (
             conversationId,
             payload.branchTipMessageId ?? null,
             userId,
+            runtimeConfigFingerprint,
           )
     const branchTipMessageId =
       payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null
@@ -2982,31 +3251,6 @@ const maybeCompressRuntimeContext = async (
 
     const contextEstimate = estimateTotalTokens(fullRuntimeMessages)
     const preCompressionTokens = contextEstimate
-    const fallbackRpContextLimitFromSettings =
-      rpSessionCompressionSettings?.settings && typeof rpSessionCompressionSettings.settings.rp_context_token_limit === 'number'
-        ? rpSessionCompressionSettings.settings.rp_context_token_limit
-        : null
-    const rpContextTokenLimit = Math.min(
-      Math.max(
-        rpSessionCompressionSettings?.rp_context_token_limit
-          ?? fallbackRpContextLimitFromSettings
-          ?? DEFAULT_RP_CONTEXT_TOKEN_LIMIT,
-        MIN_RP_CONTEXT_TOKEN_LIMIT,
-      ),
-      MAX_RP_CONTEXT_TOKEN_LIMIT,
-    )
-    const requestedModelId = normalizeModelId(payload.modelId) ?? normalizeModelId(payload.model) ?? 'openrouter/auto'
-    const configuredContextLength = provider.contextLengthByModel[requestedModelId]
-    const modelContextLimit = configuredContextLength ?? estimateModelContextLimit(requestedModelId)
-    const baseContextLimit =
-      compressionModule === 'rp'
-        ? Math.min(rpContextTokenLimit, modelContextLimit)
-        : modelContextLimit
-    const hardInputLimit = resolveHardInputLimit(baseContextLimit, payload)
-    const triggerLimit = Math.min(
-      Math.floor(baseContextLimit * compressionTriggerRatio),
-      hardInputLimit,
-    )
     if (contextEstimate < triggerLimit) {
       return {
         messages: fullRuntimeMessages,
@@ -3114,7 +3358,9 @@ const maybeCompressRuntimeContext = async (
       }
       const newCompressibleMessages = fullHistory.slice(newChunkStart, refreshBoundaryIndex + 1)
       if (newCompressibleMessages.length > 0) {
-        const refreshedSummary = await summarizeCompressedWindow(
+        const summaryRefreshCount = (cache?.summary_refresh_count ?? 0) + 1
+        const includeHandoff = compressionModule === 'chat' && shouldRefreshHandoff(summaryRefreshCount)
+        const refreshed = await summarizeCompressedWindow(
           summarizerProvider,
           summarizerModel,
           compressionModule,
@@ -3125,8 +3371,9 @@ const maybeCompressRuntimeContext = async (
           compressionModule === 'rp' && typeof rpSessionCompressionSettings?.settings?.rp_summary_prompt === 'string'
             ? rpSessionCompressionSettings.settings.rp_summary_prompt
             : null,
+          includeHandoff,
         )
-        summaryText = refreshedSummary || summaryText
+        summaryText = refreshed.summaryText || summaryText
         if (summaryText) {
           let writeError: {
             message: string
@@ -3160,18 +3407,31 @@ const maybeCompressRuntimeContext = async (
                 previous_summary_text: cache.summary_text.trim(),
                 previous_compressed_up_to_message_id: cache.compressed_up_to_message_id,
                 previous_saved_at: savedAt,
+                summary_refresh_count: summaryRefreshCount,
                 updated_at: savedAt,
               }, { onConflict: 'user_id,conversation_id,branch_tip_message_id' })
             writeError = result.error
           } else {
-            const result = await upsertCompressionCache(
-              compressionModule,
-              conversationId,
-              userId,
-              refreshBoundaryId,
-              summaryText,
-              branchTipMessageId,
-            )
+            const result = compressionModule === 'chat' && branchTipMessageId
+              ? await buildSupabaseServiceRoleClient()
+                .from('veyr_branch_compression_cache')
+                .upsert({
+                  user_id: userId,
+                  conversation_id: conversationId,
+                  branch_tip_message_id: branchTipMessageId,
+                  compressed_up_to_message_id: refreshBoundaryId,
+                  summary_text: summaryText,
+                  summary_refresh_count: summaryRefreshCount,
+                  updated_at: new Date().toISOString(),
+                }, { onConflict: 'user_id,conversation_id,branch_tip_message_id' })
+              : await upsertCompressionCache(
+                  compressionModule,
+                  conversationId,
+                  userId,
+                  refreshBoundaryId,
+                  summaryText,
+                  branchTipMessageId,
+                )
             writeError = result.error
           }
 
@@ -3187,6 +3447,15 @@ const maybeCompressRuntimeContext = async (
           } else {
             cacheWriteSucceeded = true
             cacheBoundaryIndex = refreshBoundaryIndex
+            if (compressionModule === 'chat' && branchTipMessageId) {
+              await persistChatHandoff({
+                userId,
+                sourceSessionId: conversationId,
+                sourceBranchTipMessageId: branchTipMessageId,
+                summaryRefreshCount,
+                body: refreshed.handoffText,
+              })
+            }
             console.log('compression_cache upsert succeeded', {
               module: compressionModule,
               conversationId,
@@ -3356,6 +3625,12 @@ const inspectRuntimeContext = async (
     }
   }
 
+  const inspectionConfigFingerprint = await sha256Hex(stableSerialize({
+    model: payload.modelId ?? payload.model ?? null,
+    stablePrompt: systemMessages.map((message) => ({ role: message.role, content: chatMessageContentText(message.content) })),
+    toolSchemas: payload.tools ?? [],
+    compression: { enabled: compressionEnabled, triggerRatio: compressionTriggerRatio, keepRecentMessages, contextLimit },
+  }))
   const fullHistory = compressionModule === 'rp'
     ? await fetchRpConversationMessages(
         origin,
@@ -3371,6 +3646,7 @@ const inspectRuntimeContext = async (
         conversationId,
         payload.branchTipMessageId ?? null,
         userId,
+        inspectionConfigFingerprint,
       )
   const branchTipMessageId =
     payload.branchTipMessageId?.trim() || fullHistory[fullHistory.length - 1]?.id || null
@@ -3561,6 +3837,10 @@ const shouldCreateMemoryQueryEmbedding = (query: string) => {
   return informativeCharacters >= 6
 }
 
+const memoryQueryEmbeddingCache = new Map<string, { value: number[] | null; expiresAt: number }>()
+const MEMORY_QUERY_EMBEDDING_TTL_MS = 2 * 60 * 1000
+const MAX_MEMORY_QUERY_EMBEDDINGS = 128
+
 const createMemoryQueryEmbedding = async (
   client: ReturnType<typeof buildSupabaseServiceRoleClient>,
   userId: string,
@@ -3570,6 +3850,13 @@ const createMemoryQueryEmbedding = async (
   if (!profile?.provider_id || !shouldCreateMemoryQueryEmbedding(query)) {
     return null as number[] | null
   }
+  const cacheKey = `${userId}:${profile.id}:${profile.model_id}:${query.trim()}`
+  const cached = memoryQueryEmbeddingCache.get(cacheKey)
+  if (cached && cached.expiresAt > Date.now()) {
+    memoryQueryEmbeddingCache.delete(cacheKey)
+    memoryQueryEmbeddingCache.set(cacheKey, cached)
+    return cached.value
+  }
   try {
     const provider = await resolveLlmProviderById(client, userId, profile.provider_id)
     if (!provider) return null
@@ -3577,7 +3864,14 @@ const createMemoryQueryEmbedding = async (
       dimensions: profile.dimensions,
       sendDimensions: profile.metadata?.send_dimensions === true,
     })
-    return vectors[0] ?? null
+    const value = vectors[0] ?? null
+    memoryQueryEmbeddingCache.set(cacheKey, { value, expiresAt: Date.now() + MEMORY_QUERY_EMBEDDING_TTL_MS })
+    while (memoryQueryEmbeddingCache.size > MAX_MEMORY_QUERY_EMBEDDINGS) {
+      const oldest = memoryQueryEmbeddingCache.keys().next().value
+      if (typeof oldest !== 'string') break
+      memoryQueryEmbeddingCache.delete(oldest)
+    }
+    return value
   } catch (error) {
     console.warn('[openrouter-chat] memory query embedding failed; using text retrieval', {
       error: error instanceof Error ? error.message : String(error),
@@ -3673,6 +3967,46 @@ const latestUserText = (messages: OpenAiMessage[]) => {
   return userMessage ? chatMessageContentText(userMessage.content) : ''
 }
 
+const maybeInjectPreviousChatHandoff = async (
+  payload: OpenRouterPayload,
+  messages: OpenAiMessage[],
+  userId: string,
+): Promise<OpenAiMessage[]> => {
+  const sessionId = payload.conversationId?.trim()
+  if (resolveCompressionModule(payload) !== 'chat' || !sessionId) return messages
+  const client = buildSupabaseServiceRoleClient()
+  const { data: session } = await client.from('sessions')
+    .select('cross_thread_handoff_enabled')
+    .eq('user_id', userId)
+    .eq('id', sessionId)
+    .maybeSingle()
+  if (session?.cross_thread_handoff_enabled === false) return messages
+  const { data: settings } = await client.from('user_settings')
+    .select('latest_chat_handoff_id')
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (!settings?.latest_chat_handoff_id) return messages
+  const { data: handoff } = await client.from('veyr_chat_handoffs')
+    .select('body,source_session_id')
+    .eq('user_id', userId)
+    .eq('id', settings.latest_chat_handoff_id)
+    .maybeSingle()
+  if (!handoff?.body?.trim() || handoff.source_session_id === sessionId) return messages
+  const handoffMessage: OpenAiMessage = {
+    role: 'system',
+    content: [
+      '[PREVIOUS CHAT HANDOFF]',
+      '以下是上一个 Chat 窗口的 Veyr 留给当前窗口的连续性短笺。它属于上一窗口历史，不代表这些对话已在当前窗口发生；当前窗口更新、更明确的信息优先。',
+      handoff.body.trim(),
+      '[/PREVIOUS CHAT HANDOFF]',
+    ].join('\n'),
+  }
+  const pinnedPrefixCount = resolvePinnedPrefixMessageCount(payload, messages)
+  return pinnedPrefixCount > 0
+    ? [...messages.slice(0, pinnedPrefixCount), handoffMessage, ...messages.slice(pinnedPrefixCount)]
+    : [handoffMessage, ...messages]
+}
+
 const maybeInjectMemory = async (
   payload: OpenRouterPayload,
   messages: OpenAiMessage[],
@@ -3698,8 +4032,27 @@ const maybeInjectMemory = async (
       ? LANGUAGE_PRACTICE_MEMORY_LIMITS
       : DEFAULT_MEMORY_RETRIEVAL_LIMITS
     const memory = await retrieveMemoryContext(userId, queryText, limits)
-    if (memory.confirmed.length === 0 && memory.pending.length === 0) return messages
-    const memoryMessage = buildMemoryMessage(memory.confirmed, memory.pending)
+    const contextText = messages.map((message) => chatMessageContentText(message.content))
+      .join('\n').replace(/\s+/gu, ' ').toLocaleLowerCase()
+    const uniqueWithinBudget = (items: string[], maxTokens: number) => {
+      const seen = new Set<string>()
+      const selected: string[] = []
+      let used = 0
+      for (const item of items) {
+        const normalized = item.replace(/\s+/gu, ' ').trim().toLocaleLowerCase()
+        if (!normalized || seen.has(normalized) || (normalized.length >= 20 && contextText.includes(normalized))) continue
+        const tokens = estimateMessageTokens(item)
+        if (selected.length > 0 && used + tokens > maxTokens) break
+        seen.add(normalized)
+        selected.push(item)
+        used += tokens
+      }
+      return selected
+    }
+    const confirmed = uniqueWithinBudget(memory.confirmed, 1_800)
+    const pending = uniqueWithinBudget(memory.pending, 600)
+    if (confirmed.length === 0 && pending.length === 0) return messages
+    const memoryMessage = buildMemoryMessage(confirmed, pending)
     const pinnedPrefixCount = resolvePinnedPrefixMessageCount(payload, messages)
     if (pinnedPrefixCount > 0) {
       return [
@@ -4008,9 +4361,10 @@ serve(async (req) => {
   }
 
   if (contextInspectorMode && userId && !internalLounge) {
+    const handoffAwareMessages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId)
     const memoryAwareMessages = await maybeInjectMemory(
       resolvedPayload,
-      messages,
+      handoffAwareMessages,
       userId,
     )
     const inspection = await inspectRuntimeContext(
@@ -4089,6 +4443,7 @@ serve(async (req) => {
   }
 
   if (userId && !internalLounge) {
+    messages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId)
     messages = await maybeInjectMemory(resolvedPayload, messages, userId)
     const compressionResult = await maybeCompressRuntimeContext(
       resolvedPayload,
@@ -4108,6 +4463,10 @@ serve(async (req) => {
     compressionCacheWriteErrorMessage = compressionResult.cacheWriteErrorMessage
   }
 
+  if (userId && !internalLounge && Array.isArray(resolvedPayload.visionDigestAssetIds) && resolvedPayload.visionDigestAssetIds.length > 0) {
+    messages = await injectStoredVisionDigests(messages, resolvedPayload.visionDigestAssetIds, userId)
+  }
+
   if (userId && !internalLounge && Array.isArray(resolvedPayload.visionAssetIds) && resolvedPayload.visionAssetIds.length > 0) {
     let visionHandled = false
     const visionRole = await resolveModelRole(userId, 'vision')
@@ -4123,6 +4482,7 @@ serve(async (req) => {
         })
         if (observation) {
           messages = injectVisionObservation(messages, observation)
+          await persistVisionDigest(userId, resolvedPayload.visionAssetIds, observation, visionRole.modelId)
           visionHandled = true
         }
       }
@@ -4175,6 +4535,34 @@ serve(async (req) => {
   }
 
   try {
+    const generationClaim = await claimGenerationRound(resolvedPayload, userId)
+    if (generationClaim.action === 'replay') {
+      return new Response(generationClaim.body, {
+        status: generationClaim.status,
+        headers: {
+          ...buildCorsHeaders(origin),
+          ...generationClaim.headers,
+          'Content-Type': generationClaim.contentType,
+          'x-veyr-generation-replay': 'true',
+        },
+      })
+    }
+    if (generationClaim.action === 'pending') {
+      return new Response(JSON.stringify({
+        error: generationClaim.message,
+        code: 'GENERATION_IN_PROGRESS',
+        providerCallStarted: true,
+      }), {
+        status: 202,
+        headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json', 'Retry-After': '2' },
+      })
+    }
+    if (generationClaim.action === 'failed') {
+      return new Response(JSON.stringify({ error: generationClaim.message, code: 'GENERATION_REPLAY_UNAVAILABLE' }), {
+        status: 409,
+        headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+      })
+    }
     const providerResult = await requestProvider(runtimeProvider, {
       resolvedModelId,
       messages,
@@ -4191,6 +4579,7 @@ serve(async (req) => {
 
     if (!upstream.ok) {
       const errorText = await upstream.text()
+      await persistGenerationRoundFailure(resolvedPayload, userId, errorText || `provider HTTP ${upstream.status}`)
       if (isForumModule) {
         console.error('[openrouter-chat][forum] upstream error', {
           status: upstream.status,
@@ -4208,6 +4597,7 @@ serve(async (req) => {
 
     if (stream) {
       if (!upstream.body) {
+        await persistGenerationRoundFailure(resolvedPayload, userId, 'provider returned an empty stream body')
         return new Response(JSON.stringify({ error: '无响应内容' }), {
           status: 502,
           headers: {
@@ -4221,12 +4611,24 @@ serve(async (req) => {
         ? transformResponsesSseToChat(upstream.body, normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider))
         : upstream.body
 
-      return new Response(responseBody, {
+      const traceHeaders = buildProviderTraceHeaders(providerResult.protocol)
+      const [clientBody, durableBody] = responseBody.tee()
+      const durableWork = new Response(durableBody).text().then((body) => persistGenerationRoundResponse({
+        payload: resolvedPayload,
+        userId,
+        body,
+        status: 200,
+        contentType: 'text/event-stream; charset=utf-8',
+        headers: traceHeaders,
+      })).catch((error) => console.warn('[openrouter-chat] generation round persistence failed', error))
+      if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(durableWork)
+
+      return new Response(clientBody, {
         status: 200,
         headers: {
           ...buildCorsHeaders(origin),
           ...buildRpCompressionDebugHeaders(),
-          ...buildProviderTraceHeaders(providerResult.protocol),
+          ...traceHeaders,
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
           Connection: 'keep-alive',
@@ -4239,6 +4641,7 @@ serve(async (req) => {
       console.info('[openrouter-chat][forum] upstream non-stream payload length', payloadText.length)
     }
     if (!payloadText.trim()) {
+      await persistGenerationRoundFailure(resolvedPayload, userId, 'provider returned an empty response body')
       if (isForumModule) {
         console.error('[openrouter-chat][forum] empty upstream body with HTTP 200')
       }
@@ -4271,6 +4674,7 @@ serve(async (req) => {
         extractedContentLength: extractedContent.length,
       })
       if (!extractedContent) {
+        await persistGenerationRoundFailure(resolvedPayload, userId, 'provider response contained no generated text')
         console.error('[openrouter-chat][forum] missing generated text content in provider payload', {
           payloadPreview: payloadText.slice(0, 1000),
         })
@@ -4322,6 +4726,14 @@ serve(async (req) => {
     }
 
     const clientPayloadText = parsedUpstreamPayload ? JSON.stringify(parsedUpstreamPayload) : payloadText
+    await persistGenerationRoundResponse({
+      payload: resolvedPayload,
+      userId,
+      body: clientPayloadText,
+      status: 200,
+      contentType: 'application/json',
+      headers: buildProviderTraceHeaders(providerResult.protocol),
+    })
     return new Response(clientPayloadText, {
       status: 200,
       headers: {
@@ -4336,6 +4748,9 @@ serve(async (req) => {
       console.error('[openrouter-chat][forum] request failed', error)
     }
     const message = error instanceof Error ? error.message : String(error)
+    await persistGenerationRoundFailure(resolvedPayload, userId, message).catch((persistError) => {
+      console.warn('[openrouter-chat] failed to persist generation round failure', persistError)
+    })
     const status = error instanceof ProviderConfigurationError ? error.status : 500
     return new Response(JSON.stringify({
       error: '聊天请求失败',

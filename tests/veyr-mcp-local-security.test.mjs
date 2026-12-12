@@ -24,18 +24,17 @@ test('local MCP launchers keep loopback binding and protect token ACLs', () => {
   }
 })
 
-test('reverse SSH MCP tunnels bind only the VPS loopback address', () => {
-  for (const path of [
-    'scripts/veyr-xhs-local-tunnel.ps1',
-    'scripts/veyr-fgu-local-tunnel.ps1',
-  ]) {
-    const source = read(path)
-    assert.match(source, /ExitOnForwardFailure=yes/u)
-    assert.match(source, /ServerAliveInterval=30/u)
-    assert.match(source, /ServerAliveCountMax=3/u)
-    assert.match(source, /127\.0\.0\.1:\$RemotePort/u)
-    assert.match(source, /127\.0\.0\.1:\$LocalPort/u)
-  }
+test('local MCP tunnels keep their remote and local endpoints private', () => {
+  const ssh = read('scripts/veyr-xhs-local-tunnel.ps1')
+  assert.match(ssh, /ExitOnForwardFailure=yes/u)
+  assert.match(ssh, /ServerAliveInterval=30/u)
+  assert.match(ssh, /ServerAliveCountMax=3/u)
+  assert.match(ssh, /127\.0\.0\.1:\$RemotePort/u)
+  assert.match(ssh, /127\.0\.0\.1:\$LocalPort/u)
+
+  const relay = read('scripts/veyr-fgu-local-tunnel.ps1')
+  assert.match(relay, /wss:\/\//u)
+  assert.match(relay, /http:\/\/127\.0\.0\.1:18062\/mcp/u)
 })
 
 test('Windows MCP audit checks the two current local bridge ports', () => {

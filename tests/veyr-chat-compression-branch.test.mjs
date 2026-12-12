@@ -24,8 +24,9 @@ test('branch tip comes from the selected Chat or RP history and participates in 
 })
 
 test('chat runtime rebuilds the full selected branch when UI paging has loaded only one page', () => {
-  assert.match(source, /messages: \[\.\.\.systemMessages, \.\.\.fullAsMessages\]/)
-  assert.match(source, /UI paging[\s\S]*?never truncates the model's current-thread context/)
+  assert.match(source, /fetchConversationMessages\([\s\S]*?conversationId[\s\S]*?branchTipMessageId/)
+  assert.match(source, /veyr-context-runtime/)
+  assert.match(source, /rest\/v1\/rpc\/veyr_chat_branch_path/)
 })
 
 test('chat compression reuses only ancestor caches from the currently selected branch', () => {

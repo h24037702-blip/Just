@@ -100,6 +100,7 @@ type SessionRow = {
   skill_prompt_names: string[] | null
   optional_skill_prompt_names: string[] | null
   conversation_profile_key: string | null
+  cross_thread_handoff_enabled: boolean | null
 }
 
 type MessageRow = {
@@ -949,6 +950,7 @@ const mapSessionRow = (row: SessionRow): ChatSession => ({
   skillPromptNames: row.skill_prompt_names ?? [],
   optionalSkillPromptNames: row.optional_skill_prompt_names ?? [],
   conversationProfileKey: row.conversation_profile_key ?? null,
+  crossThreadHandoffEnabled: row.cross_thread_handoff_enabled ?? true,
 })
 
 const mapLetterRow = (row: LetterRow): LetterEntry => ({
@@ -1167,7 +1169,7 @@ export const fetchRemoteSessions = async (userId: string): Promise<ChatSession[]
   }
   const { data, error } = await supabase
     .from('sessions')
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key,cross_thread_handoff_enabled')
     .eq('user_id', userId)
     .order('created_at', { ascending: true })
   if (error) {
@@ -1323,7 +1325,7 @@ export const createRemoteSession = async (
       title,
       skill_prompt_names: [...DEFAULT_CHAT_REQUIRED_SKILL_NAMES],
     })
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key,cross_thread_handoff_enabled')
     .single()
   if (error || !data) {
     throw error ?? new Error('创建会话失败')
@@ -1890,7 +1892,7 @@ export const renameRemoteSession = async (
     .from('sessions')
     .update({ title })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key,cross_thread_handoff_enabled')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话失败')
@@ -1909,7 +1911,7 @@ export const updateRemoteSessionOverride = async (
     .from('sessions')
     .update({ override_model: overrideModel })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key,cross_thread_handoff_enabled')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话模型失败')
@@ -1928,7 +1930,7 @@ export const updateRemoteSessionReasoningOverride = async (
     .from('sessions')
     .update({ override_reasoning: overrideReasoning })
     .eq('id', sessionId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key,cross_thread_handoff_enabled')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话思考链失败')
@@ -1951,11 +1953,28 @@ export const updateRemoteSessionConversationProfile = async (
     .update({ conversation_profile_key: normalized })
     .eq('id', sessionId)
     .eq('user_id', userId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key,cross_thread_handoff_enabled')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话提示词套装失败')
   }
+  return mapSessionRow(data as SessionRow)
+}
+
+export const updateRemoteSessionHandoffEnabled = async (
+  sessionId: string,
+  enabled: boolean,
+): Promise<ChatSession> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const userId = await requireAuthenticatedUserId()
+  const { data, error } = await supabase
+    .from('sessions')
+    .update({ cross_thread_handoff_enabled: enabled })
+    .eq('id', sessionId)
+    .eq('user_id', userId)
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key,cross_thread_handoff_enabled')
+    .single()
+  if (error || !data) throw error ?? new Error('更新跨线程连续性失败')
   return mapSessionRow(data as SessionRow)
 }
 
@@ -1975,7 +1994,7 @@ export const updateRemoteSessionArchiveState = async (
     .update(updates)
     .eq('id', sessionId)
     .eq('user_id', userId)
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key,cross_thread_handoff_enabled')
     .single()
   if (error || !data) {
     throw error ?? new Error('更新会话抽屉状态失败')

@@ -38,7 +38,7 @@ test('long-stream rendering avoids full snapshots and keeps Markdown memoized wi
   assert.match(app, /const applyStreamingMessage = useCallback/u)
   assert.match(app, /applyStreamingMessage\(\{[\s\S]*?content: assistantContent[\s\S]*?pending: true/u)
   assert.match(app, /flushPending\(\)\s*forceAssistantUpdate\(\)/u)
-  assert.match(page, /message\.pending && message\.content\.length > 4_096/u)
+  assert.match(page, /return message\.pending[\s\S]*?assistant-streaming-plain/u)
   assert.match(page, /message-streaming-indicator/u)
   assert.match(css, /message-streaming-dot/u)
   assert.match(markdown, /export default memo\(MarkdownRenderer\)/u)
