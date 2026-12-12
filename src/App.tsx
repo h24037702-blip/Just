@@ -138,7 +138,7 @@ import {
 } from './storage/workflowInstructions'
 import { INLINE_UI_DIRECTIVE_PROMPT, parseAssistantInlineDirectives } from './lib/inlineUiDirectives'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
-import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution, shouldNeutralizeVeyrAffectForJudgment } from './lib/affectEngine'
+import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
@@ -1459,10 +1459,7 @@ const App = () => {
         Boolean(previousAssistantDrift),
         responsePatternActive,
       )
-      const affectNeutralJudgment = shouldNeutralizeVeyrAffectForJudgment(content)
-      const affectPrompt = buildVeyrAffectPrompt(previousAssistantAffect, Date.now(), {
-        neutralJudgment: affectNeutralJudgment,
-      })
+      const affectPrompt = buildVeyrAffectPrompt(previousAssistantAffect, Date.now())
       const responsePatternPrompt = buildVeyrResponsePatternPrompt(previousResponsePatternState)
       const vossAdviceExposure = detectVossAdviceExposure(currentSessionMessages, content)
       const vossAdviceExposurePrompt = buildVossAdviceExposurePrompt(vossAdviceExposure)
