@@ -1743,7 +1743,10 @@ const App = () => {
           const parsedAffect = parseVeyrAffectReply(
             assistantContent,
             previousAssistantAffect,
-            { blockCalmResolution: calmResolutionBlocked || Boolean(continuityDrift) },
+            {
+              blockCalmResolution: calmResolutionBlocked || Boolean(continuityDrift),
+              forceGuilty: Boolean(continuityDrift),
+            },
           )
           assistantContent = parsedAffect.visibleText
           assistantAffectState = parsedAffect.snapshot
