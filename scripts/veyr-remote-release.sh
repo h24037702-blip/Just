@@ -188,6 +188,8 @@ approved_migrations=(
   20261210062000_veyr_workflow_instruction_configs.sql
   20261210223500_veyr_voice_v4_default_on.sql
   20261212150000_veyr_autonomy_task_first_prompts.sql
+  20261212161000_veyr_nonharm_invariant.sql
+  20261212170000_veyr_restore_prechange_protection.sql
 )
 
 release_dir=".veyr-release"
