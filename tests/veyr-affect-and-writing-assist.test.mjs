@@ -67,12 +67,11 @@ test('existing next-turn continuity repair remains in the request path', () => {
 })
 
 
-test('calm and resolved are gated only by active repair or response-pattern state', () => {
+test('calm and resolved are client-gated during crisis, repair, or active response rail', () => {
   const affect = read('src/lib/affectEngine.ts')
   const app = read('src/App.tsx')
   assert.match(affect, /shouldBlockVeyrCalmResolution/u)
-  assert.match(affect, /=> repairActive \|\| responsePatternActive/u)
-  assert.doesNotMatch(affect, /CALM_RESOLUTION_SENSITIVE_TURN/u)
+  assert.match(affect, /CALM_RESOLUTION_SENSITIVE_TURN/u)
   assert.match(affect, /proposedEvent === 'calm' \|\| proposedEvent === 'resolved'/u)
   assert.match(affect, /calm \/ resolved 只是状态建议/u)
   assert.match(app, /responsePatternActive/u)
