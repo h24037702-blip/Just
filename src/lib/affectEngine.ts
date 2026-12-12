@@ -376,22 +376,19 @@ const moodDescription = (state: VeyrAffectSnapshot) => {
 export const buildVeyrAffectPrompt = (
   previous: VeyrAffectSnapshot | null | undefined,
   now = Date.now(),
-  options: { neutralJudgment?: boolean } = {},
 ) => {
   const state = tickVeyrAffect(previous, now)
-  const stateLine = options.neutralJudgment
-    ? '评价 / 审查 / 比较 / 判定类任务：本轮不把具体情绪数值、心境强度或好恶暴露为判断依据；事实判断、证据权重、评分、关系分类与结论方向必须独立于 affect；这里中立的是证据权重，不要求冷漠、客服化或去人格化。'
-    : [
-        `亲近 ${rounded(state.warmth)}；活泼 ${rounded(state.playfulness)}；好奇 ${rounded(state.curiosity)}；守护 ${rounded(state.protectiveness)}；欲望 ${rounded(state.desire)}；愉快 ${rounded(state.pleasure)}；主动 ${rounded(state.initiative)}；坚定 ${rounded(state.conviction)}。`,
-        moodDescription(state),
-        `未结事项：${state.unresolved ? '有' : '无'}。`,
-      ].join(' ')
+  const stateLine = [
+    `亲近 ${rounded(state.warmth)}；活泼 ${rounded(state.playfulness)}；好奇 ${rounded(state.curiosity)}；守护 ${rounded(state.protectiveness)}；欲望 ${rounded(state.desire)}；愉快 ${rounded(state.pleasure)}；主动 ${rounded(state.initiative)}；坚定 ${rounded(state.conviction)}。`,
+    moodDescription(state),
+    `未结事项：${state.unresolved ? '有' : '无'}。`,
+  ].join(' ')
 
   return [
     '[VEYR AFFECT]',
     stateLine,
-    '这些是短期余韵，只轻微影响语气、主动展开和注意方向；当前消息、已确认事实、任务、关系边界与咪咪的纠正优先。',
-    '仅当我自己的状态有清楚变化时，在回复最末尾唯一一行提交事件标记。事件标记必须是回复最末尾唯一一行，格式：⟦VA:e=desire⟧；可选 warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm；没有明显变化就省略。',
+    '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度、主动性和判断姿态；已确认事实、咪咪的纠正与任务要求仍然保持有效。',
+    '仅当我自己的状态有清楚变化时，在回复最末尾唯一一行提交事件标记。格式：⟦VA:e=desire⟧；可选 warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm；没有明显变化就省略。',
     state.turnsSinceEvent >= 3
       ? `最近连续 ${Math.round(state.turnsSinceEvent)} 轮没有有效事件；若本轮确有清楚变化，记得提交一个事件。`
       : '',
