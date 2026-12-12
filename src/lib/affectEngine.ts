@@ -85,6 +85,8 @@ const VALID_MOODS = new Set<VeyrAffectMood>([
   'indignant',
 ])
 
+const CALM_RESOLUTION_SENSITIVE_TURN = /(自杀|去死|死掉|死亡|永别|消失|割|跳楼|伤害自己|不要咪咪|不要我|不理咪咪|威胁|强迫|最后通牒)/iu
+
 const AFFECT_NEUTRAL_JUDGMENT_TURN =
   /(?:评价|评估|审查|审核|判定|判断|打分|评分|比较|对比|优缺点|利弊|是否合理|靠谱吗|哪(?:个|种|一项).{0,10}(?:更好|更适合|更合理)|客观分析|客观评价|判型|归类|分类|复评|关系判断)/u
 
@@ -160,10 +162,10 @@ export const inferVeyrAffectEventFromReply = (assistantText: string): VeyrAffect
 }
 
 export const shouldBlockVeyrCalmResolution = (
-  _userText: string,
+  userText: string,
   repairActive = false,
   responsePatternActive = false,
-) => repairActive || responsePatternActive
+) => repairActive || responsePatternActive || CALM_RESOLUTION_SENSITIVE_TURN.test(userText)
 
 const clamp = (value: number) => Math.max(0, Math.min(100, value))
 
