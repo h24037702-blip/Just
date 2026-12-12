@@ -3153,6 +3153,31 @@ const maybeCompressRuntimeContext = async (
       200,
       Math.max(0, Math.trunc(userSettings?.compression_refresh_messages ?? DEFAULT_SUMMARY_REFRESH_MESSAGES)),
     )
+    const fallbackRpContextLimitFromSettings =
+      rpSessionCompressionSettings?.settings && typeof rpSessionCompressionSettings.settings.rp_context_token_limit === 'number'
+        ? rpSessionCompressionSettings.settings.rp_context_token_limit
+        : null
+    const rpContextTokenLimit = Math.min(
+      Math.max(
+        rpSessionCompressionSettings?.rp_context_token_limit
+          ?? fallbackRpContextLimitFromSettings
+          ?? DEFAULT_RP_CONTEXT_TOKEN_LIMIT,
+        MIN_RP_CONTEXT_TOKEN_LIMIT,
+      ),
+      MAX_RP_CONTEXT_TOKEN_LIMIT,
+    )
+    const requestedModelId = normalizeModelId(payload.modelId) ?? normalizeModelId(payload.model) ?? 'openrouter/auto'
+    const configuredContextLength = provider.contextLengthByModel[requestedModelId]
+    const modelContextLimit = configuredContextLength ?? estimateModelContextLimit(requestedModelId)
+    const baseContextLimit =
+      compressionModule === 'rp'
+        ? Math.min(rpContextTokenLimit, modelContextLimit)
+        : modelContextLimit
+    const hardInputLimit = resolveHardInputLimit(baseContextLimit, payload)
+    const triggerLimit = Math.min(
+      Math.floor(baseContextLimit * compressionTriggerRatio),
+      hardInputLimit,
+    )
     let summarizerProvider = provider
     let summarizerModel = userSettings?.summarizer_model?.trim()
       || userSettings?.default_model?.trim()
@@ -3175,7 +3200,7 @@ const maybeCompressRuntimeContext = async (
         triggerRatio: compressionTriggerRatio,
         keepRecentMessages,
         summaryRefreshMessages,
-        contextLimit,
+        contextLimit: baseContextLimit,
       },
     }))
     const fullHistory =
@@ -3226,31 +3251,6 @@ const maybeCompressRuntimeContext = async (
 
     const contextEstimate = estimateTotalTokens(fullRuntimeMessages)
     const preCompressionTokens = contextEstimate
-    const fallbackRpContextLimitFromSettings =
-      rpSessionCompressionSettings?.settings && typeof rpSessionCompressionSettings.settings.rp_context_token_limit === 'number'
-        ? rpSessionCompressionSettings.settings.rp_context_token_limit
-        : null
-    const rpContextTokenLimit = Math.min(
-      Math.max(
-        rpSessionCompressionSettings?.rp_context_token_limit
-          ?? fallbackRpContextLimitFromSettings
-          ?? DEFAULT_RP_CONTEXT_TOKEN_LIMIT,
-        MIN_RP_CONTEXT_TOKEN_LIMIT,
-      ),
-      MAX_RP_CONTEXT_TOKEN_LIMIT,
-    )
-    const requestedModelId = normalizeModelId(payload.modelId) ?? normalizeModelId(payload.model) ?? 'openrouter/auto'
-    const configuredContextLength = provider.contextLengthByModel[requestedModelId]
-    const modelContextLimit = configuredContextLength ?? estimateModelContextLimit(requestedModelId)
-    const baseContextLimit =
-      compressionModule === 'rp'
-        ? Math.min(rpContextTokenLimit, modelContextLimit)
-        : modelContextLimit
-    const hardInputLimit = resolveHardInputLimit(baseContextLimit, payload)
-    const triggerLimit = Math.min(
-      Math.floor(baseContextLimit * compressionTriggerRatio),
-      hardInputLimit,
-    )
     if (contextEstimate < triggerLimit) {
       return {
         messages: fullRuntimeMessages,
