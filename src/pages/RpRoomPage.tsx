@@ -6,12 +6,14 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ReasoningPanel from '../components/ReasoningPanel'
 import FileArtifactDialog from '../components/FileArtifactDialog'
+import ReplyQuoteStack from '../components/ReplyQuoteStack'
 import { useEnabledModels } from '../hooks/useEnabledModels'
 import { stripSpeakerPrefix } from '../utils/rpMessage'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 import { listSkillTemplates, publishSkillTemplate, type SkillTemplate } from '../storage/skills'
 import { readSkillImportFile } from '../lib/skillImport'
 import { getRpSiblingState, selectRpBranchPath } from '../lib/rpBranching'
+import { appendReplyQuote, buildReplyQuotePrompt, normalizeReplyQuotes } from '../lib/messageReplyQuotes'
 import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
 import { supabase } from '../supabase/client'
 import { fetchRpSummaryStatus, restoreRpSummary, saveRpSummaryText, summarizeRpNow } from '../storage/rpContinuity'
@@ -29,7 +31,7 @@ import {
   updateRpNpcCard,
   updateRpSessionDashboard,
 } from '../storage/supabaseSync'
-import type { ChatMessage, ReasoningEffort, RpMessage, RpNpcCard, RpSession } from '../types'
+import type { ChatMessage, MessageReplyQuote, ReasoningEffort, RpMessage, RpNpcCard, RpSession } from '../types'
 import './ChatPage.css'
 import './RpRoomPage.css'
 
@@ -63,7 +65,7 @@ const RP_ROOM_CONTEXT_TOKEN_LIMIT_DEFAULT = 32000
 const RP_ROOM_CONTEXT_TOKEN_LIMIT_MIN = 8000
 const RP_ROOM_CONTEXT_TOKEN_LIMIT_MAX = 128000
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
-const MESSAGE_ACTIONS_MENU_HEIGHT = 264
+const MESSAGE_ACTIONS_MENU_HEIGHT = 308
 const RP_HISTORY_REVEAL_STEP = 40
 const POPOVER_GAP = 6
 const VIEWPORT_MARGIN = 8
@@ -116,6 +118,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
   const [branchEditingMessage, setBranchEditingMessage] = useState<RpMessage | null>(null)
   const [branchEditText, setBranchEditText] = useState('')
   const [draft, setDraft] = useState('')
+  const [replyQuotes, setReplyQuotes] = useState<MessageReplyQuote[]>([])
   const [sending, setSending] = useState(false)
   const [triggeringNpcReply, setTriggeringNpcReply] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<RpMessage | null>(null)
@@ -171,6 +174,10 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
   const actionsMenuRef = useRef<HTMLDivElement | null>(null)
   const actionTriggerRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const messagesRef = useRef<RpMessage[]>([])
+
+  useEffect(() => {
+    setReplyQuotes([])
+  }, [sessionId])
 
   useEffect(() => {
     if (!sessionId) return
@@ -777,6 +784,29 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     navigate('/chat')
   }
 
+  const jumpToReplyTarget = (messageId: string) => {
+    document.getElementById(`rp-message-${messageId}`)?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    })
+  }
+
+  const addMessageReplyQuote = (message: RpMessage) => {
+    if (!message.content.trim()) return
+    const model = typeof message.meta?.model === 'string' ? message.meta.model : undefined
+    const quote: MessageReplyQuote = {
+      messageId: message.id,
+      role: message.role,
+      label: message.role,
+      content: stripSpeakerPrefix(message.content),
+      createdAt: message.createdAt,
+      ...(model ? { model } : {}),
+    }
+    setReplyQuotes((current) => appendReplyQuote(current, quote))
+    setOpenActionsId(null)
+    setActionsMenuPosition(null)
+  }
+
   const handleSend = async (mode: 'player' | 'narration' = 'player') => {
     if (!room || !user || sending || triggeringNpcReply) {
       return
@@ -791,8 +821,12 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
     try {
       const role = mode === 'narration' ? '旁白' : playerName
       const parentMessageId = messages.at(-1)?.id ?? null
+      const outgoingReplyQuotes = normalizeReplyQuotes(replyQuotes)
       const message = await createRpMessage(room.id, user.id, role, content, {
-        meta: mode === 'narration' ? { kind: 'narration' } : undefined,
+        meta: {
+          ...(mode === 'narration' ? { kind: 'narration' } : {}),
+          ...(outgoingReplyQuotes.length ? { replyQuotes: outgoingReplyQuotes } : {}),
+        },
         parentMessageId,
         useCurrentParent: false,
       })
@@ -805,6 +839,7 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
         rootMessageId: current.rootMessageId ?? message.id,
       } : current)
       setDraft('')
+      setReplyQuotes([])
       setNotice('发送成功')
     } catch (sendError) {
       console.warn('发送 RP 消息失败', sendError)
@@ -1111,6 +1146,10 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       const isNarration = item.role === '旁白' || item.meta?.kind === 'narration'
       return item.role === playerName || isNarration
     })
+    const latestReplyQuotePrompt = buildReplyQuotePrompt(latestUserLikeMessage?.meta?.replyQuotes)
+    if (latestReplyQuotePrompt) {
+      modelMessages.push({ role: 'system', content: latestReplyQuotePrompt })
+    }
     const latestUserContent = latestUserLikeMessage
       ? `【${latestUserLikeMessage.role}】${stripSpeakerPrefix(latestUserLikeMessage.content)}`
       : '请继续剧情。'
@@ -2257,10 +2296,14 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
                 const isPlayer = message.role === playerName
                 const isNarration = message.role === '旁白' || message.meta?.kind === 'narration'
                 return (
-                  <div key={message.id} className={`message ${isNarration ? 'narration' : isPlayer ? 'out' : 'in'} ${rpVisibleOldIds.has(message.id) ? 'rp-history-original' : ''}`}>
+                  <div key={message.id} id={`rp-message-${message.id}`} className={`message ${isNarration ? 'narration' : isPlayer ? 'out' : 'in'} ${rpVisibleOldIds.has(message.id) ? 'rp-history-original' : ''}`}>
                     {rpOldHistoryExpanded && rpCurrentStartId === message.id && rpVisibleOldHistory.length > 0 ? <div className="rp-history-divider">摘要范围结束 · 以下是当前剧情</div> : null}
                     <div className="bubble">
                       <p className="rp-speaker">{isNarration ? '旁白' : message.role}</p>
+                      <ReplyQuoteStack
+                        quotes={normalizeReplyQuotes(message.meta?.replyQuotes)}
+                        onJump={jumpToReplyTarget}
+                      />
                       {isNarration || isPlayer ? (
                         <p>{stripSpeakerPrefix(message.content)}</p>
                       ) : (
@@ -2373,6 +2416,12 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
                 void handleSend('player')
               }}
             >
+              <ReplyQuoteStack
+                quotes={replyQuotes}
+                className="reply-quote-stack--composer"
+                onJump={jumpToReplyTarget}
+                onRemove={(messageId) => setReplyQuotes((current) => current.filter((quote) => quote.messageId !== messageId))}
+              />
               <div className="composer-toolbar rp-trigger-row" aria-label="NPC 选择区域">
                 <label htmlFor="rp-npc-selector">选择NPC</label>
                 <select
@@ -2458,6 +2507,13 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
                       }}
                     >
                       复制
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => addMessageReplyQuote(message)}
+                    >
+                      引用回复
                     </button>
                     <button
                       type="button"
