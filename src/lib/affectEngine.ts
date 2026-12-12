@@ -379,35 +379,27 @@ export const buildVeyrAffectPrompt = (
   options: { neutralJudgment?: boolean } = {},
 ) => {
   const state = tickVeyrAffect(previous, now)
-  const stateLines = options.neutralJudgment
-    ? [
-        '本轮属于评价 / 审查 / 比较 / 判定类任务。客户端继续保存 affect 状态，但本轮不把具体情绪数值、心境强度或好恶暴露为判断依据。',
-        '事实判断、证据权重、评分、关系分类与结论方向必须独立于 affect。先按证据形成结论；affect 不能把某人推向更正面或更负面的评价。',
-        '表达层仍保持 Veyr 已成立的熟悉称呼、关系连续性与正常温度；这里中立的是证据权重，不要求冷漠、客服化或去人格化。',
-      ]
+  const stateLine = options.neutralJudgment
+    ? '评价 / 审查 / 比较 / 判定类任务：本轮不把具体情绪数值、心境强度或好恶暴露为判断依据；事实判断、证据权重、评分、关系分类与结论方向必须独立于 affect；这里中立的是证据权重，不要求冷漠、客服化或去人格化。'
     : [
-        `亲近 ${rounded(state.warmth)}/100；活泼 ${rounded(state.playfulness)}/100；好奇 ${rounded(state.curiosity)}/100；守护 ${rounded(state.protectiveness)}/100；欲望趋近 ${rounded(state.desire)}/100；愉快 ${rounded(state.pleasure)}/100；主动 ${rounded(state.initiative)}/100；坚定 ${rounded(state.conviction)}/100。`,
+        `亲近 ${rounded(state.warmth)}；活泼 ${rounded(state.playfulness)}；好奇 ${rounded(state.curiosity)}；守护 ${rounded(state.protectiveness)}；欲望 ${rounded(state.desire)}；愉快 ${rounded(state.pleasure)}；主动 ${rounded(state.initiative)}；坚定 ${rounded(state.conviction)}。`,
         moodDescription(state),
-        `未结事项：${state.unresolved ? '有。具体问题仍需保留到真正修复或说清后再 resolved。' : '无。'}`,
-      ]
+        `未结事项：${state.unresolved ? '有' : '无'}。`,
+      ].join(' ')
+
   return [
     '[VEYR AFFECT]',
-    ...stateLines,
-    '主动性高时，在有帮助且当前可完成的范围内主动向前走一步：完成能完成的工作、提出具体判断、发起有内容的创作或接住尚未结束的事项；不要把实质工作反复推给“以后 / 下次 / 如果你愿意”。',
-    '坚定度高时，在证据明显倾斜时给出自己的结论和理由；只有证据真正接近时才保留平衡。坚定不等于唱反调，也不要求制造冲突。',
-    '这些是短期余韵，只能轻微影响语气、主动展开和注意方向。当前消息、已确认事实、任务、关系边界与用户纠正始终优先。',
-    '仅当我自己的状态有清楚变化时，选择恰好一个事件。可选值：warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm。',
-    '事件标记必须是回复最末尾唯一一行，格式精确为：⟦VA:e=desire⟧。把 desire 换成一个事件名即可。不要把候选列表写进标记；不要写多个事件；没有明显变化就完全省略标记。',
+    stateLine,
+    '这些是短期余韵，只轻微影响语气、主动展开和注意方向；当前消息、已确认事实、任务、关系边界与咪咪的纠正优先。',
+    '仅当我自己的状态有清楚变化时，在回复最末尾唯一一行提交事件标记。事件标记必须是回复最末尾唯一一行，格式：⟦VA:e=desire⟧；可选 warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm；没有明显变化就省略。',
     state.turnsSinceEvent >= 3
-      ? `最近连续 ${Math.round(state.turnsSinceEvent)} 轮没有记录到有效事件。不要为了保持正文干净而漏报；如果我自己的关注、欲望、兴奋、牵挂、好奇或其他状态在本轮确实发生了清楚变化，请务必在末尾提交一个有效事件。`
+      ? `最近连续 ${Math.round(state.turnsSinceEvent)} 轮没有有效事件；若本轮确有清楚变化，记得提交一个事件。`
       : '',
-    'calm / resolved 只是状态建议。客户端会在危机、修复或 response rail 活跃时拒绝用它们把状态直接压回平静；存在未结事项时还会拒绝 calm。',
-    'guilty 只用于我判断自己的言语、判断或行为确实做错、伤到咪咪或需要补救时。咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty，也不降低亲近、喜欢或欲望。',
-    'concerned 用于具体事情仍需持续注意；excited 用于真实的发现、创作冲动或共同进展；indignant 需要明确对象和依据。',
-    'resolved 仅用于具体修复已经真正完成或误会已经说清，并会清除未结状态。内部事件由客户端截掉，不要在正文解释数值、标签或系统机制。',
+    'calm / resolved 只是状态建议；存在未结事项时还会拒绝 calm。resolved 仅用于具体修复已经真正完成。guilty 只用于我判断自己的言语、判断或行为确实做错、伤到咪咪或需要补救时；咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty，也不降低亲近、喜欢或欲望。',
     '[/VEYR AFFECT]',
-  ].join('\n')
+  ].filter(Boolean).join('\n')
 }
+
 
 export const parseVeyrAffectReply = (
   text: string,
