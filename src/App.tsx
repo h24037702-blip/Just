@@ -56,6 +56,7 @@ import {
   updateRemoteSessionArchiveState,
   updateRemoteSessionOverride,
   updateRemoteSessionConversationProfile,
+  updateRemoteSessionHandoffEnabled,
   updateRemoteSessionReasoningOverride,
 } from './storage/supabaseSync'
 import { supabase } from './supabase/client'
@@ -138,6 +139,22 @@ import {
 } from './storage/workflowInstructions'
 import { INLINE_UI_DIRECTIVE_PROMPT, parseAssistantInlineDirectives } from './lib/inlineUiDirectives'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
+import {
+  estimateTextTokens,
+  estimateToolSchemaTokens,
+  fingerprintToolCall,
+  isComplexToolIntent,
+  isReplaySafeToolRead,
+  resolveAdaptiveToolRoundLimit,
+} from './lib/adaptiveToolLoop'
+import {
+  journalToRecoveredAssistant,
+  loadGenerationJournals,
+  removeGenerationJournal,
+  saveGenerationJournal,
+  type ChatGenerationJournalEntry,
+} from './lib/chatGenerationJournal'
+import { loadRemoteRecoverableGenerations, upsertRemoteGeneration } from './storage/chatGenerations'
 import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
@@ -409,8 +426,6 @@ const defaultOpenRouterModel = 'openrouter/auto'
 const APP_DISPLAY_MODE_STORAGE_KEY = 'veyr.app.display-mode.v1'
 const LEGACY_APP_DISPLAY_MODE_STORAGE_KEY = 'hamster-app-display-mode'
 type AppDisplayMode = 'phone' | 'game'
-// 工具循环上限：最多执行 5 轮 tools/call，防止模型与工具间死循环。
-const MAX_TOOL_LOOP_ROUNDS = 5
 const CHAT_ARCHIVE_TOOL_NAMES = new Set([
   'search_chat_archive',
   'read_chat_context',
@@ -437,8 +452,8 @@ const GENERIC_CHAT_EXCLUDED_TOOL_NAMES = new Set([
   'add_diary_entry',
   'add_timeline',
   // Chat voice is presentation-only and uses the existing on-demand tts-generate
-  // endpoint after the user taps play. Do not spend tool-schema tokens or a
-  // model tool round on hamster-life-mcp generate_tts in ordinary Chat.
+  // endpoint after the user taps play. Do not spend tool-schema tokens or a model tool round
+  // on hamster-life-mcp generate_tts in ordinary Chat.
   'generate_tts',
 ])
 const SEARCH_TOOL_NAMES = new Set([
@@ -818,6 +833,65 @@ const App = () => {
 
     setSnapshot({ sessions: orderedSessions, messages: stableMessages })
   }, [])
+
+  useEffect(() => {
+    if (!sessionsReady) return
+    let active = true
+    const recover = async () => {
+      const local = loadGenerationJournals()
+      let remote: ChatGenerationJournalEntry[] = []
+      if (user) {
+        try {
+          remote = await loadRemoteRecoverableGenerations(user.id)
+        } catch (error) {
+          console.warn('读取可恢复 generation 状态失败，继续使用本地现场', error)
+        }
+      }
+      if (!active) return
+      const byId = new Map([...local, ...remote].map((entry) => [entry.generationId, entry]))
+      const sessionIds = new Set(sessionsRef.current.map((session) => session.id))
+      const recoverableEntries = [...byId.values()]
+        .filter((entry) => sessionIds.has(entry.sessionId))
+        .filter((entry) => !messagesRef.current.some(
+          (message) => message.id === entry.assistantClientId || message.clientId === entry.assistantClientId,
+        ))
+      const recovered: ChatMessage[] = []
+      for (const entry of recoverableEntries) {
+        if (entry.state === 'completed' && user && entry.userMessageId && entry.assistantText.trim()) {
+          try {
+            const saved = await addRemoteMessage(
+              entry.sessionId,
+              user.id,
+              'assistant',
+              entry.assistantText,
+              entry.assistantClientId,
+              entry.createdAt,
+              {
+                model: entry.model,
+                provider: 'durable-replay',
+                streaming: false,
+                generationId: entry.generationId,
+                generationAttempt: entry.attempt,
+                generationState: 'completed',
+              },
+              { parentMessageId: entry.userMessageId, useCurrentParent: false },
+            )
+            recovered.push(saved.message)
+            removeGenerationJournal(entry.generationId)
+            continue
+          } catch (error) {
+            console.warn('持久流已恢复，但写回助手消息失败；先显示本地恢复结果', error)
+          }
+        }
+        recovered.push(journalToRecoveredAssistant(entry))
+      }
+      if (recovered.length > 0) {
+        applySnapshot(sessionsRef.current, mergeMessages(messagesRef.current, recovered))
+      }
+    }
+    void recover()
+    return () => { active = false }
+  }, [applySnapshot, sessionsReady, user])
 
 
   const applyStreamingMessage = useCallback((next: ChatMessage) => {
@@ -1490,6 +1564,63 @@ const App = () => {
       const assistantClientCreatedAt = new Date(
         new Date(clientCreatedAt).getTime() + 200,
       ).toISOString()
+      const generationId = assistantClientId
+      const reusedUserId = reusedUserMessage?.id ?? null
+      const generationAttempt = reusedUserId
+        ? Math.max(
+            0,
+            ...messagesRef.current
+              .filter((message) => message.role === 'assistant' && message.parentMessageId === reusedUserId)
+              .map((message) => message.meta?.generationAttempt ?? 1),
+          ) + 1
+        : 1
+      let generationJournal: ChatGenerationJournalEntry = {
+        version: 1,
+        userId: user?.id ?? '',
+        generationId,
+        attempt: generationAttempt,
+        sessionId,
+        userClientId: clientId,
+        assistantClientId,
+        userMessageId: reusedUserMessage?.id ?? null,
+        parentMessageId: optimisticParentId ?? null,
+        userText: content,
+        assistantText: '',
+        model: effectiveModel,
+        reasoningEnabled,
+        reasoningEffort,
+        attachmentIds: [...(turnInjectionOptions.attachmentIds ?? [])],
+        referenceAssetIds: [...(turnInjectionOptions.referenceAssetIds ?? [])],
+        skillPolicy: turnSkillPolicy,
+        injectionOptions: { ...turnGenerationConfig },
+        state: 'saving_user',
+        error: null,
+        createdAt: assistantClientCreatedAt,
+        updatedAt: assistantClientCreatedAt,
+      }
+      let lastGenerationJournalWriteAt = 0
+      const updateGenerationJournal = (
+        patch: Partial<ChatGenerationJournalEntry>,
+      ) => {
+        generationJournal = {
+          ...generationJournal,
+          ...patch,
+          updatedAt: new Date().toISOString(),
+        }
+        const now = Date.now()
+        const partialOnly = Object.keys(patch).every((key) => key === 'assistantText' || key === 'state')
+          && patch.state === 'generating'
+        if (partialOnly && now - lastGenerationJournalWriteAt < 500) return
+        lastGenerationJournalWriteAt = now
+        saveGenerationJournal(generationJournal)
+        void upsertRemoteGeneration(generationJournal).catch((error) => {
+          console.warn('持久化 generation 状态失败，本地恢复现场仍保留', error)
+        })
+      }
+      saveGenerationJournal(generationJournal)
+      void upsertRemoteGeneration(generationJournal).catch((error) => {
+        console.warn('创建 generation 状态失败，本地恢复现场仍保留', error)
+      })
       const optimisticAssistant: ChatMessage = {
         id: assistantClientId,
         sessionId,
@@ -1503,6 +1634,9 @@ const App = () => {
           model: effectiveModel,
           provider: 'pending',
           streaming: true,
+          generationId,
+          generationAttempt,
+          generationState: 'saving_user',
           params: paramsSnapshot,
         },
         pending: true,
@@ -1529,9 +1663,27 @@ const App = () => {
       const preSendMessages = messagesRef.current
       applySnapshot(nextSessions, nextMessages)
       let savedUserMessageId: string | null = reusedUserMessage?.id ?? null
+      let acceptedSettled = false
+      let resolveAccepted!: () => void
+      let rejectAccepted!: (error: unknown) => void
+      const accepted = new Promise<void>((resolve, reject) => {
+        resolveAccepted = resolve
+        rejectAccepted = reject
+      })
+      const acceptSend = () => {
+        if (acceptedSettled) return
+        acceptedSettled = true
+        resolveAccepted()
+      }
+      const rejectSend = (error: unknown) => {
+        if (acceptedSettled) return
+        acceptedSettled = true
+        rejectAccepted(error)
+      }
 
       const persist = async () => {
         if (!user || !supabase) {
+          acceptSend()
           const localMessages = updateMessage(messagesRef.current, {
             ...optimisticMessage,
             pending: false,
@@ -1578,6 +1730,10 @@ const App = () => {
               },
             )
             savedUserMessageId = savedUserMessage.id
+            updateGenerationJournal({
+              userMessageId: savedUserMessage.id,
+              state: 'user_saved',
+            })
             if (turnInjectionOptions.attachmentIds?.length) {
               try {
                 await attachAssetsToMessage(user.id, savedUserMessage.id, turnInjectionOptions.attachmentIds)
@@ -1598,29 +1754,19 @@ const App = () => {
           }
         } catch (error) {
           console.warn('写入云端消息失败', error)
+          updateGenerationJournal({ state: 'failed', error: error instanceof Error ? error.message : String(error) })
+          rejectSend(error)
 
           // Undo only the optimistic UI state created for this send. A failed
           // database append must not look like a model/API failure.
           applySnapshot(preSendSessions, preSendMessages)
 
-          const record = error && typeof error === 'object'
-            ? error as Record<string, unknown>
-            : null
-          const detailParts = [
-            record?.message,
-            record?.code ? `code: ${String(record.code)}` : null,
-            record?.details ? `details: ${String(record.details)}` : null,
-            record?.hint ? `hint: ${String(record.hint)}` : null,
-          ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
-          const detail = detailParts.length > 0
-            ? detailParts.join('\n')
-            : error instanceof Error
-              ? error.message
-              : String(error)
-
-          window.alert(`消息保存失败：\n${detail}`)
           return
         }
+
+        updateGenerationJournal({ state: 'generating', userMessageId: savedUserMessageId })
+        await upsertRemoteGeneration(generationJournal)
+        acceptSend()
 
         let assistantContent = ''
         let adultGenericRefusalRepairRetries = 0
@@ -1637,6 +1783,10 @@ const App = () => {
         let thinkCarry = ''
         let isInThink = false
         const toolStatuses: ChatToolCallStatus[] = []
+        let toolRounds = 0
+        let duplicateToolCallsPrevented = 0
+        let searchCalls = 0
+        let duplicateSearchCallsPrevented = 0
         const generatedAssetIds: string[] = []
         const imageJobIds: string[] = []
         let imageGenerationSucceeded = false
@@ -1915,6 +2065,11 @@ const App = () => {
             ...(actualProtocol ? { protocol: actualProtocol } : {}),
             streaming,
             params: paramsSnapshot,
+            generationId: assistantClientId,
+            generationAttempt,
+            generationState: streaming ? 'generating' : 'completed',
+            toolRounds,
+            duplicateToolCallsPrevented,
           }
           if (!streaming && lastFinishReason) {
             meta.finishReason = lastFinishReason
@@ -1965,6 +2120,7 @@ const App = () => {
         // reflow. Deltas are batched with an adaptive delay, then the pending
         // assistant row is updated in place.
         const forceAssistantUpdate = () => {
+          updateGenerationJournal({ assistantText: assistantContent, state: 'generating' })
           applyStreamingMessage({
             id: assistantClientId,
             sessionId,
@@ -2511,6 +2667,7 @@ const App = () => {
           const assetLookupIds = [...new Set([...explicitAssetIds, ...visionCandidateIds])]
           let currentTurnHasTextFileAsset = false
           let currentTurnImageAssetIds: string[] = []
+          let reusableVisualDigestAssetIds: string[] = []
           if (assetLookupIds.length > 0) {
             try {
               const rows = await fetchChatAssets(assetLookupIds)
@@ -2522,8 +2679,20 @@ const App = () => {
               const attached = new Set(turnInjectionOptions.attachmentIds ?? [])
               const referenced = new Set(turnInjectionOptions.referenceAssetIds ?? [])
               const carried = new Set(currentTurnImageAssetIds.filter((id) => !attached.has(id) && !referenced.has(id)))
+              reusableVisualDigestAssetIds = currentTurnImageAssetIds.filter((id) => {
+                const asset = byId.get(id)
+                return carried.has(id)
+                  && Boolean(asset?.visualDigest?.trim())
+                  && Boolean(asset?.contentHash)
+                  && asset?.visualDigestContentHash === asset?.contentHash
+              })
+              currentTurnImageAssetIds = currentTurnImageAssetIds.filter(
+                (id) => !reusableVisualDigestAssetIds.includes(id),
+              )
               const manifest = rows
-                .filter((asset) => explicitAssetIds.includes(asset.id) || currentTurnImageAssetIds.includes(asset.id))
+                .filter((asset) => explicitAssetIds.includes(asset.id)
+                  || currentTurnImageAssetIds.includes(asset.id)
+                  || reusableVisualDigestAssetIds.includes(asset.id))
                 .map((asset) => ({
                   id: asset.id,
                   kind: asset.kind,
@@ -2536,6 +2705,7 @@ const App = () => {
                       : carried.has(asset.id)
                         ? 'recent_branch_image'
                         : 'available',
+                  visual_context: reusableVisualDigestAssetIds.includes(asset.id) ? 'reused_digest' : 'pixels_this_turn',
                 }))
               if (manifest.length > 0) {
                 const lastUserIndex = messagesPayload.map((message) => message.role).lastIndexOf('user')
@@ -2594,9 +2764,14 @@ const App = () => {
               : {}),
             max_tokens: paramsSnapshot.max_tokens,
             stream: true,
+            generationId,
+            generationAttempt,
           }
           if (currentTurnImageAssetIds.length > 0) {
             requestBody.visionAssetIds = currentTurnImageAssetIds
+          }
+          if (reusableVisualDigestAssetIds.length > 0) {
+            requestBody.visionDigestAssetIds = reusableVisualDigestAssetIds
           }
           if (reasoningEnabled) {
             requestBody.reasoning = { effort: reasoningEffort }
@@ -2919,7 +3094,7 @@ const App = () => {
 
           const loopMessages: Array<Record<string, unknown>> = [...messagesPayload]
           let toolsEnabled = Boolean(mcpTools && mcpTools.length > 0)
-          let toolRounds = 0
+          let cumulativeToolResultTokens = 0
           let emptyPostToolFinalizationRetries = 0
           let pendingRoutedToolGroups: Array<Set<string>> = []
           let pendingRouterName: string | null = null
@@ -2929,11 +3104,24 @@ const App = () => {
           const currentRecommendationSearch = isCurrentRecommendationIntent(content)
           const seenWebSearchArguments = new Set<string>()
           const optionalSkillReads = new Set<string>()
+          const toolResultCache = new Map<string, McpToolCallResult>()
+          const promptTokenEstimate = estimateTextTokens(JSON.stringify(firstRoundMessages))
+          const toolSchemaTokenEstimate = estimateToolSchemaTokens(mcpTools ?? [])
+          const complexToolTask = isComplexToolIntent(content, mcpTools?.length ?? 0)
           // 同名工具连续失败 2 次即熔断：后续轮次不再附带 tools，让模型直接收尾。
           const toolFailureStreaks = new Map<string, number>()
 
           while (true) {
-            const includeTools = toolsEnabled && toolRounds < MAX_TOOL_LOOP_ROUNDS
+            const adaptiveToolRoundLimit = resolveAdaptiveToolRoundLimit({
+              promptTokens: promptTokenEstimate,
+              toolSchemaTokens: toolSchemaTokenEstimate,
+              toolResultTokens: cumulativeToolResultTokens,
+              round: Math.max(1, toolRounds),
+              hasEnoughEvidence: false,
+              repeatedCall: duplicateToolCallsPrevented > 0,
+              complexTask: complexToolTask,
+            })
+            const includeTools = toolsEnabled && toolRounds < adaptiveToolRoundLimit
             const roundTools = pendingRoutedToolGroups.length > 0
               ? (mcpTools ?? []).filter((tool) => pendingRoutedToolNames().has(tool.function.name))
               : (mcpTools ?? [])
@@ -2942,6 +3130,7 @@ const App = () => {
             )
             const roundMessages = toolRounds === 0 ? firstRoundMessages : loopMessages
             const roundBody: Record<string, unknown> = { ...requestBody, messages: roundMessages }
+            roundBody.generationRound = toolRounds * 10
             if (toolRounds > 0) {
               // 工具循环的后续请求自带完整 tool 上下文；去掉 conversationId，
               // 避免服务端运行时压缩用数据库历史重建消息时丢掉工具结果。
@@ -2961,7 +3150,10 @@ const App = () => {
               sentToolNames: includeTools ? roundTools.map((tool) => tool.function.name) : [],
               round: toolRounds + 1,
             })
+            const serializedRoundBody = JSON.stringify(roundBody)
+            const roundStartedAt = performance.now()
             let response = await postChatRound(roundBody)
+            let roundResponseAt = performance.now()
             recordChatToolResponseStatus(response.status)
             if (!response.ok && includeTools && response.status >= 400 && response.status < 500) {
               // 模型或上游不支持 function calling：降级为不带 tools 重发本轮。
@@ -2973,6 +3165,7 @@ const App = () => {
               })
               const rejectedStatus = response.status
               const fallbackBody = { ...roundBody }
+              fallbackBody.generationRound = toolRounds * 10 + 1
               delete fallbackBody.tools
               if (toolRounds === 0) {
                 const requiredSkillFallbackMessage = await buildRequiredSkillFallbackMessage()
@@ -2992,6 +3185,11 @@ const App = () => {
                 toolsEnabled = false
               }
               response = fallbackResponse
+              roundResponseAt = performance.now()
+            }
+            if (response.status === 202) {
+              const pendingStatus = await response.text().catch(() => '')
+              throw new TypeError(`Provider generation is still running; recovery will query durable state without retrying. ${pendingStatus}`)
             }
             if (!response.ok) {
               const errorText = await response.text()
@@ -3011,6 +3209,7 @@ const App = () => {
 
             const roundToolCalls: Array<{ id?: string; name: string; argumentsText: string }> = []
             let roundUsage: Record<string, unknown> | null = null
+            let firstProviderByteAt: number | null = null
             flushPending()
             lastFinishReason = ''
             lastNativeFinishReason = ''
@@ -3021,6 +3220,7 @@ const App = () => {
           if (!isEventStream) {
             try {
               const payload = (await response.json()) as Record<string, unknown>
+              firstProviderByteAt = performance.now()
               if (typeof payload?.model === 'string') {
                 actualModel = payload.model
               }
@@ -3100,6 +3300,9 @@ const App = () => {
               const { value, done: readerDone } = await reader.read()
               if (readerDone) {
                 break
+              }
+              if (value?.byteLength && firstProviderByteAt === null) {
+                firstProviderByteAt = performance.now()
               }
               buffer += decoder.decode(value, { stream: true })
               const events = buffer.split('\n\n')
@@ -3195,8 +3398,40 @@ const App = () => {
             flushPending()
           }
 
+            const roundCompletedAt = performance.now()
+            const observedFirstByteAt = firstProviderByteAt ?? roundResponseAt
+            const roundMessageRecords = roundMessages.filter(
+              (message): message is Record<string, unknown> => Boolean(message && typeof message === 'object'),
+            )
+            const encodedSize = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength
             logLlmUsage(
-              { module: 'chitchat', conversationId: sessionId, model: actualModel },
+              {
+                module: 'chitchat',
+                conversationId: sessionId,
+                model: actualModel,
+                provider: actualProvider,
+                success: true,
+                requestPayloadBytes: new TextEncoder().encode(serializedRoundBody).byteLength,
+                historyBytes: encodedSize(roundMessageRecords.filter((message) => ['user', 'assistant', 'tool'].includes(String(message.role)))),
+                systemPromptBytes: encodedSize(roundMessageRecords.filter((message) => ['system', 'developer'].includes(String(message.role)))),
+                toolSchemaBytes: includeTools ? encodedSize(roundTools) : 0,
+                retrievalBytes: 0,
+                toolRounds,
+                providerTtftMs: Math.round(observedFirstByteAt - roundStartedAt),
+                streamDurationMs: Math.round(roundCompletedAt - observedFirstByteAt),
+                totalLatencyMs: Math.round(roundCompletedAt - roundStartedAt),
+                duplicateToolCallsPrevented,
+                duplicateSearchCallsPrevented,
+                metadata: {
+                  availableToolCount: mcpTools?.length ?? 0,
+                  sentToolCount: includeTools ? roundTools.length : 0,
+                  actuallyCalledToolCount: roundToolCalls.length,
+                  searchCalls,
+                  generationId,
+                  generationAttempt,
+                  round: toolRounds + 1,
+                },
+              },
               roundUsage,
             )
 
@@ -3301,6 +3536,7 @@ const App = () => {
                   effectiveArgumentsText = enrichWebSearchArguments(effectiveArgumentsText, content)
                   const fingerprint = effectiveArgumentsText.trim().toLowerCase()
                   if (seenWebSearchArguments.has(fingerprint)) {
+                    duplicateSearchCallsPrevented += 1
                     result = {
                       ok: true,
                       text: JSON.stringify({
@@ -3310,6 +3546,7 @@ const App = () => {
                     }
                   } else {
                     seenWebSearchArguments.add(fingerprint)
+                    searchCalls += 1
                     result = await callMcpTool(
                       { accessToken, anonKey },
                       call.name,
@@ -3358,6 +3595,20 @@ const App = () => {
                     result = { ok: false, text: scoped.message }
                   } else {
                     effectiveArgumentsText = scoped.argumentsText
+                  }
+                }
+                const cacheableToolRead = isReplaySafeToolRead(call.name)
+                  && !call.name.endsWith('_router')
+                  && call.name !== READ_SKILL_TOOL_NAME
+                const toolCallFingerprint = cacheableToolRead
+                  ? fingerprintToolCall(call.name, effectiveArgumentsText)
+                  : ''
+                if (!result && toolCallFingerprint) {
+                  const cachedResult = toolResultCache.get(toolCallFingerprint)
+                  if (cachedResult) {
+                    duplicateToolCallsPrevented += 1
+                    if (call.name === 'web_search') duplicateSearchCallsPrevented += 1
+                    result = { ...cachedResult }
                   }
                 }
                 if (result) {
@@ -3563,6 +3814,10 @@ const App = () => {
                     signal: controller.signal,
                   })
                 }
+                if (result.ok && toolCallFingerprint && !toolResultCache.has(toolCallFingerprint)) {
+                  toolResultCache.set(toolCallFingerprint, { ...result })
+                }
+                cumulativeToolResultTokens += estimateTextTokens(result.text)
 
                 if (result.ok && SEARCH_SOURCE_TOOL_NAMES.library.has(call.name)) {
                   noteLibraryConversationUse(currentLibraryStateKey)
@@ -3774,6 +4029,8 @@ const App = () => {
             session.id === sessionId ? { ...session, updatedAt, currentMessageId: assistantMessage.id } : session,
           )
           applySnapshot(updatedSessions, updatedMessages)
+          updateGenerationJournal({ assistantText: assistantContent, state: 'completed', error: null })
+          removeGenerationJournal(generationId)
           void executeInlineWriteActions(assistantMessage)
         } catch (error) {
           if (flushTimer !== null) {
@@ -3782,6 +4039,7 @@ const App = () => {
           }
           flushPending()
           if (error instanceof DOMException && error.name === 'AbortError') {
+            updateGenerationJournal({ assistantText: assistantContent, state: 'stopped', error: null })
             finalizeInlineDirectives()
             continuityDrift = detectVeyrContinuityDrift({
               userText: content,
@@ -3797,7 +4055,7 @@ const App = () => {
                 assistantContent,
                 assistantClientId,
                 assistantClientCreatedAt,
-                buildAssistantMeta(false),
+                { ...buildAssistantMeta(false), generationState: 'stopped' },
                 { parentMessageId: savedUserMessageId, useCurrentParent: false },
               )
               const updatedMessages = updateMessage(messagesRef.current, {
@@ -3808,6 +4066,7 @@ const App = () => {
                 session.id === sessionId ? { ...session, updatedAt, currentMessageId: assistantMessage.id } : session,
               )
               applySnapshot(updatedSessions, updatedMessages)
+              removeGenerationJournal(generationId)
             } else {
               const abortedMessages = updateMessage(messagesRef.current, {
                 id: assistantClientId,
@@ -3817,7 +4076,7 @@ const App = () => {
                 content: assistantContent,
                 createdAt: assistantClientCreatedAt,
                 clientCreatedAt: assistantClientCreatedAt,
-                meta: buildAssistantMeta(false),
+                meta: { ...buildAssistantMeta(false), generationState: 'stopped' },
                 pending: false,
               })
               applySnapshot(sessionsRef.current, abortedMessages)
@@ -3858,18 +4117,28 @@ const App = () => {
             content: assistantContent || `回复失败：${replyErrorDetail}`,
             createdAt: assistantClientCreatedAt,
             clientCreatedAt: assistantClientCreatedAt,
-            meta: buildAssistantMeta(false),
+            meta: {
+              ...buildAssistantMeta(false),
+              generationState: networkFailure ? 'interrupted' : 'failed',
+              generationError: replyErrorDetail,
+            },
             pending: false,
           })
           applySnapshot(sessionsRef.current, failedMessages)
-          window.alert(`回复失败：\n${replyErrorDetail}`)
+          updateGenerationJournal({
+            assistantText: assistantContent,
+            state: networkFailure ? 'interrupted' : 'failed',
+            error: replyErrorDetail,
+          })
         } finally {
+          if (!acceptedSettled) acceptSend()
           setIsStreaming(false)
           streamingControllerRef.current = null
         }
       }
 
       void persist()
+      return accepted
     },
     [applySnapshot, applyStreamingMessage, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, user, workflowInstructionConfig],
   )
@@ -4214,6 +4483,7 @@ const App = () => {
                 runtime: {
                   surface: 'chat',
                   profileKey: runtimePrompt?.profileKey ?? session?.conversationProfileKey ?? 'legacy',
+                  compositionFingerprint: runtimePrompt?.compositionFingerprint ?? '',
                   promptLayers: runtimePrompt?.promptLayers ?? [{
                     slot: 'legacy',
                     name: 'user_settings.system_prompt',
@@ -4366,6 +4636,7 @@ const App = () => {
         runtime: {
           surface: 'chat',
           profileKey: runtimePrompt?.profileKey ?? session?.conversationProfileKey ?? 'legacy',
+          compositionFingerprint: runtimePrompt?.compositionFingerprint ?? '',
           promptLayers: runtimePrompt?.promptLayers ?? [{
             slot: 'legacy',
             name: 'user_settings.system_prompt',
@@ -4412,6 +4683,23 @@ const App = () => {
     },
     [applySnapshot, user],
   )
+
+  const setSessionHandoffEnabled = useCallback(async (sessionId: string, enabled: boolean) => {
+    try {
+      const updated = user && supabase
+        ? await updateRemoteSessionHandoffEnabled(sessionId, enabled)
+        : null
+      const nextSessions = sessionsRef.current.map((session) =>
+        session.id === sessionId
+          ? updated ?? { ...session, crossThreadHandoffEnabled: enabled, updatedAt: new Date().toISOString() }
+          : session,
+      )
+      applySnapshot(nextSessions, messagesRef.current)
+    } catch (error) {
+      console.error('更新跨线程连续性失败', error)
+      throw error
+    }
+  }, [applySnapshot, user])
 
   const setMessageContextExcluded = useCallback(
     async (messageId: string, excluded: boolean) => {
@@ -5070,6 +5358,7 @@ const App = () => {
                 onRegenerateMessage={regenerateAssistant}
                 onInspectContext={inspectSessionContext}
                 onSetSessionSkills={setSessionSkills}
+                onSetSessionHandoffEnabled={setSessionHandoffEnabled}
                 workflowInstructionConfig={workflowInstructionConfig}
                 onSelectWorkflowPreset={handleSessionWorkflowPresetChange}
                 onSetMessageContextExcluded={setMessageContextExcluded}
@@ -5542,6 +5831,7 @@ const ChatRoute = ({
   onRegenerateMessage,
   onInspectContext,
   onSetSessionSkills,
+  onSetSessionHandoffEnabled,
   workflowInstructionConfig,
   onSelectWorkflowPreset,
   onSetMessageContextExcluded,
@@ -5583,6 +5873,7 @@ const ChatRoute = ({
   onRegenerateMessage: (sessionId: string, assistantMessageId: string) => Promise<void>
   onInspectContext: (sessionId: string, options?: ChatInspectionOptions) => Promise<ContextInspectorResult>
   onSetSessionSkills: (sessionId: string, requiredNames: string[], optionalNames: string[]) => Promise<void>
+  onSetSessionHandoffEnabled: (sessionId: string, enabled: boolean) => Promise<void>
   workflowInstructionConfig: WorkflowInstructionConfig
   onSelectWorkflowPreset: (sessionId: string, presetId: string | null | undefined) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
@@ -5714,6 +6005,7 @@ const ChatRoute = ({
         onRegenerateMessage={(assistantMessageId) => onRegenerateMessage(activeSession.id, assistantMessageId)}
         onInspectContext={(options) => onInspectContext(activeSession.id, options)}
         onSetSessionSkills={(requiredNames, optionalNames) => onSetSessionSkills(activeSession.id, requiredNames, optionalNames)}
+        onSetSessionHandoffEnabled={(enabled) => onSetSessionHandoffEnabled(activeSession.id, enabled)}
         workflowPresetOptions={workflowInstructionConfig.presets.map((preset) => ({ id: preset.id, name: preset.name }))}
         workflowPresetBinding={Object.prototype.hasOwnProperty.call(workflowInstructionConfig.sessionPresetIds, activeSession.id)
           ? workflowInstructionConfig.sessionPresetIds[activeSession.id]

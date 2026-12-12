@@ -6,8 +6,8 @@ const read = (path) => fs.readFileSync(path, 'utf8')
 
 test('context inspector is read-only and bypasses chat quota', () => {
   const source = read('supabase/functions/openrouter-chat/index.ts')
-  assert.match(source, /contextInspectorMode = requestPreview\?\.mode === 'context_inspector'/u)
-  assert.match(source, /imageDiagnosticMode = requestPreview\?\.mode === 'image_diagnostic'/u)
+  assert.match(source, /contextInspectorMode = payload\.mode === 'context_inspector'/u)
+  assert.match(source, /imageDiagnosticMode = payload\.mode === 'image_diagnostic'/u)
   assert.match(source, /const rpSummaryNeedsModel = rpSummaryMode && rpSummaryAction === 'summarize'/u)
   assert.match(source, /const chatSummaryNeedsModel = chatSummaryMode && chatSummaryAction === 'summarize'/u)
   assert.match(source, /if \(\s*userId\s*&& !contextInspectorMode\s*&& !visionDiagnosticMode\s*&& !imageDiagnosticMode\s*&& !\(rpSummaryMode && !rpSummaryNeedsModel\)\s*&& !\(chatSummaryMode && !chatSummaryNeedsModel\)\s*\) \{\s*const quota = await consumeQuota/u)

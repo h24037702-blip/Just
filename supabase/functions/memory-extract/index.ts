@@ -2,6 +2,7 @@ import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
 import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider, resolveLlmProviderById, type RuntimeLlmProvider } from '../_shared/llm-provider.ts'
+import { pickInformationRepresentative } from './representative.ts'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Local schema generics are erased only at the SDK-version boundary.
@@ -169,14 +170,6 @@ const calculateJaccardSimilarity = (left: Set<string>, right: Set<string>) => {
   return union === 0 ? 0 : intersection / union
 }
 
-const pickShortestRepresentative = (items: string[]) =>
-  [...items].sort((left, right) => {
-    if (left.length === right.length) {
-      return left.localeCompare(right)
-    }
-    return left.length - right.length
-  })[0]
-
 type ItemCluster = {
   members: string[]
   representative: string
@@ -203,9 +196,9 @@ const clusterItems = (items: string[]) => {
     if (matchedIndex >= 0) {
       const cluster = clusters[matchedIndex]
       cluster.members.push(item)
-      const shortest = pickShortestRepresentative(cluster.members)
-      cluster.representative = shortest
-      cluster.representativeTokens = tokenizeForSimilarity(shortest)
+      const representative = pickInformationRepresentative(cluster.members)
+      cluster.representative = representative
+      cluster.representativeTokens = tokenizeForSimilarity(representative)
     } else {
       clusters.push({
         members: [item],

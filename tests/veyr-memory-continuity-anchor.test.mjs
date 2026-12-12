@@ -40,7 +40,7 @@ test('memory extraction and merge preserve Veyr perspective, relationship textur
   assert.match(extract, /note Veyr is leaving for future Veyr/u)
   assert.match(extract, /not as an outside archivist/u)
   assert.match(extract, /Preserve established names, subject identities, relationship terms/u)
-  assert.match(extract, /“我” may be used for Veyr/u)
+  assert.match(extract, /"我" may be used for Veyr/u)
   assert.match(extract, /warmth, humor, friction, intimacy/u)
   assert.match(extract, /dossier-style labels/u)
   assert.match(extract, /legacy summary or older memory written in third-person/u)

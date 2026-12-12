@@ -1,0 +1,151 @@
+import { supabase } from '../supabase/client'
+import type { Json } from '../supabase/database.types'
+import type { ChatGenerationJournalEntry } from '../lib/chatGenerationJournal'
+
+const terminalStates = new Set(['completed', 'stopped'])
+
+const recoverProviderBody = (body: string | null): { content: string; terminal: boolean } => {
+  if (!body?.trim()) return { content: '', terminal: false }
+  let content = ''
+  let finishReason = ''
+  const parsePayload = (payload: Record<string, unknown>) => {
+    const choices = Array.isArray(payload.choices) ? payload.choices : []
+    const choice = choices[0] && typeof choices[0] === 'object' ? choices[0] as Record<string, unknown> : null
+    const delta = choice?.delta && typeof choice.delta === 'object' ? choice.delta as Record<string, unknown> : null
+    const message = choice?.message && typeof choice.message === 'object' ? choice.message as Record<string, unknown> : null
+    if (typeof delta?.content === 'string') content += delta.content
+    if (typeof message?.content === 'string') content += message.content
+    if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason
+  }
+  if (body.includes('data:')) {
+    for (const line of body.split(/\r?\n/u)) {
+      if (!line.startsWith('data:')) continue
+      const value = line.slice(5).trim()
+      if (!value || value === '[DONE]') continue
+      try { parsePayload(JSON.parse(value) as Record<string, unknown>) } catch { /* ignore split/diagnostic lines */ }
+    }
+  } else {
+    try { parsePayload(JSON.parse(body) as Record<string, unknown>) } catch { return { content: '', terminal: false } }
+  }
+  return {
+    content,
+    terminal: Boolean(content.trim()) && finishReason !== 'tool_calls' && finishReason !== 'function_call',
+  }
+}
+const requestFingerprint = async (entry: ChatGenerationJournalEntry) => {
+  const stable = JSON.stringify({
+    sessionId: entry.sessionId,
+    userMessageId: entry.userMessageId,
+    userClientId: entry.userClientId,
+    attempt: entry.attempt,
+    model: entry.model,
+    reasoningEnabled: entry.reasoningEnabled,
+    reasoningEffort: entry.reasoningEffort,
+    attachments: entry.attachmentIds,
+    references: entry.referenceAssetIds,
+    skills: entry.skillPolicy,
+    injections: Object.fromEntries(Object.entries(entry.injectionOptions).sort(([a], [b]) => a.localeCompare(b))),
+  })
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(stable))
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export const upsertRemoteGeneration = async (entry: ChatGenerationJournalEntry) => {
+  if (!supabase || !entry.userId) return
+  const fingerprint = await requestFingerprint(entry)
+  const { error } = await supabase.from('veyr_chat_generations').upsert({
+    id: entry.generationId,
+    user_id: entry.userId,
+    session_id: entry.sessionId,
+    user_message_id: entry.userMessageId,
+    assistant_client_id: entry.assistantClientId,
+    attempt: entry.attempt,
+    state: entry.state,
+    request_fingerprint: fingerprint,
+    request_snapshot: {
+      userClientId: entry.userClientId,
+      parentMessageId: entry.parentMessageId,
+      userText: entry.userText,
+      attachmentIds: entry.attachmentIds,
+      referenceAssetIds: entry.referenceAssetIds,
+      model: entry.model,
+      reasoningEnabled: entry.reasoningEnabled,
+      reasoningEffort: entry.reasoningEffort,
+      skillPolicy: entry.skillPolicy,
+      injectionOptions: entry.injectionOptions,
+    } as Json,
+    partial_content: entry.assistantText,
+    model: entry.model,
+    error_message: entry.error,
+    updated_at: entry.updatedAt,
+    ...(entry.state === 'generating' ? { provider_started_at: entry.updatedAt } : {}),
+    ...(terminalStates.has(entry.state) ? { provider_completed_at: entry.updatedAt } : {}),
+  }, { onConflict: 'id' })
+  if (error) throw error
+}
+
+export const loadRemoteRecoverableGenerations = async (userId: string): Promise<ChatGenerationJournalEntry[]> => {
+  if (!supabase) return []
+  const { data, error } = await supabase
+    .from('veyr_chat_generations')
+    .select('id,user_id,session_id,user_message_id,assistant_client_id,attempt,state,request_snapshot,partial_content,model,error_message,created_at,updated_at')
+    .eq('user_id', userId)
+    .in('state', ['saving_user', 'user_saved', 'generating', 'interrupted', 'failed'])
+    .order('updated_at', { ascending: false })
+    .limit(20)
+  if (error) throw error
+  const generationIds = (data ?? []).map((row) => row.id)
+  const { data: rounds, error: roundsError } = generationIds.length > 0
+    ? await supabase.from('veyr_chat_generation_rounds')
+      .select('generation_id,round_index,state,response_body')
+      .in('generation_id', generationIds)
+      .eq('state', 'completed')
+      .order('round_index', { ascending: false })
+    : { data: [], error: null }
+  if (roundsError) throw roundsError
+  const recoveredByGeneration = new Map<string, { content: string; terminal: boolean }>()
+  for (const round of rounds ?? []) {
+    if (recoveredByGeneration.has(round.generation_id)) continue
+    recoveredByGeneration.set(round.generation_id, recoverProviderBody(round.response_body))
+  }
+  return (data ?? []).map((row) => {
+    const snapshot = row.request_snapshot && typeof row.request_snapshot === 'object' && !Array.isArray(row.request_snapshot)
+      ? row.request_snapshot as Record<string, Json | undefined>
+      : {}
+    const stringList = (value: Json | undefined) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+    const boolRecord = (value: Json | undefined) => value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'))
+      : {}
+    const skills = snapshot.skillPolicy && typeof snapshot.skillPolicy === 'object' && !Array.isArray(snapshot.skillPolicy)
+      ? snapshot.skillPolicy as Record<string, Json | undefined>
+      : {}
+    const recovered = recoveredByGeneration.get(row.id)
+    const recoveredCompleted = recovered?.terminal === true
+    return {
+      version: 1,
+      userId: row.user_id,
+      generationId: row.id,
+      attempt: row.attempt,
+      sessionId: row.session_id,
+      userClientId: typeof snapshot.userClientId === 'string' ? snapshot.userClientId : row.user_message_id ?? row.id,
+      assistantClientId: row.assistant_client_id,
+      userMessageId: row.user_message_id,
+      parentMessageId: typeof snapshot.parentMessageId === 'string' ? snapshot.parentMessageId : null,
+      userText: typeof snapshot.userText === 'string' ? snapshot.userText : '',
+      assistantText: recoveredCompleted ? recovered.content : row.partial_content,
+      model: row.model ?? (typeof snapshot.model === 'string' ? snapshot.model : ''),
+      reasoningEnabled: snapshot.reasoningEnabled === true,
+      reasoningEffort: typeof snapshot.reasoningEffort === 'string' ? snapshot.reasoningEffort : 'medium',
+      attachmentIds: stringList(snapshot.attachmentIds),
+      referenceAssetIds: stringList(snapshot.referenceAssetIds),
+      skillPolicy: { required: stringList(skills.required), optional: stringList(skills.optional) },
+      injectionOptions: boolRecord(snapshot.injectionOptions),
+      state: recoveredCompleted
+        ? 'completed'
+        : row.state === 'generating' ? 'interrupted' : row.state as ChatGenerationJournalEntry['state'],
+      error: row.error_message,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }
+  })
+}

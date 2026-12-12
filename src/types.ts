@@ -19,6 +19,7 @@ export type ChatSession = {
   skillPromptNames?: string[]
   optionalSkillPromptNames?: string[]
   conversationProfileKey?: string | null
+  crossThreadHandoffEnabled?: boolean
 }
 
 export type ChatToolCallStatus = {
@@ -79,6 +80,12 @@ export type ChatMessage = {
       dailyToolsEnabled: boolean
       archiveToolsEnabled: boolean
     }
+    generationId?: string
+    generationAttempt?: number
+    generationState?: 'draft' | 'saving_user' | 'user_saved' | 'generating' | 'interrupted' | 'completed' | 'failed' | 'stopped'
+    generationError?: string
+    toolRounds?: number
+    duplicateToolCallsPrevented?: number
     params?: {
       temperature?: number
       top_p?: number

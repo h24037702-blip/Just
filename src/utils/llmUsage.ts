@@ -5,6 +5,20 @@ export type LlmUsageContext = {
   module: string | null
   conversationId?: string | null
   model?: string | null
+  provider?: string | null
+  success?: boolean | null
+  requestPayloadBytes?: number | null
+  historyBytes?: number | null
+  systemPromptBytes?: number | null
+  toolSchemaBytes?: number | null
+  retrievalBytes?: number | null
+  toolRounds?: number | null
+  providerTtftMs?: number | null
+  streamDurationMs?: number | null
+  totalLatencyMs?: number | null
+  duplicateToolCallsPrevented?: number
+  duplicateSearchCallsPrevented?: number
+  metadata?: Json
 }
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
@@ -53,6 +67,8 @@ export const logLlmUsage = (
       console.info('[llm-usage] prompt cache', {
         module: context.module ?? null,
         model: context.model ?? null,
+        provider: context.provider ?? null,
+        success: context.success ?? null,
         prompt_tokens: toInteger(usage.prompt_tokens),
         cached_tokens: cachedTokens,
         cache_write_tokens: cacheWriteTokens,
@@ -70,6 +86,18 @@ export const logLlmUsage = (
         cached_tokens: cachedTokens,
         cache_write_tokens: cacheWriteTokens,
         cost_usd: toNumber(usage.cost),
+        request_payload_bytes: context.requestPayloadBytes ?? null,
+        history_bytes: context.historyBytes ?? null,
+        system_prompt_bytes: context.systemPromptBytes ?? null,
+        tool_schema_bytes: context.toolSchemaBytes ?? null,
+        retrieval_bytes: context.retrievalBytes ?? null,
+        tool_rounds: context.toolRounds ?? null,
+        provider_ttft_ms: context.providerTtftMs ?? null,
+        stream_duration_ms: context.streamDurationMs ?? null,
+        total_latency_ms: context.totalLatencyMs ?? null,
+        duplicate_tool_calls_prevented: context.duplicateToolCallsPrevented ?? 0,
+        duplicate_search_calls_prevented: context.duplicateSearchCallsPrevented ?? 0,
+        metadata: context.metadata ?? {},
         raw: usage as Json,
       })
       .then(

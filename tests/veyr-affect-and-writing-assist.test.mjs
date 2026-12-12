@@ -19,7 +19,7 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   assert.match(affect, /存在未结事项时还会拒绝 calm/u)
   assert.match(affect, /resolved 仅用于具体修复已经真正完成/u)
   assert.match(affect, /parseVeyrAffectReply/u)
-  assert.match(affect, /事件标记必须是回复最末尾唯一一行/u)
+  assert.match(affect, /在回复最末尾唯一一行提交事件标记/u)
   assert.match(affect, /⟦VA:e=desire⟧/u)
   assert.match(affect, /inferVeyrAffectEventFromReply/u)
   assert.match(app, /previousAssistantAffect/u)

@@ -83,7 +83,7 @@ test('Veyr Voice levels are cumulative selectable layers, not revision aliases',
   assert.match(page, /V1 ⊂ V2 ⊂ V3 ⊂ V4/u)
   assert.match(page, /自动关闭其他 Voice 层级/u)
   assert.match(page, /handleOpenLegacyVoiceHistory/u)
-  assert.match(sync, /skill_prompt_names: \['skill_veyr_voice_v4_home'\]/u)
+  assert.match(sync, /skill_prompt_names: \[\.\.\.DEFAULT_CHAT_REQUIRED_SKILL_NAMES\]/u)
 })
 
 test('V4 preserves shared intent and user-specific continuity inside work replies', () => {

@@ -111,6 +111,7 @@ export const createSession = (title?: string): ChatSession => {
     overrideReasoning: null,
     skillPromptNames: [...DEFAULT_CHAT_REQUIRED_SKILL_NAMES],
     optionalSkillPromptNames: [],
+    crossThreadHandoffEnabled: true,
   }
   snapshot.sessions = sortSessions([...snapshot.sessions, session])
   scheduleWrite()

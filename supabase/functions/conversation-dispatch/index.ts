@@ -19,6 +19,7 @@ import {
   type ConversationPromptRow,
   resolveConversationProfileKey,
 } from './prompt.ts'
+import { sha256Hex, stableSerialize } from '../_shared/veyr_context_runtime.ts'
 import {
   type ContextMessageRow,
   parseConversationContextRecipe,
@@ -81,13 +82,43 @@ type RuntimePromptLayer = {
   name: string
   version: number | null
   source: 'prompt_templates' | 'legacy_system_prompt'
+  characters: number
+  estimated_tokens: number
 }
+
+const promptLayerMetrics = (content: string) => ({
+  characters: content.length,
+  estimated_tokens: Math.ceil(content.length / 3.2),
+})
 
 type RuntimeSkillCatalogItem = {
   name: string
   description: string
   version: number
   required: boolean
+}
+
+type CachedPromptComposition = {
+  systemPrompt: string
+  activeModel: string | null
+  promptLayers: RuntimePromptLayer[]
+  skillPromptNames: string[]
+  optionalSkillPromptNames: string[]
+  skillCatalog: RuntimeSkillCatalogItem[]
+  compositionFingerprint: string
+}
+
+const promptCompositionCache = new Map<string, CachedPromptComposition>()
+const MAX_PROMPT_COMPOSITIONS = 64
+
+const rememberPromptComposition = (key: string, value: CachedPromptComposition) => {
+  promptCompositionCache.delete(key)
+  promptCompositionCache.set(key, value)
+  while (promptCompositionCache.size > MAX_PROMPT_COMPOSITIONS) {
+    const oldest = promptCompositionCache.keys().next().value
+    if (typeof oldest !== 'string') break
+    promptCompositionCache.delete(oldest)
+  }
 }
 
 // This Edge bundle intentionally stays decoupled from the 100 KB generated
@@ -255,15 +286,24 @@ const loadActiveConversationGeneration = async (
         name: 'user_settings.system_prompt',
         version: null,
         source: 'legacy_system_prompt',
+        ...promptLayerMetrics(legacySystemPrompt.trim()),
       }, ...fallbackSkills.catalog.map((item) => ({
         slot: 'skill' as const,
         name: item.name,
         version: item.version,
         source: 'prompt_templates' as const,
+        ...promptLayerMetrics(fallbackSkillResult.data?.find((row) => row.name === item.name)?.content ?? ''),
       }))] as RuntimePromptLayer[],
       skillPromptNames: fallbackSkills.requiredResolved,
       optionalSkillPromptNames: fallbackSkills.optionalResolved,
       skillCatalog: fallbackSkills.catalog,
+      compositionFingerprint: await sha256Hex(stableSerialize({
+        profileKey,
+        legacySystemPrompt,
+        requiredSkills: normalizedRequiredSkillNames,
+        optionalSkills: normalizedOptionalSkillNames,
+        skillVersions: fallbackSkills.catalog.map((item) => ({ name: item.name, version: item.version })),
+      })),
     }
   }
 
@@ -303,6 +343,23 @@ const loadActiveConversationGeneration = async (
   }
 
   const activePrompts = promptsResult.data ?? []
+  const compositionFingerprint = await sha256Hex(stableSerialize({
+    profileKey,
+    activeModel,
+    promptNames,
+    requiredSkills: normalizedRequiredSkillNames,
+    optionalSkills: normalizedOptionalSkillNames,
+    prompts: activePrompts
+      .map((prompt) => ({ name: prompt.name, version: prompt.version, content: prompt.content }))
+      .sort((left, right) => left.name.localeCompare(right.name)),
+    legacySystemPrompt: promptsResult.error ? legacySystemPrompt : null,
+  }))
+  const cachedComposition = promptCompositionCache.get(compositionFingerprint)
+  if (cachedComposition) {
+    promptCompositionCache.delete(compositionFingerprint)
+    promptCompositionCache.set(compositionFingerprint, cachedComposition)
+    return cachedComposition
+  }
   const coreSystemPrompt = promptsResult.error
     ? legacySystemPrompt.trim()
     : composeConversationSystemPrompt({
@@ -335,6 +392,7 @@ const loadActiveConversationGeneration = async (
           name: row.name,
           version: row.version,
           source: 'prompt_templates' as const,
+          ...promptLayerMetrics(row.content),
         }
       })
     : [{
@@ -342,6 +400,7 @@ const loadActiveConversationGeneration = async (
         name: 'user_settings.system_prompt',
         version: null,
         source: 'legacy_system_prompt',
+      ...promptLayerMetrics(legacySystemPrompt.trim()),
       }]
   const userBackgroundRow = promptByName.get(USER_BACKGROUND_PROMPT_NAME)
   if (coreLayersComplete && userBackgroundRow?.content?.trim()) {
@@ -350,6 +409,7 @@ const loadActiveConversationGeneration = async (
       name: userBackgroundRow.name,
       version: userBackgroundRow.version,
       source: 'prompt_templates',
+      ...promptLayerMetrics(userBackgroundRow.content),
     })
   }
   for (const item of skills.catalog) {
@@ -358,17 +418,21 @@ const loadActiveConversationGeneration = async (
       name: item.name,
       version: item.version,
       source: 'prompt_templates',
+      ...promptLayerMetrics(promptByName.get(item.name)?.content ?? ''),
     })
   }
 
-  return {
+  const composition: CachedPromptComposition = {
     systemPrompt: [coreSystemPrompt, skills.requiredPrompt, skills.catalogPrompt].filter(Boolean).join('\n\n'),
     activeModel,
     promptLayers,
     skillPromptNames: skills.requiredResolved,
     optionalSkillPromptNames: skills.optionalResolved,
     skillCatalog: skills.catalog,
+    compositionFingerprint,
   }
+  rememberPromptComposition(compositionFingerprint, composition)
+  return composition
 }
 
 
@@ -903,6 +967,7 @@ Deno.serve(async (request) => {
           optional_skill_prompt_names: runtimePrompt.optionalSkillPromptNames,
           skill_catalog: runtimePrompt.skillCatalog,
           context_recipe: runtimePrompt.contextRecipe,
+          composition_fingerprint: runtimePrompt.compositionFingerprint,
         },
         200,
         corsHeaders,

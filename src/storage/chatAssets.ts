@@ -19,6 +19,11 @@ export type ChatAsset = {
   modelId: string | null
   parentAssetIds: string[]
   contentHash: string | null
+  visualDigest: string | null
+  visualDigestContentHash: string | null
+  visualDigestModel: string | null
+  visualDigestUpdatedAt: string | null
+  visualVisibleUntilTurn: number
   createdAt: string
 }
 
@@ -50,6 +55,11 @@ const mapAsset = (row: Record<string, unknown>): ChatAsset => ({
   modelId: typeof row.model_id === 'string' ? row.model_id : null,
   parentAssetIds: Array.isArray(row.parent_asset_ids) ? row.parent_asset_ids.map(String) : [],
   contentHash: typeof row.content_hash === 'string' ? row.content_hash : null,
+  visualDigest: typeof row.visual_digest === 'string' ? row.visual_digest : null,
+  visualDigestContentHash: typeof row.visual_digest_content_hash === 'string' ? row.visual_digest_content_hash : null,
+  visualDigestModel: typeof row.visual_digest_model === 'string' ? row.visual_digest_model : null,
+  visualDigestUpdatedAt: typeof row.visual_digest_updated_at === 'string' ? row.visual_digest_updated_at : null,
+  visualVisibleUntilTurn: typeof row.visual_visible_until_turn === 'number' ? row.visual_visible_until_turn : 0,
   createdAt: String(row.created_at ?? ''),
 })
 

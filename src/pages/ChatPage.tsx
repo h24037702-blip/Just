@@ -22,6 +22,8 @@ import { fetchChatSummaryStatus, restoreChatSummary, saveChatSummaryText, setCha
 import { invokeMemoryExtraction } from '../storage/memoryExtraction'
 import { detectVossAdviceExposure } from '../lib/vossAdviceExposure'
 import { LITERARY_FORGE_SKILL_NAME } from '../lib/literaryStyleForge'
+import { reconcileChatTimeline, type ChatTimelineCache } from '../lib/stableChatTimeline'
+import { fetchCostInspector, type CostInspectorRow } from '../storage/costInspector'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -65,6 +67,7 @@ export type ChatPageProps = {
   onRegenerateMessage: (assistantMessageId: string) => Promise<void>
   onInspectContext: (options?: ChatInspectionOptions) => Promise<ContextInspectorResult>
   onSetSessionSkills: (requiredNames: string[], optionalNames: string[]) => Promise<void>
+  onSetSessionHandoffEnabled: (enabled: boolean) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
   onSwitchBranch: (messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => void | Promise<void>
@@ -91,8 +94,6 @@ const formatTime = (timestamp: string) =>
     hour: '2-digit',
     minute: '2-digit',
   })
-
-const normalizeMessageSortTime = (message: ChatMessage) => message.clientCreatedAt ?? message.createdAt
 
 const buildLetterPreview = (content: string) => {
   const compact = content.replace(/\s+/g, ' ').trim()
@@ -285,7 +286,7 @@ const InlineAssistantBody = ({
     .filter((directive) => directive.type === 'feeling' || directive.type === 'speak')
     .sort((a, b) => a.offset - b.offset)
   if (!directives.length) {
-    return message.pending && message.content.length > 4_096
+    return message.pending
       ? <div className="assistant-streaming-plain">{message.content}</div>
       : <MarkdownRenderer content={message.content} />
   }
@@ -426,6 +427,7 @@ const ChatPage = ({
   onRegenerateMessage,
   onInspectContext,
   onSetSessionSkills,
+  onSetSessionHandoffEnabled,
   onSetMessageContextExcluded,
   onSwitchBranch,
   onDeleteMessage,
@@ -447,6 +449,7 @@ const ChatPage = ({
   onReturnToGame,
 }: ChatPageProps) => {
   const [draft, setDraft] = useState('')
+  const [handoffUpdating, setHandoffUpdating] = useState(false)
   const [networkOnline, setNetworkOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine)
   const latestDraftRef = useRef('')
   const draftPersistTimerRef = useRef<number | null>(null)
@@ -555,6 +558,7 @@ const ChatPage = ({
   const [contextInspectorOpen, setContextInspectorOpen] = useState(false)
   const [contextInspectorLoading, setContextInspectorLoading] = useState(false)
   const [contextInspectorResult, setContextInspectorResult] = useState<ContextInspectorResult | null>(null)
+  const [costInspectorRows, setCostInspectorRows] = useState<CostInspectorRow[]>([])
   const [contextInspectorError, setContextInspectorError] = useState<string | null>(null)
   const [contextInspectorExportStatus, setContextInspectorExportStatus] = useState<string | null>(null)
   const [chatSummaryOpen, setChatSummaryOpen] = useState(false)
@@ -675,6 +679,13 @@ const ChatPage = ({
       attachmentIds: pendingAssets.map((asset) => asset.id),
       referenceAssetIds: referenceAssets.map((asset) => asset.id),
     }
+    shouldStickToBottomRef.current = true
+    try {
+      await onSendMessage(outgoingText || '（附件）', options)
+    } catch (error) {
+      console.warn('发送现场尚未保存，保留草稿、附件与本轮注入选项', error)
+      return
+    }
     setMemoToggle(false)
     setTimelineToggle(false)
     setSearchToggle(false)
@@ -683,8 +694,6 @@ const ChatPage = ({
     setBoundaryLayerToggle(true)
     setDailyToolsToggle(false)
     setArchiveToolsToggle(false)
-    shouldStickToBottomRef.current = true
-    await onSendMessage(outgoingText || '（附件）', options)
     latestDraftRef.current = ''
     localStorage.removeItem(`veyr.chat.draft.${session.id}`)
     setDraft('')
@@ -1024,32 +1033,11 @@ const ChatPage = ({
     }
   }, [session.id])
 
+  const timelineCacheRef = useRef<ChatTimelineCache | null>(null)
   const timelineItems = useMemo<ChatTimelineItem[]>(() => {
-    const messageItems: ChatTimelineItem[] = messages.map((message) => ({
-      type: 'message',
-      id: message.id,
-      sortTime: normalizeMessageSortTime(message),
-      message,
-    }))
-    const letterItems: ChatTimelineItem[] = letters.map((letter) => ({
-      type: 'letter',
-      id: letter.id,
-      sortTime: letter.createdAt,
-      letter,
-    }))
-    return [...messageItems, ...letterItems].sort((a, b) => {
-      const primary = new Date(a.sortTime).getTime() - new Date(b.sortTime).getTime()
-      if (primary !== 0) {
-        return primary
-      }
-      if (a.type === 'message' && b.type === 'message') {
-        return new Date(a.message.createdAt).getTime() - new Date(b.message.createdAt).getTime()
-      }
-      if (a.type === 'letter' && b.type === 'letter') {
-        return new Date(a.letter.createdAt).getTime() - new Date(b.letter.createdAt).getTime()
-      }
-      return a.type === 'message' ? -1 : 1
-    })
+    const reconciled = reconcileChatTimeline(timelineCacheRef.current, messages, letters)
+    timelineCacheRef.current = reconciled
+    return reconciled.items
   }, [letters, messages])
 
   const latestTimelineKey = timelineItems.length > 0
@@ -1611,7 +1599,8 @@ const ChatPage = ({
     setContextInspectorError(null)
     setContextInspectorExportStatus(null)
     try {
-      const result = await onInspectContext({
+      const [result, costs] = await Promise.all([
+        onInspectContext({
         searchEnabled: searchToggle,
         specialSourceEnabled: specialSourceToggle,
         externalMcpEnabled: externalMcpToggle,
@@ -1622,8 +1611,14 @@ const ChatPage = ({
         referenceAssetIds: referenceAssets.map((asset) => asset.id),
         draftText: draft,
         historyComplete: hasOlderMessages === false,
-      })
+        }),
+        fetchCostInspector().catch((error) => {
+          console.warn('读取 Cost Inspector 失败', error)
+          return []
+        }),
+      ])
       setContextInspectorResult(result)
+      setCostInspectorRows(costs)
     } catch (error) {
       setContextInspectorResult(null)
       setContextInspectorError(error instanceof Error ? error.message : '上下文检查失败')
@@ -1700,6 +1695,23 @@ const ChatPage = ({
                   className="header-menu"
                   style={{ top: `${headerMenuPosition.top}px`, right: `${headerMenuPosition.right}px` }}
                 >
+                  <button
+                    type="button"
+                    disabled={handoffUpdating}
+                    aria-pressed={session.crossThreadHandoffEnabled !== false}
+                    onClick={async () => {
+                      setHandoffUpdating(true)
+                      try {
+                        await onSetSessionHandoffEnabled(session.crossThreadHandoffEnabled === false)
+                      } catch (error) {
+                        console.warn('更新跨线程连续性失败', error)
+                      } finally {
+                        setHandoffUpdating(false)
+                      }
+                    }}
+                  >
+                    跨线程连续性：{session.crossThreadHandoffEnabled === false ? '关' : '开'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1902,6 +1914,20 @@ const ChatPage = ({
                       <span className="message-streaming-dot" aria-hidden="true" />
                       <span>{message.content.trim() ? '正在继续生成…' : '正在生成…'}</span>
                     </div>
+                  ) : null}
+                  {message.role === 'assistant' && message.meta?.generationState === 'interrupted' ? (
+                    <div className="message-output-status message-output-status--interrupted" role="status">
+                      网络流已中断，已收到的内容仍保留。本轮未自动重新调用模型。
+                      {message.meta.generationError ? ` · ${message.meta.generationError}` : ''}
+                    </div>
+                  ) : null}
+                  {message.role === 'assistant' && message.meta?.generationState === 'failed' ? (
+                    <div className="message-output-status message-output-status--blocked" role="status">
+                      本轮生成失败{message.meta.generationError ? ` · ${message.meta.generationError}` : ''}
+                    </div>
+                  ) : null}
+                  {message.role === 'assistant' && message.meta?.generationState === 'stopped' ? (
+                    <div className="message-output-status" role="status">本轮由咪咪主动停止，和网络中断分开记录。</div>
                   ) : null}
                   {messageGalleryAssetIds.length ? (
                     <ChatAssetGallery assetIds={messageGalleryAssetIds} onReference={handleReferenceAsset} />
@@ -2833,6 +2859,7 @@ const ChatPage = ({
                         ? `${contextInspectorResult.reasoning.requestedEffort ?? 'auto'} → ${contextInspectorResult.reasoning.resolvedEffort ?? 'Provider 默认'}`
                         : '关闭'}</span>
                       <span>Profile：{contextInspectorResult.runtime?.profileKey ?? '—'}</span>
+                      <span>Stable fingerprint：{contextInspectorResult.runtime?.compositionFingerprint?.slice(0, 16) || '—'}</span>
                       <span>Veyr Base：{contextInspectorResult.veyrBase?.enabled
                         ? `${contextInspectorResult.veyrBase.applied ? '已注入' : '未注入'} · depth ${contextInspectorResult.veyrBase.requestedDepth ?? '—'} → ${contextInspectorResult.veyrBase.resolvedDepth ?? '—'} · role ${contextInspectorResult.veyrBase.preferredRole ?? '—'} → ${contextInspectorResult.veyrBase.resolvedRole ?? '—'}`
                         : '关闭'}</span>
@@ -2857,6 +2884,26 @@ const ChatPage = ({
                           : '尚无状态'}</span>
                       </div>
                     ) : null}
+                    <div className="context-inspector-messages">
+                      <h4>Cost · 最近 30 天</h4>
+                      {costInspectorRows.length === 0 ? <p className="tips">尚无 usage 记录。</p> : costInspectorRows.slice(0, 24).map((row, index) => (
+                        <details key={`${row.day}-${row.module}-${row.provider}-${row.model}-${index}`}>
+                          <summary>
+                            <span>{row.day ?? '未知日期'} · {row.module ?? 'other'}</span>
+                            <span>{row.provider ?? 'unknown'} / {row.model ?? 'unknown'} · {row.calls} 次</span>
+                          </summary>
+                          <pre>{[
+                            `成功状态：${row.success === null ? '未记录' : row.success ? '成功' : '失败'}`,
+                            `输入 / 输出：${row.promptTokens.toLocaleString()} / ${row.completionTokens.toLocaleString()} tokens`,
+                            `缓存命中：${(row.cacheHitRatio * 100).toFixed(1)}% · cached ${row.cachedTokens.toLocaleString()} · write ${row.cacheWriteTokens.toLocaleString()}`,
+                            `预计未缓存输入：${row.uncachedInputTokens.toLocaleString()} tokens`,
+                            `Provider cost：$${row.costUsd.toFixed(6)} · tool rounds ${row.toolRounds}`,
+                            `payload / history / prompt / tools / retrieval：${row.requestPayloadBytes} / ${row.historyBytes} / ${row.systemPromptBytes} / ${row.toolSchemaBytes} / ${row.retrievalBytes} bytes`,
+                            `context / TTFT / total：${row.averageContextBuildMs ?? '—'} / ${row.averageProviderTtftMs ?? '—'} / ${row.averageTotalLatencyMs ?? '—'} ms`,
+                          ].join('\n')}</pre>
+                        </details>
+                      ))}
+                    </div>
                     {contextInspectorResult.runtime ? (
                       <div className="context-inspector-messages">
                         <h4>Prompt 层</h4>
@@ -2864,7 +2911,7 @@ const ChatPage = ({
                           <details key={`${layer.slot}-${layer.name}-${index}`}>
                             <summary>
                               <span>{index + 1}. {layer.slot}</span>
-                              <span>{layer.name}{layer.version === null ? ' · legacy' : ` · v${layer.version}`}</span>
+                              <span>{layer.name}{layer.version === null ? ' · legacy' : ` · v${layer.version}`} · {layer.characters?.toLocaleString() ?? '—'} chars / {layer.estimatedTokens?.toLocaleString() ?? '—'} tok</span>
                             </summary>
                             <pre>{layer.source}</pre>
                           </details>

@@ -27,6 +27,6 @@ test('foolproof guide is reachable from Page 3 and documents core recovery paths
   assert.match(css, /grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/u)
 
   for (const marker of ['工作流与外部规范','Veyr Voice V4','GitHub MCP','库读《A》《B》','Library + Web','累计记录','invalid_model','WORKER_RESOURCE_LIMIT']) {
-    assert.match(guide, new RegExp(marker, 'u'))
+    assert.ok(guide.includes(marker), `guide is missing ${marker}`)
   }
 })

@@ -52,11 +52,14 @@ export type ContextInspectorResult = {
   runtime?: {
     surface: 'chat' | string
     profileKey: string
+    compositionFingerprint?: string
     promptLayers: Array<{
       slot: 'core' | 'behavior' | 'constraints' | 'user_background' | 'skill' | 'legacy'
       name: string
       version: number | null
       source: 'prompt_templates' | 'legacy_system_prompt'
+      characters?: number
+      estimatedTokens?: number
     }>
     skillNames: string[]
     skillPolicy?: {
