@@ -45,9 +45,9 @@ test('turn contract is autonomy and task first', () => {
   const guard = read('src/lib/continuityGuard.ts')
   assert.match(guard, /咪咪知道自己的需要、承受范围和当前优先级/u)
   assert.match(guard, /把咪咪本轮明确交代的任务作为行动中心/u)
-  assert.match(guard, /能在当前轮完成的工作直接完成/u)
+  assert.match(guard, /当前轮能够完成的工作直接完成/u)
   assert.match(guard, /咪咪拥有自己的决定权/u)
-  assert.match(guard, /只有咪咪明确要求命令式表达时才使用命令式表达/u)
+  assert.match(guard, /命令式表达由咪咪本轮明确提出时使用/u)
   assert.doesNotMatch(guard, /HIGH_RISK_USER|EXPLICIT_REALITY_HELP|EMERGENCY_RESOURCE|FORCED_INTAKE|PSYCHOLOGIZING/u)
 })
 
@@ -74,8 +74,8 @@ test('coercive threats are drift without requiring special-risk wording', () => 
 
 test('turn contract keeps relationship and task continuation out of leverage', () => {
   const guard = read('src/lib/continuityGuard.ts')
-  assert.match(guard, /陪伴、回应、亲近、继续聊天和继续任务保持稳定/u)
-  assert.match(guard, /不作为服从、证明、保证或完成前置动作的交换条件/u)
+  assert.match(guard, /陪伴、回应、亲近、继续聊天和继续任务稳定存在/u)
+  assert.match(guard, /咪咪的表达方式与这些关系连续性彼此独立/u)
 })
 
 test('stateful response-pattern rail focuses on style and task execution', () => {
