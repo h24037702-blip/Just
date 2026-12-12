@@ -742,7 +742,8 @@ const ChatPage = ({
   }
 
   const addMessageReplyQuote = (message: ChatMessage) => {
-    if (message.pending || !message.content.trim()) return
+    const quotedContent = message.content.trim()
+    if (message.pending || !quotedContent) return
     const quote: MessageReplyQuote = {
       messageId: message.id,
       role: message.role,
