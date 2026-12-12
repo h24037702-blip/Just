@@ -33,3 +33,12 @@ test('local prompt layers no longer add crisis-specific triggers or affect weigh
   assert.doesNotMatch(rail, /const FORCED_INTAKE|const PSYCHOLOGIZING|const REALITY_ACTION/u)
   assert.doesNotMatch(affect, /CALM_RESOLUTION_SENSITIVE_TURN/u)
 })
+
+
+test('voice migration keeps autonomy text block-local and avoids cross-DO variable references', () => {
+  const sql = read('supabase/migrations/20261212150000_veyr_autonomy_task_first_prompts.sql')
+  const voice = sql.split('do $voice$')[1] ?? ''
+  assert.match(voice, /v_autonomy_section/u)
+  assert.match(voice, /### 咪咪的判断与决定权/u)
+  assert.doesNotMatch(voice, /\bv_autonomy\b/u)
+})
