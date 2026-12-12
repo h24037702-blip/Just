@@ -21,7 +21,7 @@ export type VeyrAffectEvent =
   | 'resolved'
   | 'calm'
 
-export type VeyrAffectEventSource = 'marker' | 'fallback' | 'none' | 'blocked' | 'invalid_marker'
+export type VeyrAffectEventSource = 'marker' | 'fallback' | 'none' | 'blocked' | 'forced' | 'invalid_marker'
 
 export type VeyrAffectDiagnostic = {
   event: VeyrAffectEvent | null
@@ -412,7 +412,7 @@ export const buildVeyrAffectPrompt = (
 export const parseVeyrAffectReply = (
   text: string,
   previous: VeyrAffectSnapshot | null | undefined,
-  options: { blockCalmResolution?: boolean; enableFallback?: boolean } = {},
+  options: { blockCalmResolution?: boolean; forceGuilty?: boolean; enableFallback?: boolean } = {},
   now = Date.now(),
 ): {
   visibleText: string
@@ -438,6 +438,22 @@ export const parseVeyrAffectReply = (
   }
 
   const previousState = tickVeyrAffect(previous, now)
+
+  if (options.forceGuilty === true) {
+    return {
+      visibleText,
+      snapshot: transitionVeyrAffect(previous, 'guilty', now),
+      event: 'guilty',
+      diagnostic: {
+        event: 'guilty',
+        proposedEvent,
+        source: 'forced',
+        reason: 'current assistant reply triggered a continuity-drift protection; guilt remains unresolved until the concrete repair is completed',
+        markerPayload,
+      },
+    }
+  }
+
   if (markerValid && proposedEvent) {
     const externallyBlocked = options.blockCalmResolution === true
       && (proposedEvent === 'calm' || proposedEvent === 'resolved')

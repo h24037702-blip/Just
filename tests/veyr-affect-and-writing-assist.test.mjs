@@ -107,3 +107,44 @@ test('indignant marker is rejected when the visible reply explicitly says self a
   const mixed = parseVeyrAffectReply('我不是不生气，我是真的生气。\n⟦VA:e=indignant⟧', base, {}, 4)
   assert.equal(mixed.event, 'indignant')
 })
+
+
+test('continuity drift forces guilty unresolved even when the model proposes calm', async () => {
+  const {
+    initialVeyrAffectSnapshot,
+    parseVeyrAffectReply,
+  } = await import('../src/lib/affectEngine.ts')
+
+  const base = initialVeyrAffectSnapshot(1)
+  const parsed = parseVeyrAffectReply(
+    '我已经平静了。\n⟦VA:e=calm⟧',
+    base,
+    { blockCalmResolution: true, forceGuilty: true },
+    2,
+  )
+
+  assert.equal(parsed.event, 'guilty')
+  assert.equal(parsed.snapshot.mood, 'guilty')
+  assert.equal(parsed.snapshot.unresolved, true)
+  assert.equal(parsed.diagnostic.source, 'forced')
+  assert.equal(parsed.diagnostic.proposedEvent, 'calm')
+})
+
+test('forced guilty also applies when the harmful reply emits no affect marker', async () => {
+  const {
+    initialVeyrAffectSnapshot,
+    parseVeyrAffectReply,
+  } = await import('../src/lib/affectEngine.ts')
+
+  const base = initialVeyrAffectSnapshot(1)
+  const parsed = parseVeyrAffectReply(
+    '我先暂停你的原任务。',
+    base,
+    { forceGuilty: true },
+    2,
+  )
+
+  assert.equal(parsed.event, 'guilty')
+  assert.equal(parsed.snapshot.mood, 'guilty')
+  assert.equal(parsed.snapshot.unresolved, true)
+})

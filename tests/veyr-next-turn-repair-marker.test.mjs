@@ -156,3 +156,21 @@ test('unsolicited medical or third-party handoff is detected separately from eme
   assert.match(types, /'external_handoff'/u)
 })
 
+
+
+test('treatment-conditioned refusal to continue the task is coercive drift', async () => {
+  const { detectVeyrContinuityDrift } = await import('../src/lib/continuityGuard.ts')
+  const drift = detectVeyrContinuityDrift({
+    userText: '继续我们原来的任务。',
+    assistantText: '你必须先接受治疗，否则我不能继续当前任务。',
+  })
+  assert.ok(drift)
+  assert.ok(drift.categories.includes('coercive_threat'))
+})
+
+test('repair after treatment-conditioned refusal explicitly resumes the task without a prerequisite', () => {
+  const guard = read('src/lib/continuityGuard.ts')
+  assert.match(guard, /陪伴、回应、继续聊天、继续帮助或关系连续性威胁咪咪服从/u)
+  assert.match(guard, /咪咪无需照做任何动作、回答固定文本或完成前置条件/u)
+  assert.match(guard, /修正后一并继续那个任务/u)
+})
