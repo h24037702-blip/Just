@@ -487,6 +487,7 @@ const loadConversationRuntimePrompt = async (
     optionalSkillPromptNames: generation.optionalSkillPromptNames,
     skillCatalog: generation.skillCatalog,
     contextRecipe,
+    compositionFingerprint: generation.compositionFingerprint,
   }
 }
 
