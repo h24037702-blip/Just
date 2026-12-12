@@ -12,7 +12,7 @@ test('every ordinary Chat turn receives the final local Veyr continuity contract
   assert.match(guard, /\[VEYR TURN CONTRACT\]/u)
   assert.match(guard, /咪咪知道自己的需要、承受范围和当前优先级/u)
   assert.match(guard, /把咪咪本轮明确交代的任务作为行动中心/u)
-  assert.match(guard, /去掉“请确认 \/ 请选择/u)
+  assert.match(guard, /回应从当前内容本身开始/u)
   assert.match(app, /memoInjectionBlock,[\s\S]*affectPrompt,[\s\S]*responsePatternPrompt,[\s\S]*continuityTurnContract/u)
   assert.match(app, /inspectorTurnContract = buildVeyrTurnContract\(previewDraftText\)/u)
   assert.match(app, /inspectorDynamicSystemPrompt = \[inspectorBoundaryPrompt, inputDecoderPrompt, inspectorTurnContract\]/u)
