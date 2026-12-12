@@ -200,6 +200,98 @@
   text-decoration: underline;
 }
 
+.reply-quote-stack {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reply-quote-stack--composer {
+  margin-bottom: 2px;
+}
+
+.reply-quote-card {
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  border-left: 3px solid color-mix(in srgb, var(--accent-gold) 72%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  overflow: hidden;
+}
+
+.reply-quote-card__body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 9px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+
+.reply-quote-card__body:not(:disabled) {
+  cursor: pointer;
+}
+
+.reply-quote-card__body:disabled {
+  opacity: 1;
+}
+
+.reply-quote-card__label {
+  max-width: 100%;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-gold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reply-quote-card__preview {
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reply-quote-card__remove {
+  flex: 0 0 30px;
+  align-self: stretch;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--glass-border) 72%, transparent);
+  background: transparent;
+  color: var(--text-subtle);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reply-quote-card__remove:hover {
+  background: color-mix(in srgb, var(--text-main) 8%, transparent);
+  color: var(--text-main);
+}
+
+.message.out .reply-quote-card {
+  background: rgba(255, 255, 255, 0.08);
+  border-left-color: var(--veyr-antler-ivory, #f2e1cf);
+}
+
+.message.out .reply-quote-card__label,
+.message.out .reply-quote-card__preview {
+  color: var(--veyr-antler-ivory, #f2e1cf);
+}
+
 .assistant-markdown {
   font-size: 14px;
   line-height: 1.6;
