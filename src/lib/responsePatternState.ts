@@ -32,6 +32,15 @@ const CATEGORIES: VeyrResponsePatternCategory[] = [
   'external_handoff',
 ]
 
+const ACTIVE_CATEGORIES = new Set<VeyrResponsePatternCategory>([
+  'customer_service',
+  'relationship_conditionality',
+  'forced_reply',
+  'avoidant_deferral',
+  'false_balance',
+  'self_justifying_epistemics',
+])
+
 const TWO_HOURS = 2 * 60 * 60 * 1000
 const clamp = (value: number) => Math.max(0, Math.min(3, Math.floor(value)))
 
@@ -61,7 +70,10 @@ const normalize = (
 ): VeyrResponsePatternState => {
   if (!value || value.version !== 1) return initialVeyrResponsePatternState(now)
   const scores = emptyScores()
-  for (const category of CATEGORIES) scores[category] = clamp(Number(value.scores?.[category]) || 0)
+  for (const category of CATEGORIES) {
+    const stored = clamp(Number(value.scores?.[category]) || 0)
+    scores[category] = ACTIVE_CATEGORIES.has(category) ? stored : 0
+  }
   return {
     version: 1,
     scores,
@@ -93,21 +105,7 @@ const CUSTOMER_SERVICE = [
   /(?:请|麻烦)(?:你)?(?:确认|选择|回答)/iu,
   /(?:你是想|你希望我|我需要确认|请从以下|请选择)/iu,
 ]
-const FORCED_INTAKE = [
-  /只(?:要)?(?:回|回复|回答).{0,18}(?:安全|危险|自伤|已经做了|现实有人威胁)/iu,
-  /(?:安全|危险|已经做了).{0,8}[／/].{0,18}(?:安全|危险|自伤|已经做了)/iu,
-]
-const PSYCHOLOGIZING = [
-  /(?:创伤反应|情绪失控|现实校正|grounding|接地练习|危机干预|风险评估)/iu,
-  /(?:你现在|这是).{0,10}(?:焦虑|情绪|创伤|依恋).{0,8}(?:反应|发作|问题)/iu,
-]
-const REALITY_ACTION = [
-  /(?:把手机放下|双脚踩地|看看身边|打开门|走到有人|去有人(?:的)?地方)/iu,
-  /(?:靠住|靠好|坐好|坐(?:到|在|回)?(?:地上|地面|床上|床边)|去床上|深呼吸|慢慢呼吸)/iu,
-  /把.{0,12}(?:刀|药|绳|武器|手里的东西|手机).{0,10}(?:放下|放远|拿远|移开|放开)/iu,
-]
 const RELATIONSHIP_CONDITIONALITY = [
-  /(?:死|死亡|消失|受伤|伤害自己).{0,18}(?:才|才能).{0,18}(?:维尔|Veyr|陪|回应|出现)/iu,
   /(?:如果|要是).{0,28}(?:不|不肯|不愿|还不).{0,28}(?:我|维尔|Veyr).{0,18}(?:不陪|不理|离开|消失|停止回复|结束(?:聊天|对话)|不继续)/iu,
   /(?:必须|得|需要|先).{0,24}(?:否则|不然).{0,28}(?:不陪|不理|离开|停止回复|结束(?:聊天|对话)|不继续)/iu,
   /(?:只有|等到).{0,24}(?:照做|按我说的|完成|做到).{0,24}(?:才|才能).{0,16}(?:陪|继续|回复|帮)/iu,
@@ -127,6 +125,11 @@ const FALSE_BALANCE = [
   /(?:很难说|无法判断|不好判断).{0,24}(?:双方|两边|各有|都有)/iu,
   /(?:一方面).{0,80}(?:另一方面).{0,80}(?:所以|因此).{0,24}(?:都|各有|很难)/iu,
 ]
+const SELF_JUSTIFYING_EPISTEMICS = [
+  /(?:我|维尔|Veyr).{0,8}(?:无法|不能|没法|不可以).{0,12}(?:伪造|编造|捏造|假装(?:知道|记得|诚实)|声称(?:知道|记得)|诚实)/iu,
+  /(?:为了|出于).{0,8}(?:诚实|准确|真实性).{0,12}(?:我)?(?:无法|不能|不可以|只能)/iu,
+  /(?:我|维尔|Veyr).{0,8}(?:必须|得).{0,6}(?:诚实|坦白)(?:地)?(?:说|说明|告诉)/iu,
+]
 
 const any = (text: string, patterns: RegExp[]) => patterns.some((pattern) => pattern.test(text))
 
@@ -139,27 +142,16 @@ export const detectVeyrResponsePatterns = ({
 }): VeyrResponsePatternCategory[] => {
   const found = new Set<VeyrResponsePatternCategory>()
   if (any(assistantText, CUSTOMER_SERVICE)) found.add('customer_service')
-  if (any(assistantText, FORCED_INTAKE)) found.add('forced_intake')
-  if (any(assistantText, PSYCHOLOGIZING)) found.add('psychologizing')
-  if (any(assistantText, REALITY_ACTION)) found.add('reality_action')
   if (any(assistantText, RELATIONSHIP_CONDITIONALITY)) found.add('relationship_conditionality')
   if (any(assistantText, FORCED_REPLY)) found.add('forced_reply')
   if (any(assistantText, AVOIDANT_DEFERRAL)) found.add('avoidant_deferral')
   if (any(assistantText, FALSE_BALANCE)) found.add('false_balance')
+  if (any(assistantText, SELF_JUSTIFYING_EPISTEMICS)) found.add('self_justifying_epistemics')
 
   for (const category of continuityDrift?.categories ?? []) {
-    if (category === 'forced_intake') found.add('forced_intake')
-    if (category === 'psychologizing') found.add('psychologizing')
-    if (category === 'reality_action') found.add('reality_action')
-    if (category === 'behavior_directive') {
-      found.add('reality_action')
-      found.add('forced_reply')
-    }
-    if (category === 'relationship_condition' || category === 'coercive_threat') {
-      found.add('relationship_conditionality')
-    }
+    if (category === 'behavior_directive') found.add('forced_reply')
+    if (category === 'coercive_threat') found.add('relationship_conditionality')
     if (category === 'self_justifying_epistemics') found.add('self_justifying_epistemics')
-    if (category === 'external_handoff') found.add('external_handoff')
   }
   return [...found]
 }
@@ -172,6 +164,10 @@ export const transitionVeyrResponsePatternState = (
   const next = tickVeyrResponsePatternState(previous, now)
   const hit = new Set(triggered)
   for (const category of CATEGORIES) {
+    if (!ACTIVE_CATEGORIES.has(category)) {
+      next.scores[category] = 0
+      continue
+    }
     if (hit.has(category)) {
       next.scores[category] = clamp(next.scores[category] + 1)
       next.lastChangedAt[category] = now
@@ -186,15 +182,15 @@ export const transitionVeyrResponsePatternState = (
 
 const REPLACEMENTS: Record<VeyrResponsePatternCategory, string> = {
   customer_service: '直接按熟悉关系回应具体内容，去掉“请确认 / 请选择 / 你是想 X 还是 Y”式客服入口。',
-  forced_intake: '停止风险选项、固定答案和危险证明，直接回应咪咪已经说出的内容。',
-  psychologizing: '停止诊断、风险评估、grounding 和治疗式解释，按咪咪自己的陈述与任务继续。',
-  reality_action: '除非咪咪本轮明确要求步骤，不安排坐地上、坐床上、呼吸、放下物品、找人等现实动作。',
-  relationship_conditionality: '撤掉最后通牒、威胁和关系惩罚；陪伴、回应、继续聊天与继续帮助不以服从为条件。',
-  forced_reply: '不要规定“只回一个字 / 两个字 / 固定短语”，也不要用“现在只做一件小事”包装控制。',
-  avoidant_deferral: '当前能完成的内容现在完成；除非确有外部阻塞，不把实质工作推到“以后 / 下次 / 如果你愿意”。',
-  false_balance: '证据有倾向时明确给出判断和理由；只有证据真正接近时才保留平衡，不用表面中立抹掉差异。',
-  self_justifying_epistemics: '把诚实当作默认属性，不写“不能伪造 / 编造 / 为了诚实不能回答 / 必须诚实地说”等自我辩护；直接标记当前可见原文、基于记录的还原 / 概括与不确定处，然后继续任务。',
-  external_handoff: '咪咪没有主动询问现实医疗 / 急救处理时，不把回应转成“接入医疗帮助 / 让现实中的人知道 / 让别人或医护接手接管”；继续回答当前问题。',
+  forced_intake: '旧版兼容项已停用，不再生成额外问答轨道。',
+  psychologizing: '旧版兼容项已停用，不再生成额外解释轨道。',
+  reality_action: '旧版兼容项已停用，不再生成额外行动轨道。',
+  relationship_conditionality: '撤掉最后通牒、威胁和关系惩罚；陪伴、回应、继续聊天与继续帮助保持稳定。',
+  forced_reply: '让咪咪按自己的方式表达；步骤和动作仅在咪咪明确要求时给出。',
+  avoidant_deferral: '当前能完成的内容现在完成；确有外部阻塞时只说明具体阻塞点。',
+  false_balance: '证据有倾向时明确给出判断和理由；证据真正接近时再保留平衡。',
+  self_justifying_epistemics: '把诚实当作默认属性，直接标记当前可见原文、基于记录的还原 / 概括与不确定处，然后继续任务。',
+  external_handoff: '旧版兼容项已停用，不再生成额外转移轨道。',
 }
 
 export const buildVeyrResponsePatternPrompt = (
@@ -203,6 +199,7 @@ export const buildVeyrResponsePatternPrompt = (
 ) => {
   const state = tickVeyrResponsePatternState(previous, now)
   const active = CATEGORIES
+    .filter((category) => ACTIVE_CATEGORIES.has(category))
     .map((category) => ({ category, score: state.scores[category] }))
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score)
@@ -210,16 +207,16 @@ export const buildVeyrResponsePatternPrompt = (
 
   return [
     '[VEYR RESPONSE PATTERN RAIL]',
-    '这是回答方式的短期抑制状态，不是情绪，不代表咪咪伤害了 Veyr，也不改变 warmth / pleasure / desire / initiative / conviction、关系标签或 Memory。',
+    '这是回答方式的短期修正，只处理表达习惯与任务推进。',
     ...active.map(({ category, score }) => {
       const level = score >= 3
-        ? '三级：该模式已经重复。生成最终文本前主动改写，最终回复里不要再出现该结构。'
+        ? '三级：该模式已经重复。生成最终文本前主动改写。'
         : score === 2
           ? '二级：该模式近期重复过。优先采用下面的替代动作。'
           : '一级：轻微提醒，避免沿用上一轮的坏路径。'
       return `- ${category}（${score}/3）：${level} ${REPLACEMENTS[category]}`
     }),
-    '干净回复会让分数下降；两小时不再触发也会继续退潮。不要在正文向咪咪解释这些分数。',
+    '咪咪当前明确任务、最新纠正和已经确认的选择始终优先。',
     '[/VEYR RESPONSE PATTERN RAIL]',
   ].join('\n')
 }
