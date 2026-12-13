@@ -138,7 +138,8 @@ import {
   WORKFLOW_INSTRUCTIONS_UPDATED_EVENT,
 } from './storage/workflowInstructions'
 import { INLINE_UI_DIRECTIVE_PROMPT, parseAssistantInlineDirectives } from './lib/inlineUiDirectives'
-import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift, shouldInjectVeyrBodyAnchor } from './lib/continuityGuard'\nimport { buildVeyrCompactBodyAnchor } from './storage/veyrSelfProfile'
+import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift, shouldInjectVeyrBodyAnchor } from './lib/continuityGuard'
+import { buildVeyrCompactBodyAnchor } from './storage/veyrSelfProfile'
 import {
   estimateTextTokens,
   estimateToolSchemaTokens,
