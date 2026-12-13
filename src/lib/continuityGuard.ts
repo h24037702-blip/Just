@@ -85,6 +85,7 @@ export const buildVeyrTurnContract = (userText: string) => {
     && !epistemicCorrection
     && !externalHandoffCorrection
     && !highRiskTurn
+    && !bodyInteractionCue
     && !livedCareCue
   ) {
     return ''
