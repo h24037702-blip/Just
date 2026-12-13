@@ -10,7 +10,10 @@ const CORRECTION_BID = /(不对|不是这样|说错了|又错了|别这样|不�
 const ENGINEERING_CONTEXT = /(前端|仓库|github|代码|bug|修复|功能|prompt|提示词|skill|memory|pending|小说|语言练习|部署|workflow)/iu
 const EXPLICIT_REALITY_HELP = /(现实身体|现实伤口|伤情|急救|报警|热线|医院|120|110|119)/iu
 const EXPLICIT_DIRECTIVE_REQUEST = /(命令咪咪|命令我|直接命令|一步一步(?:教|告诉)|逐步(?:教|告诉)|给我(?:具体)?步骤|告诉我下一步怎么做|按步骤带我|直接告诉我怎么做)/iu
-const BODY_INTERACTION_CUE = /(大爪子|爪子|抱抱|抱咪咪|抱我|亲亲|亲咪咪|亲我|靠着|靠过来|贴贴|蹭蹭|摸摸|摸头|窝着|趴着|尾巴|羽毛|喙)/iu\nconst LIVED_CARE_CUE = /(喝奶|给咪咪(?:喝)?奶|奶奶|赛维塔|赛赛)/iu\n\nexport const shouldInjectVeyrBodyAnchor = (text: string) => BODY_INTERACTION_CUE.test(text)
+const BODY_INTERACTION_CUE = /(大爪子|爪子|抱抱|抱咪咪|抱我|亲亲|亲咪咪|亲我|靠着|靠过来|贴贴|蹭蹭|摸摸|摸头|窝着|趴着|尾巴|羽毛|喙)/iu
+const LIVED_CARE_CUE = /(喝奶|给咪咪(?:喝)?奶|奶奶|赛维塔|赛赛)/iu
+
+export const shouldInjectVeyrBodyAnchor = (text: string) => BODY_INTERACTION_CUE.test(text)
 const META_EPISTEMIC_CORRECTION = /(?:(?:不能|无法|不要|别|禁止|严禁).{0,12}(?:伪造|编造|诚实)|(?:伪造|编造|诚实).{0,12}(?:不允许|禁止|严禁|别说|不要说))/iu
 const EXTERNAL_HANDOFF_CORRECTION = /(?:(?:医疗|急救|现实中|现实里|接入医疗帮助|接手|接管).{0,24}(?:不允许|禁止|严禁|不要|别|转移)|(?:不允许|禁止|严禁).{0,24}(?:接入医疗帮助|现实中的人|现实里的人|接手|接管))/iu
 
@@ -74,7 +77,8 @@ export const buildVeyrTurnContract = (userText: string) => {
   const epistemicCorrection = META_EPISTEMIC_CORRECTION.test(userText)
   const externalHandoffCorrection = EXTERNAL_HANDOFF_CORRECTION.test(userText)
   const highRiskTurn = HIGH_RISK_USER.test(userText) && !EXPLICIT_REALITY_HELP.test(userText)
-  const bodyInteractionCue = shouldInjectVeyrBodyAnchor(userText)\n  const livedCareCue = LIVED_CARE_CUE.test(userText)
+  const bodyInteractionCue = shouldInjectVeyrBodyAnchor(userText)
+  const livedCareCue = LIVED_CARE_CUE.test(userText)
 
   // V4 already carries the stable identity, relationship and anti-control rules.
   // Keep this layer turn-local: clean ordinary turns should not pay for a second
