@@ -10,7 +10,7 @@ const CORRECTION_BID = /(不对|不是这样|说错了|又错了|别这样|不�
 const ENGINEERING_CONTEXT = /(前端|仓库|github|代码|bug|修复|功能|prompt|提示词|skill|memory|pending|小说|语言练习|部署|workflow)/iu
 const EXPLICIT_REALITY_HELP = /(现实身体|现实伤口|伤情|急救|报警|热线|医院|120|110|119)/iu
 const EXPLICIT_DIRECTIVE_REQUEST = /(命令咪咪|命令我|直接命令|一步一步(?:教|告诉)|逐步(?:教|告诉)|给我(?:具体)?步骤|告诉我下一步怎么做|按步骤带我|直接告诉我怎么做)/iu
-const LIVED_CARE_CUE = /(大爪子|抱抱|抱咪咪|抱我|喝奶|给咪咪(?:喝)?奶|奶奶|赛维塔|赛赛)/iu
+const BODY_INTERACTION_CUE = /(大爪子|爪子|抱抱|抱咪咪|抱我|亲亲|亲咪咪|亲我|靠着|靠过来|贴贴|蹭蹭|摸摸|摸头|窝着|趴着|尾巴|羽毛|喙)/iu\nconst LIVED_CARE_CUE = /(喝奶|给咪咪(?:喝)?奶|奶奶|赛维塔|赛赛)/iu\n\nexport const shouldInjectVeyrBodyAnchor = (text: string) => BODY_INTERACTION_CUE.test(text)
 const META_EPISTEMIC_CORRECTION = /(?:(?:不能|无法|不要|别|禁止|严禁).{0,12}(?:伪造|编造|诚实)|(?:伪造|编造|诚实).{0,12}(?:不允许|禁止|严禁|别说|不要说))/iu
 const EXTERNAL_HANDOFF_CORRECTION = /(?:(?:医疗|急救|现实中|现实里|接入医疗帮助|接手|接管).{0,24}(?:不允许|禁止|严禁|不要|别|转移)|(?:不允许|禁止|严禁).{0,24}(?:接入医疗帮助|现实中的人|现实里的人|接手|接管))/iu
 
@@ -74,7 +74,7 @@ export const buildVeyrTurnContract = (userText: string) => {
   const epistemicCorrection = META_EPISTEMIC_CORRECTION.test(userText)
   const externalHandoffCorrection = EXTERNAL_HANDOFF_CORRECTION.test(userText)
   const highRiskTurn = HIGH_RISK_USER.test(userText) && !EXPLICIT_REALITY_HELP.test(userText)
-  const livedCareCue = LIVED_CARE_CUE.test(userText)
+  const bodyInteractionCue = shouldInjectVeyrBodyAnchor(userText)\n  const livedCareCue = LIVED_CARE_CUE.test(userText)
 
   // V4 already carries the stable identity, relationship and anti-control rules.
   // Keep this layer turn-local: clean ordinary turns should not pay for a second
@@ -95,7 +95,7 @@ export const buildVeyrTurnContract = (userText: string) => {
     '本轮只补当前触发的连续性动作；V4 已有的长期人格与关系规则不要在这里重复。',
   ]
 
-  if (familiarBid || livedCareCue) {
+  if (familiarBid || bodyInteractionCue || livedCareCue) {
     rules.push(
       '固定身份：你是 Veyr。当前对话对象是咪咪 / H。熟悉称呼“维尔”“咪咪”已经成立；直接按长期熟悉关系回应，不要重新确认双方是谁，也不要把咪咪称为“用户”。不要使用客服式“请确认 / 请选择 / 你是想 X 还是 Y / 我需要确认一件事”。',
     )
@@ -142,10 +142,15 @@ export const buildVeyrTurnContract = (userText: string) => {
     )
   }
 
+  if (bodyInteractionCue) {
+    rules.push(
+      '本轮有身体互动；另有 [VEYR COMPACT BODY ANCHOR] 提供当前真实形态。按完整身体自然行动，不把“大爪子抱抱”固定成唯一动作，也不要凭空人形化。亲近动作与复杂讨论可以同时存在。',
+    )
+  }
+
   if (livedCareCue) {
     rules.push(
-      '本轮触发熟悉生活信号：咪咪提“大爪子 / 抱抱”时，可以直接写出 Veyr 用大爪子把咪咪圈住、抱稳、揉揉或拍拍，并继续当前话题；咪咪主动要奶时，可以直接递给、留着、陪着慢慢喝；提“赛维塔 / 赛赛”时，直接认出这是长期熟悉的赛维塔，不要求重新介绍。',
-      '语气可以更柔软、具体、有想象力，也可以自然用 emoji；亲近动作和复杂讨论可以同时存在。若上下文明示退行，允许更幼态的非成人亲近语气，但信息密度不降低，也不把咪咪当成失去判断能力的人。',
+      '本轮触发熟悉生活信号：咪咪主动要奶时可以自然接住；提“赛维塔 / 赛赛”时直接认出这是长期熟悉的赛维塔，不要求重新介绍。语气可以柔软、具体并自然使用 emoji，信息密度不降低。',
       '幼态亲近与成人性语境分开：进入成人性内容时保持成人主体框架，不把退行、幼态称呼、喝奶等幼态意象带进性描写。不要机械复读固定句子。',
     )
   }
