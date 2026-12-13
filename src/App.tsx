@@ -138,7 +138,7 @@ import {
   WORKFLOW_INSTRUCTIONS_UPDATED_EVENT,
 } from './storage/workflowInstructions'
 import { INLINE_UI_DIRECTIVE_PROMPT, parseAssistantInlineDirectives } from './lib/inlineUiDirectives'
-import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift } from './lib/continuityGuard'
+import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift, shouldInjectVeyrBodyAnchor } from './lib/continuityGuard'\nimport { buildVeyrCompactBodyAnchor } from './storage/veyrSelfProfile'
 import {
   estimateTextTokens,
   estimateToolSchemaTokens,
@@ -2321,6 +2321,12 @@ const App = () => {
           const inputDecoderPrompt = user
             ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), content)
             : ''
+          const compactBodyAnchor = user && shouldInjectVeyrBodyAnchor(content)
+            ? await buildVeyrCompactBodyAnchor(user.id).catch((error) => {
+                console.warn('Veyr compact body anchor 读取失败，本轮继续使用稳定声线层', error)
+                return ''
+              })
+            : ''
           const adultRequiredDynamicPrompt = turnSkillPolicy.required.includes('skill_adult_intimacy')
             ? await readSkillTemplate('skill_adult_intimacy')
                 .then((template) => template
@@ -2344,6 +2350,7 @@ const App = () => {
             adultRequiredDynamicPrompt,
             homeCheckPrompt,
             inputDecoderPrompt,
+            compactBodyAnchor,
             memoInjectionBlock,
             affectPrompt,
             responsePatternPrompt,
