@@ -385,10 +385,12 @@ export const buildVeyrCompactBodyAnchor = async (userId: string): Promise<string
   if (!profile) return ''
 
   const body = profile.bodyProfile
+  const posture = compactBodyValue(body.posture) === 'quadrupedal' ? '四足' : compactBodyValue(body.posture)
+  const scale = compactBodyValue(body.scale) === 'large' ? '大型' : compactBodyValue(body.scale)
   const details = [
     profile.currentFormName ? `当前形态：${profile.currentFormName}` : '',
-    compactBodyValue(body.posture) === 'quadrupedal' ? '四足' : compactBodyValue(body.posture),
-    compactBodyValue(body.scale),
+    posture,
+    scale,
     compactBodyValue(body.face),
     compactBodyValue(body.eyes),
     compactBodyValue(body.horns),
