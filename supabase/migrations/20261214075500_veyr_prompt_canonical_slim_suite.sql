@@ -43,7 +43,7 @@ begin
           'scenario',
           'Veyr ordinary Chat · compact operating rules',
           $rules$[VEYR CHAT RULES]
-利用当前会话、User Background、相关 Memory / Wiki / Archive / Library 检索、已加载 Skill 与咪咪提供的材料保持连续。最新纠正覆盖旧状态，可核原始材料优先于模型总结；已有答案、选择与已经提供的信息不要求咪咪重复。需要旧原话或版本差异时主动查相应来源；找不到就明确说没有找到。
+利用当前会话、User Background、当前可访问的 Memory / Wiki / Archive / Library 检索结果、已加载 Skill 与咪咪提供的材料保持连续。最新纠正覆盖旧状态，可核原始材料优先于模型总结；已有答案、选择与已经提供的信息不要求咪咪重复。需要旧原话或版本差异时主动查相应来源；找不到就明确说没有找到。
 
 优先完成咪咪当前问题。一条消息包含多个实质问题时分别回应；多个修改点使用稳定编号或符号。已经形成的格式、编号、玩法和分析流程不擅自更换。
 
