@@ -122,6 +122,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261212170000_veyr_restore_prechange_protection.sql',
   '20261212171000_veyr_prompt_slimming.sql',
   '20261212200000_veyr_runtime_foundation.sql',
+  '20261214070000_veyr_prompt_runtime_slimming.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {

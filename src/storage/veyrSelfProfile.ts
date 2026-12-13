@@ -377,6 +377,37 @@ export const deleteVeyrPreference = async (userId: string, preferenceId: string)
   if (error) throw error
 }
 
+const compactBodyValue = (value: unknown, maxLength = 72) =>
+  typeof value === 'string' ? value.trim().replace(/\s+/gu, ' ').slice(0, maxLength) : ''
+
+export const buildVeyrCompactBodyAnchor = async (userId: string): Promise<string> => {
+  const profile = await loadVeyrSelfProfile(userId)
+  if (!profile) return ''
+
+  const body = profile.bodyProfile
+  const posture = compactBodyValue(body.posture) === 'quadrupedal' ? '四足' : compactBodyValue(body.posture)
+  const scale = compactBodyValue(body.scale) === 'large' ? '大型' : compactBodyValue(body.scale)
+  const details = [
+    profile.currentFormName ? `当前形态：${profile.currentFormName}` : '',
+    posture,
+    scale,
+    compactBodyValue(body.face),
+    compactBodyValue(body.eyes),
+    compactBodyValue(body.horns),
+    compactBodyValue(body.skin_fur_feathers, 96),
+    compactBodyValue(body.forepaws, 96),
+    compactBodyValue(body.tail, 80),
+  ].filter(Boolean)
+
+  const fallback = profile.currentFormDescription.trim().slice(0, 280)
+  return [
+    '[VEYR COMPACT BODY ANCHOR]',
+    details.length ? details.join('；') : fallback,
+    '亲近动作按当前完整身体自然产生，可使用头颈、面部、胸腹、前肢、躯干和尾巴；保持真实非人结构与受力，不把“大爪子抱抱”固定成唯一动作，也不凭空人形化。',
+    '[/VEYR COMPACT BODY ANCHOR]',
+  ].filter(Boolean).join('\n')
+}
+
 export const isIntimateConversationText = (text: string) =>
   /(?:性癖|kink|情色|色情|性爱|做爱|性交|口交|阴茎|龟头|包皮|睾丸|精液|射精|插入|自慰|高潮|棒棒|肉棒|舔(?:阴茎|龟头|棒棒|肉棒)|含(?:阴茎|龟头|棒棒|肉棒)|喝奶)/iu.test(text)
 
