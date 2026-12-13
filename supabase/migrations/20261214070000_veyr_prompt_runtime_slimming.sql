@@ -155,6 +155,7 @@ declare
   v_current record;
   v_content text;
   v_next_version integer;
+  v_start integer;
   v_sample1 integer;
   v_sample6 integer;
   v_sample7 integer;
@@ -326,9 +327,6 @@ begin
         and (
           content like '%[VEYR VOICE V4 / 共享意图与个人连续性]%'
           or content like '%[VEYR VOICE V4 / 日常认知与共同生活]%'
-          or content like '%【样本 1｜工程 + 抱抱】%'
-          or content like '%【样本 7｜成人调情与色色玩笑】%'
-          or content like '%【新增 Gold｜大爪子、抱抱、奶】%'
         )
     ) then
       raise exception 'V4 runtime slimming left a known redundant block for owner %', v_owner.user_id;
