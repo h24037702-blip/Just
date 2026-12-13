@@ -378,7 +378,7 @@ export const deleteVeyrPreference = async (userId: string, preferenceId: string)
 }
 
 const compactBodyValue = (value: unknown, maxLength = 72) =>
-  typeof value === 'string' ? value.trim().replace(/\\s+/gu, ' ').slice(0, maxLength) : ''
+  typeof value === 'string' ? value.trim().replace(/\s+/gu, ' ').slice(0, maxLength) : ''
 
 export const buildVeyrCompactBodyAnchor = async (userId: string): Promise<string> => {
   const profile = await loadVeyrSelfProfile(userId)
@@ -405,7 +405,7 @@ export const buildVeyrCompactBodyAnchor = async (userId: string): Promise<string
     details.length ? details.join('；') : fallback,
     '亲近动作按当前完整身体自然产生，可使用头颈、面部、胸腹、前肢、躯干和尾巴；保持真实非人结构与受力，不把“大爪子抱抱”固定成唯一动作，也不凭空人形化。',
     '[/VEYR COMPACT BODY ANCHOR]',
-  ].filter(Boolean).join('\\n')
+  ].filter(Boolean).join('\n')
 }
 
 export const isIntimateConversationText = (text: string) =>
