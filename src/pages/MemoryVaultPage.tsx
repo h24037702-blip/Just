@@ -20,6 +20,7 @@ import {
   renameMemoryGroup,
   runMemoryGroupMaintenance,
   setMemoryGroupAssignment,
+  setMemoryGroupPinned,
 } from '../storage/memoryGroups'
 import { fetchChatSummaryStatus } from '../storage/chatSummary'
 import { loadMemoryMergeEnabled, saveMemoryMergeEnabled } from '../storage/userSettings'
@@ -354,6 +355,17 @@ const MemoryVaultPage = ({
       setError(groupError instanceof Error ? groupError.message : '移动记忆分组失败')
     } finally {
       setGroupSavingMemoryId(null)
+    }
+  }
+
+  const handleToggleMemoryGroupPinned = async (group: MemoryGroup) => {
+    try {
+      await setMemoryGroupPinned(group.id, !group.isPinned)
+      setMemoryGroups(await listMemoryGroups())
+      setError(null)
+    } catch (groupError) {
+      console.warn('修改常驻记忆组失败', groupError)
+      setError(groupError instanceof Error ? groupError.message : '修改常驻记忆组失败')
     }
   }
 
@@ -760,16 +772,25 @@ const MemoryVaultPage = ({
             {memoryGroups.length === 0 ? <p className="tips">暂时还没有形成明确的记忆组。</p> : null}
             <div className="memory-group-chip-list">
               {memoryGroups.map((group) => (
-                <button
-                  key={group.id}
-                  type="button"
-                  className="memory-group-chip"
-                  onClick={() => void handleRenameMemoryGroup(group)}
-                  title="点击修改门牌"
-                >
-                  <strong>{group.title}</strong>
-                  <span>{groupMemberCounts.get(group.id) ?? 0} 条</span>
-                </button>
+                <div key={group.id} className="memory-group-chip-wrap">
+                  <button
+                    type="button"
+                    className="memory-group-chip"
+                    onClick={() => void handleRenameMemoryGroup(group)}
+                    title="点击修改门牌"
+                  >
+                    <strong>{group.title}</strong>
+                    <span>{groupMemberCounts.get(group.id) ?? 0} 条</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={group.isPinned ? 'memory-group-pin memory-group-pin--active' : 'memory-group-pin'}
+                    onClick={() => void handleToggleMemoryGroupPinned(group)}
+                    title={group.isPinned ? '取消常驻' : '设为微信/信件常驻'}
+                  >
+                    {group.isPinned ? '常驻' : '设常驻'}
+                  </button>
+                </div>
               ))}
             </div>
           </>
