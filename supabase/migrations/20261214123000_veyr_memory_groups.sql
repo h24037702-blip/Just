@@ -10,18 +10,23 @@ create table if not exists public.veyr_memory_groups (
   summary text not null default '',
   title_source text not null default 'auto',
   summary_source text not null default 'auto',
+  is_pinned boolean not null default false,
+  pin_order integer not null default 0,
   is_deleted boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint veyr_memory_groups_title_not_blank check (btrim(title) <> ''),
   constraint veyr_memory_groups_title_source_check check (title_source = any (array['auto'::text, 'manual'::text])),
-  constraint veyr_memory_groups_summary_source_check check (summary_source = any (array['auto'::text, 'manual'::text]))
+  constraint veyr_memory_groups_summary_source_check check (summary_source = any (array['auto'::text, 'manual'::text])),
+  constraint veyr_memory_groups_pin_order_check check (pin_order >= 0)
 );
 
 create unique index if not exists uq_veyr_memory_groups_user_id_id
   on public.veyr_memory_groups(user_id, id);
 create index if not exists idx_veyr_memory_groups_user_updated
   on public.veyr_memory_groups(user_id, is_deleted, updated_at desc);
+create index if not exists idx_veyr_memory_groups_pinned_updated
+  on public.veyr_memory_groups(user_id, is_deleted, is_pinned desc, pin_order asc, updated_at desc);
 create index if not exists idx_veyr_memory_groups_title_trgm
   on public.veyr_memory_groups using gin (title public.gin_trgm_ops)
   where is_deleted = false;
@@ -114,6 +119,115 @@ begin
   end loop;
 end
 $policies$;
+
+
+-- Stable proactive context for surfaces such as letters and short-message replies.
+-- Pinned groups are always first; the remaining groups are ordered by recency.
+create or replace function public.veyr_memory_recent_group_context(
+  p_status text default 'confirmed',
+  p_group_limit integer default 12,
+  p_memory_limit_per_group integer default 6,
+  p_user_id uuid default null
+)
+returns table (
+  group_id uuid,
+  group_title text,
+  group_summary text,
+  is_pinned boolean,
+  pin_order integer,
+  group_updated_at timestamptz,
+  memory_id uuid,
+  content text,
+  memory_updated_at timestamptz
+)
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid;
+  requested_status text := lower(btrim(coalesce(p_status, 'confirmed')));
+  group_lim integer := least(greatest(coalesce(p_group_limit, 12), 1), 40);
+  memory_lim integer := least(greatest(coalesce(p_memory_limit_per_group, 6), 1), 20);
+begin
+  owner_id := case when auth.role() = 'service_role' then p_user_id else auth.uid() end;
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+  if requested_status not in ('confirmed', 'pending') then
+    raise exception 'Unsupported memory status: %', requested_status using errcode = '22023';
+  end if;
+
+  return query
+  with eligible_groups as (
+    select
+      g.id,
+      g.title,
+      g.summary,
+      g.is_pinned,
+      g.pin_order,
+      g.updated_at
+    from public.veyr_memory_groups g
+    where g.user_id = owner_id
+      and not g.is_deleted
+      and exists (
+        select 1
+        from public.veyr_memory_group_assignments a
+        join public.memory_entries m on m.id = a.memory_id
+        where a.user_id = owner_id
+          and a.group_id = g.id
+          and m.user_id = owner_id
+          and not m.is_deleted
+          and m.status = requested_status
+      )
+    order by g.is_pinned desc, g.pin_order asc, g.updated_at desc, g.id
+    limit group_lim
+  ),
+  ranked_memories as (
+    select
+      g.id as group_id,
+      g.title as group_title,
+      g.summary as group_summary,
+      g.is_pinned,
+      g.pin_order,
+      g.updated_at as group_updated_at,
+      m.id as memory_id,
+      m.content,
+      m.updated_at as memory_updated_at,
+      row_number() over (
+        partition by g.id
+        order by m.updated_at desc, m.id
+      ) as memory_rank
+    from eligible_groups g
+    join public.veyr_memory_group_assignments a
+      on a.user_id = owner_id and a.group_id = g.id
+    join public.memory_entries m
+      on m.id = a.memory_id
+      and m.user_id = owner_id
+      and not m.is_deleted
+      and m.status = requested_status
+  )
+  select
+    r.group_id,
+    r.group_title,
+    r.group_summary,
+    r.is_pinned,
+    r.pin_order,
+    r.group_updated_at,
+    r.memory_id,
+    r.content,
+    r.memory_updated_at
+  from ranked_memories r
+  where r.memory_rank <= memory_lim
+  order by r.is_pinned desc, r.pin_order asc, r.group_updated_at desc, r.memory_updated_at desc, r.memory_id;
+end
+$function$;
+
+revoke all on function public.veyr_memory_recent_group_context(text, integer, integer, uuid)
+  from public, anon;
+grant execute on function public.veyr_memory_recent_group_context(text, integer, integer, uuid)
+  to authenticated, service_role;
 
 -- Top-1 textual fallback for weak/short queries. It deliberately ranks the entire
 -- applicable corpus instead of falling back to recency.
