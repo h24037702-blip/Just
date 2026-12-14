@@ -1,5 +1,5 @@
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
-import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
 import { callProviderEmbeddings } from '../_shared/embedding-provider.ts'
 import { resolveLlmProviderById } from '../_shared/llm-provider.ts'
@@ -59,8 +59,18 @@ const clampLimit = (value: unknown) => {
   return Math.min(8, Math.max(1, Math.trunc(value)))
 }
 
+const buildMemorySearchClient = (
+  url: string,
+  apikey: string,
+  authorization: string,
+) => createClient(url, apikey, {
+  global: { headers: { apikey, Authorization: authorization } },
+})
+
+type MemorySearchClient = ReturnType<typeof buildMemorySearchClient>
+
 const activeEmbeddingProfile = async (
-  client: SupabaseClient<any, 'public', any>,
+  client: MemorySearchClient,
   userId: string,
 ): Promise<EmbeddingProfileRow | null> => {
   const { data, error } = await client
@@ -76,7 +86,7 @@ const activeEmbeddingProfile = async (
 }
 
 const createQueryEmbedding = async (
-  client: SupabaseClient<any, 'public', any>,
+  client: MemorySearchClient,
   userId: string,
   query: string,
   profile: EmbeddingProfileRow | null,
@@ -99,7 +109,7 @@ const createQueryEmbedding = async (
 }
 
 const searchStatus = async (
-  client: SupabaseClient<any, 'public', any>,
+  client: MemorySearchClient,
   userId: string,
   query: string,
   groupId: string | null,
@@ -136,7 +146,7 @@ const searchStatus = async (
 }
 
 const bestEffort = async (
-  client: SupabaseClient<any, 'public', any>,
+  client: MemorySearchClient,
   userId: string,
   query: string,
   groupId: string | null,
@@ -186,9 +196,7 @@ serve(async (req) => {
   const authorization = req.headers.get('authorization')
   if (!supabaseUrl || !apikey || !authorization) return json(origin, { error: '缺少身份令牌' }, 401)
 
-  const client = createClient(supabaseUrl, apikey, {
-    global: { headers: { apikey, Authorization: authorization } },
-  })
+  const client = buildMemorySearchClient(supabaseUrl, apikey, authorization)
   const { data: auth, error: authError } = await client.auth.getUser()
   if (authError || !auth.user) return json(origin, { error: '身份令牌无效' }, 401)
 
