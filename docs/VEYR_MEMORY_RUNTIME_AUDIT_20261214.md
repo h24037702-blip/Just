@@ -12,9 +12,9 @@ This file records the pre-change memory call sites so Chat-specific retrieval wo
 | Bubble Chat | `openrouter-chat -> maybeInjectMemory` | shares default 10/4 policy | **No behavioural change** |
 | Language Practice | `openrouter-chat -> maybeInjectMemory` | hybrid/text with smaller 4/2 policy | **No behavioural change** |
 | RP Room | independent RP continuity | not in Memory auto-injection list | **No change** |
-| WeChat reply | direct `memory_entries` read | latest 10 confirmed | **No change** |
-| Auto letter | direct `memory_entries` read | latest 10 confirmed | **No change** |
-| Forum AI | `fetchAllMemoryEntries()` | all non-deleted confirmed + pending, then token crop | **No change** |
+| WeChat reply | resident/recent group context | pinned confirmed groups first; remaining groups by latest member activity, bounded | **Changed** |
+| Auto letter | resident/recent group context | pinned confirmed groups first; remaining groups by latest member activity, bounded | **Changed** |
+| Forum AI | semantic Memory search + group doorplates | current thread/reply query; AI new-thread without direction gets a small recent-group backdrop | **Changed** |
 | Memory Vault | CRUD/import/extraction | management surface | **Yes**: exposes group correction controls |
 | Embedding worker | confirmed sidecar embeddings | background indexing | **No change** |
 
@@ -32,4 +32,4 @@ This file records the pre-change memory call sites so Chat-specific retrieval wo
 10. No persistent “model has read this memory” ledger is created.
 11. Cross-window semantic duplicate suppression is intentionally out of scope. The user may delete duplicate pending rows manually.
 12. Embedding failure falls back to text retrieval; group/provenance failure falls back to ordinary memory retrieval.
-13. Feed, Forum, WeChat, letters and RP are not silently migrated to Chat policy in this branch.
+13. Feed and RP are not silently migrated to Chat policy. Forum gets its own relevance policy; WeChat/letters get pinned-plus-recent group context.
