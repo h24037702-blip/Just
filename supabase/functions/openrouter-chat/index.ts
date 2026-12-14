@@ -176,7 +176,7 @@ const isAllowedOrigin = (origin: string | null) => {
 const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Allow-Origin': origin ?? '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
-  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model',
+  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Max-Age': '86400',
 })
@@ -3962,6 +3962,391 @@ const retrieveMemoryContext = async (
   }
 }
 
+type FocusedMemoryRow = MemoryHybridRow & {
+  group_id?: string | null
+  group_title?: string | null
+  group_summary?: string | null
+}
+
+type FocusedMemoryContext = {
+  confirmed: FocusedMemoryRow[]
+  pending: FocusedMemoryRow[]
+}
+
+const CHAT_FOCUSED_CONFIRMED_LIMIT = 3
+const CHAT_FOCUSED_PENDING_LIMIT = 1
+const CHAT_FOCUSED_SEARCH_CANDIDATES = 8
+const CHAT_CONTEXTUAL_QUERY_MAX_CHARS = 18
+const CHAT_DEICTIC_QUERY_PATTERN = /^(?:那|这个|这个呢|那个|那个呢|后来|然后|之后|前面|刚才|他|他们|它|它们|这件事|那件事|还有呢|然后呢|后来呢|之后呢|怎么了|为什么|呢|？|\?)+$/u
+
+const normalizeMemoryQueryText = (
+  payload: OpenRouterPayload,
+  messages: OpenAiMessage[],
+) => {
+  const latestText = latestUserText(messages)
+  const workflowTail = payload.workflowTailReminder?.trim() ?? ''
+  return workflowTail && latestText.endsWith(workflowTail)
+    ? latestText.slice(0, -workflowTail.length).trimEnd()
+    : latestText
+}
+
+const shouldUseContextualMemoryQuery = (text: string) => {
+  const compact = text.replace(/\s+/gu, '').trim()
+  if (!compact) return false
+  return compact.length <= CHAT_CONTEXTUAL_QUERY_MAX_CHARS
+    && (
+      CHAT_DEICTIC_QUERY_PATTERN.test(compact)
+      || /(?:这个|那个|这件|那件|后来|然后|之后|前面|刚才|他呢|它呢|还有呢|怎么了)/u.test(compact)
+    )
+}
+
+const previousUserText = (messages: OpenAiMessage[]) => {
+  const userTexts = messages
+    .filter((message) => message.role === 'user')
+    .map((message) => chatMessageContentText(message.content).trim())
+    .filter(Boolean)
+  return userTexts.length >= 2 ? userTexts[userTexts.length - 2] : ''
+}
+
+const buildFocusedMemoryQueries = (
+  payload: OpenRouterPayload,
+  messages: OpenAiMessage[],
+) => {
+  const current = normalizeMemoryQueryText(payload, messages).trim()
+  if (!current) return [] as string[]
+  if (!shouldUseContextualMemoryQuery(current)) return [current]
+  const previous = previousUserText(messages)
+  if (!previous) return [current]
+  // Keep the literal current query first so a proper noun added in the latest turn
+  // cannot be diluted by earlier context.
+  return [...new Set([current, `${previous}\n${current}`])]
+}
+
+const searchMemoryHybridRows = async (
+  client: ReturnType<typeof buildSupabaseServiceRoleClient>,
+  userId: string,
+  query: string,
+  status: MemorySearchStatus,
+  limit: number,
+  profile: ActiveMemoryEmbeddingProfile | null,
+  queryEmbedding: number[] | null,
+  groupId: string | null = null,
+): Promise<MemoryHybridRow[]> => {
+  const rpc = groupId ? 'veyr_memory_search_group_hybrid' : 'veyr_memory_search_hybrid'
+  const args = groupId
+    ? {
+        p_query: query,
+        p_group_id: groupId,
+        p_query_embedding: status === 'confirmed' ? queryEmbedding : null,
+        p_profile_id: status === 'confirmed' ? profile?.id ?? null : null,
+        p_status: status,
+        p_limit: limit,
+        p_user_id: userId,
+      }
+    : {
+        p_query: query,
+        p_query_embedding: status === 'confirmed' ? queryEmbedding : null,
+        p_profile_id: status === 'confirmed' ? profile?.id ?? null : null,
+        p_status: status,
+        p_limit: limit,
+        p_user_id: userId,
+      }
+  const { data, error } = await client.rpc(rpc, args)
+  if (error) {
+    console.warn('[openrouter-chat] focused memory retrieval failed', {
+      rpc,
+      status,
+      error: error.message,
+    })
+    return []
+  }
+  return (data ?? []) as MemoryHybridRow[]
+}
+
+const bestEffortMemoryRow = async (
+  client: ReturnType<typeof buildSupabaseServiceRoleClient>,
+  userId: string,
+  query: string,
+  status: MemorySearchStatus,
+): Promise<MemoryHybridRow | null> => {
+  const { data, error } = await client.rpc('veyr_memory_best_effort_text', {
+    p_query: query,
+    p_status: status,
+    p_group_id: null,
+    p_limit: 1,
+    p_user_id: userId,
+  })
+  if (error || !Array.isArray(data) || data.length === 0) return null
+  const row = data[0] as Record<string, unknown>
+  if (typeof row.memory_id !== 'string' || typeof row.content !== 'string') return null
+  return {
+    memory_id: row.memory_id,
+    content: row.content,
+    source: typeof row.source === 'string' ? row.source : '',
+    status,
+    created_at: typeof row.created_at === 'string' ? row.created_at : '',
+    updated_at: typeof row.updated_at === 'string' ? row.updated_at : '',
+    lexical_rank: 1,
+    vector_rank: null,
+    lexical_score: typeof row.lexical_score === 'number' ? row.lexical_score : 0,
+    vector_score: 0,
+    hybrid_score: 0,
+    retrieval_mode: 'best_effort_text',
+  }
+}
+
+const memoryRawStrength = (row: MemoryHybridRow) =>
+  Math.max(row.lexical_score ?? 0, row.vector_score ?? 0)
+
+const mergeMemoryRows = (...sets: MemoryHybridRow[][]) => {
+  const byId = new Map<string, MemoryHybridRow>()
+  for (const row of sets.flat()) {
+    const current = byId.get(row.memory_id)
+    if (!current || memoryRawStrength(row) > memoryRawStrength(current)) {
+      byId.set(row.memory_id, row)
+    }
+  }
+  return [...byId.values()]
+}
+
+const selectFocusedExtras = (
+  rows: MemoryHybridRow[],
+  limit: number,
+) => {
+  if (rows.length === 0 || limit <= 0) return [] as MemoryHybridRow[]
+  const ranked = [...rows].sort((left, right) =>
+    memoryRawStrength(right) - memoryRawStrength(left)
+    || right.hybrid_score - left.hybrid_score
+    || right.updated_at.localeCompare(left.updated_at),
+  )
+  const selected = [ranked[0]]
+  // Until corpus-specific vector thresholds are calibrated from real retrieval logs,
+  // extras require lexical evidence. Pure-vector neighbours may still be the mandatory
+  // Top-1 anchor, but cannot fill the prompt merely because they are nearest vectors.
+  for (const row of ranked.slice(1)) {
+    if (selected.length >= limit) break
+    if (row.lexical_rank === null || row.lexical_score <= 0) continue
+    selected.push(row)
+  }
+  return selected
+}
+
+const attachFocusedGroupMetadata = async (
+  client: ReturnType<typeof buildSupabaseServiceRoleClient>,
+  userId: string,
+  rows: MemoryHybridRow[],
+): Promise<FocusedMemoryRow[]> => {
+  if (rows.length === 0) return []
+  try {
+    const ids = rows.map((row) => row.memory_id)
+    const { data: assignments, error: assignmentError } = await client
+      .from('veyr_memory_group_assignments')
+      .select('memory_id,group_id')
+      .eq('user_id', userId)
+      .in('memory_id', ids)
+    if (assignmentError) throw assignmentError
+    const groupIdByMemory = new Map(
+      ((assignments ?? []) as Array<{ memory_id: string; group_id: string | null }>)
+        .map((row) => [row.memory_id, row.group_id] as const),
+    )
+    const groupIds = [...new Set(
+      [...groupIdByMemory.values()].filter((id): id is string => Boolean(id)),
+    )]
+    const { data: groups, error: groupError } = groupIds.length > 0
+      ? await client
+          .from('veyr_memory_groups')
+          .select('id,title,summary')
+          .eq('user_id', userId)
+          .eq('is_deleted', false)
+          .in('id', groupIds)
+      : { data: [], error: null }
+    if (groupError) throw groupError
+    const groupById = new Map(
+      ((groups ?? []) as Array<{ id: string; title: string; summary: string }>)
+        .map((row) => [row.id, row] as const),
+    )
+    return rows.map((row) => {
+      const groupId = groupIdByMemory.get(row.memory_id) ?? null
+      const group = groupId ? groupById.get(groupId) ?? null : null
+      return {
+        ...row,
+        group_id: groupId,
+        group_title: group?.title ?? null,
+        group_summary: group?.summary ?? null,
+      }
+    })
+  } catch (error) {
+    console.warn('[openrouter-chat] memory group sidecar unavailable; using plain memories', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return rows
+  }
+}
+
+const retrieveFocusedChatMemoryContext = async (
+  userId: string,
+  payload: OpenRouterPayload,
+  messages: OpenAiMessage[],
+): Promise<FocusedMemoryContext> => {
+  const client = buildSupabaseServiceRoleClient()
+  const queries = buildFocusedMemoryQueries(payload, messages)
+  if (queries.length === 0) {
+    const [confirmed, pending] = await Promise.all([
+      fetchRecentMemories(client, userId, 'confirmed', 1),
+      fetchRecentMemories(client, userId, 'pending', 1),
+    ])
+    const fallbackContent = confirmed[0] ?? pending[0]
+    if (!fallbackContent) return { confirmed: [], pending: [] }
+    const { data } = await client
+      .from('memory_entries')
+      .select('id,content,source,status,created_at,updated_at')
+      .eq('user_id', userId)
+      .eq('is_deleted', false)
+      .eq('content', fallbackContent)
+      .limit(1)
+      .maybeSingle()
+    if (!data) return { confirmed: [], pending: [] }
+    const row: MemoryHybridRow = {
+      memory_id: String(data.id),
+      content: String(data.content),
+      source: String(data.source),
+      status: data.status === 'pending' ? 'pending' : 'confirmed',
+      created_at: String(data.created_at),
+      updated_at: String(data.updated_at),
+      lexical_rank: null,
+      vector_rank: null,
+      lexical_score: 0,
+      vector_score: 0,
+      hybrid_score: 0,
+      retrieval_mode: 'empty_query_recent',
+    }
+    const enriched = await attachFocusedGroupMetadata(client, userId, [row])
+    return row.status === 'confirmed'
+      ? { confirmed: enriched, pending: [] }
+      : { confirmed: [], pending: enriched }
+  }
+
+  const profile = await activeMemoryEmbeddingProfile(client, userId)
+  const queryResults: Array<{ query: string; confirmed: MemoryHybridRow[]; pending: MemoryHybridRow[] }> = []
+  for (const query of queries) {
+    const queryEmbedding = await createMemoryQueryEmbedding(client, userId, query, profile)
+    const [confirmed, pending] = await Promise.all([
+      searchMemoryHybridRows(
+        client,
+        userId,
+        query,
+        'confirmed',
+        CHAT_FOCUSED_SEARCH_CANDIDATES,
+        profile,
+        queryEmbedding,
+      ),
+      searchMemoryHybridRows(
+        client,
+        userId,
+        query,
+        'pending',
+        Math.min(4, CHAT_FOCUSED_SEARCH_CANDIDATES),
+        null,
+        null,
+      ),
+    ])
+    queryResults.push({ query, confirmed, pending })
+  }
+
+  let confirmedCandidates = mergeMemoryRows(...queryResults.map((result) => result.confirmed))
+  let pendingCandidates = mergeMemoryRows(...queryResults.map((result) => result.pending))
+
+  // No generic recency fallback for non-empty Chat queries. Keep one best-effort
+  // corpus result so weak queries still preserve continuity.
+  if (confirmedCandidates.length === 0) {
+    const fallback = await bestEffortMemoryRow(client, userId, queries[queries.length - 1], 'confirmed')
+    if (fallback) confirmedCandidates = [fallback]
+  }
+  if (confirmedCandidates.length === 0 && pendingCandidates.length === 0) {
+    const fallback = await bestEffortMemoryRow(client, userId, queries[queries.length - 1], 'pending')
+    if (fallback) pendingCandidates = [fallback]
+  }
+
+  let confirmed = selectFocusedExtras(confirmedCandidates, CHAT_FOCUSED_CONFIRMED_LIMIT)
+  let pending = selectFocusedExtras(pendingCandidates, CHAT_FOCUSED_PENDING_LIMIT)
+
+  // If the strongest seed belongs to a group, spend the same fixed result slots on
+  // that group before reaching for unrelated global rows. Group failure simply keeps
+  // the original hybrid result.
+  const seedForGroup = confirmed[0] ?? pending[0] ?? null
+  if (seedForGroup) {
+    const enrichedSeed = (await attachFocusedGroupMetadata(client, userId, [seedForGroup]))[0]
+    if (enrichedSeed?.group_id) {
+      const query = queries[queries.length - 1]
+      const groupEmbedding = seedForGroup.status === 'confirmed'
+        ? await createMemoryQueryEmbedding(client, userId, query, profile)
+        : null
+      const groupRows = await searchMemoryHybridRows(
+        client,
+        userId,
+        query,
+        seedForGroup.status,
+        4,
+        seedForGroup.status === 'confirmed' ? profile : null,
+        groupEmbedding,
+        enrichedSeed.group_id,
+      )
+      const selectedGroupRows = selectFocusedExtras(groupRows, 3)
+      if (seedForGroup.status === 'confirmed') {
+        confirmed = selectFocusedExtras(
+          mergeMemoryRows(selectedGroupRows, confirmedCandidates),
+          CHAT_FOCUSED_CONFIRMED_LIMIT,
+        )
+      } else {
+        pending = selectFocusedExtras(
+          mergeMemoryRows(selectedGroupRows, pendingCandidates),
+          CHAT_FOCUSED_PENDING_LIMIT,
+        )
+      }
+    }
+  }
+
+  const [confirmedWithGroups, pendingWithGroups] = await Promise.all([
+    attachFocusedGroupMetadata(client, userId, confirmed),
+    attachFocusedGroupMetadata(client, userId, pending),
+  ])
+  return { confirmed: confirmedWithGroups, pending: pendingWithGroups }
+}
+
+const buildFocusedChatMemoryMessage = (
+  confirmed: FocusedMemoryRow[],
+  pending: FocusedMemoryRow[],
+): OpenAiMessage => {
+  const all = [...confirmed, ...pending]
+  const grouped = new Map<string, { title: string; rows: FocusedMemoryRow[] }>()
+  const ungrouped: FocusedMemoryRow[] = []
+  for (const row of all) {
+    if (row.group_id && row.group_title) {
+      const current = grouped.get(row.group_id) ?? { title: row.group_title, rows: [] }
+      current.rows.push(row)
+      grouped.set(row.group_id, current)
+    } else {
+      ungrouped.push(row)
+    }
+  }
+
+  const lines = [
+    MEMORY_CONTINUITY_ANCHOR,
+    PENDING_MEMORY_NOTE,
+    '【本轮相关记忆】',
+  ]
+  for (const [groupId, group] of grouped) {
+    lines.push(`【记忆组：${group.title} | group_id=${groupId}】`)
+    for (const row of group.rows) {
+      lines.push(`- [${row.status}] ${row.content}`)
+    }
+  }
+  for (const row of ungrouped) {
+    lines.push(`- [${row.status}] ${row.content}`)
+  }
+  return { role: 'system', content: lines.join('\n') }
+}
+
 const latestUserText = (messages: OpenAiMessage[]) => {
   const userMessage = [...messages].reverse().find((message) => message.role === 'user')
   return userMessage ? chatMessageContentText(userMessage.content) : ''
@@ -4011,6 +4396,7 @@ const maybeInjectMemory = async (
   payload: OpenRouterPayload,
   messages: OpenAiMessage[],
   userId: string,
+  injectedMemoryIds?: string[],
 ): Promise<OpenAiMessage[]> => {
   if (
     !shouldInjectSnackFeedMemory(payload)
@@ -4023,6 +4409,50 @@ const maybeInjectMemory = async (
   }
 
   try {
+    const isChat = (!payload.module || payload.module === 'chitchat')
+      && shouldInjectChitchatMemory(payload)
+    const contextText = messages.map((message) => chatMessageContentText(message.content))
+      .join('\n').replace(/\s+/gu, ' ').toLocaleLowerCase()
+
+    if (isChat) {
+      const memory = await retrieveFocusedChatMemoryContext(userId, payload, messages)
+      const withinBudget = (items: FocusedMemoryRow[], maxTokens: number) => {
+        const selected: FocusedMemoryRow[] = []
+        const seenText = new Set<string>()
+        let used = 0
+        for (const item of items) {
+          const normalized = item.content.replace(/\s+/gu, ' ').trim().toLocaleLowerCase()
+          if (
+            !normalized
+            || seenText.has(normalized)
+            || (normalized.length >= 20 && contextText.includes(normalized))
+          ) continue
+          const tokens = estimateMessageTokens(item.content)
+          if (selected.length > 0 && used + tokens > maxTokens) break
+          seenText.add(normalized)
+          selected.push(item)
+          used += tokens
+        }
+        return selected
+      }
+      const confirmed = withinBudget(memory.confirmed, 1_800)
+      const pending = withinBudget(memory.pending, 600)
+      const selected = [...confirmed, ...pending]
+      if (selected.length === 0) return messages
+      injectedMemoryIds?.push(...selected.map((item) => item.memory_id))
+      const memoryMessage = buildFocusedChatMemoryMessage(confirmed, pending)
+      const pinnedPrefixCount = resolvePinnedPrefixMessageCount(payload, messages)
+      if (pinnedPrefixCount > 0) {
+        return [
+          ...messages.slice(0, pinnedPrefixCount),
+          memoryMessage,
+          ...messages.slice(pinnedPrefixCount),
+        ]
+      }
+      return injectMemoryBlock(messages, memoryMessage)
+    }
+
+    // Other surfaces keep their existing retrieval policy in this branch.
     const latestText = latestUserText(messages)
     const workflowTail = payload.workflowTailReminder?.trim() ?? ''
     const queryText = workflowTail && latestText.endsWith(workflowTail)
@@ -4032,8 +4462,6 @@ const maybeInjectMemory = async (
       ? LANGUAGE_PRACTICE_MEMORY_LIMITS
       : DEFAULT_MEMORY_RETRIEVAL_LIMITS
     const memory = await retrieveMemoryContext(userId, queryText, limits)
-    const contextText = messages.map((message) => chatMessageContentText(message.content))
-      .join('\n').replace(/\s+/gu, ' ').toLocaleLowerCase()
     const uniqueWithinBudget = (items: string[], maxTokens: number) => {
       const seen = new Set<string>()
       const selected: string[] = []
@@ -4066,7 +4494,6 @@ const maybeInjectMemory = async (
     console.warn('[openrouter-chat] memory retrieval failed; continuing without memory', {
       error: error instanceof Error ? error.message : String(error),
     })
-    // Memory failure must never block the chat request.
     return messages
   }
 }
@@ -4349,6 +4776,7 @@ serve(async (req) => {
     })
   }
   let messages = payload.messages
+  const injectedMemoryIds: string[] = []
   let compressionCacheWriteFailed = false
   let compressionCacheWriteSucceeded = false
   let compressionCacheWriteErrorMessage: string | null = null
@@ -4444,7 +4872,7 @@ serve(async (req) => {
 
   if (userId && !internalLounge) {
     messages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId)
-    messages = await maybeInjectMemory(resolvedPayload, messages, userId)
+    messages = await maybeInjectMemory(resolvedPayload, messages, userId, injectedMemoryIds)
     const compressionResult = await maybeCompressRuntimeContext(
       resolvedPayload,
       messages,
@@ -4514,6 +4942,9 @@ serve(async (req) => {
     'x-veyr-provider': encodeURIComponent(runtimeProvider.provider),
     'x-veyr-provider-protocol': protocol,
     'x-veyr-model': encodeURIComponent(normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider)),
+    ...(injectedMemoryIds.length > 0
+      ? { 'x-veyr-memory-ids': [...new Set(injectedMemoryIds)].join(',') }
+      : {}),
   })
 
   const buildRpCompressionDebugHeaders = (): Record<string, string> => {
