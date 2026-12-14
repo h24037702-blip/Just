@@ -100,3 +100,30 @@ export const renameMemoryGroup = async (
     .eq('is_deleted', false)
   if (error) throw error
 }
+
+
+export const runMemoryGroupMaintenance = async (limit = 120): Promise<void> => {
+  if (!supabase) return
+  const { data: sessionData } = await supabase.auth.getSession()
+  const accessToken = sessionData.session?.access_token
+  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+  const baseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
+  if (!accessToken || !anonKey || !baseUrl) return
+
+  const response = await fetch(`${baseUrl}/functions/v1/memory-group-maintenance`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      apikey: anonKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ limit }),
+  })
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { error?: unknown } | null
+    const message = typeof payload?.error === 'string'
+      ? payload.error
+      : `自动记忆分组维护失败（HTTP ${response.status}）`
+    throw new Error(message)
+  }
+}
