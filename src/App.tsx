@@ -1529,6 +1529,10 @@ const App = () => {
       const previousAssistantMessageForState = [...currentSessionMessages]
         .reverse()
         .find((message) => message.role === 'assistant')
+      const previousTurnMemoryIds = new Set(
+        previousAssistantMessageForState?.meta?.memoryIds?.filter(Boolean) ?? [],
+      )
+      const currentTurnMemoryIds = new Set<string>()
       const previousAssistantDrift = previousAssistantMessageForState?.meta?.continuityDrift
       const previousAssistantAffect = previousAssistantMessageForState?.meta?.affectState
       const previousResponsePatternState = previousAssistantMessageForState?.meta?.responsePatternState
@@ -2104,6 +2108,9 @@ const App = () => {
           }
           if (toolStatuses.length > 0) {
             meta.toolCalls = toolStatuses.map((status) => ({ ...status }))
+          }
+          if (!streaming && currentTurnMemoryIds.size > 0) {
+            meta.memoryIds = [...currentTurnMemoryIds]
           }
           if (!streaming && inlineDirectives.length > 0) {
             meta.inlineDirectives = inlineDirectives.map((directive) => ({ ...directive }))
@@ -3133,7 +3140,7 @@ const App = () => {
             new Set(pendingRoutedToolGroups.flatMap((group) => [...group]))
           const currentRecommendationSearch = isCurrentRecommendationIntent(content)
           const seenWebSearchArguments = new Set<string>()
-          const seenMemoryIds = new Set<string>()
+          const seenMemoryIds = new Set(previousTurnMemoryIds)
           const optionalSkillReads = new Set<string>()
           const toolResultCache = new Map<string, McpToolCallResult>()
           const promptTokenEstimate = estimateTextTokens(JSON.stringify(firstRoundMessages))
@@ -3233,7 +3240,10 @@ const App = () => {
                 .split(',')
                 .map((id) => id.trim())
                 .filter(Boolean)
-                .forEach((id) => seenMemoryIds.add(id))
+                .forEach((id) => {
+                  seenMemoryIds.add(id)
+                  currentTurnMemoryIds.add(id)
+                })
             }
 
             const providerHeader = response.headers.get('x-veyr-provider')
@@ -3664,7 +3674,10 @@ const App = () => {
                   )
                   result = memorySearch.result
                   if (result.ok) {
-                    memorySearch.memoryIds.forEach((id) => seenMemoryIds.add(id))
+                    memorySearch.memoryIds.forEach((id) => {
+                      seenMemoryIds.add(id)
+                      currentTurnMemoryIds.add(id)
+                    })
                   }
                 } else if (call.name === MAP_ATLAS_TOOL_NAME) {
                   result = await callMapAtlasTool(effectiveArgumentsText, sessionId)
