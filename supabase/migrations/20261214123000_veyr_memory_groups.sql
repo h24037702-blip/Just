@@ -532,3 +532,5 @@ comment on table public.veyr_memory_group_assignments is
   'One primary group assignment per Memory. A manual null group is an explicit ungroup lock.';
 comment on table public.veyr_memory_provenance is
   'Factual extraction-source sidecar for Memory; source absence never invalidates a Memory.';
+
+-- deployment-trigger: memory-groups-2026-12-15
