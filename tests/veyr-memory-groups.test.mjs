@@ -123,6 +123,44 @@ test('existing Memory gets an automatic bounded backfill path without touching m
   assert.match(page, /groupMaintenanceStarted/u)
 })
 
+test('resident groups stay first and recent groups use latest member activity', () => {
+  const sql = read('supabase/migrations/20261214123000_veyr_memory_groups.sql')
+  const storage = read('src/storage/memoryGroups.ts')
+  const shared = read('supabase/functions/_shared/memory-group-context.ts')
+  const vault = read('src/pages/MemoryVaultPage.tsx')
+  assert.match(sql, /is_pinned boolean not null default false/u)
+  assert.match(sql, /veyr_memory_recent_group_context/u)
+  assert.match(sql, /greatest\([\s\S]*?g\.updated_at[\s\S]*?max\(m\.updated_at\)/u)
+  assert.match(sql, /order by g\.is_pinned desc, g\.pin_order asc, updated_at desc/u)
+  assert.match(shared, /Pinned groups are resident facts by definition/u)
+  assert.match(storage, /setMemoryGroupPinned/u)
+  assert.match(vault, /设为微信\/信件常驻/u)
+})
+
+test('Forum uses relevant Memory groups instead of dumping the full Memory table', () => {
+  const shared = read('src/pages/forumShared.ts')
+  const newThread = read('src/pages/ForumNewThreadPage.tsx')
+  const thread = read('src/pages/ForumThreadPage.tsx')
+  assert.match(shared, /searchMemoryItems/u)
+  assert.match(shared, /buildForumMemoryContext/u)
+  assert.match(shared, /相关记忆组/u)
+  assert.match(shared, /buildRecentMemoryGroupContext/u)
+  assert.doesNotMatch(shared, /memory_entries 全量注入/u)
+  assert.doesNotMatch(newThread, /fetchAllMemoryEntries/u)
+  assert.doesNotMatch(thread, /fetchAllMemoryEntries/u)
+})
+
+test('WeChat and letters use pinned then recent confirmed group context', () => {
+  const wechat = read('supabase/functions/wechat-reply/index.ts')
+  const autoLetter = read('supabase/functions/letter-generate/index.ts')
+  const manualLetter = read('src/pages/LettersPage.tsx')
+  assert.match(wechat, /buildRecentGroupMemoryContext/u)
+  assert.match(autoLetter, /buildRecentGroupMemoryContext/u)
+  assert.match(manualLetter, /buildRecentMemoryGroupContext/u)
+  assert.doesNotMatch(wechat, /\.from\('memory_entries'\)[\s\S]*?\.limit\(10\)/u)
+  assert.doesNotMatch(autoLetter, /\.from\('memory_entries'\)[\s\S]*?\.limit\(10\)/u)
+})
+
 test('cross-window semantic duplicate suppression remains intentionally out of scope', () => {
   const audit = read('docs/VEYR_MEMORY_RUNTIME_AUDIT_20261214.md')
   assert.match(audit, /Cross-window semantic duplicate suppression is intentionally out of scope/u)
