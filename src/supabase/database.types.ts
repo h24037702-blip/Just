@@ -2711,6 +2711,8 @@ export type Database = {
           created_at: string
           id: string
           is_deleted: boolean
+          is_pinned: boolean
+          pin_order: number
           summary: string
           summary_source: string
           title: string
@@ -2722,6 +2724,8 @@ export type Database = {
           created_at?: string
           id?: string
           is_deleted?: boolean
+          is_pinned?: boolean
+          pin_order?: number
           summary?: string
           summary_source?: string
           title: string
@@ -2733,6 +2737,8 @@ export type Database = {
           created_at?: string
           id?: string
           is_deleted?: boolean
+          is_pinned?: boolean
+          pin_order?: number
           summary?: string
           summary_source?: string
           title?: string
@@ -7483,6 +7489,25 @@ export type Database = {
           source: string
           status: string
           updated_at: string
+        }[]
+      }
+      veyr_memory_recent_group_context: {
+        Args: {
+          p_group_limit?: number
+          p_memory_limit_per_group?: number
+          p_status?: string
+          p_user_id?: string
+        }
+        Returns: {
+          content: string
+          group_id: string
+          group_summary: string
+          group_title: string
+          group_updated_at: string
+          is_pinned: boolean
+          memory_id: string
+          memory_updated_at: string
+          pin_order: number
         }[]
       }
       veyr_memory_search_group_hybrid: {
