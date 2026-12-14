@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { ChatMessage, ChatSession, ExtractMessageInput, MemoryEntry, MemoryGroup, MemoryGroupAssignment, MemoryStatus } from '../types'
 import {
@@ -18,6 +18,7 @@ import {
   listMemoryGroupAssignments,
   listMemoryGroups,
   renameMemoryGroup,
+  runMemoryGroupMaintenance,
   setMemoryGroupAssignment,
 } from '../storage/memoryGroups'
 import { fetchChatSummaryStatus } from '../storage/chatSummary'
@@ -160,6 +161,7 @@ const MemoryVaultPage = ({
   const [groupAssignments, setGroupAssignments] = useState<MemoryGroupAssignment[]>([])
   const [groupLayerAvailable, setGroupLayerAvailable] = useState(true)
   const [groupSavingMemoryId, setGroupSavingMemoryId] = useState<string | null>(null)
+  const groupMaintenanceStarted = useRef(false)
   const [newMemory, setNewMemory] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingDraft, setEditingDraft] = useState('')
@@ -255,6 +257,18 @@ const MemoryVaultPage = ({
 
   useEffect(() => {
     void loadMemories()
+  }, [loadMemories])
+
+  useEffect(() => {
+    if (groupMaintenanceStarted.current) return
+    groupMaintenanceStarted.current = true
+    void runMemoryGroupMaintenance()
+      .then(() => loadMemories())
+      .catch((groupError) => {
+        // Existing Memory remains usable if the additive group migration/function
+        // is not deployed yet or this one maintenance call fails.
+        console.warn('自动整理旧 Memory 分组暂不可用', groupError)
+      })
   }, [loadMemories])
 
   useEffect(() => {
