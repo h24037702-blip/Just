@@ -73,7 +73,12 @@ const formatGroups = (rows: RecentGroupRow[], maxChars: number) => {
   let used = selected.join('\n\n').length
   for (const block of recentBlocks) {
     const cost = (selected.length > 0 ? 2 : 0) + block.length
-    if (used + cost > maxChars) break
+    if (used + cost > maxChars) {
+      if (selected.length === 0) {
+        selected.push(`${block.slice(0, Math.max(1, maxChars - 1))}…`)
+      }
+      break
+    }
     selected.push(block)
     used += cost
   }
