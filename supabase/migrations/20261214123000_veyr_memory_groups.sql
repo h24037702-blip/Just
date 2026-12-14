@@ -167,21 +167,22 @@ begin
       g.summary,
       g.is_pinned,
       g.pin_order,
-      g.updated_at
+      greatest(
+        g.updated_at,
+        coalesce(max(m.updated_at), g.updated_at)
+      ) as updated_at
     from public.veyr_memory_groups g
+    join public.veyr_memory_group_assignments a
+      on a.user_id = owner_id and a.group_id = g.id
+    join public.memory_entries m
+      on m.id = a.memory_id
+      and m.user_id = owner_id
+      and not m.is_deleted
+      and m.status = requested_status
     where g.user_id = owner_id
       and not g.is_deleted
-      and exists (
-        select 1
-        from public.veyr_memory_group_assignments a
-        join public.memory_entries m on m.id = a.memory_id
-        where a.user_id = owner_id
-          and a.group_id = g.id
-          and m.user_id = owner_id
-          and not m.is_deleted
-          and m.status = requested_status
-      )
-    order by g.is_pinned desc, g.pin_order asc, g.updated_at desc, g.id
+    group by g.id, g.title, g.summary, g.is_pinned, g.pin_order, g.updated_at
+    order by g.is_pinned desc, g.pin_order asc, updated_at desc, g.id
     limit group_lim
   ),
   ranked_memories as (
