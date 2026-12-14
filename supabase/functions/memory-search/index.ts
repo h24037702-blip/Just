@@ -1,5 +1,5 @@
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
 import { callProviderEmbeddings } from '../_shared/embedding-provider.ts'
 import { resolveLlmProviderById } from '../_shared/llm-provider.ts'
@@ -60,7 +60,7 @@ const clampLimit = (value: unknown) => {
 }
 
 const activeEmbeddingProfile = async (
-  client: ReturnType<typeof createClient>,
+  client: SupabaseClient<any, 'public', any>,
   userId: string,
 ): Promise<EmbeddingProfileRow | null> => {
   const { data, error } = await client
@@ -76,7 +76,7 @@ const activeEmbeddingProfile = async (
 }
 
 const createQueryEmbedding = async (
-  client: ReturnType<typeof createClient>,
+  client: SupabaseClient<any, 'public', any>,
   userId: string,
   query: string,
   profile: EmbeddingProfileRow | null,
@@ -99,7 +99,7 @@ const createQueryEmbedding = async (
 }
 
 const searchStatus = async (
-  client: ReturnType<typeof createClient>,
+  client: SupabaseClient<any, 'public', any>,
   userId: string,
   query: string,
   groupId: string | null,
@@ -136,7 +136,7 @@ const searchStatus = async (
 }
 
 const bestEffort = async (
-  client: ReturnType<typeof createClient>,
+  client: SupabaseClient<any, 'public', any>,
   userId: string,
   query: string,
   groupId: string | null,
@@ -150,18 +150,20 @@ const bestEffort = async (
     p_user_id: userId,
   })
   if (error) return []
-  return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
-    memory_id: String(row.memory_id ?? ''),
-    content: String(row.content ?? ''),
-    source: String(row.source ?? ''),
-    status: row.status === 'pending' ? 'pending' : 'confirmed',
-    created_at: String(row.created_at ?? ''),
-    updated_at: String(row.updated_at ?? ''),
-    lexical_score: typeof row.lexical_score === 'number' ? row.lexical_score : 0,
-    vector_score: 0,
-    hybrid_score: 0,
-    retrieval_mode: 'best_effort_text',
-  })).filter((row) => row.memory_id && row.content)
+  return ((data ?? []) as Array<Record<string, unknown>>)
+    .map((row): MemorySearchRow => ({
+      memory_id: String(row.memory_id ?? ''),
+      content: String(row.content ?? ''),
+      source: String(row.source ?? ''),
+      status: row.status === 'pending' ? 'pending' : 'confirmed',
+      created_at: String(row.created_at ?? ''),
+      updated_at: String(row.updated_at ?? ''),
+      lexical_score: typeof row.lexical_score === 'number' ? row.lexical_score : 0,
+      vector_score: 0,
+      hybrid_score: 0,
+      retrieval_mode: 'best_effort_text',
+    }))
+    .filter((row) => Boolean(row.memory_id && row.content))
 }
 
 const rowStrength = (row: MemorySearchRow) => Math.max(
