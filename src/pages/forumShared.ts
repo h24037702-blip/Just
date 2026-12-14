@@ -404,7 +404,7 @@ const buildForumMemoryContext = async ({
 
   if (query) {
     try {
-      const items = await searchMemoryItems(query, { limit: 8 })
+      const items = await searchMemoryItems(query.slice(0, 6000), { limit: 8 })
       const formatted = formatForumMemorySearchItems(items)
       if (formatted) return cropTextToTokenLimit(formatted, tokenBudget)
     } catch (error) {
