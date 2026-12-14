@@ -101,6 +101,8 @@ import {
   type McpToolCallResult,
   type McpToolDefinition,
 } from './lib/mcpTools'
+import { createMemorySearchTool, MEMORY_SEARCH_TOOL_NAME } from './lib/memorySearchTool'
+import { callMemorySearchTool } from './storage/memorySearch'
 import {
   createExternalMcpRouterTool,
   EXTERNAL_MCP_ROUTER_TOOL_NAME,
@@ -434,6 +436,7 @@ const CHAT_ARCHIVE_TOOL_NAMES = new Set([
   'list_chat_sessions',
 ])
 
+const MEMORY_SEARCH_LOCAL_TOOL = createMemorySearchTool()
 const ALWAYS_ON_VOSS_TOOL_NAMES = new Set(['consult_voss', 'leave_voss_question'])
 const IMAGE_GENERATION_TOOL_NAME = 'generate_image'
 const IMAGE_JOB_RECOVERY_TOOL_NAME = 'recover_recent_image_jobs'
@@ -2823,6 +2826,7 @@ const App = () => {
             ? createMapLoreWriteTool()
             : null
           let mcpTools: McpToolDefinition[] | null = [
+            MEMORY_SEARCH_LOCAL_TOOL,
             ...(readSkillTool ? [readSkillTool] : []),
             ...(searchMode === 'manual' && !directLibraryScope ? [searchRouterTool] : []),
             ...(turnInjectionOptions.specialSourceEnabled && !inferredSpecialSource ? [specialSourceRouterTool] : []),
@@ -2928,6 +2932,7 @@ const App = () => {
                 ? selectSearchSourceTools(availableSearchTools, 'web')
                 : []
               const selectedTools = new Map<string, McpToolDefinition>()
+              selectedTools.set(MEMORY_SEARCH_TOOL_NAME, MEMORY_SEARCH_LOCAL_TOOL)
               if (readSkillTool) selectedTools.set(READ_SKILL_TOOL_NAME, readSkillTool)
               if (mapAtlasTool) selectedTools.set(MAP_ATLAS_TOOL_NAME, mapAtlasTool)
               if (searchMode === 'manual' && !inferredSearchSource && !manualLibraryWebSearch) {
@@ -3128,6 +3133,7 @@ const App = () => {
             new Set(pendingRoutedToolGroups.flatMap((group) => [...group]))
           const currentRecommendationSearch = isCurrentRecommendationIntent(content)
           const seenWebSearchArguments = new Set<string>()
+          const seenMemoryIds = new Set<string>()
           const optionalSkillReads = new Set<string>()
           const toolResultCache = new Map<string, McpToolCallResult>()
           const promptTokenEstimate = estimateTextTokens(JSON.stringify(firstRoundMessages))
@@ -3219,6 +3225,15 @@ const App = () => {
             if (!response.ok) {
               const errorText = await response.text()
               throw new Error(errorText || '请求失败')
+            }
+
+            const injectedMemoryHeader = response.headers.get('x-veyr-memory-ids')
+            if (injectedMemoryHeader) {
+              injectedMemoryHeader
+                .split(',')
+                .map((id) => id.trim())
+                .filter(Boolean)
+                .forEach((id) => seenMemoryIds.add(id))
             }
 
             const providerHeader = response.headers.get('x-veyr-provider')
@@ -3625,6 +3640,7 @@ const App = () => {
                 const cacheableToolRead = isReplaySafeToolRead(call.name)
                   && !call.name.endsWith('_router')
                   && call.name !== READ_SKILL_TOOL_NAME
+                  && call.name !== MEMORY_SEARCH_TOOL_NAME
                 const toolCallFingerprint = cacheableToolRead
                   ? fingerprintToolCall(call.name, effectiveArgumentsText)
                   : ''
@@ -3640,6 +3656,16 @@ const App = () => {
                   // Already executed (for example Web Search) or rejected by a local scope guard.
                 } else if (call.name === 'web_search') {
                   // Already executed or intentionally skipped by the same-query duplicate guard above.
+                } else if (call.name === MEMORY_SEARCH_TOOL_NAME) {
+                  const memorySearch = await callMemorySearchTool(
+                    effectiveArgumentsText,
+                    seenMemoryIds,
+                    controller.signal,
+                  )
+                  result = memorySearch.result
+                  if (result.ok) {
+                    memorySearch.memoryIds.forEach((id) => seenMemoryIds.add(id))
+                  }
                 } else if (call.name === MAP_ATLAS_TOOL_NAME) {
                   result = await callMapAtlasTool(effectiveArgumentsText, sessionId)
                 } else if (call.name === MAP_ATLAS_WRITE_TOOL_NAME) {
