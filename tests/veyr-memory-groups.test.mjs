@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+test('Memory grouping stays additive and manual corrections are authoritative', () => {
+  const sql = read('supabase/migrations/20261214123000_veyr_memory_groups.sql')
+  assert.match(sql, /create table if not exists public\.veyr_memory_groups/u)
+  assert.match(sql, /create table if not exists public\.veyr_memory_group_assignments/u)
+  assert.match(sql, /create table if not exists public\.veyr_memory_provenance/u)
+  assert.match(sql, /memory_id uuid primary key references public\.memory_entries\(id\)/u)
+  assert.match(sql, /group_id uuid references public\.veyr_memory_groups\(id\) on delete set null/u)
+  assert.match(sql, /assignment_source = any \(array\['auto'::text, 'manual'::text\]\)/u)
+  assert.match(sql, /group_id = null \+ assignment_source = manual/u)
+  assert.doesNotMatch(sql, /drop table .*memory_entries/iu)
+  assert.doesNotMatch(sql, /delete from public\.memory_entries/iu)
+})
+
+test('Memory provenance stores source ranges without making source messages a destructive foreign key', () => {
+  const sql = read('supabase/migrations/20261214123000_veyr_memory_groups.sql')
+  const extract = read('supabase/functions/memory-extract/index.ts')
+  const client = read('src/storage/memoryExtraction.ts')
+  const app = read('src/App.tsx')
+  assert.match(sql, /source_start_message_id uuid/u)
+  assert.match(sql, /source_end_message_id uuid/u)
+  assert.match(sql, /extraction_run_id uuid/u)
+  assert.doesNotMatch(sql, /source_start_message_id uuid references public\.messages/u)
+  assert.match(client, /id: message\.id/u)
+  assert.match(app, /id: message\.id, role: message\.role/u)
+  assert.match(extract, /saveMemoryProvenance/u)
+  assert.match(extract, /extraction_kind/u)
+  assert.match(extract, /provenance write failed; memory rows remain valid/u)
+})
+
+test('Automatic grouping is conservative and does not equate session or batch with a group', () => {
+  const extract = read('supabase/functions/memory-extract/index.ts')
+  assert.match(extract, /AUTO_GROUP_ATTACH_MARGIN/u)
+  assert.match(extract, /similarityEvidence/u)
+  assert.match(extract, /same extraction batch is\s*\n\s*\/\/ only proximity evidence/iu)
+  assert.match(extract, /leaving new memories ungrouped/u)
+  assert.match(extract, /assignmentByMemory\.has\(row\.id\)/u)
+  assert.doesNotMatch(extract, /group_id:\s*payload\.sessionId/u)
+  assert.doesNotMatch(extract, /group_id:\s*extractionRunId/u)
+})
+
+test('Chat recall uses contextual queries, best-effort Top1 and group-scoped continuation', () => {
+  const chat = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(chat, /shouldUseContextualMemoryQuery/u)
+  assert.match(chat, /previousUserText/u)
+  assert.match(chat, /return \[\.\.\.new Set\(\[current, `\$\{previous\}\\n\$\{current\}`\]\)\]/u)
+  assert.match(chat, /veyr_memory_best_effort_text/u)
+  assert.match(chat, /No generic recency fallback for non-empty Chat queries/u)
+  assert.match(chat, /veyr_memory_search_group_hybrid/u)
+  assert.match(chat, /group_id=\$\{groupId\}/u)
+  assert.match(chat, /Pure-vector neighbours may still be the mandatory/u)
+  assert.match(chat, /row\.lexical_rank === null \|\| row\.lexical_score <= 0/u)
+})
+
+test('Chat group policy is isolated from other Memory surfaces', () => {
+  const chat = read('supabase/functions/openrouter-chat/index.ts')
+  const audit = read('docs/VEYR_MEMORY_RUNTIME_AUDIT_20261214.md')
+  assert.match(chat, /const isChat = \(!payload\.module \|\| payload\.module === 'chitchat'\)/u)
+  assert.match(chat, /Other surfaces keep their existing retrieval policy in this branch/u)
+  assert.match(chat, /LANGUAGE_PRACTICE_MEMORY_CONFIRMED_LIMIT = 4/u)
+  assert.match(chat, /LANGUAGE_PRACTICE_MEMORY_PENDING_LIMIT = 2/u)
+  assert.match(audit, /Forum AI/u)
+  assert.match(audit, /WeChat reply/u)
+  assert.match(audit, /Auto letter/u)
+  assert.match(audit, /RP Room/u)
+})
+
+test('active Memory search is group-aware and seen is soft rather than exclusionary', () => {
+  const edge = read('supabase/functions/memory-search/index.ts')
+  const tool = read('src/lib/memorySearchTool.ts')
+  const storage = read('src/storage/memorySearch.ts')
+  const app = read('src/App.tsx')
+  assert.match(tool, /MEMORY_SEARCH_TOOL_NAME = 'search_memory'/u)
+  assert.match(tool, /group_id/u)
+  assert.match(edge, /Soft seen: retain the strongest overall anchor/u)
+  assert.match(edge, /if \(anchor\) selected\.push\(anchor\)/u)
+  assert.match(edge, /if \(row\.memory_id === anchor\?\.memory_id \|\| seen\.has\(row\.memory_id\)\) continue/u)
+  assert.match(storage, /seen_memory_ids: \[\.\.\.seenMemoryIds\]/u)
+  assert.match(app, /response\.headers\.get\('x-veyr-memory-ids'\)/u)
+  assert.match(app, /callMemorySearchTool/u)
+  assert.match(app, /memorySearch\.memoryIds\.forEach\(\(id\) => seenMemoryIds\.add\(id\)\)/u)
+  assert.match(app, /call\.name !== MEMORY_SEARCH_TOOL_NAME/u)
+})
+
+test('Memory Vault can move a wrong auto-group and keep an explicit ungroup lock', () => {
+  const page = read('src/pages/MemoryVaultPage.tsx')
+  const storage = read('src/storage/memoryGroups.ts')
+  assert.match(page, /自动记忆组/u)
+  assert.match(page, /机器会自己归组和新建门牌/u)
+  assert.match(page, /renderGroupPicker\(entry\)/u)
+  assert.match(page, /未分组（手动固定）/u)
+  assert.match(storage, /assignment_source: 'manual'/u)
+  assert.match(storage, /group_id: groupId/u)
+  assert.match(storage, /title_source: 'manual'/u)
+})
+
+test('cross-window semantic duplicate suppression remains intentionally out of scope', () => {
+  const audit = read('docs/VEYR_MEMORY_RUNTIME_AUDIT_20261214.md')
+  assert.match(audit, /Cross-window semantic duplicate suppression is intentionally out of scope/u)
+  assert.match(audit, /user may delete duplicate pending rows manually/u)
+})
