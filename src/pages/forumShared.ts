@@ -1,10 +1,11 @@
 import type { ForumAiProfile, ForumReply, ForumThread } from '../types'
 import { supabase } from '../supabase/client'
-import type { MemoryEntry } from '../types'
 import { ensureUserSettings } from '../storage/userSettings'
 import { maybeInjectTimelineContext } from '../utils/timelineAutoInject'
 import { fetchActiveProviderModelConfig } from '../storage/llmProviders'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
+import { searchMemoryItems, type MemorySearchItem } from '../storage/memorySearch'
+import { buildRecentMemoryGroupContext } from '../storage/memoryGroups'
 
 export const FORUM_AI_SLOTS = [1, 2, 3] as const
 export const FORUM_USER_DISPLAY_NAME = '你'
@@ -44,7 +45,6 @@ type RequestForumAiContentParams = {
   profile: ForumAiProfile
   thread: ForumThread
   replies: ForumReply[]
-  memoryEntries: MemoryEntry[]
   globalModelConfig: ForumGlobalAiConfig
   task: 'new-thread' | 'reply'
   replyTargetLabel?: string
@@ -74,6 +74,10 @@ const FORUM_CONTEXT_TOKEN_LIMIT_MIN = 8000
 const FORUM_CONTEXT_TOKEN_LIMIT_MAX = 128000
 const FORUM_CONTEXT_TOKEN_LIMIT_DEFAULT = 32000
 const FORUM_AI_DEBUG = import.meta.env.DEV
+const FORUM_MEMORY_TOKEN_BUDGET_MAX = 4000
+const FORUM_MEMORY_TOKEN_BUDGET_RATIO = 0.12
+const FORUM_MEMORY_RECENT_GROUP_LIMIT = 4
+const FORUM_MEMORY_RECENT_MEMBER_LIMIT = 3
 
 const isGeminiReasoningModel = (modelId: string) => {
   const normalized = modelId.trim().toLowerCase()
@@ -339,6 +343,90 @@ export const clampForumContextTokenLimit = (value: number | null | undefined) =>
   return rounded
 }
 
+const formatForumMemorySearchItems = (items: MemorySearchItem[]) => {
+  if (items.length === 0) return ''
+  const grouped = new Map<string, { title: string; items: MemorySearchItem[] }>()
+  const ungrouped: MemorySearchItem[] = []
+
+  for (const item of items) {
+    if (item.group_id && item.group_title) {
+      const current = grouped.get(item.group_id) ?? { title: item.group_title, items: [] }
+      current.items.push(item)
+      grouped.set(item.group_id, current)
+    } else {
+      ungrouped.push(item)
+    }
+  }
+
+  const blocks: string[] = []
+  for (const group of grouped.values()) {
+    blocks.push([
+      `【相关记忆组：${group.title}】`,
+      ...group.items.map((item) => `- (${item.status}) ${item.content}`),
+    ].join('\n'))
+  }
+  if (ungrouped.length > 0) {
+    blocks.push([
+      '【相关独立记忆】',
+      ...ungrouped.map((item) => `- (${item.status}) ${item.content}`),
+    ].join('\n'))
+  }
+  return blocks.join('\n\n')
+}
+
+const buildForumMemoryContext = async ({
+  task,
+  thread,
+  replyTargetContent,
+  userPrompt,
+  contextTokenLimit,
+}: {
+  task: 'new-thread' | 'reply'
+  thread: ForumThread
+  replyTargetContent: string | null
+  userPrompt?: string
+  contextTokenLimit: number
+}) => {
+  const tokenBudget = Math.max(
+    1200,
+    Math.min(FORUM_MEMORY_TOKEN_BUDGET_MAX, Math.floor(contextTokenLimit * FORUM_MEMORY_TOKEN_BUDGET_RATIO)),
+  )
+
+  const explicitPrompt = userPrompt?.trim() ?? ''
+  const query = task === 'new-thread'
+    ? explicitPrompt
+    : [
+        normalizeForumTitle(thread.title),
+        normalizeForumThreadBody(thread.content),
+        replyTargetContent?.trim() ?? '',
+        explicitPrompt,
+      ].filter(Boolean).join('\n')
+
+  if (query) {
+    try {
+      const items = await searchMemoryItems(query, { limit: 8 })
+      const formatted = formatForumMemorySearchItems(items)
+      if (formatted) return cropTextToTokenLimit(formatted, tokenBudget)
+    } catch (error) {
+      console.warn('[Forum AI] semantic Memory lookup failed; using recent groups', error)
+    }
+  }
+
+  // AI-authored new topics without a direction still receive a small recent-group
+  // backdrop, instead of the previous full Memory dump.
+  try {
+    const recent = await buildRecentMemoryGroupContext({
+      maxChars: tokenBudget * 4,
+      groupLimit: FORUM_MEMORY_RECENT_GROUP_LIMIT,
+      memoryLimitPerGroup: FORUM_MEMORY_RECENT_MEMBER_LIMIT,
+    })
+    return cropTextToTokenLimit(recent, tokenBudget)
+  } catch (error) {
+    console.warn('[Forum AI] recent-group Memory fallback unavailable', error)
+    return ''
+  }
+}
+
 const cropTextToTokenLimit = (value: string, tokenLimit: number) => {
   if (!value.trim()) {
     return value
@@ -544,7 +632,6 @@ export async function requestForumAiContent({
   profile,
   thread,
   replies,
-  memoryEntries,
   globalModelConfig,
   task,
   replyTargetLabel,
@@ -581,12 +668,13 @@ export async function requestForumAiContent({
       ? normalizeForumThreadBody(replyTarget ? replyTarget.content : thread.content)
       : null
 
-  const memoryBlockRaw = memoryEntries.length
-    ? memoryEntries
-        .map((entry, index) => `${index + 1}. (${entry.status}) ${entry.content}`)
-        .join('\n')
-    : '无'
-  const memoryBlock = cropTextToTokenLimit(memoryBlockRaw, Math.max(2000, Math.floor(contextTokenLimit * 0.45)))
+  const memoryBlock = await buildForumMemoryContext({
+    task,
+    thread,
+    replyTargetContent,
+    userPrompt,
+    contextTokenLimit,
+  })
 
   const messagesPayload: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = []
   messagesPayload.push({
@@ -609,10 +697,12 @@ export async function requestForumAiContent({
     role: 'system',
     content: `当前系统时间：${new Date().toISOString()}`,
   })
-  messagesPayload.push({
-    role: 'system',
-    content: `memory_entries 全量注入：\n${memoryBlock}`,
-  })
+  if (memoryBlock) {
+    messagesPayload.push({
+      role: 'system',
+      content: `与当前论坛内容相关的 Memory：\n${memoryBlock}`,
+    })
+  }
   messagesPayload.push({
     role: 'system',
     content: `forum_thread_context_token_limit：${contextTokenLimit}`,
