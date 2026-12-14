@@ -2664,6 +2664,138 @@ export type Database = {
         }
         Relationships: []
       }
+      veyr_memory_group_assignments: {
+        Row: {
+          assignment_source: string
+          created_at: string
+          group_id: string | null
+          memory_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          assignment_source?: string
+          created_at?: string
+          group_id?: string | null
+          memory_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          assignment_source?: string
+          created_at?: string
+          group_id?: string | null
+          memory_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_memory_group_assignments_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_memory_groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_memory_group_assignments_memory_id_fkey"
+            columns: ["memory_id"]
+            isOneToOne: true
+            referencedRelation: "memory_entries"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      veyr_memory_groups: {
+        Row: {
+          created_at: string
+          id: string
+          is_deleted: boolean
+          summary: string
+          summary_source: string
+          title: string
+          title_source: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_deleted?: boolean
+          summary?: string
+          summary_source?: string
+          title: string
+          title_source?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_deleted?: boolean
+          summary?: string
+          summary_source?: string
+          title?: string
+          title_source?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_memory_provenance: {
+        Row: {
+          created_at: string
+          extraction_kind: string
+          extraction_run_id: string
+          memory_id: string
+          session_id: string | null
+          source_end_message_id: string | null
+          source_message_count: number
+          source_start_message_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          extraction_kind?: string
+          extraction_run_id?: string
+          memory_id: string
+          session_id?: string | null
+          source_end_message_id?: string | null
+          source_message_count?: number
+          source_start_message_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          extraction_kind?: string
+          extraction_run_id?: string
+          memory_id?: string
+          session_id?: string | null
+          source_end_message_id?: string | null
+          source_message_count?: number
+          source_start_message_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_memory_provenance_memory_id_fkey"
+            columns: ["memory_id"]
+            isOneToOne: true
+            referencedRelation: "memory_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_memory_provenance_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       memory_entries: {
         Row: {
           content: string
@@ -7333,6 +7465,49 @@ export type Database = {
           page_start: number
           rank: number
           source_locator: Json
+        }[]
+      }
+      veyr_memory_best_effort_text: {
+        Args: {
+          p_group_id?: string
+          p_limit?: number
+          p_query: string
+          p_status?: string
+          p_user_id?: string
+        }
+        Returns: {
+          content: string
+          created_at: string
+          lexical_score: number
+          memory_id: string
+          source: string
+          status: string
+          updated_at: string
+        }[]
+      }
+      veyr_memory_search_group_hybrid: {
+        Args: {
+          p_group_id: string
+          p_limit?: number
+          p_profile_id?: string
+          p_query: string
+          p_query_embedding?: string
+          p_status?: string
+          p_user_id?: string
+        }
+        Returns: {
+          content: string
+          created_at: string
+          hybrid_score: number
+          lexical_rank: number
+          lexical_score: number
+          memory_id: string
+          retrieval_mode: string
+          source: string
+          status: string
+          updated_at: string
+          vector_rank: number
+          vector_score: number
         }[]
       }
       veyr_memory_search_hybrid: {
