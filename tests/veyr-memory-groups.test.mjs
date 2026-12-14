@@ -87,6 +87,18 @@ test('active Memory search is group-aware and seen is soft rather than exclusion
   assert.match(app, /call\.name !== MEMORY_SEARCH_TOOL_NAME/u)
 })
 
+test('soft seen carries only the previous assistant turn, then stores only current-turn memory ids', () => {
+  const app = read('src/App.tsx')
+  const types = read('src/types.ts')
+  assert.match(types, /memoryIds\?: string\[\]/u)
+  assert.match(app, /previousTurnMemoryIds = new Set/u)
+  assert.match(app, /previousAssistantMessageForState\?\.meta\?\.memoryIds/u)
+  assert.match(app, /currentTurnMemoryIds = new Set<string>\(\)/u)
+  assert.match(app, /const seenMemoryIds = new Set\(previousTurnMemoryIds\)/u)
+  assert.match(app, /meta\.memoryIds = \[\.\.\.currentTurnMemoryIds\]/u)
+  assert.doesNotMatch(app, /meta\.memoryIds = \[\.\.\.seenMemoryIds\]/u)
+})
+
 test('Memory Vault can move a wrong auto-group and keep an explicit ungroup lock', () => {
   const page = read('src/pages/MemoryVaultPage.tsx')
   const storage = read('src/storage/memoryGroups.ts')
