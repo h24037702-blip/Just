@@ -7510,6 +7510,15 @@ export type Database = {
           vector_score: number
         }[]
       }
+      veyr_memory_list_unassigned: {
+        Args: { p_limit?: number; p_user_id?: string }
+        Returns: {
+          content: string
+          memory_id: string
+          status: string
+          updated_at: string
+        }[]
+      }
       veyr_memory_search_hybrid: {
         Args: {
           p_limit?: number
