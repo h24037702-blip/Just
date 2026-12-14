@@ -1,4 +1,4 @@
-import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Edge functions use service clients with runtime schemas; this helper narrows only
