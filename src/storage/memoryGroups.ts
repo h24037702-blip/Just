@@ -16,6 +16,8 @@ export const listMemoryGroups = async (): Promise<MemoryGroup[]> => {
     .select('id,user_id,title,summary,title_source,summary_source,is_pinned,pin_order,is_deleted,created_at,updated_at')
     .eq('user_id', userId)
     .eq('is_deleted', false)
+    .order('is_pinned', { ascending: false })
+    .order('pin_order', { ascending: true })
     .order('updated_at', { ascending: false })
   if (error) throw error
   return (data ?? []).map((row) => ({
