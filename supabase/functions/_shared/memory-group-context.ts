@@ -4,7 +4,7 @@ import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1
 // Edge functions use service clients with runtime schemas; this helper narrows only
 // the rows it actually consumes.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type MemoryContextClient = SupabaseClient<any, 'public', any>
+type MemoryContextClient = SupabaseClient<any, 'public', 'public', any, any>
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 type RecentGroupRow = {
