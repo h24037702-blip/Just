@@ -28,12 +28,13 @@ export const invokeMemoryExtraction = async (
   recentMessages: ExtractMessageInput[],
   mergeEnabled?: boolean,
   sessionId?: string,
+  extractionKind: string = 'unknown',
 ): Promise<ExtractMemoriesResult> => {
   if (!supabase) {
     throw new Error('Supabase 客户端未配置')
   }
   const sanitized = recentMessages
-    .map((message) => ({ role: message.role, content: message.content.trim() }))
+    .map((message) => ({ id: message.id, role: message.role, content: message.content.trim() }))
     .filter((message) => message.content.length > 0)
   if (sanitized.length === 0) {
     return { inserted: 0, skipped: 0, items: [], taskCheckpoints: [], mergeUsed: false, pendingFull: false }
@@ -55,7 +56,7 @@ export const invokeMemoryExtraction = async (
         apikey: anonKey,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ recentMessages: sanitized, mergeEnabled, sessionId }),
+      body: JSON.stringify({ recentMessages: sanitized, mergeEnabled, sessionId, extractionKind }),
     },
   )
 
