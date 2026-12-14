@@ -99,6 +99,18 @@ test('Memory Vault can move a wrong auto-group and keep an explicit ungroup lock
   assert.match(storage, /title_source: 'manual'/u)
 })
 
+test('existing Memory gets an automatic bounded backfill path without touching manual locks', () => {
+  const sql = read('supabase/migrations/20261214123000_veyr_memory_groups.sql')
+  const edge = read('supabase/functions/memory-group-maintenance/index.ts')
+  const page = read('src/pages/MemoryVaultPage.tsx')
+  assert.match(sql, /veyr_memory_list_unassigned/u)
+  assert.match(sql, /not exists \([\s\S]*?veyr_memory_group_assignments/u)
+  assert.match(edge, /ATTACH_MARGIN/u)
+  assert.match(edge, /memory-group-maintenance/u)
+  assert.match(page, /runMemoryGroupMaintenance/u)
+  assert.match(page, /groupMaintenanceStarted/u)
+})
+
 test('cross-window semantic duplicate suppression remains intentionally out of scope', () => {
   const audit = read('docs/VEYR_MEMORY_RUNTIME_AUDIT_20261214.md')
   assert.match(audit, /Cross-window semantic duplicate suppression is intentionally out of scope/u)
