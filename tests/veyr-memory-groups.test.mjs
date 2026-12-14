@@ -83,7 +83,7 @@ test('active Memory search is group-aware and seen is soft rather than exclusion
   assert.match(storage, /seen_memory_ids: \[\.\.\.seenMemoryIds\]/u)
   assert.match(app, /response\.headers\.get\('x-veyr-memory-ids'\)/u)
   assert.match(app, /callMemorySearchTool/u)
-  assert.match(app, /memorySearch\.memoryIds\.forEach\(\(id\) => seenMemoryIds\.add\(id\)\)/u)
+  assert.match(app, /memorySearch\.memoryIds\.forEach\(\(id\) => \{[\s\S]*?seenMemoryIds\.add\(id\)[\s\S]*?currentTurnMemoryIds\.add\(id\)[\s\S]*?\}\)/u)
   assert.match(app, /call\.name !== MEMORY_SEARCH_TOOL_NAME/u)
 })
 
