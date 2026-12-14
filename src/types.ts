@@ -258,6 +258,8 @@ export type MemoryGroup = {
   summary: string
   titleSource: 'auto' | 'manual'
   summarySource: 'auto' | 'manual'
+  isPinned: boolean
+  pinOrder: number
   isDeleted: boolean
   createdAt: string
   updatedAt: string
