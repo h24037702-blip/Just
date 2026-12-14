@@ -70,6 +70,56 @@ const normalizeItems = (value: unknown): MemorySearchItem[] => {
   })
 }
 
+export const searchMemoryItems = async (
+  query: string,
+  {
+    groupId = null,
+    limit = 8,
+    seenMemoryIds = [],
+    signal,
+  }: {
+    groupId?: string | null
+    limit?: number
+    seenMemoryIds?: Iterable<string>
+    signal?: AbortSignal
+  } = {},
+): Promise<MemorySearchItem[]> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const trimmed = query.trim()
+  if (!trimmed) return []
+  const { data: sessionData } = await supabase.auth.getSession()
+  const accessToken = sessionData.session?.access_token
+  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+  const baseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
+  if (!accessToken || !anonKey || !baseUrl) {
+    throw new Error('登录状态异常或 Supabase 环境变量未配置')
+  }
+
+  const response = await fetch(`${baseUrl}/functions/v1/memory-search`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      apikey: anonKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      query: trimmed,
+      group_id: groupId,
+      limit: Math.min(8, Math.max(1, Math.trunc(limit))),
+      seen_memory_ids: [...seenMemoryIds],
+    }),
+    signal,
+  })
+  const payload = await response.json().catch(() => null) as MemorySearchResponse | null
+  if (!response.ok) {
+    const message = typeof payload?.error === 'string'
+      ? payload.error
+      : `Memory 搜索失败（HTTP ${response.status}）`
+    throw new Error(message)
+  }
+  return normalizeItems(payload?.items)
+}
+
 export const callMemorySearchTool = async (
   argumentsText: string,
   seenMemoryIds: Set<string>,
