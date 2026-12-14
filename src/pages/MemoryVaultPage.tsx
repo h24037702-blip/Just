@@ -38,7 +38,7 @@ const splitMessagesIntoTurnChapters = (
       userTurns = 0
     }
     if (message.role === 'user') userTurns += 1
-    current.push({ role: message.role, content: message.content })
+    current.push({ id: message.id, role: message.role, content: message.content })
   }
   if (current.length > 0) chapters.push(current)
   return chapters
@@ -494,6 +494,7 @@ const MemoryVaultPage = ({
         [{ role: 'system', content: `【线程摘要：${selectedThread.title || '未命名线程'}】\n${status.summaryText.trim()}` }],
         mergeEnabled,
         selectedThread.id,
+        'thread_summary',
       )
       const coverage = status.compressedUpToMessageId === selectedThread.currentMessageId
         ? '摘要已覆盖到当前分支末尾'
@@ -539,7 +540,12 @@ const MemoryVaultPage = ({
         const chapter = chapters[chapterIndex]
         const firstOffset = chapterIndex === startChapterIndex ? resume?.messageOffset ?? 0 : 0
         for (let offset = firstOffset; offset < chapter.length; offset += MEMORY_EXTRACT_BATCH_MESSAGES) {
-          const result = await invokeMemoryExtraction(chapter.slice(offset, offset + MEMORY_EXTRACT_BATCH_MESSAGES), mergeEnabled, selectedThread.id)
+          const result = await invokeMemoryExtraction(
+            chapter.slice(offset, offset + MEMORY_EXTRACT_BATCH_MESSAGES),
+            mergeEnabled,
+            selectedThread.id,
+            'thread_chapter',
+          )
           inserted += result.inserted
           skipped += result.skipped
           calls += 1
