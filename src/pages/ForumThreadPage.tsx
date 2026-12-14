@@ -5,7 +5,6 @@ import {
   createForumReply,
   deleteForumReply,
   deleteForumThread,
-  fetchAllMemoryEntries,
   fetchForumAiProfiles,
   fetchForumReplyTreeByThread,
   fetchForumThreadById,
@@ -193,12 +192,10 @@ const ForumThreadPage = () => {
     setGeneratingSlot(params.slot)
     setError(null)
     try {
-      const memoryEntries = await fetchAllMemoryEntries()
       const generated = await requestForumAiContent({
         profile,
         thread,
         replies,
-        memoryEntries,
         globalModelConfig: globalAiConfig,
         task: 'reply',
         replyTargetLabel: getReplyTargetLabel(params.targetReplyId),

@@ -69,6 +69,7 @@ export type ChatMessage = {
     reasoning_text?: string
     reasoning_type?: 'reasoning' | 'thinking'
     toolCalls?: ChatToolCallStatus[]
+    memoryIds?: string[]
     inlineDirectives?: ChatInlineDirective[]
     inlineActionReceipts?: ChatInlineActionReceipt[]
     attachmentIds?: string[]
@@ -164,6 +165,7 @@ export type UserSettings = {
 }
 
 export type ExtractMessageInput = {
+  id?: string
   role: 'user' | 'assistant' | 'system'
   content: string
 }
@@ -247,6 +249,29 @@ export type MemoryEntry = {
   createdAt: string
   updatedAt: string
   isDeleted: boolean
+}
+
+export type MemoryGroup = {
+  id: string
+  userId: string
+  title: string
+  summary: string
+  titleSource: 'auto' | 'manual'
+  summarySource: 'auto' | 'manual'
+  isPinned: boolean
+  pinOrder: number
+  isDeleted: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type MemoryGroupAssignment = {
+  memoryId: string
+  userId: string
+  groupId: string | null
+  assignmentSource: 'auto' | 'manual'
+  createdAt: string
+  updatedAt: string
 }
 
 export type CheckinEntry = {

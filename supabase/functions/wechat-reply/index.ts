@@ -6,6 +6,7 @@ import { consumeQuota, quotaExceededResponse } from '../_shared/quota.ts'
 import { getOwnerUserId } from '../_shared/owner.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider, type LlmMessage } from '../_shared/llm-provider.ts'
+import { buildRecentGroupMemoryContext } from '../_shared/memory-group-context.ts'
 
 const buildServiceClient = () => {
   const url = Deno.env.get('SUPABASE_URL')!
@@ -87,19 +88,13 @@ Deno.serve(async (req: Request) => {
   const model = chooseProviderModel(provider, body.model, provider.defaultModelId, settings?.default_model, DEFAULT_MODEL) || DEFAULT_MODEL
   const modelIdentity = getModelIdentity(model)
 
-  // 读取记忆
-  const { data: memories } = await supabase
-    .from('memory_entries')
-    .select('content')
-    .eq('user_id', USER_ID)
-    .eq('status', 'confirmed')
-    .eq('is_deleted', false)
-    .order('updated_at', { ascending: false })
-    .limit(10)
-
-  const memoryContext = (memories ?? [])
-    .map((m: { content: string }) => `- ${m.content}`)
-    .join('\n')
+  // 常驻组始终优先；其余组按最近活跃时间排序后在预算内截断。
+  const memoryContext = await buildRecentGroupMemoryContext(supabase, USER_ID, {
+    groupLimit: 12,
+    memoryLimitPerGroup: 4,
+    maxChars: 5500,
+    fallbackMemoryLimit: 10,
+  })
 
   // Each field carries its own observation/receipt time; sparse App uploads cannot erase older facts.
   let deviceContext = ''

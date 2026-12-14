@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { ChatMessage, ChatSession, ExtractMessageInput, MemoryEntry, MemoryStatus } from '../types'
+import type { ChatMessage, ChatSession, ExtractMessageInput, MemoryEntry, MemoryGroup, MemoryGroupAssignment, MemoryStatus } from '../types'
 import {
   confirmMemory,
   createMemory,
@@ -14,6 +14,14 @@ import {
   type MemoryImportInput,
 } from '../storage/supabaseSync'
 import { invokeMemoryExtraction } from '../storage/memoryExtraction'
+import {
+  listMemoryGroupAssignments,
+  listMemoryGroups,
+  renameMemoryGroup,
+  runMemoryGroupMaintenance,
+  setMemoryGroupAssignment,
+  setMemoryGroupPinned,
+} from '../storage/memoryGroups'
 import { fetchChatSummaryStatus } from '../storage/chatSummary'
 import { loadMemoryMergeEnabled, saveMemoryMergeEnabled } from '../storage/userSettings'
 import { supabase } from '../supabase/client'
@@ -38,7 +46,7 @@ const splitMessagesIntoTurnChapters = (
       userTurns = 0
     }
     if (message.role === 'user') userTurns += 1
-    current.push({ role: message.role, content: message.content })
+    current.push({ id: message.id, role: message.role, content: message.content })
   }
   if (current.length > 0) chapters.push(current)
   return chapters
@@ -150,6 +158,11 @@ const MemoryVaultPage = ({
   const navigate = useNavigate()
   const [confirmed, setConfirmed] = useState<MemoryEntry[]>([])
   const [pending, setPending] = useState<MemoryEntry[]>([])
+  const [memoryGroups, setMemoryGroups] = useState<MemoryGroup[]>([])
+  const [groupAssignments, setGroupAssignments] = useState<MemoryGroupAssignment[]>([])
+  const [groupLayerAvailable, setGroupLayerAvailable] = useState(true)
+  const [groupSavingMemoryId, setGroupSavingMemoryId] = useState<string | null>(null)
+  const groupMaintenanceStarted = useRef(false)
   const [newMemory, setNewMemory] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingDraft, setEditingDraft] = useState('')
@@ -222,11 +235,41 @@ const MemoryVaultPage = ({
     } catch (loadError) {
       console.warn('加载记忆失败', loadError)
       setError('加载记忆失败，请稍后重试')
+      return
+    }
+
+    try {
+      const [groups, assignments] = await Promise.all([
+        listMemoryGroups(),
+        listMemoryGroupAssignments(),
+      ])
+      setMemoryGroups(groups)
+      setGroupAssignments(assignments)
+      setGroupLayerAvailable(true)
+    } catch (groupError) {
+      // Grouping is an additive sidecar. A migration/deployment delay must never
+      // make the ordinary Memory Vault unusable.
+      console.warn('记忆分组层暂不可用，继续显示普通 Memory', groupError)
+      setMemoryGroups([])
+      setGroupAssignments([])
+      setGroupLayerAvailable(false)
     }
   }, [])
 
   useEffect(() => {
     void loadMemories()
+  }, [loadMemories])
+
+  useEffect(() => {
+    if (groupMaintenanceStarted.current) return
+    groupMaintenanceStarted.current = true
+    void runMemoryGroupMaintenance()
+      .then(() => loadMemories())
+      .catch((groupError) => {
+        // Existing Memory remains usable if the additive group migration/function
+        // is not deployed yet or this one maintenance call fails.
+        console.warn('自动整理旧 Memory 分组暂不可用', groupError)
+      })
   }, [loadMemories])
 
   useEffect(() => {
@@ -281,6 +324,81 @@ const MemoryVaultPage = ({
     } finally {
       setMergeSaving(false)
     }
+  }
+
+  const groupIdByMemoryId = new Map(
+    groupAssignments.map((assignment) => [assignment.memoryId, assignment.groupId] as const),
+  )
+  const groupMemberCounts = new Map<string, number>()
+  groupAssignments.forEach((assignment) => {
+    if (!assignment.groupId) return
+    groupMemberCounts.set(
+      assignment.groupId,
+      (groupMemberCounts.get(assignment.groupId) ?? 0) + 1,
+    )
+  })
+
+  const handleMoveMemoryGroup = async (memoryId: string, groupId: string) => {
+    if (!groupLayerAvailable || groupSavingMemoryId) return
+    setGroupSavingMemoryId(memoryId)
+    try {
+      await setMemoryGroupAssignment(memoryId, groupId || null)
+      const [groups, assignments] = await Promise.all([
+        listMemoryGroups(),
+        listMemoryGroupAssignments(),
+      ])
+      setMemoryGroups(groups)
+      setGroupAssignments(assignments)
+      setError(null)
+    } catch (groupError) {
+      console.warn('移动记忆分组失败', groupError)
+      setError(groupError instanceof Error ? groupError.message : '移动记忆分组失败')
+    } finally {
+      setGroupSavingMemoryId(null)
+    }
+  }
+
+  const handleToggleMemoryGroupPinned = async (group: MemoryGroup) => {
+    try {
+      await setMemoryGroupPinned(group.id, !group.isPinned)
+      setMemoryGroups(await listMemoryGroups())
+      setError(null)
+    } catch (groupError) {
+      console.warn('修改常驻记忆组失败', groupError)
+      setError(groupError instanceof Error ? groupError.message : '修改常驻记忆组失败')
+    }
+  }
+
+  const handleRenameMemoryGroup = async (group: MemoryGroup) => {
+    const nextTitle = window.prompt('修改记忆组门牌', group.title)
+    if (nextTitle === null || !nextTitle.trim() || nextTitle.trim() === group.title) return
+    try {
+      await renameMemoryGroup(group.id, nextTitle)
+      setMemoryGroups(await listMemoryGroups())
+      setError(null)
+    } catch (groupError) {
+      console.warn('修改记忆组门牌失败', groupError)
+      setError(groupError instanceof Error ? groupError.message : '修改记忆组门牌失败')
+    }
+  }
+
+  const renderGroupPicker = (entry: MemoryEntry) => {
+    if (!groupLayerAvailable) return null
+    return (
+      <label className="memory-group-picker">
+        <span>记忆组</span>
+        <select
+          value={groupIdByMemoryId.get(entry.id) ?? ''}
+          disabled={groupSavingMemoryId === entry.id}
+          onChange={(event) => void handleMoveMemoryGroup(entry.id, event.target.value)}
+        >
+          <option value="">未分组（手动固定）</option>
+          {memoryGroups.map((group) => (
+            <option key={group.id} value={group.id}>{group.title}</option>
+          ))}
+        </select>
+      </label>
+    )
   }
 
   const handleMemoryImportFile = async (file: File | null) => {
@@ -494,6 +612,7 @@ const MemoryVaultPage = ({
         [{ role: 'system', content: `【线程摘要：${selectedThread.title || '未命名线程'}】\n${status.summaryText.trim()}` }],
         mergeEnabled,
         selectedThread.id,
+        'thread_summary',
       )
       const coverage = status.compressedUpToMessageId === selectedThread.currentMessageId
         ? '摘要已覆盖到当前分支末尾'
@@ -539,7 +658,12 @@ const MemoryVaultPage = ({
         const chapter = chapters[chapterIndex]
         const firstOffset = chapterIndex === startChapterIndex ? resume?.messageOffset ?? 0 : 0
         for (let offset = firstOffset; offset < chapter.length; offset += MEMORY_EXTRACT_BATCH_MESSAGES) {
-          const result = await invokeMemoryExtraction(chapter.slice(offset, offset + MEMORY_EXTRACT_BATCH_MESSAGES), mergeEnabled, selectedThread.id)
+          const result = await invokeMemoryExtraction(
+            chapter.slice(offset, offset + MEMORY_EXTRACT_BATCH_MESSAGES),
+            mergeEnabled,
+            selectedThread.id,
+            'thread_chapter',
+          )
           inserted += result.inserted
           skipped += result.skipped
           calls += 1
@@ -638,6 +762,43 @@ const MemoryVaultPage = ({
         ) : null}
         {importNotice ? <p className="tips">{importNotice}</p> : null}
       </section>
+      <section className="memory-section memory-groups-overview">
+        <div className="memory-section-heading">
+          <h2 className="ui-title">自动记忆组</h2>
+        </div>
+        {groupLayerAvailable ? (
+          <>
+            <p className="tips">机器会自己归组和新建门牌。看到放错的卡片时，在卡片下面换组即可；手动选择会覆盖后续自动归组。</p>
+            {memoryGroups.length === 0 ? <p className="tips">暂时还没有形成明确的记忆组。</p> : null}
+            <div className="memory-group-chip-list">
+              {memoryGroups.map((group) => (
+                <div key={group.id} className="memory-group-chip-wrap">
+                  <button
+                    type="button"
+                    className="memory-group-chip"
+                    onClick={() => void handleRenameMemoryGroup(group)}
+                    title="点击修改门牌"
+                  >
+                    <strong>{group.title}</strong>
+                    <span>{groupMemberCounts.get(group.id) ?? 0} 条</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={group.isPinned ? 'memory-group-pin memory-group-pin--active' : 'memory-group-pin'}
+                    onClick={() => void handleToggleMemoryGroupPinned(group)}
+                    title={group.isPinned ? '取消常驻' : '设为微信/信件常驻'}
+                  >
+                    {group.isPinned ? '常驻' : '设常驻'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p className="tips">分组层尚未部署或暂时不可用；普通 Memory 仍可正常查看和编辑。</p>
+        )}
+      </section>
+
       <section className="memory-section memory-section--archive">
         <h2 className="ui-title">已确认记忆</h2>
         <div className="memory-memo-pad">
@@ -680,6 +841,7 @@ const MemoryVaultPage = ({
               ) : (
                 <p>{entry.content}</p>
               )}
+              {renderGroupPicker(entry)}
               <div className="memory-actions">
                 {editingId === entry.id ? (
                   <>
@@ -823,6 +985,7 @@ const MemoryVaultPage = ({
               ) : (
                 <p>{entry.content}</p>
               )}
+              {renderGroupPicker(entry)}
               <div className="memory-actions">
                 {editingId === entry.id ? (
                   <>

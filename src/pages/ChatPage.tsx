@@ -1609,7 +1609,12 @@ const ChatPage = ({
     let skipped = 0
     try {
       for (let offset = 0; offset < selected.length; offset += MEMORY_EXTRACT_BATCH_MESSAGES) {
-        const result = await invokeMemoryExtraction(selected.slice(offset, offset + MEMORY_EXTRACT_BATCH_MESSAGES), undefined, session.id)
+        const result = await invokeMemoryExtraction(
+          selected.slice(offset, offset + MEMORY_EXTRACT_BATCH_MESSAGES),
+          undefined,
+          session.id,
+          'chat_nearby',
+        )
         inserted += result.inserted
         skipped += result.skipped
         if (result.pendingFull) {

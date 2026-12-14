@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { ForumAiProfile } from '../types'
-import { createForumThread, fetchAllMemoryEntries, fetchForumAiProfiles } from '../storage/supabaseSync'
+import { createForumThread, fetchForumAiProfiles } from '../storage/supabaseSync'
 import {
   FORUM_AI_SLOTS,
   defaultForumProfile,
@@ -124,10 +124,8 @@ const ForumNewThreadPage = () => {
     setGenerating(true)
     setError(null)
     try {
-      const memoryEntries = await fetchAllMemoryEntries()
       const generated = await requestForumAiContent({
         profile,
-        memoryEntries,
         globalModelConfig: globalAiConfig,
         task: 'new-thread',
         thread: {

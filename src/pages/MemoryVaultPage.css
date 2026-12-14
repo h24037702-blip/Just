@@ -444,3 +444,74 @@
 .memory-thread-actions{display:grid;gap:10px}
 .memory-chapter-control{display:grid;grid-template-columns:minmax(110px,.35fr) minmax(0,1fr);gap:10px;align-items:end}
 @media(max-width:520px){.memory-chapter-control{grid-template-columns:1fr}}
+
+
+/* Automatic Memory groups: thin directory layer, manual correction only. */
+.memory-groups-overview {
+  display: grid;
+  gap: 10px;
+}
+.memory-group-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.memory-group-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  padding: 7px 10px;
+  background: var(--surface-2);
+  color: var(--text-main);
+}
+.memory-group-chip strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.memory-group-chip span {
+  flex: none;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.memory-group-picker {
+  margin-top: 9px;
+  display: grid;
+  gap: 5px;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.memory-group-picker select {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--glass-border);
+  border-radius: 9px;
+  padding: 7px 8px;
+  background: var(--surface-2);
+  color: var(--text-main);
+}
+
+
+.memory-group-chip-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.memory-group-pin {
+  flex: none;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  padding: 6px 8px;
+  background: var(--surface-2);
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.memory-group-pin--active {
+  color: var(--text-main);
+  font-weight: 700;
+}

@@ -5,12 +5,12 @@ import type { ChatSession, LetterEntry } from '../types'
 import {
   createLetter,
   deleteLetter,
-  fetchAllMemoryEntries,
   fetchLetters,
   linkLetterToConversation,
   markLetterAsRead,
 } from '../storage/supabaseSync'
 import { ensureUserSettings } from '../storage/userSettings'
+import { buildRecentMemoryGroupContext } from '../storage/memoryGroups'
 import { fetchActiveProviderModelConfig } from '../storage/llmProviders'
 import { formatLocalTimestamp } from '../utils/time'
 import './LettersPage.css'
@@ -18,7 +18,6 @@ import { maybeInjectTimelineContext } from '../utils/timelineAutoInject'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 
 const PREVIEW_LIMIT = 30
-const LETTER_MEMORY_LIMIT = 20
 const LETTER_HELPER_INSTRUCTION = 'Write a warm check-in letter in Chinese. Keep it concise, sincere, and personal.'
 
 const ISO_TIMESTAMP_PATTERN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/g
@@ -47,18 +46,12 @@ const getMetaLabel = (letter: LetterEntry) => {
 }
 
 const buildMemoryContext = async () => {
-  const memoryEntries = await fetchAllMemoryEntries()
-  const usableEntries = memoryEntries
-    .filter((entry) => !entry.isDeleted && entry.content.trim())
-    .slice(-LETTER_MEMORY_LIMIT)
-
-  if (usableEntries.length === 0) {
-    return '无'
-  }
-
-  return usableEntries
-    .map((entry, index) => `${index + 1}. (${entry.status}) ${entry.content.trim()}`)
-    .join('\n')
+  const grouped = await buildRecentMemoryGroupContext({
+    maxChars: 7000,
+    groupLimit: 14,
+    memoryLimitPerGroup: 4,
+  })
+  return grouped || '无'
 }
 
 const LettersPage = ({
