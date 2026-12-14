@@ -363,6 +363,54 @@ revoke all on function public.veyr_memory_search_group_hybrid(text, uuid, extens
 grant execute on function public.veyr_memory_search_group_hybrid(text, uuid, extensions.vector, uuid, text, integer, uuid)
   to authenticated, service_role;
 
+
+-- Small maintenance batches for existing libraries. Any assignment row, including a
+-- manual NULL group lock, removes a memory from this list.
+create or replace function public.veyr_memory_list_unassigned(
+  p_limit integer default 120,
+  p_user_id uuid default null
+)
+returns table (
+  memory_id uuid,
+  content text,
+  status text,
+  updated_at timestamptz
+)
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $function$
+declare
+  owner_id uuid;
+  lim integer := least(greatest(coalesce(p_limit, 120), 1), 240);
+begin
+  owner_id := case when auth.role() = 'service_role' then p_user_id else auth.uid() end;
+  if owner_id is null then
+    raise exception 'Sign in required' using errcode = '42501';
+  end if;
+
+  return query
+  select m.id, m.content, m.status, m.updated_at
+  from public.memory_entries m
+  where m.user_id = owner_id
+    and not m.is_deleted
+    and not exists (
+      select 1
+      from public.veyr_memory_group_assignments a
+      where a.user_id = owner_id
+        and a.memory_id = m.id
+    )
+  order by m.updated_at desc, m.id
+  limit lim;
+end
+$function$;
+
+revoke all on function public.veyr_memory_list_unassigned(integer, uuid)
+  from public, anon;
+grant execute on function public.veyr_memory_list_unassigned(integer, uuid)
+  to authenticated, service_role;
+
 comment on table public.veyr_memory_groups is
   'Thin long-term Memory grouping layer. Titles/summaries are doorplates; memory_entries stays canonical.';
 comment on table public.veyr_memory_group_assignments is
