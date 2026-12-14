@@ -624,7 +624,7 @@ const buildRecentExtractionMessages = (
         new Date(a.clientCreatedAt ?? a.createdAt).getTime() -
           new Date(b.clientCreatedAt ?? b.createdAt).getTime(),
     )
-  return scoped.slice(-limit).map((message) => ({ role: message.role, content: message.content }))
+  return scoped.slice(-limit).map((message) => ({ id: message.id, role: message.role, content: message.content }))
 }
 
 const App = () => {
@@ -5180,6 +5180,7 @@ const App = () => {
             recentMessages,
             activeSettings.memoryMergeEnabled,
             sessionId,
+            'chat_auto',
           )
         } catch (error) {
           console.warn('自动抽取记忆建议失败', error)
