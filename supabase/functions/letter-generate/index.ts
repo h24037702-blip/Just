@@ -11,6 +11,7 @@ import { getOwnerUserId } from '../_shared/owner.ts'
 import { consumeQuota, quotaExceededResponse } from '../_shared/quota.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider } from '../_shared/llm-provider.ts'
+import { buildRecentGroupMemoryContext } from '../_shared/memory-group-context.ts'
 
 const buildServiceClient = () => {
   const url = Deno.env.get('SUPABASE_URL')!
@@ -134,18 +135,12 @@ Deno.serve(async (req: Request) => {
   const systemPrompt = settings?.letter_reply_system_prompt?.trim() || DEFAULT_LETTER_PROMPT
   const model = chooseProviderModel(provider, provider.defaultModelId, settings?.default_model, DEFAULT_MODEL) || DEFAULT_MODEL
 
-  const { data: memories } = await supabase
-    .from('memory_entries')
-    .select('content')
-    .eq('user_id', targetUserId)
-    .eq('status', 'confirmed')
-    .eq('is_deleted', false)
-    .order('updated_at', { ascending: false })
-    .limit(10)
-
-  const memoryContext = (memories ?? [])
-    .map((m: { content: string }) => `- ${m.content}`)
-    .join('\n')
+  const memoryContext = await buildRecentGroupMemoryContext(supabase, targetUserId, {
+    groupLimit: 12,
+    memoryLimitPerGroup: 4,
+    maxChars: 6500,
+    fallbackMemoryLimit: 10,
+  })
 
   // 注入当前北京时间
   const currentTime = getBeijingTimeString()
