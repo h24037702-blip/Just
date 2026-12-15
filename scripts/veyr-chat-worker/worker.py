@@ -424,6 +424,19 @@ class DetachedWorker:
             claim_token=job["claim_token"],
             timeout=self.cfg.http_timeout,
         )
+        if 400 <= status < 500 and isinstance(body.get("tools"), list) and body["tools"]:
+            # Match the foreground runtime: if the chosen model/provider rejects
+            # function calling, retry this same logical round once without tools.
+            fallback = dict(body)
+            fallback.pop("tools", None)
+            fallback["generationRound"] = round_index * 10 + 1
+            status, headers, raw = self.http.edge(
+                "openrouter-chat",
+                fallback,
+                generation_id=job["generation_id"],
+                claim_token=job["claim_token"],
+                timeout=self.cfg.http_timeout,
+            )
         if status == 202:
             raise RetryLater("provider round already running", 4)
         if status >= 500:
