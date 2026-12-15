@@ -26,6 +26,7 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   assert.match(affect, /inferVeyrAffectEventFromReply/u)
   assert.match(app, /previousAssistantAffect/u)
   assert.match(app, /buildVeyrAffectPrompt/u)
+  assert.match(app, /\{ userText: content \}/u)
   assert.match(app, /finalizeAffect\(\)/u)
   assert.match(types, /affectState\?: VeyrAffectSnapshot/u)
   assert.match(types, /affectDiagnostic\?: VeyrAffectDiagnostic/u)
