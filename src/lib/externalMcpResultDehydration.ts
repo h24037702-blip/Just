@@ -227,7 +227,9 @@ const withHardCap = (text: string) =>
     : `${text.slice(0, EXTERNAL_MCP_RESULT_MAX_CHARS - 1)}…`
 
 export const capExternalMcpModelText = (toolName: string, text: string) =>
-  isExternalToolName(toolName) ? withHardCap(text) : text
+  isExternalToolName(toolName) || toolName === EXTERNAL_MCP_SOURCE_READ_TOOL_NAME
+    ? withHardCap(text)
+    : text
 
 export const dehydrateExternalMcpToolResult = ({
   sessionId,
