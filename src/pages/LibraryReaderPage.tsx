@@ -210,6 +210,7 @@ const LibraryReaderPage = () => {
         limit: endChunk === null
           ? CHUNKS_PER_PAGE
           : Math.max(1, Math.min(CHUNKS_PER_PAGE, endChunk - start + 1)),
+        allow_beyond_progress: true,
       }))
       if (!result.ok) throw new Error(result.text || '读取资料库失败')
       const parsed = parseJson(result.text)
@@ -220,6 +221,22 @@ const LibraryReaderPage = () => {
       setPayload({ file, chunks, next_chunk: next })
       setStartChunk(start)
       storeStartChunk(fileId, start)
+      const highestDisplayedChunk = chunks.reduce(
+        (highest, chunk) => Math.max(highest, Number(chunk.chunk_index ?? -1)),
+        -1,
+      )
+      if (highestDisplayedChunk >= 0) {
+        void callMcpTool(auth, 'library_reader_progress_mark', JSON.stringify({
+          file_id: fileId,
+          max_chunk_index: highestDisplayedChunk,
+        })).then((progressResult) => {
+          if (!progressResult.ok) {
+            console.warn('Reader progress sync unavailable; local reading continues', progressResult.text)
+          }
+        }).catch((progressError) => {
+          console.warn('Reader progress sync failed; local reading continues', progressError)
+        })
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '读取资料库失败')
     } finally {
