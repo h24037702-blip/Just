@@ -15,7 +15,7 @@ test('RP compression uses the finalized continuity prompt and configurable summa
   assert.match(source, /【剧情摘要】/u)
   assert.match(source, /【当前重要事实】/u)
   assert.match(source, /【原话锚点】/u)
-  assert.match(source, /max_tokens: includeHandoff && !isRp \? summaryMaxTokens \+ 700 : summaryMaxTokens/u)
+  assert.match(source, /max_tokens: includeHandoff && !isRp \? summaryMaxTokens \+ 320 : summaryMaxTokens/u)
   assert.doesNotMatch(source, /RP_SUMMARY_MAX_TOKENS|CHAT_SUMMARY_MAX_TOKENS/u)
 })
 
