@@ -5127,7 +5127,7 @@ const App = () => {
             if (previewExternalRouter) {
               selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, previewExternalRouter)
             }
-            if (previewExternalMcpRequested && hasExternalMcpRawSources(session.id)) {
+            if (previewExternalMcpRequested && hasExternalMcpRawSources(sessionId)) {
               selectedTools.set(EXTERNAL_MCP_SOURCE_READ_TOOL_NAME, EXTERNAL_MCP_SOURCE_READ_LOCAL_TOOL)
             }
             for (const tool of previewFreeGatewayTools) selectedTools.set(tool.function.name, tool)
