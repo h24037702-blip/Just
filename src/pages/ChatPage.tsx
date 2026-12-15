@@ -183,7 +183,12 @@ const selectNearbyMemoryMessages = (
     }
   }
 
-  return clean.slice(startIndex, endIndex + 1).map((message) => ({ role: message.role, content: message.content }))
+  return clean.slice(startIndex, endIndex + 1).map((message) => ({
+    id: message.id,
+    role: message.role,
+    content: message.content,
+    createdAt: message.createdAt,
+  }))
 }
 
 const ADULT_SKILL_NAME = 'skill_adult_intimacy'
