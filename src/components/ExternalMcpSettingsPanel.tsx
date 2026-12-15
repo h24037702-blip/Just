@@ -188,8 +188,10 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
     try {
       const result = await probeExternalMcpServer(server.id)
       setMessage(result.status === 'ok'
-        ? `${server.name} 连接成功，发现 ${result.tools.length} 个工具。`
-        : `${server.name} 连接失败：${result.error ?? '未知错误'}`)
+        ? `${server.name} 连接成功，发现 ${result.tools.length} 个工具；该 server 的失败计数已清零。`
+        : result.status === 'offline_degraded'
+          ? `${server.name} 手动重试仍失败，已进入 3 分钟静默熔断：${result.error ?? '未知错误'}`
+          : `${server.name} 连接失败：${result.error ?? '未知错误'}`)
     } catch (error) {
       setMessage(await describeError(error, `${server.name} 连接测试失败`))
     }
@@ -252,7 +254,7 @@ const ExternalMcpSettingsPanel = ({ userId }: Props) => {
           <div className="catalog-actions">
             <button type="button" className="ghost small" onClick={() => edit(server)}>编辑</button>
             <button type="button" className="ghost small" onClick={() => void toggle(server)}>{server.enabled ? '停用' : '启用'}</button>
-            <button type="button" className="ghost small" onClick={() => void probe(server)}>测试连接</button>
+            <button type="button" className="ghost small" onClick={() => void probe(server)}>测试连接 / 手动重试</button>
             <button type="button" className="danger small" onClick={() => void remove(server)}>删除</button>
           </div>
         </div>
