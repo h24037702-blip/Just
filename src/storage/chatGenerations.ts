@@ -153,6 +153,7 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
       userClientId: typeof snapshot.userClientId === 'string' ? snapshot.userClientId : row.user_message_id ?? row.id,
       assistantClientId: row.assistant_client_id,
       assistantMessageId: row.assistant_message_id,
+      backgroundMode: row.background_mode === 'detached' ? 'detached' : 'foreground',
       userMessageId: row.user_message_id,
       parentMessageId: typeof snapshot.parentMessageId === 'string' ? snapshot.parentMessageId : null,
       userText: typeof snapshot.userText === 'string' ? snapshot.userText : '',
