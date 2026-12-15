@@ -176,7 +176,17 @@ test('External MCP failure cooldown isolates one server and keeps manual retry a
   assert.match(client, /status: 'ok' \| 'error' \| 'offline_degraded'/u)
   assert.match(client, /server\.status === 'offline_degraded'/u)
   assert.match(client, /previousDiscovery\?\.servers \?\? \[\]/u)
+  assert.match(client, /externalMcpCooldownHints/u)
+  assert.match(client, /activeExternalMcpCooldownHints/u)
+  assert.match(client, /clearExternalMcpCircuitHint/u)
+  assert.match(client, /cooldowns\.length > 0/u)
+  assert.match(proxy, /clientCooldownByServer/u)
+  assert.match(proxy, /credentialServerIds/u)
+  assert.match(proxy, /普通聊天本轮未重新连接/u)
   assert.match(diagnostics, /'offline_degraded'/u)
+
+  const storage = read('src/storage/externalMcpServers.ts')
+  assert.match(storage, /clearExternalMcpCircuitHint\(id\)/u)
 
   assert.match(panel, /测试连接 \/ 手动重试/u)
   assert.match(panel, /失败计数已清零/u)
