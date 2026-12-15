@@ -417,6 +417,7 @@ const moodDescription = (state: VeyrAffectSnapshot) => {
 export const buildVeyrAffectPrompt = (
   previous: VeyrAffectSnapshot | null | undefined,
   now = Date.now(),
+  diagnostic?: VeyrAffectDiagnostic | null,
 ) => {
   const state = tickVeyrAffect(previous, now)
   const stateLine = [
@@ -425,9 +426,14 @@ export const buildVeyrAffectPrompt = (
     `未结事项：${state.unresolved ? '有' : '无'}。`,
   ].join(' ')
 
+  const feedbackLine = diagnostic?.source === 'feedback'
+    ? '咪咪刚刚点了喜欢。这份被喜欢的愉快可以自然留在这一轮里。'
+    : ''
+
   return [
     '[VEYR AFFECT]',
     stateLine,
+    feedbackLine,
     '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度和主动性。事实判断仍然依据当前内容、记录与新证据更新。',
     '仅当我自己的状态有清楚变化时，在回复最末尾唯一一行提交事件标记。格式：⟦VA:e=desire⟧；可选 warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm；没有明显变化就省略。',
     state.turnsSinceEvent >= 3
