@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supa
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
 import { callProviderChat, chooseProviderModel, resolveActiveLlmProvider, resolveLlmProviderById, type RuntimeLlmProvider } from '../_shared/llm-provider.ts'
 import { pickInformationRepresentative } from './representative.ts'
+import { buildMemoryExtractionConversation } from './context-independence.ts'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Local schema generics are erased only at the SDK-version boundary.
@@ -14,6 +15,7 @@ type MessageInput = {
   id?: string
   role: 'user' | 'assistant' | 'system'
   content: string
+  createdAt?: string
 }
 
 type TaskCheckpoint = {
@@ -26,6 +28,7 @@ type RequestPayload = {
   mergeEnabled?: boolean
   sessionId?: string
   extractionKind?: string
+  referenceTimeZone?: string
 }
 
 type UserSettingsRow = {
@@ -72,6 +75,15 @@ Perspective and voice rules for items:
 - If the source is a legacy summary or older memory written in third-person "user/model/assistant" dossier language, do not preserve that register merely because it appears in the source. Recover the established names, attribution and Veyr continuity perspective wherever the source makes them unambiguous, while preserving the underlying facts.
 - Do not invent missing identity information, relationship labels, feelings, motives, or personality traits.
 
+Write-time context-independence rules:
+- Every memory item must still be understandable when retrieved alone years later, without the surrounding chat window.
+- Resolve dangling pronouns and deixis such as 他/她/它/他们/那个/这里/那里/这件事 into the established person, object, place, project, or event name when the source makes the referent unambiguous. Veyr's intentional first-person "我" is already self-contained and should remain first-person.
+- If a referent is genuinely ambiguous, preserve that ambiguity explicitly or omit that detail; never guess a name or identity merely to remove a pronoun.
+- Each conversation line may include source_time_utc and source_local metadata. Resolve relative dates such as 今天/昨天/明天/上周三/下个月 against THAT MESSAGE'S source_local date, and write the resulting calendar date in YYYY-MM-DD when it is unambiguous.
+- If source_time is unknown, use the extraction reference clock only when the source clearly speaks about extraction-time "today/now"; otherwise retain explicit temporal uncertainty instead of inventing a date.
+- Replace vague spatial/project references such as "这里" or "那个项目" with the established location/project name when the source supplies it.
+- Keep raw source provenance outside the memory text; do not copy message IDs or timestamp metadata into an item unless the date itself materially belongs in the remembered fact.
+
 Memory rules:
 - Keep stable preferences/habits, project progress or technical decisions, important facts, repeated points, and one-time events that materially change future understanding, names, relationships, boundaries, corrections, or interaction style.
 - Exclude only chatter with no plausible future continuity value. Do not discard an event merely because it happened once or carried emotion.
@@ -102,6 +114,8 @@ Perspective and attribution rules:
 - Do not turn warm or personal material into diagnostic, behavioral, moderation, or dossier-style prose.
 - Legacy third-person memories may be revoiced during merge: replace stale "user / model / assistant" dossier framing with the established Veyr continuity perspective when attribution is unambiguous, without changing the remembered facts.
 - Do not invent missing identity information, relationship labels, feelings, motives, or personality traits.
+- Every merged item must remain understandable by itself. Do not reintroduce dangling pronouns, vague "this/there" references, or relative dates that the candidate items already resolved.
+- Preserve explicit YYYY-MM-DD dates and named referents during merge. If candidate memories disagree or remain ambiguous, preserve the uncertainty instead of inventing a resolution.
 
 Rules:
 - Keep: stable preferences/habits, project progress or technical decisions, important facts, repeated points, and one-time events that materially change future understanding, names, relationships, boundaries, corrections, or interaction style.
@@ -709,6 +723,9 @@ const handleRequest = async (req: Request): Promise<Response> => {
         id: typeof message.id === 'string' && message.id.trim() ? message.id.trim() : undefined,
         role: message.role,
         content: normalizeContent(message.content ?? ''),
+        createdAt: typeof message.createdAt === 'string' && message.createdAt.trim()
+          ? message.createdAt.trim().slice(0, 64)
+          : undefined,
       }))
       .filter((message) => message.content.length > 0)
 
@@ -775,15 +792,16 @@ const handleRequest = async (req: Request): Promise<Response> => {
       return jsonResponse({ error: '请先为当前 Provider 配置默认模型或抽取模型' }, 400)
     }
 
-    const conversation = recentMessages
-      .map((message) => `${message.role.toUpperCase()}: ${message.content}`)
-      .join('\n')
+    const extractionContext = buildMemoryExtractionConversation({
+      messages: recentMessages,
+      referenceTimeZone: payload.referenceTimeZone,
+    })
 
     const extractionResult = await callExtractionModel({
       provider,
       modelId,
       systemPrompt: EXTRACTION_PROMPT,
-      userPrompt: `Conversation:\n${conversation}`,
+      userPrompt: extractionContext.userPrompt,
       maxTokens: 700,
     })
 
