@@ -15,6 +15,18 @@ It deliberately does **not** accept arbitrary shell commands from the browser, m
 
 ## Deploy on VPS2
 
+Preferred path from an updated Veyr checkout:
+
+```sh
+sudo bash scripts/veyr-plugin-executor-bootstrap.sh
+```
+
+The bootstrap is idempotent. It creates the dedicated service user/directories, generates or reuses the executor token, installs and starts systemd, checks loopback health, detects the existing Caddy HTTPS site, mounts the executor under `/plugin-executor/`, validates/reloads Caddy, and writes the resulting URL/token to the root-only `/root/VEYR-PLUGIN-EXECUTOR-STATUS.txt`.
+
+If the VPS already has `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN`, and the Supabase CLI, the same bootstrap also syncs `VEYR_PLUGIN_EXECUTOR_URL` and `VEYR_PLUGIN_EXECUTOR_TOKEN` into Edge secrets. Otherwise the status file contains the exact two values for the existing remote-release environment.
+
+Manual equivalent, kept for recovery/debugging:
+
 Create a dedicated account and directories:
 
 ```sh
