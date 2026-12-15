@@ -1454,7 +1454,7 @@ export const updateRpSessionDashboard = async (
     player_display_name?: string
     player_avatar_url?: string
     worldbook_text?: string
-    settings?: Json
+    settings?: NonNullable<Json>
     rp_context_token_limit?: number
     rp_keep_recent_messages?: number
   } = {
