@@ -169,6 +169,7 @@ export type ExtractMessageInput = {
   id?: string
   role: 'user' | 'assistant' | 'system'
   content: string
+  createdAt?: string
 }
 
 export type LanguagePracticeMode = 'random_word' | 'theme_word' | 'word_finding' | 'free_write'
