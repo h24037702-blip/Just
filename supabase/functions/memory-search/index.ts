@@ -3,6 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
 import { callProviderEmbeddings } from '../_shared/embedding-provider.ts'
 import { resolveLlmProviderById } from '../_shared/llm-provider.ts'
+import { getSupabaseAdminKey, isApprovedSupabaseSecretKey } from '../_shared/supabase_secret.ts'
 
 type SearchPayload = {
   query?: string
@@ -35,7 +36,7 @@ type MemorySearchRow = {
 }
 
 const corsHeaders = {
-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-veyr-worker-generation-id, x-veyr-worker-claim-token',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   Vary: 'Origin',
 }
@@ -196,9 +197,30 @@ serve(async (req) => {
   const authorization = req.headers.get('authorization')
   if (!supabaseUrl || !apikey || !authorization) return json(origin, { error: '缺少身份令牌' }, 401)
 
-  const client = buildMemorySearchClient(supabaseUrl, apikey, authorization)
-  const { data: auth, error: authError } = await client.auth.getUser()
-  if (authError || !auth.user) return json(origin, { error: '身份令牌无效' }, 401)
+  const workerGenerationId = req.headers.get('x-veyr-worker-generation-id')?.trim() ?? ''
+  const workerClaimToken = req.headers.get('x-veyr-worker-claim-token')?.trim() ?? ''
+  const internalWorker = isApprovedSupabaseSecretKey(apikey) && Boolean(workerGenerationId && workerClaimToken)
+
+  let client: MemorySearchClient
+  let userId: string
+  if (internalWorker) {
+    client = createClient(supabaseUrl, getSupabaseAdminKey()) as MemorySearchClient
+    const { data: generation, error: generationError } = await client
+      .from('veyr_chat_generations')
+      .select('user_id')
+      .eq('id', workerGenerationId)
+      .eq('worker_claim_token', workerClaimToken)
+      .eq('worker_state', 'running')
+      .eq('background_mode', 'detached')
+      .maybeSingle()
+    if (generationError || !generation) return json(origin, { error: '后台任务 claim 无效或已过期' }, 403)
+    userId = generation.user_id
+  } else {
+    client = buildMemorySearchClient(supabaseUrl, apikey, authorization)
+    const { data: auth, error: authError } = await client.auth.getUser()
+    if (authError || !auth.user) return json(origin, { error: '身份令牌无效' }, 401)
+    userId = userId
+  }
 
   const payload = await req.json().catch(() => null) as SearchPayload | null
   const query = payload?.query?.trim() ?? ''
@@ -209,21 +231,21 @@ serve(async (req) => {
   const limit = clampLimit(payload?.limit)
   const seen = new Set((payload?.seen_memory_ids ?? []).filter((id) => typeof id === 'string' && id.trim()))
 
-  const profile = await activeEmbeddingProfile(client, auth.user.id)
-  const queryEmbedding = await createQueryEmbedding(client, auth.user.id, query, profile)
+  const profile = await activeEmbeddingProfile(client, userId)
+  const queryEmbedding = await createQueryEmbedding(client, userId, query, profile)
 
   const searchLimit = Math.min(16, Math.max(limit * 2, 6))
   const [confirmed, pending] = await Promise.all([
-    searchStatus(client, auth.user.id, query, groupId, 'confirmed', searchLimit, profile, queryEmbedding),
-    searchStatus(client, auth.user.id, query, groupId, 'pending', Math.min(6, searchLimit), null, null),
+    searchStatus(client, userId, query, groupId, 'confirmed', searchLimit, profile, queryEmbedding),
+    searchStatus(client, userId, query, groupId, 'pending', Math.min(6, searchLimit), null, null),
   ])
 
   let combined = [...confirmed, ...pending]
   if (combined.length === 0) {
-    const confirmedFallback = await bestEffort(client, auth.user.id, query, groupId, 'confirmed')
+    const confirmedFallback = await bestEffort(client, userId, query, groupId, 'confirmed')
     combined = confirmedFallback.length > 0
       ? confirmedFallback
-      : await bestEffort(client, auth.user.id, query, groupId, 'pending')
+      : await bestEffort(client, userId, query, groupId, 'pending')
   }
 
   const byId = new Map<string, MemorySearchRow>()
@@ -258,7 +280,7 @@ serve(async (req) => {
     ? await client
         .from('veyr_memory_group_assignments')
         .select('memory_id,group_id')
-        .eq('user_id', auth.user.id)
+        .eq('user_id', userId)
         .in('memory_id', ids)
     : { data: [] }
   const assignmentById = new Map(
@@ -272,7 +294,7 @@ serve(async (req) => {
     ? await client
         .from('veyr_memory_groups')
         .select('id,title,summary')
-        .eq('user_id', auth.user.id)
+        .eq('user_id', userId)
         .eq('is_deleted', false)
         .in('id', groupIds)
     : { data: [] }

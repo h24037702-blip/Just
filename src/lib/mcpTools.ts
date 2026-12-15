@@ -32,6 +32,13 @@ type McpToolRoute =
   | { kind: 'internal'; serverKey: McpServerKey }
   | { kind: 'external'; serverId: string; slug: string; originalName: string }
 
+
+export type SerializableMcpToolRoute =
+  | { kind: 'internal'; functionName: string; toolName: string }
+  | { kind: 'external'; serverId: string; slug: string; originalName: string; toolName: string }
+  | { kind: 'external_slug'; slug: string; originalName: string; toolName: string }
+
+
 type McpServerDefinition = {
   key: McpServerKey
   functionName: string
@@ -74,6 +81,41 @@ export const invalidateMcpToolsCache = () => {
   cachedTools = null
   cachedToolsExpiresAt = 0
   toolRouteByName.clear()
+}
+
+
+export const snapshotMcpToolRoutes = (names: Iterable<string>): Record<string, SerializableMcpToolRoute> => {
+  const snapshot: Record<string, SerializableMcpToolRoute> = {}
+  for (const name of names) {
+    const freeGatewayName = freeGatewayOriginalToolName(name)
+    if (freeGatewayName) {
+      snapshot[name] = {
+        kind: 'external_slug',
+        slug: FREE_GATEWAY_SLUG,
+        originalName: freeGatewayName,
+        toolName: name,
+      }
+      continue
+    }
+    const route = toolRouteByName.get(name)
+    if (!route) continue
+    if (route.kind === 'internal') {
+      snapshot[name] = {
+        kind: 'internal',
+        functionName: serverDefinition(route.serverKey).functionName,
+        toolName: name,
+      }
+      continue
+    }
+    snapshot[name] = {
+      kind: 'external',
+      serverId: route.serverId,
+      slug: route.slug,
+      originalName: route.originalName,
+      toolName: name,
+    }
+  }
+  return snapshot
 }
 
 const buildEndpoint = (server: McpServerDefinition) =>
