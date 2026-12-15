@@ -53,6 +53,7 @@ import {
   type ProviderDependencyReport,
   type ProviderTrashEntry,
   setActiveProvider,
+  setProviderRelayShieldMode,
   setDefaultModelForProvider,
   updateModelMetadataForProvider,
   updateModelContextStrategy,
@@ -1384,6 +1385,26 @@ const SettingsPage = ({
       console.warn('切换 Provider 失败', error)
       setProviderStatus('error')
       setProviderError(await describeError(error, '切换 Provider 失败'))
+    }
+  }
+
+  const handleToggleRelayShield = async (provider: LlmProvider) => {
+    if (!user) return
+    setProviderStatus('saving')
+    setProviderError(null)
+    try {
+      const updated = await setProviderRelayShieldMode(
+        user.id,
+        provider.id,
+        provider.relayShieldMode === 'lite' ? 'off' : 'lite',
+      )
+      invalidateSettingsProviderCache(user.id)
+      setProviders((current) => current.map((item) => item.id === updated.id ? updated : item))
+      setProviderStatus('saved')
+    } catch (error) {
+      console.warn('切换 Relay Shield 失败', error)
+      setProviderStatus('error')
+      setProviderError(await describeError(error, '切换中转抗注入失败'))
     }
   }
 
@@ -3126,6 +3147,15 @@ const SettingsPage = ({
                           {!provider.active ? (
                             <button type="button" className="ghost" onClick={() => void handleToggleProviderActive(provider.id)}>设为聊天服务</button>
                           ) : null}
+                          <button
+                            type="button"
+                            className="ghost"
+                            disabled={providerStatus === 'saving'}
+                            title="默认关闭。Lite 仅给普通 Chat 加一条固定兼容头；RP、成人玩法和其他特调模块保持原样。"
+                            onClick={() => void handleToggleRelayShield(provider)}
+                          >
+                            中转抗注入：{provider.relayShieldMode === 'lite' ? 'Lite' : '关'}
+                          </button>
                           <button type="button" className="ghost" onClick={() => beginEditProvider(provider)}>编辑 / 查看 Key</button>
                           <button
                             type="button"
