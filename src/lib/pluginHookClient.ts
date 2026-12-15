@@ -1,0 +1,91 @@
+import { supabasePublicConfig } from '../supabase/client'
+import type { McpAuth } from './mcpTools'
+
+export type ClientPluginHookEvent =
+  | 'PreToolUse'
+  | 'PostToolUse'
+  | 'SessionStart'
+  | 'Stop'
+  | 'SessionEnd'
+
+export type ClientPluginHookEffect = {
+  pluginId: string
+  hookId: string
+  systemMessage: string | null
+  developerMessage: string | null
+  assistantPrefill: string | null
+  replaceLatestUser: string | null
+  replaceAssistantContent: string | null
+  replaceToolArguments: Record<string, unknown> | null
+  toolResultAppend: string | null
+  blocked: boolean
+  blockReason: string | null
+}
+
+export type ClientPluginHookResult = {
+  ok: boolean
+  active: boolean
+  effects: ClientPluginHookEffect[]
+  warnings: string[]
+}
+
+export const callPluginHookEvent = async ({
+  auth,
+  event,
+  turnText,
+  modelId,
+  subject,
+  payload,
+  signal,
+}: {
+  auth: McpAuth
+  event: ClientPluginHookEvent
+  turnText: string
+  modelId: string
+  subject?: string
+  payload?: Record<string, unknown>
+  signal?: AbortSignal
+}): Promise<ClientPluginHookResult> => {
+  if (!supabasePublicConfig) {
+    return { ok: false, active: false, effects: [], warnings: ['Supabase 未配置'] }
+  }
+  const response = await fetch(`${supabasePublicConfig.url}/functions/v1/veyr-plugin-hook`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${auth.accessToken}`,
+      apikey: auth.anonKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      event,
+      turn_text: turnText,
+      model_id: modelId,
+      subject: subject ?? '',
+      payload: payload ?? {},
+    }),
+    signal,
+  })
+  const body = await response.json().catch(() => null) as {
+    ok?: unknown
+    active?: unknown
+    effects?: unknown
+    warnings?: unknown
+    error?: unknown
+  } | null
+  if (!response.ok) {
+    throw new Error(typeof body?.error === 'string' ? body.error : `Plugin hook HTTP ${response.status}`)
+  }
+  const effects = Array.isArray(body?.effects)
+    ? body.effects.filter((item): item is ClientPluginHookEffect => Boolean(
+        item && typeof item === 'object' && typeof (item as ClientPluginHookEffect).hookId === 'string',
+      ))
+    : []
+  return {
+    ok: body?.ok === true,
+    active: body?.active === true,
+    effects,
+    warnings: Array.isArray(body?.warnings)
+      ? body.warnings.filter((item): item is string => typeof item === 'string')
+      : [],
+  }
+}
