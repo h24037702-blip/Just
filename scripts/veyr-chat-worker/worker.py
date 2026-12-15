@@ -1,0 +1,737 @@
+#!/usr/bin/env python3
+"""
+Veyr detached chat worker.
+
+Design:
+- Supabase remains the durable source of truth.
+- This process only claims/resumes generations and orchestrates one provider/tool
+  round at a time.
+- Provider credentials stay inside Veyr's existing Edge/provider runtime.
+- The worker authenticates with the Supabase service-role key plus a per-generation
+  claim token. It never receives end-provider API keys.
+- Canonical chat history remains server-managed. The worker stores only a bounded
+  in-flight generation tail (assistant tool calls + tool results).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+
+VERSION = "1"
+DEFAULT_POLL_SECONDS = 1.5
+DEFAULT_HTTP_TIMEOUT = 145
+DEFAULT_LEASE_SECONDS = 240
+DEFAULT_MAX_ROUNDS = 6
+DEFAULT_MAX_TOOL_CALLS = 12
+MAX_TOOL_RESULT_CHARS = 100_000
+MAX_TAIL_CHARS = 350_000
+
+
+class WorkerError(RuntimeError):
+    pass
+
+
+class RetryLater(WorkerError):
+    def __init__(self, message: str, delay: int = 5):
+        super().__init__(message)
+        self.delay = delay
+
+
+@dataclass
+class Config:
+    supabase_url: str
+    service_key: str
+    worker_id: str
+    poll_seconds: float
+    http_timeout: int
+    lease_seconds: int
+
+    @classmethod
+    def from_env(cls) -> "Config":
+        url = os.environ.get("VEYR_SUPABASE_URL", "").rstrip("/")
+        key = os.environ.get("VEYR_SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        if not url or not key:
+            raise SystemExit(
+                "VEYR_SUPABASE_URL and VEYR_SUPABASE_SERVICE_ROLE_KEY are required"
+            )
+        worker_id = os.environ.get("VEYR_CHAT_WORKER_ID", "").strip()
+        if not worker_id:
+            worker_id = f"vps2-chat-{os.uname().nodename}"
+        return cls(
+            supabase_url=url,
+            service_key=key,
+            worker_id=worker_id,
+            poll_seconds=float(
+                os.environ.get("VEYR_CHAT_WORKER_POLL_SECONDS", DEFAULT_POLL_SECONDS)
+            ),
+            http_timeout=int(
+                os.environ.get("VEYR_CHAT_WORKER_HTTP_TIMEOUT", DEFAULT_HTTP_TIMEOUT)
+            ),
+            lease_seconds=int(
+                os.environ.get("VEYR_CHAT_WORKER_LEASE_SECONDS", DEFAULT_LEASE_SECONDS)
+            ),
+        )
+
+
+class SupabaseHttp:
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+
+    def _headers(
+        self,
+        *,
+        generation_id: str | None = None,
+        claim_token: str | None = None,
+    ) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self.cfg.service_key}",
+            "apikey": self.cfg.service_key,
+            "Content-Type": "application/json",
+        }
+        if generation_id and claim_token:
+            headers["x-veyr-worker-generation-id"] = generation_id
+            headers["x-veyr-worker-claim-token"] = claim_token
+        return headers
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        payload: Any | None = None,
+        *,
+        generation_id: str | None = None,
+        claim_token: str | None = None,
+        timeout: int | None = None,
+        accept: str | None = None,
+    ) -> tuple[int, dict[str, str], bytes]:
+        body = None if payload is None else json.dumps(payload).encode("utf-8")
+        headers = self._headers(
+            generation_id=generation_id, claim_token=claim_token
+        )
+        if accept:
+            headers["Accept"] = accept
+        req = urllib.request.Request(
+            url, data=body, headers=headers, method=method.upper()
+        )
+        try:
+            with urllib.request.urlopen(
+                req, timeout=timeout or self.cfg.http_timeout
+            ) as response:
+                return (
+                    int(response.status),
+                    {k.lower(): v for k, v in response.headers.items()},
+                    response.read(),
+                )
+        except urllib.error.HTTPError as exc:
+            return (
+                int(exc.code),
+                {k.lower(): v for k, v in exc.headers.items()},
+                exc.read(),
+            )
+
+    def rpc(self, name: str, payload: dict[str, Any]) -> Any:
+        status, _, body = self.request(
+            "POST",
+            f"{self.cfg.supabase_url}/rest/v1/rpc/{name}",
+            payload,
+            timeout=30,
+        )
+        if status < 200 or status >= 300:
+            raise WorkerError(
+                f"RPC {name} failed ({status}): {body.decode('utf-8', 'replace')[:500]}"
+            )
+        if not body:
+            return None
+        return json.loads(body.decode("utf-8"))
+
+    def edge(
+        self,
+        function_name: str,
+        payload: dict[str, Any],
+        *,
+        generation_id: str,
+        claim_token: str,
+        timeout: int | None = None,
+    ) -> tuple[int, dict[str, str], bytes]:
+        return self.request(
+            "POST",
+            f"{self.cfg.supabase_url}/functions/v1/{function_name}",
+            payload,
+            generation_id=generation_id,
+            claim_token=claim_token,
+            timeout=timeout,
+            accept="application/json, text/event-stream",
+        )
+
+
+def json_or_sse(body: bytes) -> Any:
+    text = body.decode("utf-8", "replace")
+    stripped = text.strip()
+    if not stripped:
+        return None
+    if not stripped.startswith("data:"):
+        return json.loads(stripped)
+    values: list[Any] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        value = line[5:].strip()
+        if not value or value == "[DONE]":
+            continue
+        try:
+            values.append(json.loads(value))
+        except json.JSONDecodeError:
+            pass
+    return values[-1] if values else None
+
+
+def content_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, dict):
+                value = item.get("text")
+                if isinstance(value, str):
+                    parts.append(value)
+        return "".join(parts)
+    return ""
+
+
+def flatten_mcp_content(result: Any) -> tuple[bool, str]:
+    if not isinstance(result, dict):
+        return False, "工具返回格式无效"
+    content = result.get("content")
+    chunks: list[str] = []
+    if isinstance(content, list):
+        for part in content:
+            if isinstance(part, dict):
+                if isinstance(part.get("text"), str):
+                    chunks.append(part["text"])
+                else:
+                    chunks.append(json.dumps(part, ensure_ascii=False))
+    elif isinstance(content, str):
+        chunks.append(content)
+    text = "\n".join(filter(None, chunks))
+    ok = not bool(result.get("isError"))
+    if len(text) > MAX_TOOL_RESULT_CHARS:
+        text = (
+            text[:MAX_TOOL_RESULT_CHARS]
+            + "\n[结果过长，后台 worker 已截断；请缩小查询范围。]"
+        )
+    return ok, text or ("(工具执行完成，无输出)" if ok else "工具执行失败")
+
+
+def parse_tool_args(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return raw
+    if not isinstance(raw, str) or not raw.strip():
+        return {}
+    try:
+        value = json.loads(raw)
+        return value if isinstance(value, dict) else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+class DetachedWorker:
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.http = SupabaseHttp(cfg)
+        self.shutdown = threading.Event()
+        self.claim_lock = threading.Lock()
+        self.current_claim: tuple[str, str] | None = None
+        self.heartbeat_thread = threading.Thread(
+            target=self._heartbeat_loop, name="veyr-chat-heartbeat", daemon=True
+        )
+
+    def announce(self, status: str = "online") -> None:
+        self.http.rpc(
+            "veyr_worker_announce",
+            {
+                "p_worker_id": self.cfg.worker_id,
+                "p_worker_kind": "chat",
+                "p_version": VERSION,
+                "p_capabilities": {
+                    "provider_rounds": True,
+                    "memory_search": True,
+                    "mcp_internal": True,
+                    "mcp_external": True,
+                    "generation_tail": True,
+                },
+                "p_status": status,
+            },
+        )
+
+    def _heartbeat_loop(self) -> None:
+        while not self.shutdown.wait(10):
+            try:
+                self.announce("online")
+            except Exception as exc:
+                print(f"[heartbeat] announce failed: {exc}", file=sys.stderr)
+            with self.claim_lock:
+                claim = self.current_claim
+            if not claim:
+                continue
+            generation_id, claim_token = claim
+            try:
+                ok = self.http.rpc(
+                    "veyr_heartbeat_chat_generation",
+                    {
+                        "p_generation_id": generation_id,
+                        "p_claim_token": claim_token,
+                        "p_lease_seconds": self.cfg.lease_seconds,
+                    },
+                )
+                if ok is not True:
+                    print(
+                        f"[heartbeat] claim no longer active: {generation_id}",
+                        file=sys.stderr,
+                    )
+            except Exception as exc:
+                print(f"[heartbeat] lease refresh failed: {exc}", file=sys.stderr)
+
+    def claim(self) -> dict[str, Any] | None:
+        value = self.http.rpc(
+            "veyr_claim_chat_generation",
+            {
+                "p_worker_id": self.cfg.worker_id,
+                "p_lease_seconds": self.cfg.lease_seconds,
+            },
+        )
+        if isinstance(value, list) and value:
+            return value[0]
+        if isinstance(value, dict) and value:
+            return value
+        return None
+
+    def checkpoint(
+        self,
+        job: dict[str, Any],
+        snapshot: dict[str, Any],
+        assistant_content: str,
+        round_index: int,
+    ) -> None:
+        tail = snapshot.get("tail", [])
+        if len(json.dumps(tail, ensure_ascii=False)) > MAX_TAIL_CHARS:
+            raise WorkerError("后台工具上下文超过安全上限")
+        ok = self.http.rpc(
+            "veyr_checkpoint_chat_generation",
+            {
+                "p_generation_id": job["generation_id"],
+                "p_claim_token": job["claim_token"],
+                "p_runner_snapshot": snapshot,
+                "p_partial_content": assistant_content,
+                "p_tool_rounds": round_index,
+                "p_lease_seconds": self.cfg.lease_seconds,
+            },
+        )
+        if ok is not True:
+            raise WorkerError("generation claim lost while checkpointing")
+
+    def finish(
+        self,
+        job: dict[str, Any],
+        outcome: str,
+        error: str | None = None,
+        retry_after: int = 0,
+    ) -> None:
+        self.http.rpc(
+            "veyr_finish_chat_generation_worker",
+            {
+                "p_generation_id": job["generation_id"],
+                "p_claim_token": job["claim_token"],
+                "p_outcome": outcome,
+                "p_error": error,
+                "p_retry_after_seconds": retry_after,
+            },
+        )
+
+    def provider_round(
+        self,
+        job: dict[str, Any],
+        snapshot: dict[str, Any],
+        round_index: int,
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        request_body = snapshot.get("requestBody")
+        if not isinstance(request_body, dict):
+            raise WorkerError("runner snapshot missing requestBody")
+        body = dict(request_body)
+        body["generationId"] = job["generation_id"]
+        body["generationAttempt"] = int(job.get("attempt") or 1)
+        body["generationRound"] = round_index * 10
+        body["generationTail"] = snapshot.get("tail", [])
+        body["stream"] = False
+        status, headers, raw = self.http.edge(
+            "openrouter-chat",
+            body,
+            generation_id=job["generation_id"],
+            claim_token=job["claim_token"],
+            timeout=self.cfg.http_timeout,
+        )
+        if status == 202:
+            raise RetryLater("provider round already running", 4)
+        if status >= 500:
+            raise RetryLater(
+                f"provider edge temporary failure ({status}): "
+                + raw.decode("utf-8", "replace")[:300],
+                8,
+            )
+        if status < 200 or status >= 300:
+            raise WorkerError(
+                f"provider round failed ({status}): "
+                + raw.decode("utf-8", "replace")[:500]
+            )
+        payload = json_or_sse(raw)
+        if not isinstance(payload, dict):
+            raise WorkerError("provider response is not a JSON object")
+        return payload, headers
+
+    def memory_search(
+        self,
+        job: dict[str, Any],
+        args: dict[str, Any],
+        seen_ids: set[str],
+    ) -> tuple[bool, str]:
+        query = str(args.get("query") or "").strip()
+        if not query:
+            return False, "search_memory 需要非空 query。"
+        group_id = args.get("group_id")
+        limit_value = args.get("limit")
+        try:
+            limit = max(1, min(8, int(limit_value))) if limit_value is not None else 5
+        except (TypeError, ValueError):
+            limit = 5
+        status, _, raw = self.http.edge(
+            "memory-search",
+            {
+                "query": query,
+                "group_id": group_id if isinstance(group_id, str) else None,
+                "limit": limit,
+                "seen_memory_ids": sorted(seen_ids),
+            },
+            generation_id=job["generation_id"],
+            claim_token=job["claim_token"],
+            timeout=45,
+        )
+        if status < 200 or status >= 300:
+            return False, f"Memory 搜索失败（HTTP {status}）"
+        data = json_or_sse(raw)
+        items = data.get("items", []) if isinstance(data, dict) else []
+        compact: list[dict[str, Any]] = []
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            memory_id = item.get("memory_id")
+            if isinstance(memory_id, str):
+                seen_ids.add(memory_id)
+            compact.append(
+                {
+                    "memory_id": memory_id,
+                    "status": item.get("status"),
+                    "group_id": item.get("group_id"),
+                    "group_title": item.get("group_title"),
+                    "seen_before": item.get("seen_before") is True,
+                    "content": item.get("content"),
+                }
+            )
+        return True, json.dumps(
+            {
+                "query": query,
+                "requested_group_id": group_id,
+                "items": compact,
+                "instruction": (
+                    "这些是长期 Memory 的实际召回结果。需要继续深挖时可沿用 group_id。"
+                    if compact
+                    else "当前没有找到可返回的 Memory。"
+                ),
+            },
+            ensure_ascii=False,
+        )
+
+    def internal_mcp(
+        self,
+        job: dict[str, Any],
+        route: dict[str, Any],
+        args: dict[str, Any],
+    ) -> tuple[bool, str]:
+        function_name = str(route.get("functionName") or "").strip()
+        tool_name = str(route.get("toolName") or "").strip()
+        if not function_name or not tool_name:
+            return False, "后台 MCP 路由不完整。"
+        rpc_id = str(uuid.uuid4())
+        status, _, raw = self.http.edge(
+            function_name,
+            {
+                "jsonrpc": "2.0",
+                "id": rpc_id,
+                "method": "tools/call",
+                "params": {"name": tool_name, "arguments": args},
+            },
+            generation_id=job["generation_id"],
+            claim_token=job["claim_token"],
+            timeout=60,
+        )
+        if status < 200 or status >= 300:
+            return False, f"{function_name} MCP 请求失败（HTTP {status}）"
+        envelope = json_or_sse(raw)
+        if not isinstance(envelope, dict):
+            return False, "MCP 返回格式无效。"
+        if envelope.get("error"):
+            return False, f"MCP 错误：{envelope['error']}"
+        return flatten_mcp_content(envelope.get("result"))
+
+    def external_mcp(
+        self,
+        job: dict[str, Any],
+        route: dict[str, Any],
+        args: dict[str, Any],
+    ) -> tuple[bool, str]:
+        kind = route.get("kind")
+        if kind == "external":
+            payload = {
+                "action": "call",
+                "server_id": route.get("serverId"),
+                "tool_name": route.get("originalName"),
+                "arguments": args,
+            }
+        else:
+            payload = {
+                "action": "call_slug",
+                "server_slug": route.get("slug"),
+                "tool_name": route.get("originalName"),
+                "arguments": args,
+            }
+        status, _, raw = self.http.edge(
+            "veyr-external-mcp-proxy",
+            payload,
+            generation_id=job["generation_id"],
+            claim_token=job["claim_token"],
+            timeout=110,
+        )
+        if status < 200 or status >= 300:
+            return False, f"External MCP 请求失败（HTTP {status}）"
+        payload = json_or_sse(raw)
+        if not isinstance(payload, dict):
+            return False, "External MCP 返回格式无效。"
+        return flatten_mcp_content(payload.get("result"))
+
+    def execute_tool(
+        self,
+        job: dict[str, Any],
+        snapshot: dict[str, Any],
+        call: dict[str, Any],
+        seen_memory_ids: set[str],
+    ) -> tuple[bool, str]:
+        function = call.get("function")
+        if not isinstance(function, dict):
+            return False, "工具调用缺少 function。"
+        name = str(function.get("name") or "")
+        args = parse_tool_args(function.get("arguments"))
+        if name == "search_memory":
+            return self.memory_search(job, args, seen_memory_ids)
+        routes = snapshot.get("toolRoutes")
+        route = routes.get(name) if isinstance(routes, dict) else None
+        if not isinstance(route, dict):
+            return False, f"后台 worker 尚未获得工具 {name} 的可执行路由。"
+        if route.get("kind") == "internal":
+            return self.internal_mcp(job, route, args)
+        if route.get("kind") in ("external", "external_slug"):
+            return self.external_mcp(job, route, args)
+        return False, f"后台 worker 不认识工具路由：{route.get('kind')}"
+
+    def finalize(
+        self,
+        job: dict[str, Any],
+        content: str,
+        model: str | None,
+        headers: dict[str, str],
+    ) -> None:
+        meta = {
+            "model": model,
+            "provider": "detached-worker",
+            "streaming": False,
+            "generationId": job["generation_id"],
+            "generationAttempt": int(job.get("attempt") or 1),
+            "generationState": "completed",
+            "worker": self.cfg.worker_id,
+            "providerTrace": {
+                "provider": headers.get("x-veyr-provider"),
+                "protocol": headers.get("x-veyr-provider-protocol"),
+            },
+        }
+        value = self.http.rpc(
+            "veyr_worker_finalize_chat_reply",
+            {
+                "p_generation_id": job["generation_id"],
+                "p_claim_token": job["claim_token"],
+                "p_content": content,
+                "p_meta": meta,
+            },
+        )
+        if isinstance(value, list) and not value:
+            raise WorkerError("finalization returned no message")
+
+    def process(self, job: dict[str, Any]) -> None:
+        snapshot = job.get("runner_snapshot")
+        if not isinstance(snapshot, dict) or snapshot.get("version") != 1:
+            raise WorkerError("unsupported or missing runner snapshot")
+        tail = snapshot.get("tail")
+        if not isinstance(tail, list):
+            tail = []
+            snapshot["tail"] = tail
+        round_index = int(snapshot.get("round") or 0)
+        assistant_content = str(snapshot.get("assistantContent") or "")
+        seen_memory_ids = {
+            str(value)
+            for value in snapshot.get("seenMemoryIds", [])
+            if isinstance(value, str)
+        }
+        total_tool_calls = int(snapshot.get("toolCallCount") or 0)
+
+        while round_index < DEFAULT_MAX_ROUNDS:
+            payload, headers = self.provider_round(job, snapshot, round_index)
+            choices = payload.get("choices")
+            choice = choices[0] if isinstance(choices, list) and choices else {}
+            message = choice.get("message") if isinstance(choice, dict) else {}
+            if not isinstance(message, dict):
+                message = {}
+            visible = content_text(message.get("content"))
+            if visible:
+                assistant_content += visible
+            tool_calls = message.get("tool_calls")
+            if not isinstance(tool_calls, list) or not tool_calls:
+                if not assistant_content.strip():
+                    raise WorkerError("provider returned no visible assistant content")
+                self.finalize(
+                    job,
+                    assistant_content,
+                    str(payload.get("model") or "") or None,
+                    headers,
+                )
+                return
+
+            normalized_calls = [
+                call for call in tool_calls if isinstance(call, dict)
+            ]
+            total_tool_calls += len(normalized_calls)
+            if total_tool_calls > DEFAULT_MAX_TOOL_CALLS:
+                raise WorkerError("detached tool call limit reached")
+
+            tail.append(
+                {
+                    "role": "assistant",
+                    "content": visible,
+                    "tool_calls": normalized_calls,
+                }
+            )
+            for call in normalized_calls:
+                call_id = str(call.get("id") or f"call_{round_index}_{uuid.uuid4()}")
+                ok, text = self.execute_tool(
+                    job, snapshot, call, seen_memory_ids
+                )
+                tail.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "content": text if text else ("操作完成" if ok else "工具执行失败"),
+                    }
+                )
+
+            round_index += 1
+            snapshot["round"] = round_index
+            snapshot["assistantContent"] = assistant_content
+            snapshot["seenMemoryIds"] = sorted(seen_memory_ids)
+            snapshot["toolCallCount"] = total_tool_calls
+            self.checkpoint(job, snapshot, assistant_content, round_index)
+
+        raise WorkerError("detached tool round limit reached")
+
+    def run(self) -> None:
+        self.announce("online")
+        self.heartbeat_thread.start()
+        print(f"[veyr-chat-worker] online as {self.cfg.worker_id}")
+        while not self.shutdown.is_set():
+            try:
+                job = self.claim()
+            except Exception as exc:
+                print(f"[claim] {exc}", file=sys.stderr)
+                self.shutdown.wait(max(2.0, self.cfg.poll_seconds))
+                continue
+            if not job:
+                self.shutdown.wait(self.cfg.poll_seconds)
+                continue
+
+            generation_id = str(job.get("generation_id") or "")
+            claim_token = str(job.get("claim_token") or "")
+            if not generation_id or not claim_token:
+                print("[claim] invalid claim payload", file=sys.stderr)
+                continue
+
+            with self.claim_lock:
+                self.current_claim = (generation_id, claim_token)
+            try:
+                print(f"[job] start {generation_id}")
+                self.process(job)
+                print(f"[job] completed {generation_id}")
+            except RetryLater as exc:
+                print(f"[job] retry {generation_id}: {exc}", file=sys.stderr)
+                try:
+                    self.finish(job, "retry", str(exc), exc.delay)
+                except Exception as finish_error:
+                    print(f"[finish] {finish_error}", file=sys.stderr)
+            except Exception as exc:
+                print(f"[job] failed {generation_id}: {exc}", file=sys.stderr)
+                try:
+                    # A transient network failure gets one short queue retry; stable
+                    # semantic/configuration failures remain visible as failed.
+                    text = str(exc)
+                    transient = any(
+                        token in text.lower()
+                        for token in ("timed out", "temporary", "connection", "network")
+                    )
+                    self.finish(
+                        job,
+                        "retry" if transient else "failed",
+                        text,
+                        8 if transient else 0,
+                    )
+                except Exception as finish_error:
+                    print(f"[finish] {finish_error}", file=sys.stderr)
+            finally:
+                with self.claim_lock:
+                    self.current_claim = None
+
+        try:
+            self.announce("offline")
+        except Exception:
+            pass
+
+
+def main() -> None:
+    cfg = Config.from_env()
+    worker = DetachedWorker(cfg)
+
+    def stop(_signum: int, _frame: Any) -> None:
+        worker.shutdown.set()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    worker.run()
+
+
+if __name__ == "__main__":
+    main()
