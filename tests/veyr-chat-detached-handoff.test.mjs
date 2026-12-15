@@ -53,3 +53,13 @@ test('detached UI only promises page freedom after a real cloud handoff', () => 
   assert.match(app, /isDetached=\{detachedSessionIds\.has\(activeSession\.id\)\}/u)
   assert.match(page, /isDetached \? '已交给云端 · 可以离开页面' : '生成中…'/u)
 })
+
+
+test('tool compatibility fallback never retries quota or auth failures', () => {
+  const app = read('src/App.tsx')
+  const worker = read('scripts/veyr-chat-worker/worker.py')
+  assert.match(app, /\[400, 404, 405, 415, 422\]\.includes\(response\.status\)/u)
+  assert.doesNotMatch(app, /response\.status >= 400 && response\.status < 500/u)
+  assert.match(worker, /status in \(400, 404, 405, 415, 422\)/u)
+  assert.doesNotMatch(worker, /400 <= status < 500/u)
+})
