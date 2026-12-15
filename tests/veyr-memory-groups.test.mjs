@@ -27,7 +27,7 @@ test('Memory provenance stores source ranges without making source messages a de
   assert.match(sql, /extraction_run_id uuid/u)
   assert.doesNotMatch(sql, /source_start_message_id uuid references public\.messages/u)
   assert.match(client, /id: message\.id/u)
-  assert.match(app, /id: message\.id, role: message\.role/u)
+  assert.match(app, /id: message\.id,[\s\S]*?role: message\.role,[\s\S]*?createdAt: message\.createdAt/u)
   assert.match(extract, /saveMemoryProvenance/u)
   assert.match(extract, /extraction_kind/u)
   assert.match(extract, /provenance write failed; memory rows remain valid/u)
