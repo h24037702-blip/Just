@@ -657,6 +657,7 @@ const App = () => {
   const sessionsRef = useRef(sessions)
   const messagesRef = useRef(messages)
   const streamingControllerRef = useRef<AbortController | null>(null)
+  const generationRecoveryInFlightRef = useRef(false)
   const settingsRef = useRef<UserSettings | null>(null)
   const autoExtractStateRef = useRef<Record<string, { lastUserCount: number; lastExtractedAt: number }>>({})
   const automaticSearchStateRef = useRef<Record<string, { fingerprint: string; at: number }>>({})
@@ -839,64 +840,94 @@ const App = () => {
     setSnapshot({ sessions: orderedSessions, messages: stableMessages })
   }, [])
 
-  useEffect(() => {
-    if (!sessionsReady) return
-    let active = true
-    const recover = async () => {
-      const local = loadGenerationJournals()
-      let remote: ChatGenerationJournalEntry[] = []
-      if (user) {
-        try {
-          remote = await loadRemoteRecoverableGenerations(user.id)
-        } catch (error) {
-          console.warn('读取可恢复 generation 状态失败，继续使用本地现场', error)
-        }
-      }
-      if (!active) return
-      const byId = new Map([...local, ...remote].map((entry) => [entry.generationId, entry]))
-      const sessionIds = new Set(sessionsRef.current.map((session) => session.id))
-      const recoverableEntries = [...byId.values()]
-        .filter((entry) => sessionIds.has(entry.sessionId))
-        .filter((entry) => !messagesRef.current.some(
-          (message) => message.id === entry.assistantClientId || message.clientId === entry.assistantClientId,
-        ))
-      const recovered: ChatMessage[] = []
-      for (const entry of recoverableEntries) {
-        if (entry.state === 'completed' && user && entry.userMessageId && entry.assistantText.trim()) {
+  const recoverGenerationState = useCallback(async () => {
+    if (!sessionsReady || generationRecoveryInFlightRef.current) return
+    generationRecoveryInFlightRef.current = true
+    try {
+        const local = loadGenerationJournals()
+        let remote: ChatGenerationJournalEntry[] = []
+        if (user) {
           try {
-            const saved = await addRemoteMessage(
-              entry.sessionId,
-              user.id,
-              'assistant',
-              entry.assistantText,
-              entry.assistantClientId,
-              entry.createdAt,
-              {
-                model: entry.model,
-                provider: 'durable-replay',
-                streaming: false,
-                generationId: entry.generationId,
-                generationAttempt: entry.attempt,
-                generationState: 'completed',
-              },
-              { parentMessageId: entry.userMessageId, useCurrentParent: false },
-            )
-            recovered.push(saved.message)
-            removeGenerationJournal(entry.generationId)
-            continue
+            remote = await loadRemoteRecoverableGenerations(user.id)
           } catch (error) {
-            console.warn('持久流已恢复，但写回助手消息失败；先显示本地恢复结果', error)
+            console.warn('读取可恢复 generation 状态失败，继续使用本地现场', error)
           }
         }
-        recovered.push(journalToRecoveredAssistant(entry))
-      }
-      if (recovered.length > 0) {
-        applySnapshot(sessionsRef.current, mergeMessages(messagesRef.current, recovered))
+        const byId = new Map([...local, ...remote].map((entry) => [entry.generationId, entry]))
+        const sessionIds = new Set(sessionsRef.current.map((session) => session.id))
+        const recoverableEntries = [...byId.values()]
+          .filter((entry) => sessionIds.has(entry.sessionId))
+          .filter((entry) => !messagesRef.current.some(
+            (message) => message.id === entry.assistantClientId || message.clientId === entry.assistantClientId,
+          ))
+        const recovered: ChatMessage[] = []
+        for (const entry of recoverableEntries) {
+          if (entry.state === 'completed' && user && entry.userMessageId && entry.assistantText.trim()) {
+            try {
+              const saved = await addRemoteMessage(
+                entry.sessionId,
+                user.id,
+                'assistant',
+                entry.assistantText,
+                entry.assistantClientId,
+                entry.createdAt,
+                {
+                  model: entry.model,
+                  provider: 'durable-replay',
+                  streaming: false,
+                  generationId: entry.generationId,
+                  generationAttempt: entry.attempt,
+                  generationState: 'completed',
+                },
+                { parentMessageId: entry.userMessageId, useCurrentParent: false },
+              )
+              recovered.push(saved.message)
+              removeGenerationJournal(entry.generationId)
+              continue
+            } catch (error) {
+              console.warn('持久流已恢复，但写回助手消息失败；先显示本地恢复结果', error)
+            }
+          }
+          recovered.push(journalToRecoveredAssistant(entry))
+        }
+        if (recovered.length > 0) {
+          applySnapshot(sessionsRef.current, mergeMessages(messagesRef.current, recovered))
+        }
+  
+    } finally {
+      generationRecoveryInFlightRef.current = false
+    }
+  }, [applySnapshot, sessionsReady, user])
+
+  useEffect(() => {
+    void recoverGenerationState()
+  }, [recoverGenerationState])
+
+  useEffect(() => {
+    if (!sessionsReady) return
+
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void recoverGenerationState()
       }
     }
-    void recover()
-    return () => { active = false }
-  }, [applySnapshot, sessionsReady, user])
+    const handlePageShow = () => {
+      void recoverGenerationState()
+    }
+    const handleOnline = () => {
+      void recoverGenerationState()
+    }
+
+    document.addEventListener('visibilitychange', handleVisible)
+    window.addEventListener('pageshow', handlePageShow)
+    window.addEventListener('online', handleOnline)
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisible)
+      window.removeEventListener('pageshow', handlePageShow)
+      window.removeEventListener('online', handleOnline)
+    }
+  }, [recoverGenerationState, sessionsReady])
 
 
   const applyStreamingMessage = useCallback((next: ChatMessage) => {
