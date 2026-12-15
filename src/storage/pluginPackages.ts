@@ -15,8 +15,8 @@ import type { SkillRuntimeCatalogItem } from '../lib/autonomousSkills'
 
 export const PLUGIN_PACKAGE_BUCKET = 'veyr-plugin-packages'
 
-const toDatabaseJson = (value: unknown): Json =>
-  JSON.parse(JSON.stringify(value)) as Json
+const toDatabaseJson = (value: unknown): NonNullable<Json> =>
+  JSON.parse(JSON.stringify(value ?? {})) as NonNullable<Json>
 
 export type PluginPackageRecord = {
   id: string
