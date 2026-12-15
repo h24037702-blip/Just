@@ -563,7 +563,7 @@ Executor 根据已同步 manifest/compatibility index 定位脚本。
 
 ## 6.8 资源上限建议
 
-首版保守值：
+首版固定资源上限：
 
 - executor 总并发 `1`；
 - hot-path hooks（UserPrompt/PreModel/PreTool）：默认 2s，hard max 5s；
@@ -897,7 +897,7 @@ Era/Fonds
 
 仍缺的是跨轮“软冷却”：
 
-- 刚召回过：降权；
+- 刚召回过：降低召回优先级，但不硬跳过；
 - 当前仍在同一主题：续租，仍可回来；
 - 话题离开：逐步冷却；
 - 不能 hard skip。
