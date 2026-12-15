@@ -180,6 +180,8 @@ test('External MCP failure cooldown isolates one server and keeps manual retry a
   assert.match(client, /activeExternalMcpCooldownHints/u)
   assert.match(client, /clearExternalMcpCircuitHint/u)
   assert.match(client, /cooldowns\.length > 0/u)
+  assert.match(client, /class ExternalMcpRequestError/u)
+  assert.match(client, /externalMcpCooldownHints\.set\(route\.serverId/u)
   assert.match(proxy, /clientCooldownByServer/u)
   assert.match(proxy, /credentialServerIds/u)
   assert.match(proxy, /普通聊天本轮未重新连接/u)
