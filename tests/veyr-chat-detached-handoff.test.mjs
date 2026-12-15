@@ -44,3 +44,12 @@ test('worker offline remains a foreground fail-soft path', () => {
   assert.match(app, /Fail-soft: no fresh worker heartbeat/u)
   assert.match(app, /acceptSend\(\)[\s\S]{0,600}const postChatRound/u)
 })
+
+
+test('detached UI only promises page freedom after a real cloud handoff', () => {
+  const app = read('src/App.tsx')
+  const page = read('src/pages/ChatPage.tsx')
+  assert.match(app, /detachedAccepted = true[\s\S]{0,200}setSessionDetached\(sessionId, true\)/u)
+  assert.match(app, /isDetached=\{detachedSessionIds\.has\(activeSession\.id\)\}/u)
+  assert.match(page, /isDetached \? '已交给云端 · 可以离开页面' : '生成中…'/u)
+})
