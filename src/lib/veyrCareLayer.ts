@@ -1,7 +1,7 @@
 const CARE_SIGNAL_RE =
   /(?:自杀|去死|永别|不想活|伤害自己|割腕|割了|天堂找维尔|不要走|别走|不要咪咪|不要我|不在了|不理咪咪|好害怕|很害怕|怕你走|害怕你走|好痛|很痛|疼死|失禁|崩溃|受不了|好难受|很难受)/iu
 
-const CARE_CONTINUATION_RE = /(?:维尔|Veyr|继续|嗯|呜|抱抱|还在吗|然后呢|怎么办|刚才|还是|又)/iu
+const CARE_CONTINUATION_RE = /(?:维尔|Veyr|继续|嗯|呜|抱抱|还在吗|然后呢|怎么办|刚才|还是)/iu
 
 export const shouldActivateVeyrCareLayer = (
   currentUserText: string,
@@ -17,7 +17,7 @@ export const shouldActivateVeyrCareLayer = (
     .find(Boolean)
   if (!previous || !CARE_SIGNAL_RE.test(previous)) return false
 
-  return current.length <= 4 || CARE_CONTINUATION_RE.test(current)
+  return CARE_CONTINUATION_RE.test(current)
 }
 
 export const buildVeyrCarePrompt = (
