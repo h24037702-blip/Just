@@ -1931,6 +1931,193 @@ Gemini 推荐的 Pagekin/Noveler/Lore-weave/Azgaar Tools 只保留设计模式�
 
 ---
 
+
+## 30.11 Gemini 外部库推荐：精简后的源码参考表
+
+> Gemini 原始导出曾一次性推荐 30+ 个仓库。这里不把它们全部变成依赖，只保留真正值得后续模型打开源码看的**主参考**。2026-12-15 已重新核验下列主参考仓库仍存在；除明确写“接入”的项目外，其余只借设计/算法，不整包复制，不为了“参考了它”另建基础设施。
+
+### A. 弱网 / 多标签页
+
+**主参考：**
+- `cloudflare/agents`：只借 detached/resumable generation 的生命周期思想。Veyr 已有 generation journal + durable replay，**不重做 runtime**。
+- `pubkey/broadcast-channel`：P2，多标签页共享低频状态/leader election，减少重复 Realtime/config/cache 请求；不同 Chat session 的 generation 仍独立。
+
+**已审、不再单独接：**
+- `remorses/durablefetch`
+- `vercel/resumable-stream`
+- `LibreChat` 的 resumable stream
+
+原因：核心目的已由当前 durable generation 覆盖。
+
+### B. MCP / 工具宿主 UI
+
+**主参考：**
+- `CherryHQ/cherry-studio`：参考 MCP 配置管理、工具开关、移动端工具入口。
+- `lobehub/lobe-chat`：参考移动端 Action Bar、Tool Call 折叠卡、schema-driven tool adapter。
+
+**设计补充：**
+- `kwaroran/RisuAI`：参考 Lorebook 分层激活/冷却与 RP 移动端轻量呈现。
+- `SillyTavern/SillyTavern`：参考 World Info recursive scanning、Sticky/Cooldown、Author's Note 深度插入和 scoped regex。
+
+**已审、不要求再部署一个 MCP Gateway：**
+- `mcpproxy-go`
+- `amoylab/unla`
+- `mcp-lazy-proxy`
+- `globalpocket/mcp-routing-gateway`
+
+Veyr 已有 External MCP Registry，P0 Plugin Host 继续扩展它。只借 lazy schema、alias、timeout/result cap 等做法，**不为了这些仓库再加一层常驻网关**。
+
+### C. 生图 / Provider 网关
+
+**已完成为主，外部库只留参考：**
+- LobeChat image generation abstraction；
+- `QuantumNous/new-api` 渠道映射；
+- `sd-proxy` 多后端统一接口思路。
+
+当前 Veyr 已有 sync + async submit/poll + OpenAI-compatible + Gemini native + Generic HTTP/JSON provider adapter。**不另部署 sd-proxy 作为硬依赖。** 只有真实遇到当前 adapter 无法表达的协议再补 extractor/template。
+
+### D. 免费模型故障切换
+
+Gemini 推荐过：
+- `llm-failover-proxy / llmfp`
+- `zxcloli666/AI-Worker-Proxy`
+- `FreeRideV3`
+- 若干统一 AI gateway
+
+**状态：P2 参考，不直接接。**
+
+只借：
+- provider cooldown；
+- 明确 429/额度耗尽状态；
+- bounded fallback；
+- telemetry。
+
+硬约束：
+- 单轮不得无界切换多个免费站；
+- 不因 TTFT 稍慢就连续撞多个 provider；
+- fallback 次数必须有上限；
+- 任何 fallback 都沿用同一 generation identity，避免重复计费/重复结果。
+
+### E. 网页正文脱水
+
+**主参考：**
+- `adbar/trafilatura`：若现有 Scrapling 返回正文仍过胖，优先在 VPS 端 benchmark/接入，适合现有 Python Scrapling 链。
+- `zcag/readdown`：Worker/TS 路径的轻量 benchmark 参考。
+
+**只 benchmark：**
+- DOM-less readability 实现。
+
+**不再额外接：**
+- `Nano-Collective/get-md` 作为 Library 万能转换器。Veyr 已有独立 PDF/DOCX/EPUB parser 生命周期，不再重叠。
+
+选择标准固定为真实网页样本上的：
+- 正文保真；
+- 导航/广告去除率；
+- CPU/内存；
+- 输出字符/token 压缩率；
+- 对 Cloudflare/VPS 环境兼容。
+
+### F. Chat/RP 渲染与移动端抽屉
+
+**主 benchmark：**
+- `rsaryev/llx-markdown`：流式 Markdown 增量解析候选。
+- `inokawa/virtua`：超长 Chat/RP 列表虚拟化候选。
+- `emilkowalski/vaul`：移动端 Bottom Sheet 候选。
+
+这些库**不属于必须安装**。当前轻量 StreamingBubble/content-visibility/现有渲染先做基准；只有真实 Android 长线程 benchmark 证明明显收益，才替换对应局部。
+
+`flowdown / streamdown / react-bottom-sheet` 等旧候选保留为历史备选，不需要同时维护多套。
+
+### G. Memory：保留 5 个主来源即可
+
+**1. `aiming-lab/SimpleMem`**
+- 借：write-time context independence；
+- 借：窗口批处理；
+- 借：semantic + lexical + metadata 多视图检索思想。
+- 不引入另一套 Memory 服务。
+
+**2. `getzep/graphiti`**
+- 借：validity / supersession / bitemporal lineage。
+- **不引入 Neo4j。**
+
+**3. `memodb-io/memobase`**
+- 借：topic/subtopic token-budgeted profile；
+- 借：buffer-then-flush 的省调用思路。
+- 当前已有批处理则不另造 daemon。
+
+**4. `WujiangXu/A-mem`**
+- 借：相关 Memory 之间的轻量链接/邻接思想；
+- Veyr 优先用 motif/lineage/少量 link，不构造重型知识图谱。
+
+**5. `tao-hpu/cog-canvas`**
+- 借：verbatim artifact/source anchor；
+- 已映射为 Summary Source Refs + Artifact/Correction Board。
+
+**辅助审计来源：**
+- Hindsight：只借双时态/事实演变思路；
+- Agent Memory Atlas：作为外部 memory implementation 避坑索引；
+- Honcho：Dreaming/归纳整理只放 P3，禁止固定夜间 API 消耗；
+- GraphMemory：复杂六变量衰减不采用；
+- Hermes no-LLM hot path：继续作为 deterministic-first 原则。
+
+### H. Library / 长书 RAG / 阅读器
+
+**主参考：**
+
+**`VectifyAI/PageIndex`**
+- P1 Book Map 的主要外部设计来源；
+- 借“章节/页码/chunk 范围结构树 → 先看地图再局部展开”的思路；
+- **不替换现有 FTS + Embedding**，它是长书结构导航层；
+- 不要求每次查询再调用一个额外模型 Router；目录选择优先 deterministic + 当前模型已有判断。
+
+**`johnfactotum/foliate-js`**
+- 参考 EPUB 渐进读取、progress、overlay/annotation；
+- 对应现有 reading progress + Marginalia。
+
+**`lynxlangya/vivid-reader`**
+- 参考“已读进度边界 / 防剧透”与阅读中实体/地图联动；
+- 不整包移植其产品。
+
+现有 parser 继续锁定：
+- PDF：`unpdf`
+- DOCX：`mammoth`
+- EPUB：`@likecoin/epub-ts`
+
+Gemini 推荐过的 `DocMarrow / mdgate/converters` 不作为新默认 parser；只有现有格式确实缺失时再 benchmark。
+
+### I. Novel / RP
+
+**主参考：**
+- `EthanYoQ/Pagekin`：章节蓝图、人物时间线、伏笔 tracker。
+- `letuhao/lore-weave`：canon-safe writing 与 Novel canon → 可进入的 RP world 的连接方式。
+
+RisuAI/SillyTavern 已在 MCP/RP 段保留，不重复。
+
+其它 Gemini 推荐的 Noveler/Vela/Ghostproof/AstraProjecta/SillyBunny 作为历史灵感来源，**不需要逐个接入**。
+
+### J. 免费 TTS
+
+**参考：`icheer/edgetts-cloudflare-workers-webui`**
+
+状态：P2/P3 可选 provider。
+
+只在：
+- 当前 TTS 成本/可用性实际形成问题；
+- Cloudflare 免费额度足够；
+- 不破坏现有 provider abstraction
+
+时接成一个 OpenAI-compatible TTS provider。它不进入当前 P0，不要求为了它改 Chat 主链。
+
+### K. 这批库的总规则
+
+1. **保留“来源 → 借什么”关系，删除“每库都装”的误解。**
+2. 主参考只在对应能力施工时打开源码，不常驻进入模型 Context。
+3. 已经由 Veyr 当前 main 覆盖核心目标的库，只作设计出处，禁止重做。
+4. 引入新依赖前必须以真实 Android/VPS benchmark 证明收益。
+5. 外部库失效/归档时，能力目标仍保留；换参考实现，不得把能力一起删除。
+6. 所有外部库都服从 Veyr 既有降级纪律：失败只降级该能力，不能卡死 Chat / Library / Bilibili / RP 主链。
+
+
 # 31. 当前计划的最终“不可偷换”一句话版
 
 后续模型如果只读一段，请读这一段：
