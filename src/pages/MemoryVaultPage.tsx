@@ -46,7 +46,12 @@ const splitMessagesIntoTurnChapters = (
       userTurns = 0
     }
     if (message.role === 'user') userTurns += 1
-    current.push({ id: message.id, role: message.role, content: message.content })
+    current.push({
+      id: message.id,
+      role: message.role,
+      content: message.content,
+      createdAt: message.createdAt,
+    })
   }
   if (current.length > 0) chapters.push(current)
   return chapters
