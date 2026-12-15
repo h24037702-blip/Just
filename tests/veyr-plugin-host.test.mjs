@@ -168,8 +168,11 @@ test('executor has valid Node syntax and keeps shell execution disabled', () => 
 
 test('browser hook bridge is gated by the triggered event set', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  for (const event of ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostModelRequest', 'Stop', 'SessionEnd']) {
+  for (const event of ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostModelRequest']) {
     assert.match(app, new RegExp(`pluginHookEvents\\.has\\('${event}'\\)`, 'u'))
+  }
+  for (const event of ['Stop', 'SessionEnd']) {
+    assert.match(app, new RegExp(`hookEvents\\.has\\('${event}'\\)`, 'u'))
   }
   assert.match(app, /replaceToolArguments/u)
   assert.match(app, /toolResultAppend/u)
@@ -179,11 +182,13 @@ test('browser hook bridge is gated by the triggered event set', () => {
 test('plugin host preserves the low-cost runtime and 546/rate/token guards', () => {
   const runtime = readFileSync(new URL('../supabase/functions/_shared/plugin-host-runtime.ts', import.meta.url), 'utf8')
   const edge = readFileSync(new URL('../supabase/functions/openrouter-chat/index.ts', import.meta.url), 'utf8')
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   const parser = readFileSync(new URL('../src/lib/pluginHost.ts', import.meta.url), 'utf8')
   assert.doesNotMatch(runtime, /chat\/completions|\/responses(?:['"`])/u)
   assert.match(parser, /MAX_PACKAGE_BYTES = 32 \* 1024 \* 1024/u)
   assert.match(parser, /MAX_UNCOMPRESSED_BYTES = 64 \* 1024 \* 1024/u)
   assert.match(edge, /provider: payload\.providerId \?\? null/u)
-  assert.match(edge, /canRebuildFirstRoundHistory/u)
-  assert.match(edge, /firstRoundMessages/u)
+  assert.match(app, /canRebuildFirstRoundHistory/u)
+  assert.match(app, /firstRoundMessages/u)
+  assert.match(app, /\[400, 404, 405, 415, 422\]\.includes\(response\.status\)/u)
 })
