@@ -94,7 +94,14 @@ import { resolveModelId } from './utils/modelResolver'
 import { extractLlmUsage, logLlmUsage } from './utils/llmUsage'
 import { buildMemoInjectionBlock, buildMemoInjectionFromToggle } from './utils/memoRetrieval'
 import { resolveTimelineFromToggle } from './utils/timelineManualRetrieval'
-import { maybePrefilterScraplingToolResult } from './lib/scraplingPrefilter'
+import {
+  callExternalMcpSourceReadTool,
+  capExternalMcpModelText,
+  createExternalMcpSourceReadTool,
+  dehydrateExternalMcpToolResult,
+  EXTERNAL_MCP_SOURCE_READ_TOOL_NAME,
+  hasExternalMcpRawSources,
+} from './lib/externalMcpResultDehydration'
 import {
   callMcpTool,
   listMcpTools,
@@ -462,6 +469,7 @@ const CHAT_ARCHIVE_TOOL_NAMES = new Set([
 ])
 
 const MEMORY_SEARCH_LOCAL_TOOL = createMemorySearchTool()
+const EXTERNAL_MCP_SOURCE_READ_LOCAL_TOOL = createExternalMcpSourceReadTool()
 const ALWAYS_ON_VOSS_TOOL_NAMES = new Set(['consult_voss', 'leave_voss_question'])
 const IMAGE_GENERATION_TOOL_NAME = 'generate_image'
 const IMAGE_JOB_RECOVERY_TOOL_NAME = 'recover_recent_image_jobs'
@@ -3207,6 +3215,9 @@ const App = () => {
               if (externalMcpRouterTool) {
                 selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, externalMcpRouterTool)
               }
+              if (externalMcpRequested && hasExternalMcpRawSources(sessionId)) {
+                selectedTools.set(EXTERNAL_MCP_SOURCE_READ_TOOL_NAME, EXTERNAL_MCP_SOURCE_READ_LOCAL_TOOL)
+              }
               for (const tool of freeGatewayTools) selectedTools.set(tool.function.name, tool)
               for (const tool of freeGatewayFallbackWebTools) selectedTools.set(tool.function.name, tool)
               const dailyTools = turnInjectionOptions.dailyToolsEnabled
@@ -4099,6 +4110,11 @@ const App = () => {
                   result = await callMapAtlasTool(effectiveArgumentsText, sessionId)
                 } else if (call.name === MAP_ATLAS_WRITE_TOOL_NAME) {
                   result = await callMapLoreWriteTool(effectiveArgumentsText, sessionId)
+                } else if (call.name === EXTERNAL_MCP_SOURCE_READ_TOOL_NAME) {
+                  result = callExternalMcpSourceReadTool({
+                    sessionId,
+                    argumentsText: effectiveArgumentsText,
+                  })
                 } else if (call.name === EXTERNAL_MCP_ROUTER_TOOL_NAME) {
                   const request = parseExternalMcpRouterArguments(effectiveArgumentsText)
                   const serverTools = request.serverSlug
@@ -4114,6 +4130,7 @@ const App = () => {
                       (mcpTools ?? []).map((tool) => [tool.function.name, tool] as const),
                     )
                     for (const tool of serverTools) nextTools.set(tool.function.name, tool)
+                    nextTools.set(EXTERNAL_MCP_SOURCE_READ_TOOL_NAME, EXTERNAL_MCP_SOURCE_READ_LOCAL_TOOL)
                     mcpTools = Array.from(nextTools.values())
                     pendingRoutedToolGroups = [new Set(serverTools.map((tool) => tool.function.name))]
                     pendingRouterName = EXTERNAL_MCP_ROUTER_TOOL_NAME
@@ -4289,13 +4306,11 @@ const App = () => {
                 }
 
                 if (result.ok) {
-                  result = await maybePrefilterScraplingToolResult({
-                    accessToken,
-                    anonKey,
+                  result = dehydrateExternalMcpToolResult({
+                    sessionId,
                     query: content,
                     toolName: call.name,
                     sourceText: result.text,
-                    signal: activeController.signal,
                   })
                 }
                 if (pluginHookEvents.has('PostToolUse')) {
@@ -4329,6 +4344,12 @@ const App = () => {
                     }
                   } catch (hookError) {
                     console.warn('[plugin-host] PostToolUse failed open', hookError)
+                  }
+                }
+                if (result.ok) {
+                  result = {
+                    ...result,
+                    text: capExternalMcpModelText(call.name, result.text),
                   }
                 }
                 if (result.ok && toolCallFingerprint && !toolResultCache.has(toolCallFingerprint)) {
@@ -5105,6 +5126,9 @@ const App = () => {
               : null
             if (previewExternalRouter) {
               selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, previewExternalRouter)
+            }
+            if (previewExternalMcpRequested && hasExternalMcpRawSources(session.id)) {
+              selectedTools.set(EXTERNAL_MCP_SOURCE_READ_TOOL_NAME, EXTERNAL_MCP_SOURCE_READ_LOCAL_TOOL)
             }
             for (const tool of previewFreeGatewayTools) selectedTools.set(tool.function.name, tool)
             for (const tool of previewFreeGatewayFallbackWebTools) selectedTools.set(tool.function.name, tool)
