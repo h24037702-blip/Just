@@ -14,6 +14,126 @@ export type Database = {
   }
   public: {
     Tables: {
+      adult_play_events: {
+        Row: {
+          actor_id: string
+          created_at: string
+          id: string
+          intensity: number
+          kink_key: string
+          mechanical_log: string
+          narration: string | null
+          round_no: number
+          session_id: string
+          state_after: NonNullable<Json>
+          state_before: NonNullable<Json>
+          target_ids: NonNullable<Json>
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          created_at?: string
+          id?: string
+          intensity: number
+          kink_key: string
+          mechanical_log: string
+          narration?: string | null
+          round_no: number
+          session_id: string
+          state_after?: NonNullable<Json>
+          state_before?: NonNullable<Json>
+          target_ids?: NonNullable<Json>
+          user_id: string
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          id?: string
+          intensity?: number
+          kink_key?: string
+          mechanical_log?: string
+          narration?: string | null
+          round_no?: number
+          session_id?: string
+          state_after?: NonNullable<Json>
+          state_before?: NonNullable<Json>
+          target_ids?: NonNullable<Json>
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "adult_play_events_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "adult_play_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      adult_play_sessions: {
+        Row: {
+          created_at: string
+          id: string
+          intensity: number
+          kink_pool: NonNullable<Json>
+          mode: string
+          model_id: string | null
+          participants: NonNullable<Json>
+          provider_id: string | null
+          round_no: number
+          scene_pack: string
+          settings: NonNullable<Json>
+          status: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          intensity?: number
+          kink_pool?: NonNullable<Json>
+          mode?: string
+          model_id?: string | null
+          participants?: NonNullable<Json>
+          provider_id?: string | null
+          round_no?: number
+          scene_pack?: string
+          settings?: NonNullable<Json>
+          status?: string
+          title?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          intensity?: number
+          kink_pool?: NonNullable<Json>
+          mode?: string
+          model_id?: string | null
+          participants?: NonNullable<Json>
+          provider_id?: string | null
+          round_no?: number
+          scene_pack?: string
+          settings?: NonNullable<Json>
+          status?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "adult_play_sessions_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "llm_providers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agent_council: {
         Row: {
           category: string | null
@@ -32,6 +152,7 @@ export type Database = {
           user_id: string | null
           vote: string | null
         }
+        ComputedFields: never
         Insert: {
           category?: string | null
           created_at?: string | null
@@ -85,10 +206,11 @@ export type Database = {
           event_type: string
           id: number
           importance: string
-          payload: Json
+          payload: NonNullable<Json>
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           actor: string
           created_at?: string
@@ -97,7 +219,7 @@ export type Database = {
           event_type: string
           id?: never
           importance?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           title: string
           user_id: string
         }
@@ -109,7 +231,7 @@ export type Database = {
           event_type?: string
           id?: never
           importance?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           title?: string
           user_id?: string
         }
@@ -123,7 +245,7 @@ export type Database = {
           created_by: string | null
           expires_at: string | null
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           pinned: boolean
           priority: string
           read_at: string | null
@@ -138,6 +260,7 @@ export type Database = {
           user_id: string
           visible_from: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           content_format?: string
@@ -145,7 +268,7 @@ export type Database = {
           created_by?: string | null
           expires_at?: string | null
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           pinned?: boolean
           priority?: string
           read_at?: string | null
@@ -167,7 +290,7 @@ export type Database = {
           created_by?: string | null
           expires_at?: string | null
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           pinned?: boolean
           priority?: string
           read_at?: string | null
@@ -192,10 +315,11 @@ export type Database = {
           heartbeat_at: string
           id: string
           last_task: string | null
-          metadata: Json
+          metadata: NonNullable<Json>
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           agent_id: string
           agent_type: string
@@ -203,7 +327,7 @@ export type Database = {
           heartbeat_at?: string
           id?: string
           last_task?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           status: string
           user_id: string
         }
@@ -214,7 +338,7 @@ export type Database = {
           heartbeat_at?: string
           id?: string
           last_task?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           status?: string
           user_id?: string
         }
@@ -239,7 +363,7 @@ export type Database = {
           night_min_interval_minutes: number
           night_mode_end_hour: number
           night_mode_start_hour: number
-          per_channel_schedule: Json
+          per_channel_schedule: NonNullable<Json>
           quiet_hours_end_hour: number | null
           quiet_hours_start_hour: number | null
           updated_at: string
@@ -251,6 +375,7 @@ export type Database = {
           wechat_memory_search_enabled: boolean | null
           wechat_memory_search_min_length: number | null
         }
+        ComputedFields: never
         Insert: {
           agent_mode?: string | null
           checkin_enabled?: boolean
@@ -269,7 +394,7 @@ export type Database = {
           night_min_interval_minutes?: number
           night_mode_end_hour?: number
           night_mode_start_hour?: number
-          per_channel_schedule?: Json
+          per_channel_schedule?: NonNullable<Json>
           quiet_hours_end_hour?: number | null
           quiet_hours_start_hour?: number | null
           updated_at?: string
@@ -299,7 +424,7 @@ export type Database = {
           night_min_interval_minutes?: number
           night_mode_end_hour?: number
           night_mode_start_hour?: number
-          per_channel_schedule?: Json
+          per_channel_schedule?: NonNullable<Json>
           quiet_hours_end_hour?: number | null
           quiet_hours_start_hour?: number | null
           updated_at?: string
@@ -331,6 +456,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           command: string
           completed_at?: string | null
@@ -382,6 +508,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           enabled_tools?: string[]
           session_id: string
@@ -417,6 +544,7 @@ export type Database = {
           usage: Json | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           attempt: number
           created_at?: string
@@ -471,6 +599,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           fingerprint: string
@@ -526,6 +655,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           approval_id: string
           claimed_at?: string
@@ -568,7 +698,7 @@ export type Database = {
           description: string | null
           expires_at: string | null
           id: string
-          proposed_action: Json
+          proposed_action: NonNullable<Json>
           responded_at: string | null
           response_note: string | null
           source_actor: string
@@ -576,12 +706,13 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
           expires_at?: string | null
           id?: string
-          proposed_action: Json
+          proposed_action: NonNullable<Json>
           responded_at?: string | null
           response_note?: string | null
           source_actor: string
@@ -594,7 +725,7 @@ export type Database = {
           description?: string | null
           expires_at?: string | null
           id?: string
-          proposed_action?: Json
+          proposed_action?: NonNullable<Json>
           responded_at?: string | null
           response_note?: string | null
           source_actor?: string
@@ -615,6 +746,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -667,6 +799,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           aliases?: string[] | null
           category_id: string
@@ -728,6 +861,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           active_hour_end?: number | null
           active_hour_start?: number | null
@@ -766,17 +900,18 @@ export type Database = {
           content: string
           created_at: string
           id: string
-          meta: Json
+          meta: NonNullable<Json>
           role: string
           session_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           action_tag?: string | null
           content?: string
           created_at?: string
           id?: string
-          meta?: Json
+          meta?: NonNullable<Json>
           role: string
           session_id: string
           user_id?: string
@@ -786,7 +921,7 @@ export type Database = {
           content?: string
           created_at?: string
           id?: string
-          meta?: Json
+          meta?: NonNullable<Json>
           role?: string
           session_id?: string
           user_id?: string
@@ -809,6 +944,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -844,6 +980,7 @@ export type Database = {
           updated_at: string | null
           usage_count: number | null
         }
+        ComputedFields: never
         Insert: {
           cooldown_rule?: string | null
           cooldown_until?: string | null
@@ -891,6 +1028,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           active_model: string
           channel_name: string
@@ -917,7 +1055,7 @@ export type Database = {
           created_at: string
           decision: string
           error_detail: string | null
-          generation_audit: Json
+          generation_audit: NonNullable<Json>
           id: string
           idempotency_key: string | null
           input_summary: string | null
@@ -928,6 +1066,7 @@ export type Database = {
           user_id: string
           wechat_message_id: string | null
         }
+        ComputedFields: never
         Insert: {
           canonical_event_id?: number | null
           canonical_message_id?: string | null
@@ -935,7 +1074,7 @@ export type Database = {
           created_at?: string
           decision?: string
           error_detail?: string | null
-          generation_audit?: Json
+          generation_audit?: NonNullable<Json>
           id?: string
           idempotency_key?: string | null
           input_summary?: string | null
@@ -953,7 +1092,7 @@ export type Database = {
           created_at?: string
           decision?: string
           error_detail?: string | null
-          generation_audit?: Json
+          generation_audit?: NonNullable<Json>
           id?: string
           idempotency_key?: string | null
           input_summary?: string | null
@@ -989,6 +1128,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           checkin_date: string
           created_at?: string
@@ -1012,6 +1152,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           mode?: string
           role: string
@@ -1058,6 +1199,7 @@ export type Database = {
           user_id: string
           wake_at: string
         }
+        ComputedFields: never
         Insert: {
           alarm_reason?: string
           close_day?: boolean
@@ -1168,6 +1310,7 @@ export type Database = {
           status: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           created_at?: string | null
@@ -1200,6 +1343,7 @@ export type Database = {
           task: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           created_at?: string | null
@@ -1232,6 +1376,7 @@ export type Database = {
           summary_text: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           compressed_up_to_message_id: string
           conversation_id: string
@@ -1251,7 +1396,7 @@ export type Database = {
       conversation_profiles: {
         Row: {
           active: boolean
-          context_recipe: Json
+          context_recipe: NonNullable<Json>
           conversation_kind: string
           created_at: string
           default_responder_port_key: string
@@ -1266,9 +1411,10 @@ export type Database = {
           user_id: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
-          context_recipe: Json
+          context_recipe: NonNullable<Json>
           conversation_kind: string
           created_at?: string
           default_responder_port_key: string
@@ -1285,7 +1431,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
-          context_recipe?: Json
+          context_recipe?: NonNullable<Json>
           conversation_kind?: string
           created_at?: string
           default_responder_port_key?: string
@@ -1308,6 +1454,7 @@ export type Database = {
           label: string
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           key: string
           label: string
@@ -1330,6 +1477,7 @@ export type Database = {
           summary_text: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -1363,6 +1511,7 @@ export type Database = {
           summary_text: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           care_priority?: string | null
           created_at?: string | null
@@ -1410,6 +1559,7 @@ export type Database = {
           weather: string | null
           wifi_name: string | null
         }
+        ComputedFields: never
         Insert: {
           battery_level?: number | null
           brightness?: number | null
@@ -1465,6 +1615,7 @@ export type Database = {
           platform: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           app_version?: string | null
           created_at?: string
@@ -1501,6 +1652,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           author?: string
           content: string
@@ -1537,7 +1689,7 @@ export type Database = {
           created_at: string
           entry_date: string
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           mood: string | null
           shared_at: string | null
           title: string | null
@@ -1545,6 +1697,7 @@ export type Database = {
           user_id: string
           visibility: string
         }
+        ComputedFields: never
         Insert: {
           activity_type?: string
           author?: string
@@ -1552,7 +1705,7 @@ export type Database = {
           created_at?: string
           entry_date?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           mood?: string | null
           shared_at?: string | null
           title?: string | null
@@ -1567,7 +1720,7 @@ export type Database = {
           created_at?: string
           entry_date?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           mood?: string | null
           shared_at?: string | null
           title?: string | null
@@ -1586,6 +1739,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           author: string
           created_at?: string
@@ -1610,6 +1764,7 @@ export type Database = {
           unlocked_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           author: string
           unlocked_at?: string
@@ -1624,37 +1779,38 @@ export type Database = {
       }
       enabled_models: {
         Row: {
-          capabilities: Json
+          capabilities: NonNullable<Json>
           context_length: number | null
           display_name: string | null
           enabled_at: string
           id: string
           is_default: boolean
-          metadata: Json
+          metadata: NonNullable<Json>
           model_id: string
           provider_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          capabilities?: Json
+          capabilities?: NonNullable<Json>
           context_length?: number | null
           display_name?: string | null
           enabled_at?: string
           id?: string
           is_default?: boolean
-          metadata?: Json
+          metadata?: NonNullable<Json>
           model_id: string
           provider_id: string
           user_id: string
         }
         Update: {
-          capabilities?: Json
+          capabilities?: NonNullable<Json>
           context_length?: number | null
           display_name?: string | null
           enabled_at?: string
           id?: string
           is_default?: boolean
-          metadata?: Json
+          metadata?: NonNullable<Json>
           model_id?: string
           provider_id?: string
           user_id?: string
@@ -1680,6 +1836,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
@@ -1723,6 +1880,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           current_status?: string
@@ -1765,6 +1923,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           api_base_url?: string | null
           context_token_limit?: number
@@ -1811,6 +1970,7 @@ export type Database = {
           thread_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           author_name?: string
           author_slot?: number | null
@@ -1873,6 +2033,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           author_name?: string
           author_slot?: number | null
@@ -1914,6 +2075,7 @@ export type Database = {
           user_id: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -1965,6 +2127,7 @@ export type Database = {
           steps: number | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           availability: string
           day: string
@@ -2002,6 +2165,7 @@ export type Database = {
           sample_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           collected_at?: string | null
           consent_version?: number
@@ -2035,6 +2199,7 @@ export type Database = {
           status: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           captured_by: string
           category?: string | null
@@ -2068,6 +2233,7 @@ export type Database = {
           sort_order: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           description?: string | null
@@ -2108,6 +2274,7 @@ export type Database = {
           strength: number | null
           to_node_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           description?: string | null
@@ -2155,6 +2322,7 @@ export type Database = {
           title: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           content?: string | null
           created_at?: string | null
@@ -2194,6 +2362,7 @@ export type Database = {
           letter_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           conversation_id: string
           created_at?: string
@@ -2237,6 +2406,7 @@ export type Database = {
           trigger_type: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           conversation_id?: string | null
@@ -2287,6 +2457,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           api_key?: string
@@ -2317,25 +2488,25 @@ export type Database = {
       }
       llm_usage: {
         Row: {
-          context_build_ms: number | null
-          db_fetch_ms: number | null
-          duplicate_search_calls_prevented: number
-          duplicate_tool_calls_prevented: number
           cache_write_tokens: number | null
           cached_tokens: number | null
           completion_tokens: number | null
+          context_build_ms: number | null
           conversation_id: string | null
           cost_usd: number | null
           created_at: string
-          id: string
+          db_fetch_ms: number | null
+          duplicate_search_calls_prevented: number
+          duplicate_tool_calls_prevented: number
           final_persistence_ms: number | null
           history_bytes: number | null
-          metadata: Json
+          id: string
+          metadata: NonNullable<Json>
           model: string | null
           module: string | null
+          prompt_tokens: number | null
           provider: string | null
           provider_ttft_ms: number | null
-          prompt_tokens: number | null
           raw: Json | null
           request_payload_bytes: number | null
           retrieval_bytes: number | null
@@ -2348,26 +2519,27 @@ export type Database = {
           total_latency_ms: number | null
           total_tokens: number | null
         }
+        ComputedFields: never
         Insert: {
-          context_build_ms?: number | null
-          db_fetch_ms?: number | null
-          duplicate_search_calls_prevented?: number
-          duplicate_tool_calls_prevented?: number
           cache_write_tokens?: number | null
           cached_tokens?: number | null
           completion_tokens?: number | null
+          context_build_ms?: number | null
           conversation_id?: string | null
           cost_usd?: number | null
           created_at?: string
-          id?: string
+          db_fetch_ms?: number | null
+          duplicate_search_calls_prevented?: number
+          duplicate_tool_calls_prevented?: number
           final_persistence_ms?: number | null
           history_bytes?: number | null
-          metadata?: Json
+          id?: string
+          metadata?: NonNullable<Json>
           model?: string | null
           module?: string | null
+          prompt_tokens?: number | null
           provider?: string | null
           provider_ttft_ms?: number | null
-          prompt_tokens?: number | null
           raw?: Json | null
           request_payload_bytes?: number | null
           retrieval_bytes?: number | null
@@ -2381,25 +2553,25 @@ export type Database = {
           total_tokens?: number | null
         }
         Update: {
-          context_build_ms?: number | null
-          db_fetch_ms?: number | null
-          duplicate_search_calls_prevented?: number
-          duplicate_tool_calls_prevented?: number
           cache_write_tokens?: number | null
           cached_tokens?: number | null
           completion_tokens?: number | null
+          context_build_ms?: number | null
           conversation_id?: string | null
           cost_usd?: number | null
           created_at?: string
-          id?: string
+          db_fetch_ms?: number | null
+          duplicate_search_calls_prevented?: number
+          duplicate_tool_calls_prevented?: number
           final_persistence_ms?: number | null
           history_bytes?: number | null
-          metadata?: Json
+          id?: string
+          metadata?: NonNullable<Json>
           model?: string | null
           module?: string | null
+          prompt_tokens?: number | null
           provider?: string | null
           provider_ttft_ms?: number | null
-          prompt_tokens?: number | null
           raw?: Json | null
           request_payload_bytes?: number | null
           retrieval_bytes?: number | null
@@ -2421,6 +2593,7 @@ export type Database = {
           emoji: string
           sender: string
         }
+        ComputedFields: never
         Insert: {
           color: string
           display_name: string
@@ -2441,16 +2614,17 @@ export type Database = {
           created_at: string
           id: string
           mentions: string[]
-          meta: Json
+          meta: NonNullable<Json>
           sender: string
           sofa_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
           id?: string
           mentions?: string[]
-          meta?: Json
+          meta?: NonNullable<Json>
           sender: string
           sofa_id: string
         }
@@ -2459,7 +2633,7 @@ export type Database = {
           created_at?: string
           id?: string
           mentions?: string[]
-          meta?: Json
+          meta?: NonNullable<Json>
           sender?: string
           sofa_id?: string
         }
@@ -2485,6 +2659,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           icon?: string
@@ -2519,7 +2694,7 @@ export type Database = {
       }
       mailbox_messages: {
         Row: {
-          attachments: Json
+          attachments: NonNullable<Json>
           created_at: string
           envelope_from: string
           envelope_to: string
@@ -2527,7 +2702,7 @@ export type Database = {
           from_name: string | null
           id: string
           message_id: string | null
-          metadata: Json
+          metadata: NonNullable<Json>
           raw_size: number | null
           read_at: string | null
           received_at: string
@@ -2538,8 +2713,9 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          attachments?: Json
+          attachments?: NonNullable<Json>
           created_at?: string
           envelope_from: string
           envelope_to: string
@@ -2547,7 +2723,7 @@ export type Database = {
           from_name?: string | null
           id?: string
           message_id?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           raw_size?: number | null
           read_at?: string | null
           received_at?: string
@@ -2559,7 +2735,7 @@ export type Database = {
           user_id: string
         }
         Update: {
-          attachments?: Json
+          attachments?: NonNullable<Json>
           created_at?: string
           envelope_from?: string
           envelope_to?: string
@@ -2567,7 +2743,7 @@ export type Database = {
           from_name?: string | null
           id?: string
           message_id?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           raw_size?: number | null
           read_at?: string | null
           received_at?: string
@@ -2591,6 +2767,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string | null
@@ -2618,6 +2795,7 @@ export type Database = {
           memo_entry_id: string
           memo_tag_id: string
         }
+        ComputedFields: never
         Insert: {
           memo_entry_id: string
           memo_tag_id: string
@@ -2650,6 +2828,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -2664,144 +2843,6 @@ export type Database = {
         }
         Relationships: []
       }
-      veyr_memory_group_assignments: {
-        Row: {
-          assignment_source: string
-          created_at: string
-          group_id: string | null
-          memory_id: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          assignment_source?: string
-          created_at?: string
-          group_id?: string | null
-          memory_id: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          assignment_source?: string
-          created_at?: string
-          group_id?: string | null
-          memory_id?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "veyr_memory_group_assignments_group_id_fkey"
-            columns: ["group_id"]
-            isOneToOne: false
-            referencedRelation: "veyr_memory_groups"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "veyr_memory_group_assignments_memory_id_fkey"
-            columns: ["memory_id"]
-            isOneToOne: true
-            referencedRelation: "memory_entries"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      veyr_memory_groups: {
-        Row: {
-          created_at: string
-          id: string
-          is_deleted: boolean
-          is_pinned: boolean
-          pin_order: number
-          summary: string
-          summary_source: string
-          title: string
-          title_source: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          created_at?: string
-          id?: string
-          is_deleted?: boolean
-          is_pinned?: boolean
-          pin_order?: number
-          summary?: string
-          summary_source?: string
-          title: string
-          title_source?: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          is_deleted?: boolean
-          is_pinned?: boolean
-          pin_order?: number
-          summary?: string
-          summary_source?: string
-          title?: string
-          title_source?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
-      veyr_memory_provenance: {
-        Row: {
-          created_at: string
-          extraction_kind: string
-          extraction_run_id: string
-          memory_id: string
-          session_id: string | null
-          source_end_message_id: string | null
-          source_message_count: number
-          source_start_message_id: string | null
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          created_at?: string
-          extraction_kind?: string
-          extraction_run_id?: string
-          memory_id: string
-          session_id?: string | null
-          source_end_message_id?: string | null
-          source_message_count?: number
-          source_start_message_id?: string | null
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          created_at?: string
-          extraction_kind?: string
-          extraction_run_id?: string
-          memory_id?: string
-          session_id?: string | null
-          source_end_message_id?: string | null
-          source_message_count?: number
-          source_start_message_id?: string | null
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "veyr_memory_provenance_memory_id_fkey"
-            columns: ["memory_id"]
-            isOneToOne: true
-            referencedRelation: "memory_entries"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "veyr_memory_provenance_session_id_fkey"
-            columns: ["session_id"]
-            isOneToOne: false
-            referencedRelation: "sessions"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       memory_entries: {
         Row: {
           content: string
@@ -2813,6 +2854,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
@@ -2846,16 +2888,17 @@ export type Database = {
           external_parent_message_id: string | null
           id: string
           import_source: string | null
-          meta: Json
+          meta: NonNullable<Json>
           parent_message_id: string | null
           reply_to_id: string | null
           role: string
           sender_key: string | null
           session_id: string
-          source_metadata: Json
+          source_metadata: NonNullable<Json>
           target_sender_keys: string[] | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           branch_position?: number | null
           client_created_at?: string | null
@@ -2866,13 +2909,13 @@ export type Database = {
           external_parent_message_id?: string | null
           id?: string
           import_source?: string | null
-          meta?: Json
+          meta?: NonNullable<Json>
           parent_message_id?: string | null
           reply_to_id?: string | null
           role: string
           sender_key?: string | null
           session_id: string
-          source_metadata?: Json
+          source_metadata?: NonNullable<Json>
           target_sender_keys?: string[] | null
           user_id?: string
         }
@@ -2886,13 +2929,13 @@ export type Database = {
           external_parent_message_id?: string | null
           id?: string
           import_source?: string | null
-          meta?: Json
+          meta?: NonNullable<Json>
           parent_message_id?: string | null
           reply_to_id?: string | null
           role?: string
           sender_key?: string | null
           session_id?: string
-          source_metadata?: Json
+          source_metadata?: NonNullable<Json>
           target_sender_keys?: string[] | null
           user_id?: string
         }
@@ -2934,6 +2977,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           artists?: string | null
           device?: string | null
@@ -2982,6 +3026,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error?: string | null
@@ -3026,6 +3071,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           album?: string | null
           artists?: string | null
@@ -3082,6 +3128,7 @@ export type Database = {
           url_expires_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           error?: string | null
@@ -3128,6 +3175,7 @@ export type Database = {
           ticket_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           agent_event_id?: number | null
           channel: string
@@ -3179,6 +3227,7 @@ export type Database = {
           user_id: string | null
           world_setting: string | null
         }
+        ComputedFields: never
         Insert: {
           characters?: Json | null
           created_at?: string | null
@@ -3223,6 +3272,7 @@ export type Database = {
           updated_at: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           book_id?: string | null
           chapter_number: number
@@ -3269,6 +3319,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string | null
@@ -3306,6 +3357,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
@@ -3358,6 +3410,7 @@ export type Database = {
           type: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           batch_id?: string | null
           content: string
@@ -3407,6 +3460,7 @@ export type Database = {
           user_id: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           category: string
@@ -3445,6 +3499,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           enabled?: boolean
@@ -3489,6 +3544,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           api_base_url: string
           created_at?: string
@@ -3524,6 +3580,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           auth: string
           created_at?: string | null
@@ -3546,45 +3603,6 @@ export type Database = {
         }
         Relationships: []
       }
-      quests: {
-        Row: {
-          completed_at: string | null
-          completed_note: string | null
-          created_at: string
-          created_by: string
-          description: string | null
-          id: string
-          reward_points: number
-          status: string
-          title: string
-          user_id: string
-        }
-        Insert: {
-          completed_at?: string | null
-          completed_note?: string | null
-          created_at?: string
-          created_by: string
-          description?: string | null
-          id?: string
-          reward_points?: number
-          status?: string
-          title: string
-          user_id?: string
-        }
-        Update: {
-          completed_at?: string | null
-          completed_note?: string | null
-          created_at?: string
-          created_by?: string
-          description?: string | null
-          id?: string
-          reward_points?: number
-          status?: string
-          title?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
       rp_messages: {
         Row: {
           branch_position: number | null
@@ -3593,12 +3611,13 @@ export type Database = {
           content: string
           created_at: string
           id: string
-          meta: Json
+          meta: NonNullable<Json>
           parent_message_id: string | null
           role: string
           session_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           branch_position?: number | null
           client_created_at?: string | null
@@ -3606,7 +3625,7 @@ export type Database = {
           content: string
           created_at?: string
           id?: string
-          meta?: Json
+          meta?: NonNullable<Json>
           parent_message_id?: string | null
           role: string
           session_id: string
@@ -3619,7 +3638,7 @@ export type Database = {
           content?: string
           created_at?: string
           id?: string
-          meta?: Json
+          meta?: NonNullable<Json>
           parent_message_id?: string | null
           role?: string
           session_id?: string
@@ -3644,42 +3663,43 @@ export type Database = {
       }
       rp_npc_cards: {
         Row: {
-          api_config: Json
+          api_config: NonNullable<Json>
           avatar_bg: string | null
           avatar_initial: string | null
           created_at: string
           display_name: string
           enabled: boolean
           id: string
-          model_config: Json
+          model_config: NonNullable<Json>
           session_id: string
           system_prompt: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          api_config?: Json
+          api_config?: NonNullable<Json>
           avatar_bg?: string | null
           avatar_initial?: string | null
           created_at?: string
           display_name: string
           enabled?: boolean
           id?: string
-          model_config?: Json
+          model_config?: NonNullable<Json>
           session_id: string
           system_prompt?: string
           updated_at?: string
           user_id: string
         }
         Update: {
-          api_config?: Json
+          api_config?: NonNullable<Json>
           avatar_bg?: string | null
           avatar_initial?: string | null
           created_at?: string
           display_name?: string
           enabled?: boolean
           id?: string
-          model_config?: Json
+          model_config?: NonNullable<Json>
           session_id?: string
           system_prompt?: string
           updated_at?: string
@@ -3703,6 +3723,7 @@ export type Database = {
           story_group_id: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -3739,13 +3760,14 @@ export type Database = {
           root_message_id: string | null
           rp_context_token_limit: number | null
           rp_keep_recent_messages: number | null
-          settings: Json
+          settings: NonNullable<Json>
           tile_color: string | null
           title: string | null
           updated_at: string
           user_id: string
           worldbook_text: string
         }
+        ComputedFields: never
         Insert: {
           archived_at?: string | null
           created_at?: string
@@ -3757,7 +3779,7 @@ export type Database = {
           root_message_id?: string | null
           rp_context_token_limit?: number | null
           rp_keep_recent_messages?: number | null
-          settings?: Json
+          settings?: NonNullable<Json>
           tile_color?: string | null
           title?: string | null
           updated_at?: string
@@ -3775,7 +3797,7 @@ export type Database = {
           root_message_id?: string | null
           rp_context_token_limit?: number | null
           rp_keep_recent_messages?: number | null
-          settings?: Json
+          settings?: NonNullable<Json>
           tile_color?: string | null
           title?: string | null
           updated_at?: string
@@ -3793,6 +3815,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           description?: string | null
@@ -3825,6 +3848,7 @@ export type Database = {
           trigger_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           cancelled_at?: string | null
           created_at?: string | null
@@ -3856,12 +3880,12 @@ export type Database = {
       sessions: {
         Row: {
           archived_at: string | null
+          context_revision: number
           conversation_kind: string
           conversation_profile_key: string | null
-          context_revision: number
           created_at: string
-          current_message_id: string | null
           cross_thread_handoff_enabled: boolean
+          current_message_id: string | null
           external_conversation_id: string | null
           handler: string
           id: string
@@ -3872,22 +3896,23 @@ export type Database = {
           override_model: string | null
           override_reasoning: boolean | null
           root_message_id: string | null
-          routing_config: Json
+          routing_config: NonNullable<Json>
           session_key: string | null
           skill_prompt_names: string[]
-          source_metadata: Json
+          source_metadata: NonNullable<Json>
           title: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           archived_at?: string | null
+          context_revision?: number
           conversation_kind?: string
           conversation_profile_key?: string | null
-          context_revision?: number
           created_at?: string
-          current_message_id?: string | null
           cross_thread_handoff_enabled?: boolean
+          current_message_id?: string | null
           external_conversation_id?: string | null
           handler?: string
           id?: string
@@ -3898,22 +3923,22 @@ export type Database = {
           override_model?: string | null
           override_reasoning?: boolean | null
           root_message_id?: string | null
-          routing_config?: Json
+          routing_config?: NonNullable<Json>
           session_key?: string | null
           skill_prompt_names?: string[]
-          source_metadata?: Json
+          source_metadata?: NonNullable<Json>
           title?: string
           updated_at?: string
           user_id?: string
         }
         Update: {
           archived_at?: string | null
+          context_revision?: number
           conversation_kind?: string
           conversation_profile_key?: string | null
-          context_revision?: number
           created_at?: string
-          current_message_id?: string | null
           cross_thread_handoff_enabled?: boolean
+          current_message_id?: string | null
           external_conversation_id?: string | null
           handler?: string
           id?: string
@@ -3924,10 +3949,10 @@ export type Database = {
           override_model?: string | null
           override_reasoning?: boolean | null
           root_message_id?: string | null
-          routing_config?: Json
+          routing_config?: NonNullable<Json>
           session_key?: string | null
           skill_prompt_names?: string[]
-          source_metadata?: Json
+          source_metadata?: NonNullable<Json>
           title?: string
           updated_at?: string
           user_id?: string
@@ -3945,6 +3970,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           assist_type?: string
           content?: string
@@ -3973,17 +3999,18 @@ export type Database = {
           created_at: string
           id: string
           is_deleted: boolean
-          meta: Json
+          meta: NonNullable<Json>
           post_id: string
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content?: string
           created_at?: string
           id?: string
           is_deleted?: boolean
-          meta?: Json
+          meta?: NonNullable<Json>
           post_id: string
           role?: string
           user_id?: string
@@ -3993,7 +4020,7 @@ export type Database = {
           created_at?: string
           id?: string
           is_deleted?: boolean
-          meta?: Json
+          meta?: NonNullable<Json>
           post_id?: string
           role?: string
           user_id?: string
@@ -4018,6 +4045,7 @@ export type Database = {
           month: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           day: number
@@ -4048,6 +4076,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           author?: string
           content: string
@@ -4089,6 +4118,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -4131,7 +4161,7 @@ export type Database = {
           eaten_at: string | null
           folder_id: string | null
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           status: string
           tags: string[]
           title: string
@@ -4140,6 +4170,7 @@ export type Database = {
           url_key: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           added_by?: string
           content?: string | null
@@ -4147,7 +4178,7 @@ export type Database = {
           eaten_at?: string | null
           folder_id?: string | null
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           status?: string
           tags?: string[]
           title: string
@@ -4163,7 +4194,7 @@ export type Database = {
           eaten_at?: string | null
           folder_id?: string | null
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           status?: string
           tags?: string[]
           title?: string
@@ -4192,12 +4223,13 @@ export type Database = {
           error_message: string | null
           id: string
           idempotency_key: string | null
-          payload: Json
+          payload: NonNullable<Json>
           result: Json | null
           status: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           claimed_at?: string | null
           claimed_by?: string | null
@@ -4207,7 +4239,7 @@ export type Database = {
           error_message?: string | null
           id?: string
           idempotency_key?: string | null
-          payload?: Json
+          payload?: NonNullable<Json>
           result?: Json | null
           status?: string
           updated_at?: string
@@ -4222,7 +4254,7 @@ export type Database = {
           error_message?: string | null
           id?: string
           idempotency_key?: string | null
-          payload?: Json
+          payload?: NonNullable<Json>
           result?: Json | null
           status?: string
           updated_at?: string
@@ -4241,6 +4273,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
@@ -4276,6 +4309,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           author_role: string
           content: string
@@ -4316,19 +4350,20 @@ export type Database = {
           dedupe_key: string | null
           expires_at: string | null
           id: string
-          payload: Json
+          payload: NonNullable<Json>
           processed_at: string | null
           signal_type: string
           source: string
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           dedupe_key?: string | null
           expires_at?: string | null
           id?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           processed_at?: string | null
           signal_type: string
           source?: string
@@ -4340,7 +4375,7 @@ export type Database = {
           dedupe_key?: string | null
           expires_at?: string | null
           id?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           processed_at?: string | null
           signal_type?: string
           source?: string
@@ -4357,6 +4392,7 @@ export type Database = {
           score: number | null
           to_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           from_id: string
@@ -4382,6 +4418,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           config_key: string
           config_value: string
@@ -4411,6 +4448,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           event_date: string
@@ -4442,6 +4480,7 @@ export type Database = {
           sort_order: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           date: string
@@ -4476,6 +4515,7 @@ export type Database = {
           todo_type: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           category_id: string
           completed_at?: string | null
@@ -4526,6 +4566,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           author?: string
           checkin_id: string
@@ -4572,6 +4613,7 @@ export type Database = {
           wgs_lat: number | null
           wgs_lng: number | null
         }
+        ComputedFields: never
         Insert: {
           accuracy_m?: number | null
           checked_at: string
@@ -4635,6 +4677,7 @@ export type Database = {
           user_id: string
           written_by: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           created_at?: string
@@ -4695,6 +4738,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string
@@ -4731,6 +4775,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           count?: number
           day: string
@@ -4747,30 +4792,9 @@ export type Database = {
         }
         Relationships: []
       }
-      workflow_instruction_configs: {
-        Row: {
-          config: Json
-          created_at: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          config?: Json
-          created_at?: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          config?: Json
-          created_at?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
       user_settings: {
         Row: {
-          ai_overlays: Json
+          ai_overlays: NonNullable<Json>
           bubble_chat_max_tokens: number | null
           bubble_chat_model: string | null
           bubble_chat_reasoning_enabled: boolean | null
@@ -4787,9 +4811,9 @@ export type Database = {
           enable_reasoning: boolean
           enabled_models: string[]
           frequency_penalty: number
-          input_decoder_config: Json
-          letter_reply_system_prompt: string | null
+          input_decoder_config: NonNullable<Json>
           latest_chat_handoff_id: string | null
+          letter_reply_system_prompt: string | null
           lounge_scene_prompt: string | null
           max_tokens: number
           memory_auto_extract_cooldown_minutes: number
@@ -4809,8 +4833,9 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          ai_overlays?: Json
+          ai_overlays?: NonNullable<Json>
           bubble_chat_max_tokens?: number | null
           bubble_chat_model?: string | null
           bubble_chat_reasoning_enabled?: boolean | null
@@ -4827,9 +4852,9 @@ export type Database = {
           enable_reasoning?: boolean
           enabled_models?: string[]
           frequency_penalty?: number
-          input_decoder_config?: Json
-          letter_reply_system_prompt?: string | null
+          input_decoder_config?: NonNullable<Json>
           latest_chat_handoff_id?: string | null
+          letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
           max_tokens?: number
           memory_auto_extract_cooldown_minutes?: number
@@ -4850,7 +4875,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
-          ai_overlays?: Json
+          ai_overlays?: NonNullable<Json>
           bubble_chat_max_tokens?: number | null
           bubble_chat_model?: string | null
           bubble_chat_reasoning_enabled?: boolean | null
@@ -4867,9 +4892,9 @@ export type Database = {
           enable_reasoning?: boolean
           enabled_models?: string[]
           frequency_penalty?: number
-          input_decoder_config?: Json
-          letter_reply_system_prompt?: string | null
+          input_decoder_config?: NonNullable<Json>
           latest_chat_handoff_id?: string | null
+          letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
           max_tokens?: number
           memory_auto_extract_cooldown_minutes?: number
@@ -4889,7 +4914,15 @@ export type Database = {
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "user_settings_latest_chat_handoff_fkey"
+            columns: ["latest_chat_handoff_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_chat_handoffs"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       veyr_branch_compression_cache: {
         Row: {
@@ -4905,6 +4938,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           branch_tip_message_id: string
           compressed_up_to_message_id: string
@@ -4979,13 +5013,14 @@ export type Database = {
           storage_path: string
           thumbnail_path: string | null
           user_id: string
-          width: number | null
           visual_digest: string | null
           visual_digest_content_hash: string | null
           visual_digest_model: string | null
           visual_digest_updated_at: string | null
           visual_visible_until_turn: number
+          width: number | null
         }
+        ComputedFields: never
         Insert: {
           content_hash?: string | null
           created_at?: string
@@ -5005,12 +5040,12 @@ export type Database = {
           storage_path: string
           thumbnail_path?: string | null
           user_id: string
-          width?: number | null
           visual_digest?: string | null
           visual_digest_content_hash?: string | null
           visual_digest_model?: string | null
           visual_digest_updated_at?: string | null
           visual_visible_until_turn?: number
+          width?: number | null
         }
         Update: {
           content_hash?: string | null
@@ -5031,12 +5066,12 @@ export type Database = {
           storage_path?: string
           thumbnail_path?: string | null
           user_id?: string
-          width?: number | null
           visual_digest?: string | null
           visual_digest_content_hash?: string | null
           visual_digest_model?: string | null
           visual_digest_updated_at?: string | null
           visual_visible_until_turn?: number
+          width?: number | null
         }
         Relationships: [
           {
@@ -5062,81 +5097,6 @@ export type Database = {
           },
         ]
       }
-      veyr_chat_generations: {
-        Row: {
-          assistant_client_id: string
-          assistant_message_id: string | null
-          attempt: number
-          created_at: string
-          error_code: string | null
-          error_message: string | null
-          id: string
-          model: string | null
-          partial_content: string
-          partial_reasoning: string
-          provider: string | null
-          provider_completed_at: string | null
-          provider_started_at: string | null
-          request_fingerprint: string
-          request_snapshot: Json
-          session_id: string
-          state: string
-          stop_requested: boolean
-          tool_rounds: number
-          updated_at: string
-          user_id: string
-          user_message_id: string | null
-        }
-        Insert: {
-          assistant_client_id: string
-          assistant_message_id?: string | null
-          attempt?: number
-          created_at?: string
-          error_code?: string | null
-          error_message?: string | null
-          id: string
-          model?: string | null
-          partial_content?: string
-          partial_reasoning?: string
-          provider?: string | null
-          provider_completed_at?: string | null
-          provider_started_at?: string | null
-          request_fingerprint: string
-          request_snapshot?: Json
-          session_id: string
-          state: string
-          stop_requested?: boolean
-          tool_rounds?: number
-          updated_at?: string
-          user_id: string
-          user_message_id?: string | null
-        }
-        Update: {
-          assistant_client_id?: string
-          assistant_message_id?: string | null
-          attempt?: number
-          created_at?: string
-          error_code?: string | null
-          error_message?: string | null
-          id?: string
-          model?: string | null
-          partial_content?: string
-          partial_reasoning?: string
-          provider?: string | null
-          provider_completed_at?: string | null
-          provider_started_at?: string | null
-          request_fingerprint?: string
-          request_snapshot?: Json
-          session_id?: string
-          state?: string
-          stop_requested?: boolean
-          tool_rounds?: number
-          updated_at?: string
-          user_id?: string
-          user_message_id?: string | null
-        }
-        Relationships: []
-      }
       veyr_chat_generation_rounds: {
         Row: {
           created_at: string
@@ -5145,13 +5105,14 @@ export type Database = {
           request_fingerprint: string
           response_body: string | null
           response_content_type: string | null
-          response_headers: Json
+          response_headers: NonNullable<Json>
           response_status: number | null
           round_index: number
           state: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error_message?: string | null
@@ -5159,7 +5120,7 @@ export type Database = {
           request_fingerprint: string
           response_body?: string | null
           response_content_type?: string | null
-          response_headers?: Json
+          response_headers?: NonNullable<Json>
           response_status?: number | null
           round_index: number
           state?: string
@@ -5173,14 +5134,149 @@ export type Database = {
           request_fingerprint?: string
           response_body?: string | null
           response_content_type?: string | null
-          response_headers?: Json
+          response_headers?: NonNullable<Json>
           response_status?: number | null
           round_index?: number
           state?: string
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "veyr_chat_generation_rounds_generation_id_fkey"
+            columns: ["generation_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_chat_generations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      veyr_chat_generations: {
+        Row: {
+          assistant_client_id: string
+          assistant_message_id: string | null
+          attempt: number
+          background_mode: string
+          background_requested_at: string | null
+          created_at: string
+          error_code: string | null
+          error_message: string | null
+          id: string
+          model: string | null
+          partial_content: string
+          partial_reasoning: string
+          provider: string | null
+          provider_completed_at: string | null
+          provider_started_at: string | null
+          request_fingerprint: string
+          request_snapshot: NonNullable<Json>
+          runner_snapshot: NonNullable<Json>
+          session_id: string
+          state: string
+          stop_requested: boolean
+          tool_rounds: number
+          updated_at: string
+          user_id: string
+          user_message_id: string | null
+          worker_attempt: number
+          worker_claim_token: string | null
+          worker_claimed_at: string | null
+          worker_heartbeat_at: string | null
+          worker_id: string | null
+          worker_last_error: string | null
+          worker_lease_expires_at: string | null
+          worker_next_attempt_at: string | null
+          worker_state: string
+        }
+        ComputedFields: never
+        Insert: {
+          assistant_client_id: string
+          assistant_message_id?: string | null
+          attempt?: number
+          background_mode?: string
+          background_requested_at?: string | null
+          created_at?: string
+          error_code?: string | null
+          error_message?: string | null
+          id: string
+          model?: string | null
+          partial_content?: string
+          partial_reasoning?: string
+          provider?: string | null
+          provider_completed_at?: string | null
+          provider_started_at?: string | null
+          request_fingerprint: string
+          request_snapshot?: NonNullable<Json>
+          runner_snapshot?: NonNullable<Json>
+          session_id: string
+          state: string
+          stop_requested?: boolean
+          tool_rounds?: number
+          updated_at?: string
+          user_id: string
+          user_message_id?: string | null
+          worker_attempt?: number
+          worker_claim_token?: string | null
+          worker_claimed_at?: string | null
+          worker_heartbeat_at?: string | null
+          worker_id?: string | null
+          worker_last_error?: string | null
+          worker_lease_expires_at?: string | null
+          worker_next_attempt_at?: string | null
+          worker_state?: string
+        }
+        Update: {
+          assistant_client_id?: string
+          assistant_message_id?: string | null
+          attempt?: number
+          background_mode?: string
+          background_requested_at?: string | null
+          created_at?: string
+          error_code?: string | null
+          error_message?: string | null
+          id?: string
+          model?: string | null
+          partial_content?: string
+          partial_reasoning?: string
+          provider?: string | null
+          provider_completed_at?: string | null
+          provider_started_at?: string | null
+          request_fingerprint?: string
+          request_snapshot?: NonNullable<Json>
+          runner_snapshot?: NonNullable<Json>
+          session_id?: string
+          state?: string
+          stop_requested?: boolean
+          tool_rounds?: number
+          updated_at?: string
+          user_id?: string
+          user_message_id?: string | null
+          worker_attempt?: number
+          worker_claim_token?: string | null
+          worker_claimed_at?: string | null
+          worker_heartbeat_at?: string | null
+          worker_id?: string | null
+          worker_last_error?: string | null
+          worker_lease_expires_at?: string | null
+          worker_next_attempt_at?: string | null
+          worker_state?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_chat_generations_session_fkey"
+            columns: ["user_id", "session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["user_id", "id"]
+          },
+          {
+            foreignKeyName: "veyr_chat_generations_user_message_fkey"
+            columns: ["user_id", "session_id", "user_message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["user_id", "session_id", "id"]
+          },
+        ]
       }
       veyr_chat_handoffs: {
         Row: {
@@ -5192,6 +5288,7 @@ export type Database = {
           summary_refresh_count: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string
@@ -5210,7 +5307,66 @@ export type Database = {
           summary_refresh_count?: number
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "veyr_chat_handoffs_session_fkey"
+            columns: ["user_id", "source_session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
+      veyr_chat_worker_tool_executions: {
+        Row: {
+          arguments_json: NonNullable<Json>
+          completed_at: string | null
+          fingerprint: string
+          generation_id: string
+          result: Json | null
+          round_index: number
+          started_at: string
+          status: string
+          tool_name: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          arguments_json?: NonNullable<Json>
+          completed_at?: string | null
+          fingerprint: string
+          generation_id: string
+          result?: Json | null
+          round_index: number
+          started_at?: string
+          status?: string
+          tool_name: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          arguments_json?: NonNullable<Json>
+          completed_at?: string | null
+          fingerprint?: string
+          generation_id?: string
+          result?: Json | null
+          round_index?: number
+          started_at?: string
+          status?: string
+          tool_name?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_chat_worker_tool_executions_generation_id_fkey"
+            columns: ["generation_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_chat_generations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       veyr_context_runtime_snapshots: {
         Row: {
@@ -5218,10 +5374,10 @@ export type Database = {
           config_fingerprint: string
           context_revision: number
           created_at: string
-          history_payload: Json
+          history_payload: NonNullable<Json>
           id: string
           message_count: number
-          metadata: Json
+          metadata: NonNullable<Json>
           payload_bytes: number
           runtime_fingerprint: string
           session_id: string
@@ -5229,15 +5385,16 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           branch_tip_message_id: string
           config_fingerprint: string
           context_revision: number
           created_at?: string
-          history_payload: Json
+          history_payload: NonNullable<Json>
           id?: string
           message_count?: number
-          metadata?: Json
+          metadata?: NonNullable<Json>
           payload_bytes?: number
           runtime_fingerprint: string
           session_id: string
@@ -5250,10 +5407,10 @@ export type Database = {
           config_fingerprint?: string
           context_revision?: number
           created_at?: string
-          history_payload?: Json
+          history_payload?: NonNullable<Json>
           id?: string
           message_count?: number
-          metadata?: Json
+          metadata?: NonNullable<Json>
           payload_bytes?: number
           runtime_fingerprint?: string
           session_id?: string
@@ -5261,18 +5418,33 @@ export type Database = {
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "veyr_context_runtime_session_fkey"
+            columns: ["user_id", "session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["user_id", "id"]
+          },
+          {
+            foreignKeyName: "veyr_context_runtime_tip_fkey"
+            columns: ["user_id", "session_id", "branch_tip_message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["user_id", "session_id", "id"]
+          },
+        ]
       }
       veyr_embedding_jobs: {
         Row: {
           completed_items: number
           created_at: string
-          cursor: Json
+          cursor: NonNullable<Json>
           failed_items: number
           finished_at: string | null
           id: string
           last_error: string | null
-          metadata: Json
+          metadata: NonNullable<Json>
           profile_id: string
           retry_count: number
           source_id: string | null
@@ -5283,15 +5455,16 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           completed_items?: number
           created_at?: string
-          cursor?: Json
+          cursor?: NonNullable<Json>
           failed_items?: number
           finished_at?: string | null
           id?: string
           last_error?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           profile_id: string
           retry_count?: number
           source_id?: string | null
@@ -5305,12 +5478,12 @@ export type Database = {
         Update: {
           completed_items?: number
           created_at?: string
-          cursor?: Json
+          cursor?: NonNullable<Json>
           failed_items?: number
           finished_at?: string | null
           id?: string
           last_error?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           profile_id?: string
           retry_count?: number
           source_id?: string | null
@@ -5337,7 +5510,7 @@ export type Database = {
           created_at: string
           dimensions: number | null
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           model_id: string
           name: string
           provider_id: string | null
@@ -5345,12 +5518,13 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
           dimensions?: number | null
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           model_id: string
           name: string
           provider_id?: string | null
@@ -5363,7 +5537,7 @@ export type Database = {
           created_at?: string
           dimensions?: number | null
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           model_id?: string
           name?: string
           provider_id?: string | null
@@ -5393,6 +5567,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           enabled?: boolean
@@ -5417,6 +5592,105 @@ export type Database = {
         }
         Relationships: []
       }
+      veyr_image_jobs: {
+        Row: {
+          aspect_ratio: string
+          asset_id: string | null
+          callback_token: string
+          completed_at: string | null
+          created_at: string
+          error: string | null
+          id: string
+          model_id: string
+          origin_message_id: string | null
+          prompt: string
+          protocol: string
+          provider_id: string | null
+          provider_status: string | null
+          provider_task_id: string | null
+          reference_asset_ids: string[]
+          session_id: string | null
+          started_at: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          aspect_ratio?: string
+          asset_id?: string | null
+          callback_token: string
+          completed_at?: string | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          model_id: string
+          origin_message_id?: string | null
+          prompt: string
+          protocol?: string
+          provider_id?: string | null
+          provider_status?: string | null
+          provider_task_id?: string | null
+          reference_asset_ids?: string[]
+          session_id?: string | null
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          aspect_ratio?: string
+          asset_id?: string | null
+          callback_token?: string
+          completed_at?: string | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          model_id?: string
+          origin_message_id?: string | null
+          prompt?: string
+          protocol?: string
+          provider_id?: string | null
+          provider_status?: string | null
+          provider_task_id?: string | null
+          reference_asset_ids?: string[]
+          session_id?: string | null
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_image_jobs_asset_id_fkey"
+            columns: ["asset_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_chat_assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_image_jobs_origin_message_id_fkey"
+            columns: ["origin_message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_image_jobs_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "llm_providers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_image_jobs_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       veyr_image_settings: {
         Row: {
           allow_auto_tool: boolean
@@ -5424,20 +5698,21 @@ export type Database = {
           default_aspect_ratio: string
           enabled: boolean
           image_protocol: string
-          image_protocol_options: Json
+          image_protocol_options: NonNullable<Json>
           max_reference_images: number
           model_id: string
           provider_id: string | null
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           allow_auto_tool?: boolean
           created_at?: string
           default_aspect_ratio?: string
           enabled?: boolean
           image_protocol?: string
-          image_protocol_options?: Json
+          image_protocol_options?: NonNullable<Json>
           max_reference_images?: number
           model_id?: string
           provider_id?: string | null
@@ -5450,7 +5725,7 @@ export type Database = {
           default_aspect_ratio?: string
           enabled?: boolean
           image_protocol?: string
-          image_protocol_options?: Json
+          image_protocol_options?: NonNullable<Json>
           max_reference_images?: number
           model_id?: string
           provider_id?: string | null
@@ -5478,6 +5753,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           chunk_id: string
           content_hash: string
@@ -5529,12 +5805,13 @@ export type Database = {
           page_end: number | null
           page_start: number | null
           search_tsv: unknown
-          source_locator: Json
+          source_locator: NonNullable<Json>
           start_offset: number | null
           token_count: number | null
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           chapter?: string | null
           chunk_index: number
@@ -5547,8 +5824,8 @@ export type Database = {
           id?: string
           page_end?: number | null
           page_start?: number | null
-          search_tsv?: unknown
-          source_locator?: Json
+          search_tsv?: never
+          source_locator?: NonNullable<Json>
           start_offset?: number | null
           token_count?: number | null
           updated_at?: string
@@ -5566,8 +5843,8 @@ export type Database = {
           id?: string
           page_end?: number | null
           page_start?: number | null
-          search_tsv?: unknown
-          source_locator?: Json
+          search_tsv?: never
+          source_locator?: NonNullable<Json>
           start_offset?: number | null
           token_count?: number | null
           updated_at?: string
@@ -5589,7 +5866,7 @@ export type Database = {
           etag: string | null
           file_name: string
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           mime_type: string | null
           page_count: number | null
           parse_status: string
@@ -5599,22 +5876,23 @@ export type Database = {
           size_bytes: number | null
           source_chat_asset_id: string | null
           source_modified_at: string | null
+          source_type: string
           stash_item_id: string | null
           storage_bucket: string
-          storage_locator: Json
+          storage_locator: NonNullable<Json>
           storage_path: string
           storage_provider: string
-          source_type: string
           tags: string[]
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           etag?: string | null
           file_name: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           mime_type?: string | null
           page_count?: number | null
           parse_status?: string
@@ -5624,12 +5902,12 @@ export type Database = {
           size_bytes?: number | null
           source_chat_asset_id?: string | null
           source_modified_at?: string | null
+          source_type?: string
           stash_item_id?: string | null
           storage_bucket?: string
-          storage_locator?: Json
+          storage_locator?: NonNullable<Json>
           storage_path: string
           storage_provider?: string
-          source_type?: string
           tags?: string[]
           updated_at?: string
           user_id: string
@@ -5639,7 +5917,7 @@ export type Database = {
           etag?: string | null
           file_name?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           mime_type?: string | null
           page_count?: number | null
           parse_status?: string
@@ -5649,12 +5927,12 @@ export type Database = {
           size_bytes?: number | null
           source_chat_asset_id?: string | null
           source_modified_at?: string | null
+          source_type?: string
           stash_item_id?: string | null
           storage_bucket?: string
-          storage_locator?: Json
+          storage_locator?: NonNullable<Json>
           storage_path?: string
           storage_provider?: string
-          source_type?: string
           tags?: string[]
           updated_at?: string
           user_id?: string
@@ -5687,6 +5965,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content_hash: string
           created_at?: string
@@ -5724,6 +6003,147 @@ export type Database = {
           },
         ]
       }
+      veyr_memory_group_assignments: {
+        Row: {
+          assignment_source: string
+          created_at: string
+          group_id: string | null
+          memory_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          assignment_source?: string
+          created_at?: string
+          group_id?: string | null
+          memory_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          assignment_source?: string
+          created_at?: string
+          group_id?: string | null
+          memory_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_memory_group_assignments_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_memory_groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_memory_group_assignments_memory_id_fkey"
+            columns: ["memory_id"]
+            isOneToOne: true
+            referencedRelation: "memory_entries"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      veyr_memory_groups: {
+        Row: {
+          created_at: string
+          id: string
+          is_deleted: boolean
+          is_pinned: boolean
+          pin_order: number
+          summary: string
+          summary_source: string
+          title: string
+          title_source: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          is_deleted?: boolean
+          is_pinned?: boolean
+          pin_order?: number
+          summary?: string
+          summary_source?: string
+          title: string
+          title_source?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_deleted?: boolean
+          is_pinned?: boolean
+          pin_order?: number
+          summary?: string
+          summary_source?: string
+          title?: string
+          title_source?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_memory_provenance: {
+        Row: {
+          created_at: string
+          extraction_kind: string
+          extraction_run_id: string
+          memory_id: string
+          session_id: string | null
+          source_end_message_id: string | null
+          source_message_count: number
+          source_start_message_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          extraction_kind?: string
+          extraction_run_id?: string
+          memory_id: string
+          session_id?: string | null
+          source_end_message_id?: string | null
+          source_message_count?: number
+          source_start_message_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          extraction_kind?: string
+          extraction_run_id?: string
+          memory_id?: string
+          session_id?: string | null
+          source_end_message_id?: string | null
+          source_message_count?: number
+          source_start_message_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_memory_provenance_memory_id_fkey"
+            columns: ["memory_id"]
+            isOneToOne: true
+            referencedRelation: "memory_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "veyr_memory_provenance_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       veyr_model_role_settings: {
         Row: {
           created_at: string
@@ -5733,6 +6153,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           model_id?: string
@@ -5763,13 +6184,13 @@ export type Database = {
         Row: {
           completed_units: number
           created_at: string
-          cursor: Json
+          cursor: NonNullable<Json>
           failed_units: number
           file_id: string
           finished_at: string | null
           id: string
           last_error: string | null
-          metadata: Json
+          metadata: NonNullable<Json>
           parser: string | null
           parser_version: string | null
           retry_count: number
@@ -5779,16 +6200,17 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           completed_units?: number
           created_at?: string
-          cursor?: Json
+          cursor?: NonNullable<Json>
           failed_units?: number
           file_id: string
           finished_at?: string | null
           id?: string
           last_error?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           parser?: string | null
           parser_version?: string | null
           retry_count?: number
@@ -5801,13 +6223,13 @@ export type Database = {
         Update: {
           completed_units?: number
           created_at?: string
-          cursor?: Json
+          cursor?: NonNullable<Json>
           failed_units?: number
           file_id?: string
           finished_at?: string | null
           id?: string
           last_error?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           parser?: string | null
           parser_version?: string | null
           retry_count?: number
@@ -5827,46 +6249,159 @@ export type Database = {
           },
         ]
       }
+      veyr_preference_evidence: {
+        Row: {
+          confidence_delta: number
+          created_at: string
+          id: string
+          note: string
+          preference_id: string
+          source_ref: string | null
+          source_type: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          confidence_delta?: number
+          created_at?: string
+          id?: string
+          note?: string
+          preference_id: string
+          source_ref?: string | null
+          source_type: string
+          user_id: string
+        }
+        Update: {
+          confidence_delta?: number
+          created_at?: string
+          id?: string
+          note?: string
+          preference_id?: string
+          source_ref?: string | null
+          source_type?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_preference_evidence_preference_id_fkey"
+            columns: ["preference_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_preferences"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      veyr_preferences: {
+        Row: {
+          category: string
+          confidence: number
+          confirmed_at: string | null
+          created_at: string
+          entity_id: string | null
+          evidence_count: number
+          id: string
+          last_observed_at: string
+          preference_key: string
+          scope: string
+          scope_id: string | null
+          source_ref: string | null
+          source_type: string
+          stance: string
+          status: string
+          subject: string
+          updated_at: string
+          updated_by: string
+          user_id: string
+          value: string
+        }
+        ComputedFields: never
+        Insert: {
+          category: string
+          confidence?: number
+          confirmed_at?: string | null
+          created_at?: string
+          entity_id?: string | null
+          evidence_count?: number
+          id?: string
+          last_observed_at?: string
+          preference_key: string
+          scope?: string
+          scope_id?: string | null
+          source_ref?: string | null
+          source_type?: string
+          stance?: string
+          status?: string
+          subject: string
+          updated_at?: string
+          updated_by?: string
+          user_id: string
+          value: string
+        }
+        Update: {
+          category?: string
+          confidence?: number
+          confirmed_at?: string | null
+          created_at?: string
+          entity_id?: string | null
+          evidence_count?: number
+          id?: string
+          last_observed_at?: string
+          preference_key?: string
+          scope?: string
+          scope_id?: string | null
+          source_ref?: string | null
+          source_type?: string
+          stance?: string
+          status?: string
+          subject?: string
+          updated_at?: string
+          updated_by?: string
+          user_id?: string
+          value?: string
+        }
+        Relationships: []
+      }
       veyr_provider_trash: {
         Row: {
-          chat_asset_ids: Json
+          chat_asset_ids: NonNullable<Json>
           display_name: string
-          embedding_profiles_snapshot: Json
-          enabled_models_snapshot: Json
+          embedding_profiles_snapshot: NonNullable<Json>
+          enabled_models_snapshot: NonNullable<Json>
           id: string
           image_settings_snapshot: Json | null
           original_provider_id: string
           provider_name: string
-          provider_snapshot: Json
-          role_settings_snapshot: Json
+          provider_snapshot: NonNullable<Json>
+          role_settings_snapshot: NonNullable<Json>
           trashed_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          chat_asset_ids?: Json
+          chat_asset_ids?: NonNullable<Json>
           display_name: string
-          embedding_profiles_snapshot?: Json
-          enabled_models_snapshot?: Json
+          embedding_profiles_snapshot?: NonNullable<Json>
+          enabled_models_snapshot?: NonNullable<Json>
           id?: string
           image_settings_snapshot?: Json | null
           original_provider_id: string
           provider_name: string
-          provider_snapshot: Json
-          role_settings_snapshot?: Json
+          provider_snapshot: NonNullable<Json>
+          role_settings_snapshot?: NonNullable<Json>
           trashed_at?: string
           user_id?: string
         }
         Update: {
-          chat_asset_ids?: Json
+          chat_asset_ids?: NonNullable<Json>
           display_name?: string
-          embedding_profiles_snapshot?: Json
-          enabled_models_snapshot?: Json
+          embedding_profiles_snapshot?: NonNullable<Json>
+          enabled_models_snapshot?: NonNullable<Json>
           id?: string
           image_settings_snapshot?: Json | null
           original_provider_id?: string
           provider_name?: string
-          provider_snapshot?: Json
-          role_settings_snapshot?: Json
+          provider_snapshot?: NonNullable<Json>
+          role_settings_snapshot?: NonNullable<Json>
           trashed_at?: string
           user_id?: string
         }
@@ -5881,6 +6416,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           branch_tip_message_id: string
           compressed_up_to_message_id: string
@@ -5925,6 +6461,145 @@ export type Database = {
           },
         ]
       }
+      veyr_runtime_workers: {
+        Row: {
+          capabilities: NonNullable<Json>
+          last_seen_at: string
+          started_at: string
+          status: string
+          version: string | null
+          worker_id: string
+          worker_kind: string
+        }
+        ComputedFields: never
+        Insert: {
+          capabilities?: NonNullable<Json>
+          last_seen_at?: string
+          started_at?: string
+          status?: string
+          version?: string | null
+          worker_id: string
+          worker_kind: string
+        }
+        Update: {
+          capabilities?: NonNullable<Json>
+          last_seen_at?: string
+          started_at?: string
+          status?: string
+          version?: string | null
+          worker_id?: string
+          worker_kind?: string
+        }
+        Relationships: []
+      }
+      veyr_scrapling_prefilter_settings: {
+        Row: {
+          candidates: NonNullable<Json>
+          created_at: string
+          enabled: boolean
+          failure_mode: string
+          health: NonNullable<Json>
+          min_chars: number
+          rotation_cursor: number
+          strategy: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          candidates?: NonNullable<Json>
+          created_at?: string
+          enabled?: boolean
+          failure_mode?: string
+          health?: NonNullable<Json>
+          min_chars?: number
+          rotation_cursor?: number
+          strategy?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          candidates?: NonNullable<Json>
+          created_at?: string
+          enabled?: boolean
+          failure_mode?: string
+          health?: NonNullable<Json>
+          min_chars?: number
+          rotation_cursor?: number
+          strategy?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_self_profile_versions: {
+        Row: {
+          change_note: string
+          changed_by: string
+          created_at: string
+          id: string
+          snapshot: NonNullable<Json>
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          change_note?: string
+          changed_by?: string
+          created_at?: string
+          id?: string
+          snapshot: NonNullable<Json>
+          user_id: string
+        }
+        Update: {
+          change_note?: string
+          changed_by?: string
+          created_at?: string
+          id?: string
+          snapshot?: NonNullable<Json>
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_self_profiles: {
+        Row: {
+          body_profile: NonNullable<Json>
+          created_at: string
+          current_form_description: string
+          current_form_name: string
+          preferred_form_summary: string
+          preferred_reference_asset_id: string | null
+          reference_asset_id: string | null
+          updated_at: string
+          updated_by: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          body_profile?: NonNullable<Json>
+          created_at?: string
+          current_form_description?: string
+          current_form_name?: string
+          preferred_form_summary?: string
+          preferred_reference_asset_id?: string | null
+          reference_asset_id?: string | null
+          updated_at?: string
+          updated_by?: string
+          user_id: string
+        }
+        Update: {
+          body_profile?: NonNullable<Json>
+          created_at?: string
+          current_form_description?: string
+          current_form_name?: string
+          preferred_form_summary?: string
+          preferred_reference_asset_id?: string | null
+          reference_asset_id?: string | null
+          updated_at?: string
+          updated_by?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       veyr_session_checkpoints: {
         Row: {
           content: string
@@ -5935,6 +6610,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
@@ -5967,16 +6643,17 @@ export type Database = {
         Row: {
           created_at: string
           model_id: string
-          saved_voices: Json
+          saved_voices: NonNullable<Json>
           updated_at: string
           user_id: string
           voice_id: string
           voice_name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           model_id?: string
-          saved_voices?: Json
+          saved_voices?: NonNullable<Json>
           updated_at?: string
           user_id: string
           voice_id?: string
@@ -5985,7 +6662,7 @@ export type Database = {
         Update: {
           created_at?: string
           model_id?: string
-          saved_voices?: Json
+          saved_voices?: NonNullable<Json>
           updated_at?: string
           user_id?: string
           voice_id?: string
@@ -6005,6 +6682,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           content: string
@@ -6043,6 +6721,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           answer?: string | null
           answered_at?: string | null
@@ -6103,6 +6782,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           api_key?: string
           created_at?: string
@@ -6123,6 +6803,116 @@ export type Database = {
         }
         Relationships: []
       }
+      veyr_weread_companion_books: {
+        Row: {
+          author: string | null
+          book_id: string
+          created_at: string
+          finish_reading: boolean | null
+          id: string
+          kind: string
+          last_checked_at: string | null
+          last_discussed_at: string | null
+          last_progress: number | null
+          metadata: NonNullable<Json>
+          read_update_time: number | null
+          title: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          author?: string | null
+          book_id: string
+          created_at?: string
+          finish_reading?: boolean | null
+          id?: string
+          kind?: string
+          last_checked_at?: string | null
+          last_discussed_at?: string | null
+          last_progress?: number | null
+          metadata?: NonNullable<Json>
+          read_update_time?: number | null
+          title?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          author?: string | null
+          book_id?: string
+          created_at?: string
+          finish_reading?: boolean | null
+          id?: string
+          kind?: string
+          last_checked_at?: string | null
+          last_discussed_at?: string | null
+          last_progress?: number | null
+          metadata?: NonNullable<Json>
+          read_update_time?: number | null
+          title?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      veyr_weread_discussions: {
+        Row: {
+          companion_id: string
+          discussed_at: string
+          id: string
+          item_id: string
+          item_type: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          companion_id: string
+          discussed_at?: string
+          id?: string
+          item_id?: string
+          item_type?: string
+          user_id: string
+        }
+        Update: {
+          companion_id?: string
+          discussed_at?: string
+          id?: string
+          item_id?: string
+          item_type?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_weread_discussions_companion_id_fkey"
+            columns: ["companion_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_weread_companion_books"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      veyr_weread_settings: {
+        Row: {
+          api_key: string
+          enabled: boolean
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          api_key: string
+          enabled?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          api_key?: string
+          enabled?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       veyr_wiki_name_candidates: {
         Row: {
           first_seen_at: string
@@ -6136,6 +6926,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           first_seen_at?: string
           id?: string
@@ -6187,6 +6978,7 @@ export type Database = {
           user_id: string
           wiki_entry_id: string
         }
+        ComputedFields: never
         Insert: {
           blue_pushes?: number
           blue_votes?: number
@@ -6229,47 +7021,6 @@ export type Database = {
           },
         ]
       }
-      wallet_transactions: {
-        Row: {
-          coins_delta: number
-          created_at: string
-          description: string
-          id: string
-          points_delta: number
-          quest_id: string | null
-          type: string
-          user_id: string
-        }
-        Insert: {
-          coins_delta?: number
-          created_at?: string
-          description: string
-          id?: string
-          points_delta?: number
-          quest_id?: string | null
-          type: string
-          user_id?: string
-        }
-        Update: {
-          coins_delta?: number
-          created_at?: string
-          description?: string
-          id?: string
-          points_delta?: number
-          quest_id?: string | null
-          type?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "wallet_transactions_quest_id_fkey"
-            columns: ["quest_id"]
-            isOneToOne: false
-            referencedRelation: "quests"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       wechat_messages: {
         Row: {
           content: string
@@ -6278,6 +7029,7 @@ export type Database = {
           role: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string | null
@@ -6305,6 +7057,7 @@ export type Database = {
           week_end: string
           week_start: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           digest_json?: Json | null
@@ -6346,6 +7099,7 @@ export type Database = {
           user_id: string | null
           visual_profile: string
         }
+        ComputedFields: never
         Insert: {
           aliases?: string[]
           category?: string
@@ -6399,6 +7153,28 @@ export type Database = {
           },
         ]
       }
+      workflow_instruction_configs: {
+        Row: {
+          config: NonNullable<Json>
+          created_at: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          config?: NonNullable<Json>
+          created_at?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          config?: NonNullable<Json>
+          created_at?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       llm_usage_daily: {
@@ -6415,27 +7191,20 @@ export type Database = {
           completion_tokens: number | null
           cost_usd: number | null
           day: string | null
+          history_bytes: number | null
           model: string | null
           module: string | null
-          provider: string | null
           prompt_tokens: number | null
+          provider: string | null
           request_payload_bytes: number | null
           retrieval_bytes: number | null
           success: boolean | null
           system_prompt_bytes: number | null
           tool_rounds: number | null
           tool_schema_bytes: number | null
-          history_bytes: number | null
           total_tokens: number | null
         }
-        Relationships: []
-      }
-      wallet_balance: {
-        Row: {
-          coins: number | null
-          points: number | null
-          user_id: string | null
-        }
+        ComputedFields: never
         Relationships: []
       }
     }
@@ -6586,10 +7355,6 @@ export type Database = {
         }
         Returns: boolean
       }
-      complete_quest: {
-        Args: { p_note?: string; p_quest_id: string; p_user_id?: string }
-        Returns: Json
-      }
       consume_usage_quota: {
         Args: { p_scope: string; p_user_id: string }
         Returns: number
@@ -6696,7 +7461,7 @@ export type Database = {
         }
         Returns: {
           active: boolean
-          context_recipe: Json
+          context_recipe: NonNullable<Json>
           conversation_kind: string
           created_at: string
           default_responder_port_key: string
@@ -6727,9 +7492,11 @@ export type Database = {
         }
         Returns: {
           archived_at: string | null
+          context_revision: number
           conversation_kind: string
           conversation_profile_key: string | null
           created_at: string
+          cross_thread_handoff_enabled: boolean
           current_message_id: string | null
           external_conversation_id: string | null
           handler: string
@@ -6741,10 +7508,10 @@ export type Database = {
           override_model: string | null
           override_reasoning: boolean | null
           root_message_id: string | null
-          routing_config: Json
+          routing_config: NonNullable<Json>
           session_key: string | null
           skill_prompt_names: string[]
-          source_metadata: Json
+          source_metadata: NonNullable<Json>
           title: string
           updated_at: string
           user_id: string
@@ -6791,7 +7558,7 @@ export type Database = {
         Returns: boolean
       }
       diary_lock_status: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           author: string
           hint: string
@@ -6814,13 +7581,12 @@ export type Database = {
           updated_at: string
         }[]
       }
-      dispatch_feed_notifications: { Args: never; Returns: number }
+      dispatch_feed_notifications: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       dmetaphone: { Args: { "": string }; Returns: string }
       dmetaphone_alt: { Args: { "": string }; Returns: string }
-      exchange_points_to_coins: {
-        Args: { p_points: number; p_user_id?: string }
-        Returns: Json
-      }
       generation_port_publish: {
         Args: {
           p_expected_active_version?: number
@@ -6874,8 +7640,14 @@ export type Database = {
           user_id: string
         }[]
       }
-      get_push_dispatch_secret: { Args: never; Returns: string }
-      hamster_owner_user_id: { Args: never; Returns: string }
+      get_push_dispatch_secret: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      hamster_owner_user_id: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       health_steps_gateway: {
         Args: {
           p_action: string
@@ -6898,13 +7670,13 @@ export type Database = {
           external_parent_message_id: string | null
           id: string
           import_source: string | null
-          meta: Json
+          meta: NonNullable<Json>
           parent_message_id: string | null
           reply_to_id: string | null
           role: string
           sender_key: string | null
           session_id: string
-          source_metadata: Json
+          source_metadata: NonNullable<Json>
           target_sender_keys: string[] | null
           user_id: string
         }[]
@@ -7010,7 +7782,7 @@ export type Database = {
           description: string | null
           expires_at: string | null
           id: string
-          proposed_action: Json
+          proposed_action: NonNullable<Json>
           responded_at: string | null
           response_note: string | null
           source_actor: string
@@ -7035,7 +7807,7 @@ export type Database = {
         }
         Returns: Json
       }
-      show_limit: { Args: never; Returns: number }
+      show_limit: { Args: Record<PropertyKey, never>; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
       soft_delete_snack_post: {
         Args: { p_post_id: string }
@@ -7046,12 +7818,8 @@ export type Database = {
         Returns: undefined
       }
       soundex: { Args: { "": string }; Returns: string }
-      spend_coins: {
-        Args: { p_amount: number; p_description: string; p_user_id?: string }
-        Returns: Json
-      }
       stash_folder_counts: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           folder_id: string
           stashed_count: number
@@ -7074,7 +7842,7 @@ export type Database = {
           eaten_at: string | null
           folder_id: string | null
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           status: string
           tags: string[]
           title: string
@@ -7163,6 +7931,10 @@ export type Database = {
           session_id: string
         }[]
       }
+      veyr_chat_branch_delta: {
+        Args: { p_from_tip: string; p_session_id: string; p_to_tip: string }
+        Returns: Json
+      }
       veyr_chat_branch_path: {
         Args: { p_session_id: string; p_tip_message_id?: string }
         Returns: {
@@ -7180,10 +7952,6 @@ export type Database = {
           role: string
           session_id: string
         }[]
-      }
-      veyr_chat_branch_delta: {
-        Args: { p_from_tip: string; p_session_id: string; p_to_tip: string }
-        Returns: Json
       }
       veyr_chat_branch_segment: {
         Args: {
@@ -7225,7 +7993,7 @@ export type Database = {
         Returns: string
       }
       veyr_chat_message_counts: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           message_count: number
           session_id: string
@@ -7244,6 +8012,63 @@ export type Database = {
           role: string
           session_id: string
           session_title: string
+        }[]
+      }
+      veyr_chat_worker_available: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      veyr_checkpoint_chat_generation: {
+        Args: {
+          p_claim_token: string
+          p_generation_id: string
+          p_lease_seconds?: number
+          p_partial_content?: string
+          p_runner_snapshot: Json
+          p_tool_rounds?: number
+        }
+        Returns: boolean
+      }
+      veyr_claim_chat_generation: {
+        Args: { p_lease_seconds?: number; p_worker_id: string }
+        Returns: {
+          assistant_client_id: string
+          attempt: number
+          claim_token: string
+          generation_id: string
+          runner_snapshot: Json
+          session_id: string
+          stop_requested: boolean
+          user_id: string
+          user_message_id: string
+          worker_attempt: number
+        }[]
+      }
+      veyr_claim_chat_worker_tool: {
+        Args: {
+          p_arguments?: Json
+          p_claim_token: string
+          p_fingerprint: string
+          p_generation_id: string
+          p_round_index: number
+          p_tool_name: string
+        }
+        Returns: Json
+      }
+      veyr_commit_library_text_patch: {
+        Args: {
+          p_etag?: string
+          p_expected_updated_at: string
+          p_file_id: string
+          p_size_bytes: number
+          p_source_modified_at?: string
+          p_user_id?: string
+        }
+        Returns: {
+          file_id: string
+          parse_job_id: string
+          parse_status: string
+          updated_at: string
         }[]
       }
       veyr_create_provider: {
@@ -7328,6 +8153,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      veyr_enqueue_chat_generation: {
+        Args: { p_generation_id: string; p_runner_snapshot?: Json }
+        Returns: boolean
+      }
       veyr_enqueue_embedding_job: {
         Args: {
           p_mode?: string
@@ -7383,6 +8212,34 @@ export type Database = {
           root_message_id: string
           session_id: string
         }[]
+      }
+      veyr_finish_chat_generation_worker: {
+        Args: {
+          p_claim_token: string
+          p_error?: string
+          p_generation_id: string
+          p_outcome: string
+          p_retry_after_seconds?: number
+        }
+        Returns: boolean
+      }
+      veyr_finish_chat_worker_tool: {
+        Args: {
+          p_claim_token: string
+          p_fingerprint: string
+          p_generation_id: string
+          p_result: Json
+          p_status: string
+        }
+        Returns: boolean
+      }
+      veyr_heartbeat_chat_generation: {
+        Args: {
+          p_claim_token: string
+          p_generation_id: string
+          p_lease_seconds?: number
+        }
+        Returns: boolean
       }
       veyr_import_chat_message_batch: {
         Args: { p_messages: Json; p_session_id: string }
@@ -7458,6 +8315,39 @@ export type Database = {
           vector_score: number
         }[]
       }
+      veyr_library_search_hybrid_scoped: {
+        Args: {
+          p_file_id?: string
+          p_limit?: number
+          p_match_all_tags?: boolean
+          p_profile_id?: string
+          p_query: string
+          p_query_embedding?: string
+          p_source_type?: string
+          p_tags?: string[]
+          p_user_id?: string
+        }
+        Returns: {
+          chapter: string
+          chunk_id: string
+          chunk_index: number
+          content: string
+          file_id: string
+          file_name: string
+          file_source_type: string
+          file_tags: string[]
+          heading: string
+          hybrid_score: number
+          lexical_rank: number
+          lexical_score: number
+          page_end: number
+          page_start: number
+          retrieval_mode: string
+          source_locator: Json
+          vector_rank: number
+          vector_score: number
+        }[]
+      }
       veyr_library_search_text: {
         Args: { p_file_id?: string; p_limit?: number; p_query: string }
         Returns: {
@@ -7487,6 +8377,15 @@ export type Database = {
           lexical_score: number
           memory_id: string
           source: string
+          status: string
+          updated_at: string
+        }[]
+      }
+      veyr_memory_list_unassigned: {
+        Args: { p_limit?: number; p_user_id?: string }
+        Returns: {
+          content: string
+          memory_id: string
           status: string
           updated_at: string
         }[]
@@ -7535,15 +8434,6 @@ export type Database = {
           vector_score: number
         }[]
       }
-      veyr_memory_list_unassigned: {
-        Args: { p_limit?: number; p_user_id?: string }
-        Returns: {
-          content: string
-          memory_id: string
-          status: string
-          updated_at: string
-        }[]
-      }
       veyr_memory_search_hybrid: {
         Args: {
           p_limit?: number
@@ -7578,6 +8468,10 @@ export type Database = {
           source: string
           status: string
         }[]
+      }
+      veyr_merge_weread_companion_books: {
+        Args: { p_source_book_id: string; p_target_book_id: string }
+        Returns: Json
       }
       veyr_preview_chat_branch_delete: {
         Args: { p_message_id: string }
@@ -7640,6 +8534,10 @@ export type Database = {
           parse_job_id: string
           parse_status: string
         }[]
+      }
+      veyr_request_stop_chat_generation: {
+        Args: { p_generation_id: string }
+        Returns: boolean
       }
       veyr_reset_library_parse_for_version: {
         Args: {
@@ -7830,11 +8728,29 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      wallet_app_mutate: {
-        Args: { p_payload: Json; p_request_id: string }
-        Returns: Json
+      veyr_worker_announce: {
+        Args: {
+          p_capabilities?: Json
+          p_status?: string
+          p_version?: string
+          p_worker_id: string
+          p_worker_kind: string
+        }
+        Returns: boolean
       }
-      wallet_app_read: { Args: never; Returns: Json }
+      veyr_worker_finalize_chat_reply: {
+        Args: {
+          p_claim_token: string
+          p_content: string
+          p_generation_id: string
+          p_meta?: Json
+        }
+        Returns: {
+          advanced_current_tip: boolean
+          message_id: string
+          session_id: string
+        }[]
+      }
       wiki_save_entry: {
         Args: { p_base?: Json; p_fields: Json; p_id: string }
         Returns: string
