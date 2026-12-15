@@ -88,9 +88,9 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
   if (!supabase) return []
   const { data, error } = await supabase
     .from('veyr_chat_generations')
-    .select('id,user_id,session_id,user_message_id,assistant_client_id,attempt,state,request_snapshot,partial_content,model,error_message,created_at,updated_at')
+    .select('id,user_id,session_id,user_message_id,assistant_message_id,assistant_client_id,attempt,state,request_snapshot,partial_content,model,error_message,created_at,updated_at')
     .eq('user_id', userId)
-    .in('state', ['saving_user', 'user_saved', 'generating', 'interrupted', 'failed'])
+    .in('state', ['saving_user', 'user_saved', 'generating', 'interrupted', 'failed', 'completed'])
     .order('updated_at', { ascending: false })
     .limit(20)
   if (error) throw error
@@ -129,6 +129,7 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
       sessionId: row.session_id,
       userClientId: typeof snapshot.userClientId === 'string' ? snapshot.userClientId : row.user_message_id ?? row.id,
       assistantClientId: row.assistant_client_id,
+      assistantMessageId: row.assistant_message_id,
       userMessageId: row.user_message_id,
       parentMessageId: typeof snapshot.parentMessageId === 'string' ? snapshot.parentMessageId : null,
       userText: typeof snapshot.userText === 'string' ? snapshot.userText : '',
