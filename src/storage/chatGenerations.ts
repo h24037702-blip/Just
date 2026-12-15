@@ -4,6 +4,25 @@ import type { ChatGenerationJournalEntry } from '../lib/chatGenerationJournal'
 
 const terminalStates = new Set(['completed', 'stopped'])
 
+type RecoverableGenerationRow = {
+  id: string
+  user_id: string
+  session_id: string
+  user_message_id: string | null
+  assistant_message_id: string | null
+  assistant_client_id: string
+  attempt: number
+  state: string
+  background_mode: string
+  worker_state: string
+  request_snapshot: Json
+  partial_content: string
+  model: string | null
+  error_message: string | null
+  created_at: string
+  updated_at: string
+}
+
 const recoverProviderBody = (body: string | null): { content: string; terminal: boolean } => {
   if (!body?.trim()) return { content: '', terminal: false }
   let content = ''
@@ -86,13 +105,17 @@ export const upsertRemoteGeneration = async (entry: ChatGenerationJournalEntry) 
 
 export const loadRemoteRecoverableGenerations = async (userId: string): Promise<ChatGenerationJournalEntry[]> => {
   if (!supabase) return []
-  const { data, error } = await supabase
-    .from('veyr_chat_generations')
+  // The detached columns are introduced by the guarded 2026-12-15 migration.
+  // Keep this single compatibility escape only until production types are regenerated.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const generationTable = (supabase as any).from('veyr_chat_generations')
+  const { data: rawData, error } = await generationTable
     .select('id,user_id,session_id,user_message_id,assistant_message_id,assistant_client_id,attempt,state,background_mode,worker_state,request_snapshot,partial_content,model,error_message,created_at,updated_at')
     .eq('user_id', userId)
     .in('state', ['saving_user', 'user_saved', 'generating', 'interrupted', 'failed', 'completed', 'stopped'])
     .order('updated_at', { ascending: false })
     .limit(20)
+  const data = (rawData ?? []) as RecoverableGenerationRow[]
   if (error) throw error
   const generationIds = (data ?? []).map((row) => row.id)
   const { data: rounds, error: roundsError } = generationIds.length > 0
