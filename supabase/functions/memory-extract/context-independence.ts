@@ -1,4 +1,5 @@
 export type MemoryExtractionContextMessage = {
+  id?: string
   role: 'user' | 'assistant' | 'system'
   content: string
   createdAt?: string
@@ -64,7 +65,8 @@ export const buildMemoryExtractionConversation = ({
       const sourceClock = sourceDate
         ? `source_time_utc=${sourceDate.toISOString()}; source_local=${localTimestamp(sourceDate, timeZone)}; timezone=${timeZone}`
         : 'source_time=unknown'
-      return `[${sourceClock}] ${message.role.toUpperCase()}: ${message.content}`
+      const messageRef = message.id?.trim() ? ` [message_id=${message.id.trim()}]` : ''
+      return `[${sourceClock}]${messageRef} ${message.role.toUpperCase()}: ${message.content}`
     })
     .join('\n')
 
