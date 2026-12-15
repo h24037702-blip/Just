@@ -4253,7 +4253,7 @@ const App = () => {
       void persist()
       return accepted
     },
-    [applySnapshot, applyStreamingMessage, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, user, workflowInstructionConfig],
+    [applySnapshot, applyStreamingMessage, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, setSessionStreaming, user, workflowInstructionConfig],
   )
 
   const editChatMessage = useCallback(
