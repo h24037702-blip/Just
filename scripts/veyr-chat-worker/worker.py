@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import signal
 import sys
 import threading
@@ -240,6 +241,37 @@ def flatten_mcp_content(result: Any) -> tuple[bool, str]:
         )
     return ok, text or ("(工具执行完成，无输出)" if ok else "工具执行失败")
 
+
+
+FENCED_CODE_RE = re.compile(r"(^|\n)(\x60{3}|~{3})[^\n]*\n[\s\S]*?\n\2(?=\n|$)")
+INLINE_BLOCK_RE = re.compile(
+    r"<veyr:(?:feeling|speak)>[\s\S]*?</veyr:(?:feeling|speak)>"
+    r"|<veyr:diary(?:\s+[^>]*)?>[\s\S]*?</veyr:diary>"
+    r"|<veyr:timeline(?:\s+[^>]*)?>[\s\S]*?</veyr:timeline>",
+    re.IGNORECASE,
+)
+AFFECT_TRAILER_RE = re.compile(r"\s*⟦VA:[^⟧]{1,120}⟧\s*$")
+THINK_BLOCK_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
+
+
+def strip_internal_markup(text: str) -> str:
+    """Remove Veyr control markup from visible detached output, preserving code fences."""
+    if not text:
+        return text
+    protected: list[str] = []
+
+    def protect(match: re.Match[str]) -> str:
+        protected.append(match.group(0))
+        return f"\u0000VEYR_FENCE_{len(protected) - 1}\u0000"
+
+    visible = FENCED_CODE_RE.sub(protect, text)
+    visible = INLINE_BLOCK_RE.sub("", visible)
+    visible = THINK_BLOCK_RE.sub("", visible)
+    visible = AFFECT_TRAILER_RE.sub("", visible).rstrip()
+
+    for index, block in enumerate(protected):
+        visible = visible.replace(f"\u0000VEYR_FENCE_{index}\u0000", block)
+    return visible
 
 def parse_tool_args(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict):
@@ -778,7 +810,7 @@ class DetachedWorker:
                     raise WorkerError("provider returned no visible assistant content")
                 self.finalize(
                     job,
-                    assistant_content,
+                    strip_internal_markup(assistant_content),
                     str(payload.get("model") or "") or None,
                     headers,
                 )
