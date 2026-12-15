@@ -2581,6 +2581,7 @@ const resolveSummarizerRuntime = async (
       enabledModelIds: [],
       contextLengthByModel: {},
       capabilitiesByModel: {},
+      relayShieldMode: 'off',
       source: 'openrouter-fallback',
     }
   }
@@ -3102,6 +3103,7 @@ const runRpSummaryControl = async (
       enabledModelIds: [],
       contextLengthByModel: {},
       capabilitiesByModel: {},
+      relayShieldMode: 'off',
       source: 'openrouter-fallback',
     }
   }
