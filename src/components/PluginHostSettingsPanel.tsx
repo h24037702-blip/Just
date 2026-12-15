@@ -163,7 +163,7 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
       <div className="plugin-host-list">
         {plugins.map((plugin) => (
           <PluginCard
-            key={plugin.id}
+            key={`${plugin.id}:${plugin.updatedAt}`}
             plugin={plugin}
             busy={status === 'saving'}
             onToggle={() => void toggle(plugin)}
@@ -194,10 +194,6 @@ const PluginCard = ({
   const [mode, setMode] = useState<'always' | 'keywords'>(plugin.runtimeConfig.activation?.mode ?? 'always')
   const [keywords, setKeywords] = useState((plugin.runtimeConfig.activation?.keywords ?? []).join('，'))
 
-  useEffect(() => {
-    setMode(plugin.runtimeConfig.activation?.mode ?? 'always')
-    setKeywords((plugin.runtimeConfig.activation?.keywords ?? []).join('，'))
-  }, [plugin.runtimeConfig.activation])
 
   return (
     <details className="plugin-host-card" open={plugin.enabled}>
