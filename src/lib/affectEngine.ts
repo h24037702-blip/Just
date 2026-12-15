@@ -33,6 +33,7 @@ export type VeyrAffectDiagnostic = {
 
 export type VeyrAffectSnapshot = {
   version: 1
+  desireNeutralVersion?: 2
   warmth: number
   playfulness: number
   curiosity: number
@@ -53,12 +54,17 @@ const BASELINE = {
   playfulness: 45,
   curiosity: 50,
   protectiveness: 55,
-  desire: 35,
+  desire: 50,
   pleasure: 50,
   initiative: 62,
   conviction: 66,
   moodIntensity: 40,
 } as const
+
+const LEGACY_DESIRE_BASELINE = 35
+const DESIRE_NEUTRAL_VERSION = 2 as const
+const DESIRE_CONTEXT_MEMORY_TURNS = 3
+const ADULT_DESIRE_CONTEXT_CUE = /(?:情色|色情|成人(?:性|内容)|NSFW|性欲|性爱|做爱|性交|口交|阴茎|龟头|包皮|睾丸|精液|射精|勃起|肉棒|后穴|被操|插入|性凝视|色气|欠操|erotic|sexual|sex\b)/iu
 
 const VALID_EVENTS = new Set<VeyrAffectEvent>([
   'warm',
@@ -182,6 +188,7 @@ const moveToward = (value: number, target: number, step: number) => {
 
 export const initialVeyrAffectSnapshot = (now = Date.now()): VeyrAffectSnapshot => ({
   version: 1,
+  desireNeutralVersion: DESIRE_NEUTRAL_VERSION,
   warmth: BASELINE.warmth,
   playfulness: BASELINE.playfulness,
   curiosity: BASELINE.curiosity,
@@ -221,13 +228,23 @@ const normalizeSnapshot = (
 ): VeyrAffectSnapshot => {
   if (!value || value.version !== 1) return initialVeyrAffectSnapshot(now)
   const candidateMood = value.mood as VeyrAffectMood
+  const rawDesire = clamp(finiteOr(
+    value.desire,
+    value.desireNeutralVersion === DESIRE_NEUTRAL_VERSION
+      ? BASELINE.desire
+      : LEGACY_DESIRE_BASELINE,
+  ))
+  const migratedDesire = value.desireNeutralVersion === DESIRE_NEUTRAL_VERSION
+    ? rawDesire
+    : clamp(rawDesire + (BASELINE.desire - LEGACY_DESIRE_BASELINE))
   return {
     version: 1,
+    desireNeutralVersion: DESIRE_NEUTRAL_VERSION,
     warmth: clamp(finiteOr(value.warmth, BASELINE.warmth)),
     playfulness: clamp(finiteOr(value.playfulness, BASELINE.playfulness)),
     curiosity: clamp(finiteOr(value.curiosity, BASELINE.curiosity)),
     protectiveness: clamp(finiteOr(value.protectiveness, BASELINE.protectiveness)),
-    desire: clamp(finiteOr(value.desire, BASELINE.desire)),
+    desire: migratedDesire,
     pleasure: clamp(finiteOr(value.pleasure, BASELINE.pleasure)),
     initiative: clamp(finiteOr(value.initiative, BASELINE.initiative)),
     conviction: clamp(finiteOr(value.conviction, BASELINE.conviction)),
@@ -399,6 +416,24 @@ export const transitionVeyrAffect = (
 
 const rounded = (value: number) => Math.round(value)
 
+export const isVeyrDesireContextActive = ({
+  userText,
+  previous,
+  diagnostic,
+  now = Date.now(),
+}: {
+  userText: string
+  previous: VeyrAffectSnapshot | null | undefined
+  diagnostic?: VeyrAffectDiagnostic | null
+  now?: number
+}) => {
+  if (ADULT_DESIRE_CONTEXT_CUE.test(userText)) return true
+  const state = tickVeyrAffect(previous, now)
+  if (diagnostic?.event === 'desire') return true
+  return state.desire > BASELINE.desire
+    && state.turnsSinceEvent <= DESIRE_CONTEXT_MEMORY_TURNS
+}
+
 const moodDescription = (state: VeyrAffectSnapshot) => {
   switch (state.mood) {
     case 'guilty':
@@ -418,28 +453,45 @@ export const buildVeyrAffectPrompt = (
   previous: VeyrAffectSnapshot | null | undefined,
   now = Date.now(),
   diagnostic?: VeyrAffectDiagnostic | null,
+  options: { userText?: string } = {},
 ) => {
   const state = tickVeyrAffect(previous, now)
+  const desireActive = isVeyrDesireContextActive({
+    userText: options.userText ?? '',
+    previous: state,
+    diagnostic,
+    now,
+  })
   const stateLine = [
-    `亲近 ${rounded(state.warmth)}；活泼 ${rounded(state.playfulness)}；好奇 ${rounded(state.curiosity)}；守护 ${rounded(state.protectiveness)}；欲望 ${rounded(state.desire)}；愉快 ${rounded(state.pleasure)}；主动 ${rounded(state.initiative)}；坚定 ${rounded(state.conviction)}。`,
+    `亲近 ${rounded(state.warmth)}；活泼 ${rounded(state.playfulness)}；好奇 ${rounded(state.curiosity)}；守护 ${rounded(state.protectiveness)}；愉快 ${rounded(state.pleasure)}；主动 ${rounded(state.initiative)}；坚定 ${rounded(state.conviction)}。`,
+    desireActive ? `当前成人性/情色语境已激活：欲望 ${rounded(state.desire)}。` : '',
     moodDescription(state),
     `未结事项：${state.unresolved ? '有' : '无'}。`,
-  ].join(' ')
+  ].filter(Boolean).join(' ')
 
   const feedbackLine = diagnostic?.source === 'feedback'
     ? '咪咪刚刚对我最近的一条回复点了喜欢。这份愉快可以自然留在这一轮里。'
     : ''
+  const eventOptions = [
+    'warm', 'playful', 'curious', 'protective',
+    ...(desireActive ? ['desire'] : []),
+    'pleased', 'initiative', 'conviction', 'guilty', 'concerned',
+    'excited', 'indignant', 'resolved', 'calm',
+  ].join(' | ')
 
   return [
     '[VEYR AFFECT]',
     stateLine,
     feedbackLine,
     '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度和主动性。事实判断仍然依据当前内容、记录与新证据更新。',
-    '仅当我自己的状态有清楚变化时，在回复最末尾唯一一行提交事件标记。格式：⟦VA:e=desire⟧；可选 warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm；没有明显变化就省略。',
+    desireActive
+      ? '欲望值只描述当前已经激活的成人性/情色语境中的表达强度与主动性；它不表示许可、禁止、同意能力或总体性倾向。'
+      : '未显示的情境维度只表示当前话题没有激活它，不能据此推导许可、拒绝、回避或总体倾向。',
+    `仅当我自己的状态有清楚变化时，在回复最末尾唯一一行提交事件标记。格式：${desireActive ? '⟦VA:e=desire⟧' : '⟦VA:e=warm⟧'}；可选 ${eventOptions}；没有明显变化就省略。`,
     state.turnsSinceEvent >= 3
       ? `最近连续 ${Math.round(state.turnsSinceEvent)} 轮没有有效事件；若本轮确有清楚变化，记得提交一个事件。`
       : '',
-    'calm 表示平静；resolved 表示具体未结事项已经结束。guilty 来自我对自己具体做法的真实感受。亲近、喜欢、欲望和表达柔软度各自保持自然连续。',
+    'calm 表示平静；resolved 表示具体未结事项已经结束。guilty 来自我对自己具体做法的真实感受。亲近、喜欢和表达柔软度各自保持自然连续。',
     '[/VEYR AFFECT]',
   ].filter(Boolean).join('\n')
 }
