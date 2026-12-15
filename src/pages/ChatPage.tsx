@@ -26,6 +26,7 @@ import { LITERARY_FORGE_SKILL_NAME } from '../lib/literaryStyleForge'
 import { reconcileChatTimeline, type ChatTimelineCache } from '../lib/stableChatTimeline'
 import { fetchCostInspector, type CostInspectorRow } from '../storage/costInspector'
 import { appendReplyQuote, normalizeReplyQuotes } from '../lib/messageReplyQuotes'
+import { getRuntimeToolDiagnostics } from '../lib/runtimeToolDiagnostics'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -537,6 +538,7 @@ const ChatPage = ({
   const [searchToggle, setSearchToggle] = useState(false)
   const [specialSourceToggle, setSpecialSourceToggle] = useState(false)
   const [externalMcpToggle, setExternalMcpToggle] = useState(false)
+  const [externalMcpDegraded, setExternalMcpDegraded] = useState(false)
   const [boundaryLayerToggle, setBoundaryLayerToggle] = useState(true)
   const [dailyToolsToggle, setDailyToolsToggle] = useState(false)
   const [archiveToolsToggle, setArchiveToolsToggle] = useState(false)
@@ -948,6 +950,7 @@ const ChatPage = ({
     key: string
     label: string
     active: boolean
+    degraded?: boolean
     toggle: () => void
   }
   type InjectionGroup = {
@@ -971,7 +974,13 @@ const ChatPage = ({
       options: [
         { key: 'search', label: '搜索', active: searchToggle, toggle: () => setSearchToggle((current) => !current) },
         { key: 'special-source', label: '来源精选', active: specialSourceToggle, toggle: () => setSpecialSourceToggle((current) => !current) },
-        { key: 'external-mcp', label: '外接', active: externalMcpToggle, toggle: () => setExternalMcpToggle((current) => !current) },
+        {
+          key: 'external-mcp',
+          label: '外接',
+          active: externalMcpToggle,
+          degraded: externalMcpDegraded,
+          toggle: () => setExternalMcpToggle((current) => !current),
+        },
       ],
     },
     {
@@ -2513,6 +2522,15 @@ const ChatPage = ({
             aria-expanded={openInjectionMenu}
             onClick={(event) => {
               event.stopPropagation()
+              if (!openInjectionMenu) {
+                const discovery = getRuntimeToolDiagnostics().mcpDiscovery
+                setExternalMcpDegraded(Boolean(
+                  discovery?.servers.some((server) =>
+                    server.key.startsWith('external:')
+                    && server.status === 'offline_degraded',
+                  ),
+                ))
+              }
               setOpenInjectionMenu((current) => !current)
             }}
           >
@@ -2563,15 +2581,26 @@ const ChatPage = ({
                       type="button"
                       role="menuitemcheckbox"
                       aria-checked={option.active}
-                      className={`injection-menu__item${option.active ? ' injection-menu__item--active' : ''}`}
+                      className={`injection-menu__item${option.active ? ' injection-menu__item--active' : ''}${
+                        option.degraded ? ' injection-menu__item--degraded' : ''
+                      }`}
                       onClick={() => handleInjectionSelect(option.toggle)}
                     >
                       <span className="injection-menu__label">{option.label}</span>
-                      {option.active ? (
-                        <span className="injection-menu__check" aria-hidden="true">
-                          ✓
-                        </span>
-                      ) : null}
+                      <span className="injection-menu__status">
+                        {option.degraded ? (
+                          <span
+                            className="injection-menu__degraded-dot"
+                            title="有外接服务暂时离线，普通聊天会静默跳过；可在 Settings 手动重试"
+                            aria-label="有外接服务暂时离线"
+                          />
+                        ) : null}
+                        {option.active ? (
+                          <span className="injection-menu__check" aria-hidden="true">
+                            ✓
+                          </span>
+                        ) : null}
+                      </span>
                     </button>
                   ))}
                 </div>
