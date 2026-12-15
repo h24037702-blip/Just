@@ -44,6 +44,10 @@ class WorkerError(RuntimeError):
     pass
 
 
+class JobCancelled(WorkerError):
+    pass
+
+
 class RetryLater(WorkerError):
     def __init__(self, message: str, delay: int = 5):
         super().__init__(message)
@@ -256,6 +260,7 @@ class DetachedWorker:
         self.shutdown = threading.Event()
         self.claim_lock = threading.Lock()
         self.current_claim: tuple[str, str] | None = None
+        self.current_claim_cancelled = threading.Event()
         self.heartbeat_thread = threading.Thread(
             target=self._heartbeat_loop, name="veyr-chat-heartbeat", daemon=True
         )
@@ -299,8 +304,9 @@ class DetachedWorker:
                     },
                 )
                 if ok is not True:
+                    self.current_claim_cancelled.set()
                     print(
-                        f"[heartbeat] claim no longer active: {generation_id}",
+                        f"[heartbeat] claim stopped or no longer active: {generation_id}",
                         file=sys.stderr,
                     )
             except Exception as exc:
@@ -368,6 +374,8 @@ class DetachedWorker:
         snapshot: dict[str, Any],
         round_index: int,
     ) -> tuple[dict[str, Any], dict[str, str]]:
+        if self.current_claim_cancelled.is_set():
+            raise JobCancelled("generation stop requested")
         request_body = snapshot.get("requestBody")
         if not isinstance(request_body, dict):
             raise WorkerError("runner snapshot missing requestBody")
@@ -646,6 +654,8 @@ class DetachedWorker:
         seen_memory_ids: set[str],
         round_index: int,
     ) -> tuple[bool, str]:
+        if self.current_claim_cancelled.is_set():
+            raise JobCancelled("generation stop requested")
         function = call.get("function")
         if not isinstance(function, dict):
             return False, "工具调用缺少 function。"
@@ -708,6 +718,8 @@ class DetachedWorker:
         model: str | None,
         headers: dict[str, str],
     ) -> None:
+        if self.current_claim_cancelled.is_set():
+            raise JobCancelled("generation stop requested")
         meta = {
             "model": model,
             "provider": "detached-worker",
@@ -829,12 +841,19 @@ class DetachedWorker:
                 print("[claim] invalid claim payload", file=sys.stderr)
                 continue
 
+            self.current_claim_cancelled.clear()
             with self.claim_lock:
                 self.current_claim = (generation_id, claim_token)
             try:
                 print(f"[job] start {generation_id}")
                 self.process(job)
                 print(f"[job] completed {generation_id}")
+            except JobCancelled as exc:
+                print(f"[job] cancelled {generation_id}: {exc}", file=sys.stderr)
+                try:
+                    self.finish(job, "cancelled", str(exc), 0)
+                except Exception as finish_error:
+                    print(f"[finish] {finish_error}", file=sys.stderr)
             except RetryLater as exc:
                 print(f"[job] retry {generation_id}: {exc}", file=sys.stderr)
                 try:
