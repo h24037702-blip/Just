@@ -17,7 +17,7 @@ test('continuity drift is persisted as metadata and repaired only on the next tu
   assert.match(types, /continuityDrift\?:/u)
   assert.match(types, /'behavior_directive'/u)
 
-  assert.match(guard, /上一轮回复已被本地前端标记为漂移/u)
+  assert.match(guard, /前端对上一轮发出了一条 continuity 提醒/u)
   assert.match(guard, /不要为上一轮辩护/u)
   assert.match(guard, /不要强迫咪咪回答、选择、证明或重复解释/u)
   assert.doesNotMatch(guard, /自动重试|自动重生|reroll/iu)
