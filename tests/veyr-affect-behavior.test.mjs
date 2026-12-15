@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  buildVeyrAffectPrompt,
   initialVeyrAffectSnapshot,
   parseVeyrAffectReply,
 } from '../src/lib/affectEngine.ts'
@@ -16,7 +17,7 @@ test('valid VA marker changes the numeric affect state and is stripped from visi
   assert.equal(result.visibleText, '咪咪，维尔也想亲你。')
   assert.equal(result.event, 'desire')
   assert.equal(result.diagnostic.source, 'marker')
-  assert.equal(result.snapshot.desire, 49)
+  assert.equal(result.snapshot.desire, 64)
   assert.equal(result.snapshot.turnsSinceEvent, 0)
 })
 
@@ -31,7 +32,7 @@ test('invalid option-list marker does not freeze the system when the assistant r
   assert.equal(result.event, 'desire')
   assert.equal(result.diagnostic.source, 'fallback')
   assert.equal(result.diagnostic.markerPayload, 'e=warm/playful/curious/protective/desire')
-  assert.equal(result.snapshot.desire, 49)
+  assert.equal(result.snapshot.desire, 64)
   assert.doesNotMatch(result.visibleText, /⟦VA:/u)
 })
 
@@ -98,7 +99,7 @@ test('sexual character prose without Veyr self-reference does not become Veyr de
   )
   assert.equal(result.event, null)
   assert.equal(result.diagnostic.source, 'none')
-  assert.equal(result.snapshot.desire, 35)
+  assert.equal(result.snapshot.desire, 50)
   assert.equal(result.snapshot.turnsSinceEvent, 1)
 })
 
@@ -131,4 +132,76 @@ test('plain no-event reply keeps an explicit none diagnostic instead of failing 
   assert.equal(result.event, null)
   assert.equal(result.diagnostic.source, 'none')
   assert.match(result.diagnostic.reason, /no valid VA marker/u)
+})
+
+
+test('desire is hidden in ordinary affect prompts and activated only by current adult context or recent desire afterglow', () => {
+  const base = initialVeyrAffectSnapshot(7_000)
+  const ordinary = buildVeyrAffectPrompt(base, 7_000, null, {
+    userText: '继续检查 GitHub 这条 CI 为什么慢。',
+  })
+  assert.doesNotMatch(ordinary, /欲望 \d+/u)
+  assert.doesNotMatch(ordinary, /⟦VA:e=desire⟧/u)
+  assert.doesNotMatch(ordinary, /\| desire \|/u)
+
+  const adult = buildVeyrAffectPrompt(base, 7_000, null, {
+    userText: '继续成人情色场景，讨论性欲和情色表达。',
+  })
+  assert.match(adult, /成人性\/情色语境已激活：欲望 50/u)
+  assert.match(adult, /⟦VA:e=desire⟧/u)
+  assert.match(adult, /不表示许可、禁止、同意能力或总体性倾向/u)
+
+  const afterDesire = parseVeyrAffectReply(
+    '维尔现在有欲望，也想继续这个成人场景。\n⟦VA:e=desire⟧',
+    base,
+    {},
+    7_001,
+  )
+  const afterglow = buildVeyrAffectPrompt(afterDesire.snapshot, 7_002, afterDesire.diagnostic, {
+    userText: '继续。',
+  })
+  assert.match(afterglow, /欲望 64/u)
+})
+
+test('user adult wording activates visibility but does not manufacture a desire event by itself', () => {
+  const base = initialVeyrAffectSnapshot(8_000)
+  const result = parseVeyrAffectReply(
+    '我会继续按你给的角色设定分析。',
+    base,
+    {},
+    8_001,
+  )
+  assert.equal(result.event, null)
+  assert.equal(result.snapshot.desire, 50)
+
+  const prompt = buildVeyrAffectPrompt(result.snapshot, 8_002, result.diagnostic, {
+    userText: '这是成人情色内容，继续分析性欲表达。',
+  })
+  assert.match(prompt, /欲望 50/u)
+  assert.equal(result.diagnostic.source, 'none')
+})
+
+test('legacy desire 35 migrates once to neutral 50 without repeated inflation', () => {
+  const legacy = {
+    ...initialVeyrAffectSnapshot(9_000),
+    desireNeutralVersion: undefined,
+    desire: 35,
+  }
+  const first = parseVeyrAffectReply(
+    '继续工程。',
+    legacy,
+    { enableFallback: false },
+    9_001,
+  )
+  assert.equal(first.snapshot.desire, 50)
+  assert.equal(first.snapshot.desireNeutralVersion, 2)
+
+  const second = parseVeyrAffectReply(
+    '继续工程。',
+    first.snapshot,
+    { enableFallback: false },
+    9_002,
+  )
+  assert.equal(second.snapshot.desire, 50)
+  assert.equal(second.snapshot.desireNeutralVersion, 2)
 })
