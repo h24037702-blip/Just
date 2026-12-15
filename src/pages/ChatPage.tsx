@@ -72,6 +72,7 @@ export type ChatPageProps = {
   onSetSessionSkills: (requiredNames: string[], optionalNames: string[]) => Promise<void>
   onSetSessionHandoffEnabled: (enabled: boolean) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
+  onLikeMessage: (messageId: string) => Promise<void>
   onSwitchBranch: (messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => void | Promise<void>
   onPreviewDeleteBranch: (messageId: string) => Promise<{ sessionId: string; deleteCount: number; siblingCount: number; currentInsideBranch: boolean }>
@@ -141,7 +142,7 @@ const DEFAULT_CHAT_OPTIONAL_SKILL_NAMES = ['skill_adult_intimacy'] as const
 const skillDisplayName = (name: string) => VEYR_VOICE_LABELS[name] ?? SKILL_DISPLAY_LABELS[name] ?? name
 
 const MESSAGE_ACTIONS_MENU_WIDTH = 140
-const MESSAGE_ACTIONS_MENU_HEIGHT = 450
+const MESSAGE_ACTIONS_MENU_HEIGHT = 490
 const VIEWPORT_MARGIN = 12
 const POPOVER_GAP = 6
 const MEMORY_NEARBY_MAX_TURNS = 20
@@ -433,6 +434,7 @@ const ChatPage = ({
   onSetSessionSkills,
   onSetSessionHandoffEnabled,
   onSetMessageContextExcluded,
+  onLikeMessage,
   onSwitchBranch,
   onDeleteMessage,
   onPreviewDeleteBranch,
@@ -539,6 +541,20 @@ const ChatPage = ({
   const [dailyToolsToggle, setDailyToolsToggle] = useState(false)
   const [archiveToolsToggle, setArchiveToolsToggle] = useState(false)
   const [replyQuotes, setReplyQuotes] = useState<MessageReplyQuote[]>([])
+  const [likingMessageId, setLikingMessageId] = useState<string | null>(null)
+  const recentLikeEligibleIds = useMemo(
+    () => new Set(
+      messages
+        .filter((message) =>
+          message.role === 'assistant'
+          && !message.pending
+          && message.content.trim().length > 0
+        )
+        .slice(-3)
+        .map((message) => message.id),
+    ),
+    [messages],
+  )
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
   const [actionsMenuPosition, setActionsMenuPosition] = useState<{ top: number; left: number } | null>(null)
   const [memoryNearbyMessage, setMemoryNearbyMessage] = useState<ChatMessage | null>(null)
@@ -2071,6 +2087,39 @@ const ChatPage = ({
               >
                 复制
               </button>
+              {(() => {
+                const targetMessage = messages.find((message) => message.id === openActionsId)
+                if (
+                  !targetMessage
+                  || targetMessage.role !== 'assistant'
+                  || !recentLikeEligibleIds.has(targetMessage.id)
+                ) {
+                  return null
+                }
+                const liked = Boolean(targetMessage.meta?.likedByUserAt)
+                const liking = likingMessageId === targetMessage.id
+                return (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={liked || liking}
+                    onClick={async () => {
+                      setLikingMessageId(targetMessage.id)
+                      try {
+                        await onLikeMessage(targetMessage.id)
+                        setOpenActionsId(null)
+                        setActionsMenuPosition(null)
+                      } catch (error) {
+                        console.warn('喜欢反馈保存失败', error)
+                      } finally {
+                        setLikingMessageId(null)
+                      }
+                    }}
+                  >
+                    {liked ? '已喜欢' : liking ? '喜欢中…' : '喜欢'}
+                  </button>
+                )
+              })()}
               <button
                 type="button"
                 role="menuitem"
