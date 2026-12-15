@@ -661,6 +661,7 @@ const App = () => {
   const [authReady, setAuthReady] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [streamingSessionIds, setStreamingSessionIds] = useState<Set<string>>(() => new Set())
+  const [detachedSessionIds, setDetachedSessionIds] = useState<Set<string>>(() => new Set())
   const [userSettings, setUserSettings] = useState<UserSettings | null>(null)
   const [workflowInstructionConfig, setWorkflowInstructionConfig] = useState<WorkflowInstructionConfig>(createDefaultWorkflowInstructionConfig)
   const [veyrBaseInheritance, setVeyrBaseInheritance] = useState<VeyrBaseInheritanceConfig>(DEFAULT_VEYR_BASE_INHERITANCE)
@@ -686,6 +687,14 @@ const App = () => {
   const isStreaming = streamingSessionIds.size > 0
   const setSessionStreaming = useCallback((sessionId: string, active: boolean) => {
     setStreamingSessionIds((current) => {
+      const next = new Set(current)
+      if (active) next.add(sessionId)
+      else next.delete(sessionId)
+      return next
+    })
+  }, [])
+  const setSessionDetached = useCallback((sessionId: string, active: boolean) => {
+    setDetachedSessionIds((current) => {
       const next = new Set(current)
       if (active) next.add(sessionId)
       else next.delete(sessionId)
@@ -984,19 +993,21 @@ const App = () => {
         for (const entry of recoverableEntries) {
           if (entry.state === 'generating' || entry.state === 'saving_user' || entry.state === 'user_saved') {
             generationIdsBySessionRef.current.set(entry.sessionId, entry.generationId)
+            setSessionDetached(entry.sessionId, entry.backgroundMode === 'detached')
             setSessionStreaming(entry.sessionId, true)
             continue
           }
           if (generationIdsBySessionRef.current.get(entry.sessionId) === entry.generationId) {
             generationIdsBySessionRef.current.delete(entry.sessionId)
           }
+          setSessionDetached(entry.sessionId, false)
           setSessionStreaming(entry.sessionId, false)
         }
   
     } finally {
       generationRecoveryInFlightRef.current = false
     }
-  }, [applySnapshot, sessionsReady, setSessionStreaming, user])
+  }, [applySnapshot, sessionsReady, setSessionDetached, setSessionStreaming, user])
 
   useEffect(() => {
     void recoverGenerationState()
@@ -2949,6 +2960,7 @@ const App = () => {
           streamingControllersRef.current.get(sessionId)?.abort()
           streamingControllersRef.current.set(sessionId, controller)
           generationIdsBySessionRef.current.set(sessionId, generationId)
+          setSessionDetached(sessionId, false)
           setSessionStreaming(sessionId, true)
 
           // Voss Advice keeps only two tiny schemas available by default. Image generation is
@@ -3301,6 +3313,7 @@ const App = () => {
             })
             if (detachedEnqueued) {
               detachedAccepted = true
+              setSessionDetached(sessionId, true)
               applyStreamingMessage({
                 id: assistantClientId,
                 sessionId,
@@ -5052,8 +5065,9 @@ const App = () => {
     const controller = streamingControllersRef.current.get(sessionId)
     controller?.abort()
     streamingControllersRef.current.delete(sessionId)
+    setSessionDetached(sessionId, false)
     setSessionStreaming(sessionId, false)
-  }, [setSessionStreaming])
+  }, [setSessionDetached, setSessionStreaming])
 
   const removeMessage = useCallback(
     async (messageId: string) => {
@@ -5640,6 +5654,7 @@ const App = () => {
                 syncing={syncing}
                 sessionsReady={sessionsReady}
                 streamingSessionIds={streamingSessionIds}
+                detachedSessionIds={detachedSessionIds}
                 onStopStreaming={handleStopStreaming}
                 onOpenDrawer={() => setDrawerOpen(true)}
                 onCloseDrawer={() => setDrawerOpen(false)}
@@ -6113,6 +6128,7 @@ const ChatRoute = ({
   syncing,
   sessionsReady,
   streamingSessionIds,
+  detachedSessionIds,
   onStopStreaming,
   onOpenDrawer,
   onCloseDrawer,
@@ -6155,6 +6171,7 @@ const ChatRoute = ({
   syncing: boolean
   sessionsReady: boolean
   streamingSessionIds: Set<string>
+  detachedSessionIds: Set<string>
   onStopStreaming: (sessionId: string) => void
   onOpenDrawer: () => void
   onCloseDrawer: () => void
@@ -6311,6 +6328,7 @@ const ChatRoute = ({
         onPreviewDeleteBranch={onPreviewDeleteBranch}
         onDeleteBranch={onDeleteBranch}
         isStreaming={streamingSessionIds.has(activeSession.id)}
+        isDetached={detachedSessionIds.has(activeSession.id)}
         onStopStreaming={() => onStopStreaming(activeSession.id)}
         enabledModels={enabledModels}
         defaultModel={defaultModel}
