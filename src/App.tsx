@@ -2316,6 +2316,9 @@ const App = () => {
           }, streamingFlushDelay())
         }
 
+        let controller: AbortController | null = null
+        let detachedAccepted = false
+
         try {
           const { data } = await supabase.auth.getSession()
           const accessToken = data.session?.access_token
@@ -2940,8 +2943,7 @@ const App = () => {
           if (reasoningEnabled) {
             requestBody.reasoning = { effort: reasoningEffort }
           }
-          const controller = new AbortController()
-          let detachedAccepted = false
+          controller = new AbortController()
           // A generation in another chat session must not be aborted by this send.
           streamingControllersRef.current.get(sessionId)?.abort()
           streamingControllersRef.current.set(sessionId, controller)
@@ -4405,7 +4407,7 @@ const App = () => {
           })
         } finally {
           if (!acceptedSettled) acceptSend()
-          if (streamingControllersRef.current.get(sessionId) === controller) {
+          if (controller && streamingControllersRef.current.get(sessionId) === controller) {
             streamingControllersRef.current.delete(sessionId)
             if (!detachedAccepted) {
               if (generationIdsBySessionRef.current.get(sessionId) === generationId) {
