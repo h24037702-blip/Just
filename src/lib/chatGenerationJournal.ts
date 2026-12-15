@@ -9,6 +9,7 @@ export type ChatGenerationJournalEntry = {
   userClientId: string
   assistantClientId: string
   assistantMessageId?: string | null
+  backgroundMode?: 'foreground' | 'detached'
   userMessageId: string | null
   parentMessageId: string | null
   userText: string
