@@ -98,6 +98,7 @@ import { maybePrefilterScraplingToolResult } from './lib/scraplingPrefilter'
 import {
   callMcpTool,
   listMcpTools,
+  snapshotMcpToolRoutes,
   type McpToolCallResult,
   type McpToolDefinition,
 } from './lib/mcpTools'
@@ -158,6 +159,11 @@ import {
   type ChatGenerationJournalEntry,
 } from './lib/chatGenerationJournal'
 import { loadRemoteRecoverableGenerations, upsertRemoteGeneration } from './storage/chatGenerations'
+import {
+  enqueueDetachedChatGeneration,
+  isDetachedChatWorkerAvailable,
+  requestStopChatGeneration,
+} from './storage/detachedChat'
 import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
@@ -449,6 +455,19 @@ const GATED_WIKI_RELATIONSHIP_TOOL_NAMES = new Set([
   WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
   WIKI_RELATIONSHIP_VOTE_TOOL_NAME,
 ])
+const DETACHED_CHAT_UNSUPPORTED_TOOL_NAMES = new Set([
+  SEARCH_ROUTER_TOOL_NAME,
+  SPECIAL_SOURCE_ROUTER_TOOL_NAME,
+  EXTERNAL_MCP_ROUTER_TOOL_NAME,
+  MAP_ATLAS_TOOL_NAME,
+  MAP_ATLAS_WRITE_TOOL_NAME,
+  IMAGE_GENERATION_TOOL_NAME,
+  IMAGE_JOB_RECOVERY_TOOL_NAME,
+  IMAGE_ASSET_SEARCH_TOOL_NAME,
+  PRESENT_ASSET_TOOL_NAME,
+  WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
+  WIKI_RELATIONSHIP_VOTE_TOOL_NAME,
+])
 const GENERIC_CHAT_EXCLUDED_TOOL_NAMES = new Set([
   'cli_set_self_alarm',
   // Lightweight fire-and-forget writes are expressed as inline intents and
@@ -657,6 +676,7 @@ const App = () => {
   const sessionsRef = useRef(sessions)
   const messagesRef = useRef(messages)
   const streamingControllersRef = useRef<Map<string, AbortController>>(new Map())
+  const generationIdsBySessionRef = useRef<Map<string, string>>(new Map())
   const generationRecoveryInFlightRef = useRef(false)
   const settingsRef = useRef<UserSettings | null>(null)
   const autoExtractStateRef = useRef<Record<string, { lastUserCount: number; lastExtractedAt: number }>>({})
