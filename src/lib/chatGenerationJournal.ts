@@ -8,6 +8,8 @@ export type ChatGenerationJournalEntry = {
   sessionId: string
   userClientId: string
   assistantClientId: string
+  assistantMessageId?: string | null
+  backgroundMode?: 'foreground' | 'detached'
   userMessageId: string | null
   parentMessageId: string | null
   userText: string
@@ -71,7 +73,7 @@ export const journalToRecoveredAssistant = (entry: ChatGenerationJournalEntry): 
     streaming: entry.state === 'generating',
     generationId: entry.generationId,
     generationAttempt: entry.attempt,
-    generationState: entry.state === 'generating' ? 'interrupted' : entry.state,
+    generationState: entry.state,
     ...(entry.error ? { generationError: entry.error } : {}),
   },
 })

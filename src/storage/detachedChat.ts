@@ -1,4 +1,5 @@
 import { supabase } from '../supabase/client'
+import type { Json } from '../supabase/database.types'
 
 export type DetachedChatRunnerSnapshot = {
   version: 1
@@ -6,14 +7,22 @@ export type DetachedChatRunnerSnapshot = {
   toolRoutes: Record<string, unknown>
   userText: string
   createdAt: string
+  allowedSkills?: string[]
+  requiredSkills?: string[]
+  tail?: Array<Record<string, unknown>>
+  round?: number
+  assistantContent?: string
+  seenMemoryIds?: string[]
+  toolCallCount?: number
+  previousAffect?: Record<string, unknown> | null
+  previousResponsePatternState?: Record<string, unknown> | null
+  calmResolutionBlocked?: boolean
 }
 
 export const isDetachedChatWorkerAvailable = async (): Promise<boolean> => {
   if (!supabase) return false
   try {
-    // Additive RPC may be deployed before generated database types are refreshed.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data, error } = await (supabase as any).rpc('veyr_chat_worker_available')
+    const { data, error } = await supabase.rpc('veyr_chat_worker_available')
     if (error) return false
     return data === true
   } catch {
@@ -27,10 +36,23 @@ export const enqueueDetachedChatGeneration = async (
 ): Promise<boolean> => {
   if (!supabase) return false
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data, error } = await (supabase as any).rpc('veyr_enqueue_chat_generation', {
+    const { data, error } = await supabase.rpc('veyr_enqueue_chat_generation', {
       p_generation_id: generationId,
-      p_runner_snapshot: snapshot,
+      p_runner_snapshot: snapshot as Json,
+    })
+    if (error) return false
+    return data === true
+  } catch {
+    return false
+  }
+}
+
+
+export const requestStopChatGeneration = async (generationId: string): Promise<boolean> => {
+  if (!supabase) return false
+  try {
+    const { data, error } = await supabase.rpc('veyr_request_stop_chat_generation', {
+      p_generation_id: generationId,
     })
     if (error) return false
     return data === true

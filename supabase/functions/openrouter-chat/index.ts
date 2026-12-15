@@ -1,10 +1,9 @@
-import { isApprovedSupabaseSecretKey } from '../_shared/supabase_secret.ts'
+import { getSupabaseAdminKey, isApprovedSupabaseSecretKey } from '../_shared/supabase_secret.ts'
 import { getOwnerUserId } from '../_shared/owner.ts'
 import { isAllowedBrowserOrigin } from '../_shared/cors.ts'
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { consumeQuota } from '../_shared/quota.ts'
-import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 import {
   resolveCompressionModule,
   shouldInjectChitchatMemory,

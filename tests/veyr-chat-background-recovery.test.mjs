@@ -17,3 +17,14 @@ test('returning to the app reconciles durable generations without a model retry'
   assert.match(app, /云端若已接手会继续完成/u)
   assert.doesNotMatch(app, /handleVisible[\s\S]{0,600}sendMessage\(/u)
 })
+
+
+test('visible detached chat polls durable state only while a detached generation exists', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /detachedSessionIds\.size === 0/u)
+  assert.match(app, /window\.setInterval\(\(\) => \{/u)
+  assert.match(app, /document\.visibilityState === 'visible'/u)
+  assert.match(app, /void recoverGenerationState\(\)/u)
+  assert.match(app, /4000/u)
+  assert.match(app, /window\.clearInterval\(interval\)/u)
+})

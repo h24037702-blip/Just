@@ -98,6 +98,7 @@ import { maybePrefilterScraplingToolResult } from './lib/scraplingPrefilter'
 import {
   callMcpTool,
   listMcpTools,
+  snapshotMcpToolRoutes,
   type McpToolCallResult,
   type McpToolDefinition,
 } from './lib/mcpTools'
@@ -158,8 +159,14 @@ import {
   type ChatGenerationJournalEntry,
 } from './lib/chatGenerationJournal'
 import { loadRemoteRecoverableGenerations, upsertRemoteGeneration } from './storage/chatGenerations'
+import {
+  enqueueDetachedChatGeneration,
+  isDetachedChatWorkerAvailable,
+  requestStopChatGeneration,
+} from './storage/detachedChat'
 import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
+import { postprocessDetachedAssistant } from './lib/detachedChatPostprocess'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
 import { buildReplyQuotePrompt, normalizeReplyQuotes } from './lib/messageReplyQuotes'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
@@ -428,8 +435,20 @@ const selectCurrentBranchMessages = (
   return sortMessages(selected)
 }
 
-const createClientId = () =>
-  globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`
+const createClientId = () => {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
+  const bytes = new Uint8Array(16)
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes)
+  else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256)
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0'))
+  return `${hex.slice(0, 4).join('')}-${hex.slice(4, 6).join('')}-${hex.slice(6, 8).join('')}-${hex.slice(8, 10).join('')}-${hex.slice(10).join('')}`
+}
 
 const defaultOpenRouterModel = 'openrouter/auto'
 const APP_DISPLAY_MODE_STORAGE_KEY = 'veyr.app.display-mode.v1'
@@ -451,6 +470,19 @@ const CHAT_ASSET_TEXT_TOOL_NAME = 'read_chat_asset_text'
 const WIKI_RELATIONSHIP_REVIEW_TOOL_NAME = 'open_wiki_relationship_review'
 const WIKI_RELATIONSHIP_VOTE_TOOL_NAME = 'record_wiki_relationship_vote'
 const GATED_WIKI_RELATIONSHIP_TOOL_NAMES = new Set([
+  WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
+  WIKI_RELATIONSHIP_VOTE_TOOL_NAME,
+])
+const DETACHED_CHAT_UNSUPPORTED_TOOL_NAMES = new Set([
+  SEARCH_ROUTER_TOOL_NAME,
+  SPECIAL_SOURCE_ROUTER_TOOL_NAME,
+  EXTERNAL_MCP_ROUTER_TOOL_NAME,
+  MAP_ATLAS_TOOL_NAME,
+  MAP_ATLAS_WRITE_TOOL_NAME,
+  IMAGE_GENERATION_TOOL_NAME,
+  IMAGE_JOB_RECOVERY_TOOL_NAME,
+  IMAGE_ASSET_SEARCH_TOOL_NAME,
+  PRESENT_ASSET_TOOL_NAME,
   WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
   WIKI_RELATIONSHIP_VOTE_TOOL_NAME,
 ])
@@ -646,6 +678,7 @@ const App = () => {
   const [authReady, setAuthReady] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [streamingSessionIds, setStreamingSessionIds] = useState<Set<string>>(() => new Set())
+  const [detachedSessionIds, setDetachedSessionIds] = useState<Set<string>>(() => new Set())
   const [userSettings, setUserSettings] = useState<UserSettings | null>(null)
   const [workflowInstructionConfig, setWorkflowInstructionConfig] = useState<WorkflowInstructionConfig>(createDefaultWorkflowInstructionConfig)
   const [veyrBaseInheritance, setVeyrBaseInheritance] = useState<VeyrBaseInheritanceConfig>(DEFAULT_VEYR_BASE_INHERITANCE)
@@ -667,6 +700,7 @@ const App = () => {
     turnText: string
     modelId: string
   }>>({})
+  const generationIdsBySessionRef = useRef<Map<string, string>>(new Map())
   const generationRecoveryInFlightRef = useRef(false)
   const settingsRef = useRef<UserSettings | null>(null)
   const autoExtractStateRef = useRef<Record<string, { lastUserCount: number; lastExtractedAt: number }>>({})
@@ -675,6 +709,14 @@ const App = () => {
   const isStreaming = streamingSessionIds.size > 0
   const setSessionStreaming = useCallback((sessionId: string, active: boolean) => {
     setStreamingSessionIds((current) => {
+      const next = new Set(current)
+      if (active) next.add(sessionId)
+      else next.delete(sessionId)
+      return next
+    })
+  }, [])
+  const setSessionDetached = useCallback((sessionId: string, active: boolean) => {
+    setDetachedSessionIds((current) => {
       const next = new Set(current)
       if (active) next.add(sessionId)
       else next.delete(sessionId)
@@ -874,43 +916,102 @@ const App = () => {
         }
         const byId = new Map([...local, ...remote].map((entry) => [entry.generationId, entry]))
         const sessionIds = new Set(sessionsRef.current.map((session) => session.id))
+        const localGenerationIds = new Set(local.map((entry) => entry.generationId))
         const recoverableEntries = [...byId.values()]
           .filter((entry) => sessionIds.has(entry.sessionId))
           .filter((entry) => {
             const existing = messagesRef.current.find(
               (message) => message.id === entry.assistantClientId || message.clientId === entry.assistantClientId,
             )
+            const trackedGeneration =
+              localGenerationIds.has(entry.generationId)
+              || generationIdsBySessionRef.current.get(entry.sessionId) === entry.generationId
+            if (entry.state === 'completed' && !existing && !trackedGeneration) {
+              // Completed history outside the currently loaded/tracked generation is already
+              // canonical in messages; do not rehydrate the latest 20 completed jobs on every resume.
+              return false
+            }
+            if (
+              entry.backgroundMode === 'detached'
+              && (entry.state === 'generating' || entry.state === 'saving_user' || entry.state === 'user_saved')
+            ) {
+              // Even if the placeholder already says "generating", a fresh page needs this
+              // remote fact to restore detached/streaming session state.
+              return true
+            }
             if (!existing) return true
-            // A locally interrupted/failed placeholder must never hide a durable provider round
-            // that completed after the phone lost its foreground stream.
-            return entry.state === 'completed' && existing.meta?.generationState !== 'completed'
+            // Durable terminal state always wins over an older local placeholder.
+            return existing.meta?.generationState !== entry.state
           })
         const recovered: ChatMessage[] = []
         for (const entry of recoverableEntries) {
           if (entry.state === 'completed' && user && entry.userMessageId && entry.assistantText.trim()) {
             try {
-              const saved = await addRemoteMessage(
-                entry.sessionId,
-                user.id,
-                'assistant',
-                entry.assistantText,
-                entry.assistantClientId,
-                entry.createdAt,
-                {
-                  model: entry.model,
-                  provider: 'durable-replay',
-                  streaming: false,
-                  generationId: entry.generationId,
-                  generationAttempt: entry.attempt,
-                  generationState: 'completed',
-                },
-                { parentMessageId: entry.userMessageId, useCurrentParent: false },
+              const session = sessionsRef.current.find((item) => item.id === entry.sessionId)
+              const sessionMessages = selectCurrentBranchMessages(session, messagesRef.current)
+              const userIndex = sessionMessages.findIndex((message) =>
+                message.id === entry.userMessageId || message.clientId === entry.userClientId,
               )
-              recovered.push(saved.message)
+              const previousAssistant = (
+                userIndex >= 0
+                  ? sessionMessages.slice(0, userIndex)
+                  : sessionMessages.filter((message) => message.createdAt < entry.createdAt)
+              )
+                .reverse()
+                .find((message) => message.role === 'assistant' && message.meta?.generationId !== entry.generationId)
+
+              const processed = postprocessDetachedAssistant({
+                assistantText: entry.assistantText,
+                userText: entry.userText,
+                previousAssistant,
+              })
+              const recoveredMeta: NonNullable<ChatMessage['meta']> = {
+                model: entry.model,
+                provider: entry.assistantMessageId ? 'detached-worker' : 'durable-replay',
+                streaming: false,
+                generationId: entry.generationId,
+                generationAttempt: entry.attempt,
+                generationState: 'completed',
+                ...processed.metaPatch,
+              }
+
+              let recoveredMessage: ChatMessage
+              if (entry.assistantMessageId) {
+                const contentUpdated = await updateRemoteMessageContent(
+                  entry.assistantMessageId,
+                  processed.visibleText,
+                )
+                recoveredMessage = await updateRemoteMessageMeta(
+                  entry.assistantMessageId,
+                  {
+                    ...(contentUpdated.meta ?? {}),
+                    ...recoveredMeta,
+                  },
+                )
+              } else {
+                const saved = await addRemoteMessage(
+                  entry.sessionId,
+                  user.id,
+                  'assistant',
+                  processed.visibleText,
+                  entry.assistantClientId,
+                  entry.createdAt,
+                  recoveredMeta,
+                  { parentMessageId: entry.userMessageId, useCurrentParent: false },
+                )
+                recoveredMessage = saved.message
+              }
+
+              recovered.push({ ...recoveredMessage, pending: false })
               removeGenerationJournal(entry.generationId)
+              void noteWikiPersonAffectSalience({
+                userText: entry.userText,
+                assistantText: processed.visibleText,
+                event: processed.metaPatch.affectDiagnostic?.event ?? null,
+              })
               continue
             } catch (error) {
-              console.warn('持久流已恢复，但写回助手消息失败；先显示本地恢复结果', error)
+              console.warn('持久流已恢复，但确定性后处理/写回失败；先显示恢复结果', error)
             }
           }
           recovered.push(journalToRecoveredAssistant(entry))
@@ -918,11 +1019,24 @@ const App = () => {
         if (recovered.length > 0) {
           applySnapshot(sessionsRef.current, mergeMessages(messagesRef.current, recovered))
         }
+        for (const entry of recoverableEntries) {
+          if (entry.state === 'generating' || entry.state === 'saving_user' || entry.state === 'user_saved') {
+            generationIdsBySessionRef.current.set(entry.sessionId, entry.generationId)
+            setSessionDetached(entry.sessionId, entry.backgroundMode === 'detached')
+            setSessionStreaming(entry.sessionId, true)
+            continue
+          }
+          if (generationIdsBySessionRef.current.get(entry.sessionId) === entry.generationId) {
+            generationIdsBySessionRef.current.delete(entry.sessionId)
+          }
+          setSessionDetached(entry.sessionId, false)
+          setSessionStreaming(entry.sessionId, false)
+        }
   
     } finally {
       generationRecoveryInFlightRef.current = false
     }
-  }, [applySnapshot, sessionsReady, user])
+  }, [applySnapshot, sessionsReady, setSessionDetached, setSessionStreaming, user])
 
   useEffect(() => {
     void recoverGenerationState()
@@ -953,6 +1067,16 @@ const App = () => {
       window.removeEventListener('online', handleOnline)
     }
   }, [recoverGenerationState, sessionsReady])
+
+  useEffect(() => {
+    if (!sessionsReady || detachedSessionIds.size === 0) return
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void recoverGenerationState()
+      }
+    }, 4000)
+    return () => window.clearInterval(interval)
+  }, [detachedSessionIds.size, recoverGenerationState, sessionsReady])
 
 
   const applyStreamingMessage = useCallback((next: ChatMessage) => {
@@ -1751,7 +1875,6 @@ const App = () => {
       }
 
       const persist = async () => {
-        let controller: AbortController | null = null
         if (!user || !supabase) {
           acceptSend()
           const localMessages = updateMessage(messagesRef.current, {
@@ -1837,7 +1960,6 @@ const App = () => {
 
         updateGenerationJournal({ state: 'generating', userMessageId: savedUserMessageId })
         await upsertRemoteGeneration(generationJournal)
-        acceptSend()
 
         let assistantContent = ''
         let adultGenericRefusalRepairRetries = 0
@@ -2244,6 +2366,9 @@ const App = () => {
           }, streamingFlushDelay())
         }
 
+        let controller: AbortController | null = null
+        let detachedAccepted = false
+
         try {
           const { data } = await supabase.auth.getSession()
           const accessToken = data.session?.access_token
@@ -2259,6 +2384,7 @@ const App = () => {
           inlineActionAuth = { accessToken, anonKey }
           let skillCatalog: SkillRuntimeCatalogItem[] = []
           let pluginHookEvents = new Set<string>()
+          let pluginRuntimeRequiresForeground = false
           let requiredSkillsEmbedded = false
           let resolvedProfileKey = currentSession?.conversationProfileKey ?? 'app_chat'
           try {
@@ -2311,6 +2437,8 @@ const App = () => {
           try {
             const pluginRuntime = await resolveTriggeredPluginClientRuntime(content)
             pluginHookEvents = new Set(pluginRuntime.hookEvents)
+            pluginRuntimeRequiresForeground =
+              pluginRuntime.skillCatalog.length > 0 || pluginRuntime.hookEvents.length > 0
             if (pluginRuntime.skillCatalog.length > 0) {
               const byName = new Map(skillCatalog.map((item) => [item.name, item]))
               for (const item of pluginRuntime.skillCatalog) {
@@ -2922,11 +3050,13 @@ const App = () => {
           if (reasoningEnabled) {
             requestBody.reasoning = { effort: reasoningEffort }
           }
-          const requestController = new AbortController()
-          controller = requestController
+          controller = new AbortController()
+          const activeController = controller
           // A generation in another chat session must not be aborted by this send.
           streamingControllersRef.current.get(sessionId)?.abort()
-          streamingControllersRef.current.set(sessionId, requestController)
+          streamingControllersRef.current.set(sessionId, controller)
+          generationIdsBySessionRef.current.set(sessionId, generationId)
+          setSessionDetached(sessionId, false)
           setSessionStreaming(sessionId, true)
 
           // Voss Advice keeps only two tiny schemas available by default. Image generation is
@@ -2998,7 +3128,7 @@ const App = () => {
 
           if (!modelToolFused && shouldDiscoverMcpTools) {
             try {
-              const listedTools = await listMcpTools({ accessToken, anonKey }, requestController.signal)
+              const listedTools = await listMcpTools({ accessToken, anonKey }, activeController.signal)
               const wikiRelationshipReviewTool = listedTools.find(
                 (tool) => tool.function.name === WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
               ) ?? null
@@ -3230,6 +3360,85 @@ const App = () => {
             })
           }
 
+          const detachedToolNames = (mcpTools ?? []).map((tool) => tool.function.name)
+          const detachedToolRoutes = snapshotMcpToolRoutes([
+            ...detachedToolNames,
+            // Inline diary/timeline actions are not exposed as normal model tools,
+            // but the detached worker may need their routes during finalization.
+            'add_diary_entry',
+            'add_timeline',
+          ])
+          const detachedLocalToolNames = new Set([
+            MEMORY_SEARCH_TOOL_NAME,
+            READ_SKILL_TOOL_NAME,
+          ])
+          const detachedHasUnsupportedTool = detachedToolNames.some(
+            (name) => DETACHED_CHAT_UNSUPPORTED_TOOL_NAMES.has(name),
+          )
+          const detachedHasUnknownRoute = detachedToolNames.some(
+            (name) => !detachedLocalToolNames.has(name) && !detachedToolRoutes[name],
+          )
+          const detachedEligible =
+            Boolean(savedUserMessageId)
+            && !pluginRuntimeRequiresForeground
+            && !libraryFileScopeLocked
+            && !detachedHasUnsupportedTool
+            && !detachedHasUnknownRoute
+
+          if (detachedEligible && await isDetachedChatWorkerAvailable()) {
+            const detachedRequestBody: Record<string, unknown> = {
+              ...requestBody,
+              ...(mcpTools && mcpTools.length > 0 ? { tools: mcpTools } : {}),
+              stream: false,
+            }
+            const detachedEnqueued = await enqueueDetachedChatGeneration(generationId, {
+              version: 1,
+              requestBody: detachedRequestBody,
+              toolRoutes: detachedToolRoutes,
+              userText: content,
+              createdAt: new Date().toISOString(),
+              allowedSkills: skillCatalog.map((skill) => skill.name),
+              requiredSkills: [...turnSkillPolicy.required],
+              tail: [],
+              round: 0,
+              assistantContent: '',
+              seenMemoryIds: [...previousTurnMemoryIds],
+              toolCallCount: 0,
+              previousAffect: previousAssistantAffect ?? null,
+              previousResponsePatternState: previousResponsePatternState ?? null,
+              calmResolutionBlocked,
+            })
+            if (detachedEnqueued) {
+              detachedAccepted = true
+              setSessionDetached(sessionId, true)
+              applyStreamingMessage({
+                id: assistantClientId,
+                sessionId,
+                role: 'assistant',
+                clientId: assistantClientId,
+                content: '',
+                createdAt: assistantClientCreatedAt,
+                clientCreatedAt: assistantClientCreatedAt,
+                meta: {
+                  model: effectiveModel,
+                  provider: 'detached-worker',
+                  streaming: true,
+                  generationId,
+                  generationAttempt,
+                  generationState: 'generating',
+                  params: paramsSnapshot,
+                },
+                pending: true,
+              })
+              acceptSend()
+              return
+            }
+          }
+
+          // Fail-soft: no fresh worker heartbeat, enqueue failure, or unsupported
+          // per-turn feature keeps the established foreground runtime unchanged.
+          acceptSend()
+
           const postChatRound = (body: Record<string, unknown>) =>
             fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/openrouter-chat`, {
               method: 'POST',
@@ -3239,7 +3448,7 @@ const App = () => {
                 'Content-Type': 'application/json',
               },
               body: JSON.stringify(body),
-              signal: requestController.signal,
+              signal: activeController.signal,
             })
 
           const loopMessages: Array<Record<string, unknown>> = [...messagesPayload]
@@ -3306,7 +3515,7 @@ const App = () => {
             let response = await postChatRound(roundBody)
             let roundResponseAt = performance.now()
             recordChatToolResponseStatus(response.status)
-            if (!response.ok && includeTools && response.status >= 400 && response.status < 500) {
+            if (!response.ok && includeTools && [400, 404, 405, 415, 422].includes(response.status)) {
               // 模型或上游不支持 function calling：降级为不带 tools 重发本轮。
               const originalError = await response.text()
               console.warn('带 tools 的请求被上游拒绝，尝试降级重试', {
@@ -3621,7 +3830,7 @@ const App = () => {
                       arguments_text: (call.argumentsText || '{}').slice(0, 32_000),
                     })),
                   },
-                  signal: requestController.signal,
+                  signal: activeController.signal,
                 })
                 const replacement = [...hookResult.effects]
                   .reverse()
@@ -3749,7 +3958,7 @@ const App = () => {
                       arguments_text: effectiveArgumentsText.slice(0, 64_000),
                       session_id: sessionId,
                     },
-                    signal: requestController.signal,
+                    signal: activeController.signal,
                   })
                   for (const effect of hookResult.effects) {
                     if (effect.replaceToolArguments) {
@@ -3793,7 +4002,7 @@ const App = () => {
                       { accessToken, anonKey },
                       call.name,
                       effectiveArgumentsText,
-                      requestController.signal,
+                      activeController.signal,
                     )
                   }
                 } else if (
@@ -3862,7 +4071,7 @@ const App = () => {
                   const memorySearch = await callMemorySearchTool(
                     effectiveArgumentsText,
                     seenMemoryIds,
-                    requestController.signal,
+                    activeController.signal,
                   )
                   result = memorySearch.result
                   if (result.ok) {
@@ -4048,7 +4257,7 @@ const App = () => {
                       { accessToken, anonKey },
                       call.name,
                       effectiveArgumentsText,
-                      requestController.signal,
+                      activeController.signal,
                     )
                   }
                 } else {
@@ -4056,7 +4265,7 @@ const App = () => {
                     { accessToken, anonKey },
                     call.name,
                     effectiveArgumentsText,
-                    requestController.signal,
+                    activeController.signal,
                   )
                 }
 
@@ -4071,7 +4280,7 @@ const App = () => {
                     query: content,
                     toolName: call.name,
                     sourceText: result.text,
-                    signal: requestController.signal,
+                    signal: activeController.signal,
                   })
                 }
                 if (pluginHookEvents.has('PostToolUse')) {
@@ -4089,7 +4298,7 @@ const App = () => {
                         result_text: result.text.slice(0, 32_000),
                         session_id: sessionId,
                       },
-                      signal: requestController.signal,
+                      signal: activeController.signal,
                     })
                     const additions = hookResult.effects
                       .map((effect) => effect.toolResultAppend?.trim() ?? '')
@@ -4425,9 +4634,14 @@ const App = () => {
           })
         } finally {
           if (!acceptedSettled) acceptSend()
-          if (streamingControllersRef.current.get(sessionId) === controller) {
+          if (controller && streamingControllersRef.current.get(sessionId) === controller) {
             streamingControllersRef.current.delete(sessionId)
-            setSessionStreaming(sessionId, false)
+            if (!detachedAccepted) {
+              if (generationIdsBySessionRef.current.get(sessionId) === generationId) {
+                generationIdsBySessionRef.current.delete(sessionId)
+              }
+              setSessionStreaming(sessionId, false)
+            }
           }
         }
       }
@@ -4435,7 +4649,7 @@ const App = () => {
       void persist()
       return accepted
     },
-    [applySnapshot, applyStreamingMessage, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, setSessionStreaming, user, workflowInstructionConfig],
+    [applySnapshot, applyStreamingMessage, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, setSessionDetached, setSessionStreaming, user, workflowInstructionConfig],
   )
 
   const editChatMessage = useCallback(
@@ -5054,9 +5268,17 @@ const App = () => {
   )
 
   const handleStopStreaming = useCallback((sessionId: string) => {
+    const generationId = generationIdsBySessionRef.current.get(sessionId)
+    if (generationId) {
+      void requestStopChatGeneration(generationId).catch((error) => {
+        console.warn('请求停止云端 generation 失败；本地监听仍会停止', error)
+      })
+      generationIdsBySessionRef.current.delete(sessionId)
+    }
     const controller = streamingControllersRef.current.get(sessionId)
     controller?.abort()
     streamingControllersRef.current.delete(sessionId)
+    setSessionDetached(sessionId, false)
     setSessionStreaming(sessionId, false)
     const runtime = pluginTurnRuntimeRef.current[sessionId]
     if (!runtime?.hookEvents.has('Stop') || !supabase) return
@@ -5081,7 +5303,7 @@ const App = () => {
         console.warn('[plugin-host] Stop failed open', hookError)
       }
     })()
-  }, [setSessionStreaming])
+  }, [setSessionDetached, setSessionStreaming])
 
   const removeMessage = useCallback(
     async (messageId: string) => {
@@ -5692,6 +5914,7 @@ const App = () => {
                 syncing={syncing}
                 sessionsReady={sessionsReady}
                 streamingSessionIds={streamingSessionIds}
+                detachedSessionIds={detachedSessionIds}
                 onStopStreaming={handleStopStreaming}
                 onOpenDrawer={() => setDrawerOpen(true)}
                 onCloseDrawer={() => setDrawerOpen(false)}
@@ -6165,6 +6388,7 @@ const ChatRoute = ({
   syncing,
   sessionsReady,
   streamingSessionIds,
+  detachedSessionIds,
   onStopStreaming,
   onOpenDrawer,
   onCloseDrawer,
@@ -6207,6 +6431,7 @@ const ChatRoute = ({
   syncing: boolean
   sessionsReady: boolean
   streamingSessionIds: Set<string>
+  detachedSessionIds: Set<string>
   onStopStreaming: (sessionId: string) => void
   onOpenDrawer: () => void
   onCloseDrawer: () => void
@@ -6363,6 +6588,7 @@ const ChatRoute = ({
         onPreviewDeleteBranch={onPreviewDeleteBranch}
         onDeleteBranch={onDeleteBranch}
         isStreaming={streamingSessionIds.has(activeSession.id)}
+        isDetached={detachedSessionIds.has(activeSession.id)}
         onStopStreaming={() => onStopStreaming(activeSession.id)}
         enabledModels={enabledModels}
         defaultModel={defaultModel}

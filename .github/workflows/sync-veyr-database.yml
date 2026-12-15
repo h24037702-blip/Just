@@ -6,9 +6,10 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/*_veyr_*.sql'
+      - '.github/workflows/sync-veyr-database.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: sync-veyr-database-production-v2
@@ -55,6 +56,47 @@ jobs:
 
       - name: Apply database migrations and align Edge Functions
         run: npm run release:remote:apply
+
+      - name: Upload regenerated database types
+        uses: actions/upload-artifact@v4
+        with:
+          name: veyr-database-types-${{ github.sha }}
+          path: src/supabase/database.types.ts
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Commit generated database types back to main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          GENERATED="src/supabase/database.types.ts"
+          REMOTE_TMP="/tmp/veyr-main-database.types.ts"
+
+          gh api             -H "Accept: application/vnd.github.raw+json"             "repos/${GITHUB_REPOSITORY}/contents/${GENERATED}?ref=main"             > "${REMOTE_TMP}"
+
+          if cmp -s "${GENERATED}" "${REMOTE_TMP}"; then
+            echo "Generated database types already match main."
+            exit 0
+          fi
+
+          for attempt in 1 2 3; do
+            CURRENT_SHA="$(gh api               "repos/${GITHUB_REPOSITORY}/contents/${GENERATED}?ref=main"               --jq '.sha')"
+
+            python3 -c 'import base64,json,pathlib,sys; source=pathlib.Path(sys.argv[1]); pathlib.Path(sys.argv[3]).write_text(json.dumps({"message":"chore: sync Supabase database types","content":base64.b64encode(source.read_bytes()).decode("ascii"),"sha":sys.argv[2],"branch":"main"}))'               "${GENERATED}" "${CURRENT_SHA}" /tmp/veyr-types-payload.json
+
+            if gh api --method PUT               "repos/${GITHUB_REPOSITORY}/contents/${GENERATED}"               --input /tmp/veyr-types-payload.json >/tmp/veyr-types-commit.json; then
+              echo "Committed generated database types to main."
+              exit 0
+            fi
+
+            echo "Types file changed concurrently; retrying file-only update (${attempt}/3)." >&2
+            sleep 2
+          done
+
+          echo "::error::Could not commit generated database types after three file-level retries."
+          exit 1
 
       - name: Release summary
         if: success()

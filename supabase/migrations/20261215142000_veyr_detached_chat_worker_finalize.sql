@@ -80,8 +80,7 @@ begin
     update public.messages
     set
       content = p_content,
-      meta = coalesce(p_meta, '{}'::jsonb),
-      updated_at = now()
+      meta = coalesce(p_meta, '{}'::jsonb)
     where id = m.id
     returning * into m;
   else
