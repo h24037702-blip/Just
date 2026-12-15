@@ -891,9 +891,9 @@ const App = () => {
               (message) => message.id === entry.assistantClientId || message.clientId === entry.assistantClientId,
             )
             if (!existing) return true
-            // A locally interrupted/failed placeholder must never hide a durable provider round
-            // that completed after the phone lost its foreground stream.
-            return entry.state === 'completed' && existing.meta?.generationState !== 'completed'
+            // Durable terminal state always wins over an older local placeholder.
+            // Live detached work also refreshes an older saving/interrupted placeholder.
+            return existing.meta?.generationState !== entry.state
           })
         const recovered: ChatMessage[] = []
         for (const entry of recoverableEntries) {
@@ -928,11 +928,18 @@ const App = () => {
         if (recovered.length > 0) {
           applySnapshot(sessionsRef.current, mergeMessages(messagesRef.current, recovered))
         }
+        for (const entry of recoverableEntries) {
+          if (entry.state === 'generating' || entry.state === 'saving_user' || entry.state === 'user_saved') continue
+          if (generationIdsBySessionRef.current.get(entry.sessionId) === entry.generationId) {
+            generationIdsBySessionRef.current.delete(entry.sessionId)
+          }
+          setSessionStreaming(entry.sessionId, false)
+        }
   
     } finally {
       generationRecoveryInFlightRef.current = false
     }
-  }, [applySnapshot, sessionsReady, user])
+  }, [applySnapshot, sessionsReady, setSessionStreaming, user])
 
   useEffect(() => {
     void recoverGenerationState()
@@ -4972,6 +4979,13 @@ const App = () => {
   )
 
   const handleStopStreaming = useCallback((sessionId: string) => {
+    const generationId = generationIdsBySessionRef.current.get(sessionId)
+    if (generationId) {
+      void requestStopChatGeneration(generationId).catch((error) => {
+        console.warn('请求停止云端 generation 失败；本地监听仍会停止', error)
+      })
+      generationIdsBySessionRef.current.delete(sessionId)
+    }
     const controller = streamingControllersRef.current.get(sessionId)
     controller?.abort()
     streamingControllersRef.current.delete(sessionId)
