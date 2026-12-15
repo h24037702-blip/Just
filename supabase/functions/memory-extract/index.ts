@@ -47,11 +47,6 @@ const MAX_CHECKPOINT_TOPIC_LENGTH = 6
 const MAX_CHECKPOINT_CONTENT_LENGTH = 20
 const MODEL_MERGE_CANDIDATE_THRESHOLD = 6
 const MODEL_MERGE_AMBIGUITY_THRESHOLD = 0.45
-const AUTO_GROUP_ATTACH_THRESHOLD = 0.34
-const AUTO_GROUP_ATTACH_MARGIN = 0.08
-const AUTO_GROUP_CLUSTER_THRESHOLD = 0.30
-const AUTO_GROUP_RECENT_UNGROUPED_LIMIT = 120
-const AUTO_GROUP_MAX_GROUPS = 240
 // Access-Control-Allow-Origin 由 serve 包装层按请求来源补上
 const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
@@ -337,49 +332,6 @@ type InsertedMemoryRow = {
   content: string
 }
 
-type AutoGroupRow = {
-  id: string
-  title: string
-  summary: string
-  title_source: string
-  summary_source: string
-}
-
-const similarityEvidence = (left: string, right: string) => {
-  const leftTokens = tokenizeForSimilarity(left)
-  const rightTokens = tokenizeForSimilarity(right)
-  if (leftTokens.size === 0 || rightTokens.size === 0) return { score: 0, shared: 0 }
-  let shared = 0
-  for (const token of leftTokens) {
-    if (rightTokens.has(token)) shared += 1
-  }
-  const jaccard = calculateJaccardSimilarity(leftTokens, rightTokens)
-  // CJK names and short repeated phrases can be meaningful while contributing only
-  // a small Jaccard fraction in long notes. Shared-token evidence is therefore a
-  // bounded secondary signal, never enough by itself unless several bigrams agree.
-  const sharedSignal = Math.min(0.42, shared * 0.07)
-  return { score: Math.max(jaccard, sharedSignal), shared }
-}
-
-const deriveAutoGroupDoorplate = (items: string[]) => {
-  const representative = pickInformationRepresentative(items)
-  const firstSentence = representative
-    .split(/[。！？!?\n]/u)
-    .map((part) => part.trim())
-    .find(Boolean) ?? representative
-  const title = firstSentence.length > 42
-    ? `${firstSentence.slice(0, 41)}…`
-    : firstSentence
-  const summarySource = items.slice(0, 2).join('；')
-  const summary = summarySource.length > 180
-    ? `${summarySource.slice(0, 179)}…`
-    : summarySource
-  return {
-    title: title || '相关记忆',
-    summary,
-  }
-}
-
 const saveMemoryProvenance = async (
   supabase: UserClient,
   userId: string,
@@ -421,191 +373,6 @@ const saveMemoryProvenance = async (
     // Provenance is additive. Old deployments or a temporary sidecar failure must not
     // make Memory extraction itself fail.
     console.warn('[memory-extract] provenance write failed; memory rows remain valid', error)
-  }
-}
-
-const createAutomaticGroup = async (
-  supabase: UserClient,
-  userId: string,
-  members: InsertedMemoryRow[],
-) => {
-  if (members.length < 2) return null
-  const doorplate = deriveAutoGroupDoorplate(members.map((item) => item.content))
-  const { data: group, error: groupError } = await supabase
-    .from('veyr_memory_groups')
-    .insert({
-      user_id: userId,
-      title: doorplate.title,
-      summary: doorplate.summary,
-      title_source: 'auto',
-      summary_source: 'auto',
-    })
-    .select('id,title,summary,title_source,summary_source')
-    .single()
-  if (groupError || !group) {
-    console.warn('[memory-extract] automatic group create failed', groupError)
-    return null
-  }
-
-  const { error: assignmentError } = await supabase
-    .from('veyr_memory_group_assignments')
-    .upsert(
-      members.map((member) => ({
-        user_id: userId,
-        memory_id: member.id,
-        group_id: group.id,
-        assignment_source: 'auto',
-      })),
-      { onConflict: 'memory_id' },
-    )
-  if (assignmentError) {
-    console.warn('[memory-extract] automatic group membership write failed', assignmentError)
-    return null
-  }
-  return group as AutoGroupRow
-}
-
-const autoGroupInsertedMemories = async (
-  supabase: UserClient,
-  userId: string,
-  inserted: InsertedMemoryRow[],
-) => {
-  if (inserted.length === 0) return
-
-  try {
-    const [{ data: groups, error: groupError }, { data: recentRows, error: recentError }] = await Promise.all([
-      supabase
-        .from('veyr_memory_groups')
-        .select('id,title,summary,title_source,summary_source')
-        .eq('user_id', userId)
-        .eq('is_deleted', false)
-        .order('updated_at', { ascending: false })
-        .limit(AUTO_GROUP_MAX_GROUPS),
-      supabase
-        .from('memory_entries')
-        .select('id,content')
-        .eq('user_id', userId)
-        .eq('is_deleted', false)
-        .order('updated_at', { ascending: false })
-        .limit(AUTO_GROUP_RECENT_UNGROUPED_LIMIT),
-    ])
-    if (groupError || recentError) {
-      console.warn('[memory-extract] automatic group read failed; leaving new memories ungrouped', groupError ?? recentError)
-      return
-    }
-
-    const recentMemoryRows = ((recentRows ?? []) as Array<{ id: string; content: string }>)
-      .filter((row) => !inserted.some((item) => item.id === row.id))
-    const recentIds = recentMemoryRows.map((row) => row.id)
-    const { data: recentAssignments, error: assignmentReadError } = recentIds.length > 0
-      ? await supabase
-          .from('veyr_memory_group_assignments')
-          .select('memory_id,group_id,assignment_source')
-          .eq('user_id', userId)
-          .in('memory_id', recentIds)
-      : { data: [], error: null }
-    if (assignmentReadError) {
-      console.warn('[memory-extract] automatic group assignment read failed', assignmentReadError)
-      return
-    }
-
-    const assignmentByMemory = new Map(
-      ((recentAssignments ?? []) as Array<{ memory_id: string; group_id: string | null; assignment_source: string }>)
-        .map((row) => [row.memory_id, row] as const),
-    )
-    const ungroupedRecent = recentMemoryRows.filter((row) => !assignmentByMemory.has(row.id))
-    const availableGroups = ((groups ?? []) as AutoGroupRow[]).map((group) => ({
-      ...group,
-      doorplateText: `${group.title}\n${group.summary}`.trim(),
-    }))
-
-    const assigned = new Set<string>()
-    const unresolved: InsertedMemoryRow[] = []
-
-    for (const item of inserted) {
-      const scores = availableGroups
-        .map((group) => ({
-          group,
-          ...similarityEvidence(item.content, group.doorplateText),
-        }))
-        .sort((left, right) => right.score - left.score)
-      const best = scores[0]
-      const second = scores[1]
-      if (
-        best
-        && best.score >= AUTO_GROUP_ATTACH_THRESHOLD
-        && best.score - (second?.score ?? 0) >= AUTO_GROUP_ATTACH_MARGIN
-      ) {
-        const { error } = await supabase
-          .from('veyr_memory_group_assignments')
-          .insert({
-            user_id: userId,
-            memory_id: item.id,
-            group_id: best.group.id,
-            assignment_source: 'auto',
-          })
-        if (!error) {
-          assigned.add(item.id)
-          continue
-        }
-        console.warn('[memory-extract] automatic group attach failed', error)
-      }
-      unresolved.push(item)
-    }
-
-    // First let new memories form groups with each other. A single extraction batch is
-    // only proximity evidence: semantic similarity is still required.
-    const consumed = new Set<string>()
-    for (const seed of unresolved) {
-      if (consumed.has(seed.id) || assigned.has(seed.id)) continue
-      const cluster = [seed]
-      for (const candidate of unresolved) {
-        if (candidate.id === seed.id || consumed.has(candidate.id) || assigned.has(candidate.id)) continue
-        const evidence = similarityEvidence(seed.content, candidate.content)
-        if (
-          evidence.score >= AUTO_GROUP_CLUSTER_THRESHOLD
-          && (evidence.shared >= 3 || evidence.score >= AUTO_GROUP_ATTACH_THRESHOLD)
-        ) {
-          cluster.push(candidate)
-        }
-      }
-      if (cluster.length >= 2) {
-        const created = await createAutomaticGroup(supabase, userId, cluster)
-        if (created) {
-          cluster.forEach((item) => {
-            consumed.add(item.id)
-            assigned.add(item.id)
-          })
-          availableGroups.push({ ...created, doorplateText: `${created.title}\n${created.summary}`.trim() })
-        }
-      }
-    }
-
-    // If a new memory is still alone, allow it to pair with one recent ungrouped memory.
-    // Explicit manual-un-group rows never appear here because assignmentByMemory filters them.
-    for (const item of unresolved) {
-      if (assigned.has(item.id)) continue
-      let bestExisting: { id: string; content: string; score: number; shared: number } | null = null
-      for (const existing of ungroupedRecent) {
-        const evidence = similarityEvidence(item.content, existing.content)
-        if (
-          evidence.score >= AUTO_GROUP_CLUSTER_THRESHOLD
-          && (evidence.shared >= 3 || evidence.score >= AUTO_GROUP_ATTACH_THRESHOLD)
-          && (!bestExisting || evidence.score > bestExisting.score)
-        ) {
-          bestExisting = { ...existing, ...evidence }
-        }
-      }
-      if (!bestExisting) continue
-      const created = await createAutomaticGroup(supabase, userId, [
-        bestExisting,
-        item,
-      ])
-      if (created) assigned.add(item.id)
-    }
-  } catch (error) {
-    // The entire grouping layer is optional by design.
-    console.warn('[memory-extract] automatic grouping unavailable; extraction stays usable', error)
   }
 }
 
@@ -918,7 +685,6 @@ ${JSON.stringify(mergeInput)}`,
         payload.extractionKind,
         extractionRunId,
       )
-      await autoGroupInsertedMemories(supabase, user.id, insertedRows)
     }
 
     return jsonResponse({
