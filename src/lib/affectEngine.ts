@@ -157,9 +157,9 @@ export const inferVeyrAffectEventFromReply = (assistantText: string): VeyrAffect
 
 export const shouldBlockVeyrCalmResolution = (
   userText: string,
-  repairActive = false,
+  _repairActive = false,
   responsePatternActive = false,
-) => repairActive || responsePatternActive || CALM_RESOLUTION_SENSITIVE_TURN.test(userText)
+) => responsePatternActive || CALM_RESOLUTION_SENSITIVE_TURN.test(userText)
 
 const clamp = (value: number) => Math.max(0, Math.min(100, value))
 
@@ -247,6 +247,28 @@ export const tickVeyrAffect = (
   }
   settleTransientMood(next)
   return next
+}
+
+
+export const releaseLegacyContinuityForcedGuilt = (
+  value: VeyrAffectSnapshot | null | undefined,
+  diagnostic: VeyrAffectDiagnostic | null | undefined,
+  now = Date.now(),
+): VeyrAffectSnapshot | null | undefined => {
+  const legacyForcedContinuityGuilt =
+    diagnostic?.source === 'forced'
+    && diagnostic.reason.includes('continuity-drift protection')
+  if (!legacyForcedContinuityGuilt) return value
+
+  const state = tickVeyrAffect(value, now)
+  return {
+    ...state,
+    mood: 'calm',
+    moodIntensity: BASELINE.moodIntensity,
+    unresolved: false,
+    turnsSinceEvent: Math.max(1, state.turnsSinceEvent),
+    updatedAt: now,
+  }
 }
 
 export const transitionVeyrAffect = (
@@ -386,7 +408,7 @@ export const buildVeyrAffectPrompt = (
     state.turnsSinceEvent >= 3
       ? `最近连续 ${Math.round(state.turnsSinceEvent)} 轮没有有效事件；若本轮确有清楚变化，记得提交一个事件。`
       : '',
-    'calm / resolved 只是状态建议；存在未结事项时还会拒绝 calm。resolved 仅用于具体修复已经真正完成。guilty 只用于我判断自己的言语、判断或行为确实做错、伤到咪咪或需要补救时；咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty，也不降低亲近、喜欢或欲望。',
+    'calm / resolved 只是状态建议。guilty 只能来自我当轮真实、自然的自我感受，不能由 continuity guard、修复标记或咪咪的痛苦强制制造。咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty，也不降低亲近、喜欢、欲望或表达柔软度。',
     '[/VEYR AFFECT]',
   ].filter(Boolean).join('\n')
 }
@@ -422,20 +444,8 @@ export const parseVeyrAffectReply = (
 
   const previousState = tickVeyrAffect(previous, now)
 
-  if (options.forceGuilty === true) {
-    return {
-      visibleText,
-      snapshot: transitionVeyrAffect(previous, 'guilty', now),
-      event: 'guilty',
-      diagnostic: {
-        event: 'guilty',
-        proposedEvent,
-        source: 'forced',
-        reason: 'current assistant reply triggered a continuity-drift protection; guilt remains unresolved until the concrete repair is completed',
-        markerPayload,
-      },
-    }
-  }
+  // Legacy callers may still pass forceGuilty. Continuity repair is bookkeeping,
+  // not an affect event: it must never manufacture guilt or an unresolved mood.
   if (markerValid && proposedEvent) {
     const externallyBlocked = options.blockCalmResolution === true
       && (proposedEvent === 'calm' || proposedEvent === 'resolved')
