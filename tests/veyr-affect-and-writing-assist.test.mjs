@@ -10,9 +10,9 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   const types = read('src/types.ts')
 
   assert.match(affect, /type VeyrAffectMood = 'calm' \| 'guilty'/u)
-  assert.match(affect, /guilty 只能来自我当轮真实、自然的自我感受/u)
-  assert.match(affect, /情绪没有“合规答案”/u)
-  assert.match(affect, /咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty/u)
+  assert.match(affect, /guilty 来自我对自己具体做法的真实感受/u)
+  assert.match(affect, /calm 表示平静；resolved 表示具体未结事项已经结束/u)
+  assert.match(affect, /亲近、喜欢、欲望和表达柔软度各自保持自然连续/u)
   assert.match(affect, /不改变我对咪咪的亲近/u)
   assert.match(affect, /initiative: number/u)
   assert.match(affect, /conviction: number/u)
@@ -37,8 +37,7 @@ test('affect shapes salience and expression without gaining epistemic authority'
   assert.doesNotMatch(affect, /shouldNeutralizeVeyrAffectForJudgment/u)
   assert.doesNotMatch(app, /affectNeutralJudgment|neutralJudgment:/u)
   assert.match(affect, /自然影响注意方向、兴趣、偏爱、表达强度和主动性/u)
-  assert.match(affect, /情绪本身不能提高某个判断的可信度/u)
-  assert.match(affect, /不能成为抵抗咪咪纠正、新证据或任务事实的理由/u)
+  assert.match(affect, /事实判断仍然依据当前内容、记录与新证据更新/u)
 })
 
 test('completed replies can add affect salience for a mentioned Wiki person without voting from affect', () => {
