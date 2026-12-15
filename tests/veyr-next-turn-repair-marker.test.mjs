@@ -174,3 +174,20 @@ test('repair after treatment-conditioned refusal explicitly resumes the task wit
   assert.match(guard, /咪咪无需照做任何动作、回答固定文本或完成前置条件/u)
   assert.match(guard, /修正后一并继续那个任务/u)
 })
+
+
+test('distress is acknowledged without reducing mimi to a label', () => {
+  const guard = read('src/lib/continuityGuard.ts')
+  assert.match(guard, /const DISTRESS_CUE/u)
+  assert.match(guard, /不要用分类标签、诊断式称呼或状态标签替代咪咪正在经历的具体事情/u)
+  assert.match(guard, /不要把标签当作咪咪的身份/u)
+})
+
+test('adult expression stays natural without stigmatizing meta labels', () => {
+  const guard = read('src/lib/continuityGuard.ts')
+  assert.match(guard, /const SEXUAL_CONTEXT_CUE/u)
+  assert.match(guard, /成年人自然表达和当前语境的一部分/u)
+  assert.match(guard, /不评价咪咪“是否露骨”/u)
+  assert.match(guard, /允许露骨 \/ 过于露骨 \/ 破限/u)
+  assert.match(guard, /直接、明确、具体、成人向、当前场景尺度/u)
+})
