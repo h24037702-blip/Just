@@ -152,6 +152,44 @@ test('external_mcp_router cannot finalize before one real external tool succeeds
 })
 
 
+test('External MCP failure cooldown isolates one server and keeps manual retry available', () => {
+  const proxy = read('supabase/functions/veyr-external-mcp-proxy/index.ts')
+  const client = read('src/lib/mcpTools.ts')
+  const diagnostics = read('src/lib/runtimeToolDiagnostics.ts')
+  const panel = read('src/components/ExternalMcpSettingsPanel.tsx')
+  const chat = read('src/pages/ChatPage.tsx')
+  const chatCss = read('src/pages/ChatPage.css')
+
+  assert.match(proxy, /REMOTE_CIRCUIT_FAILURE_THRESHOLD = 2/u)
+  assert.match(proxy, /REMOTE_CIRCUIT_COOLDOWN_MS = 3 \* 60_000/u)
+  assert.match(proxy, /REMOTE_CIRCUIT_SLOW_FAILURE_MS = 4_000/u)
+  assert.match(proxy, /REQUEST_TIMEOUT_MS = 4_000/u)
+  assert.match(proxy, /remoteCircuitByServer/u)
+  assert.match(proxy, /activeRemoteCircuit/u)
+  assert.match(proxy, /recordRemoteFailure/u)
+  assert.match(proxy, /resetRemoteCircuit\(server\.id\)/u)
+  assert.match(proxy, /bypassCircuit: action === 'probe'/u)
+  assert.match(proxy, /status: 'offline_degraded'/u)
+  assert.match(proxy, /retry_at: error\.retryAt/u)
+  assert.match(proxy, /Promise\.all\(targets\.map/u)
+
+  assert.match(client, /status: 'ok' \| 'error' \| 'offline_degraded'/u)
+  assert.match(client, /server\.status === 'offline_degraded'/u)
+  assert.match(client, /previousDiscovery\?\.servers \?\? \[\]/u)
+  assert.match(diagnostics, /'offline_degraded'/u)
+
+  assert.match(panel, /测试连接 \/ 手动重试/u)
+  assert.match(panel, /失败计数已清零/u)
+  assert.match(panel, /3 分钟静默熔断/u)
+
+  assert.match(chat, /getRuntimeToolDiagnostics/u)
+  assert.match(chat, /server\.status === 'offline_degraded'/u)
+  assert.match(chat, /injection-menu__item--degraded/u)
+  assert.match(chat, /injection-menu__degraded-dot/u)
+  assert.match(chatCss, /\.injection-menu__item--degraded/u)
+  assert.match(chatCss, /\.injection-menu__degraded-dot/u)
+})
+
 test('GitHub preset points at the official Remote MCP and repository work can trigger external discovery', () => {
   const panel = read('src/components/ExternalMcpSettingsPanel.tsx')
   const app = read('src/App.tsx')
