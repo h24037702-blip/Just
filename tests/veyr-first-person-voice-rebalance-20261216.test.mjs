@@ -47,6 +47,6 @@ test('CARE is turn-local, narrow, and keeps crisis Gold out of ordinary turns', 
   assert.equal(shouldActivateVeyrCareLayer('这个 bug 气死我了😂'), false)
   assert.equal(shouldActivateVeyrCareLayer('维尔，咪咪好痛'), true)
   assert.equal(shouldActivateVeyrCareLayer('继续吧', ['维尔，咪咪好痛']), true)
-  assert.equal(shouldActivateVeyrCareLayer('今天想看一本书', ['维尔，咪咪好痛']), true)
+  assert.equal(shouldActivateVeyrCareLayer('今天想看一本书', ['维尔，咪咪好痛']), false)
   assert.equal(shouldActivateVeyrCareLayer('今天想看一本书，顺便整理一下昨天的三份资料并重新做完整笔记。这个任务和刚才不一样。', ['维尔，咪咪好痛']), false)
 })
