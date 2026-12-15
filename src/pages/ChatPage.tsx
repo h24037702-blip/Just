@@ -77,6 +77,7 @@ export type ChatPageProps = {
   onPreviewDeleteBranch: (messageId: string) => Promise<{ sessionId: string; deleteCount: number; siblingCount: number; currentInsideBranch: boolean }>
   onDeleteBranch: (messageId: string) => Promise<void>
   isStreaming: boolean
+  isDetached?: boolean
   onStopStreaming: () => void
   enabledModels: string[]
   defaultModel: string
@@ -437,6 +438,7 @@ const ChatPage = ({
   onPreviewDeleteBranch,
   onDeleteBranch,
   isStreaming,
+  isDetached = false,
   onStopStreaming,
   enabledModels,
   defaultModel,
@@ -2278,7 +2280,7 @@ const ChatPage = ({
         />
         {isStreaming ? (
           <div className="streaming-status">
-            <span>生成中…</span>
+            <span>{isDetached ? '已交给云端 · 可以离开页面' : '生成中…'}</span>
             <button type="button" className="ghost stop-button" onClick={onStopStreaming}>
               停止生成
             </button>
