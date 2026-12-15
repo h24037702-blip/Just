@@ -73,7 +73,7 @@ export const upsertRemoteGeneration = async (entry: ChatGenerationJournalEntry) 
       reasoningEffort: entry.reasoningEffort,
       skillPolicy: entry.skillPolicy,
       injectionOptions: entry.injectionOptions,
-    } as Json,
+    } as NonNullable<Json>,
     partial_content: entry.assistantText,
     model: entry.model,
     error_message: entry.error,
