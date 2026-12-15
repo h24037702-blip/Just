@@ -1,0 +1,37 @@
+[Unit]
+Description=Veyr Plugin Executor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=veyr-plugin
+Group=veyr-plugin
+WorkingDirectory=/opt/veyr-plugin-executor
+EnvironmentFile=/etc/veyr/plugin-executor.env
+ExecStart=/usr/bin/node /opt/veyr-plugin-executor/server.mjs
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+MemoryMax=256M
+CPUQuota=60%
+TasksMax=32
+UMask=0077
+ReadWritePaths=/opt/veyr/plugins /var/lib/veyr-plugin-state
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

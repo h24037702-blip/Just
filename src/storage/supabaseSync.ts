@@ -65,12 +65,6 @@ import type {
   TodoItem,
   TodoStatus,
   TodoType,
-  WalletBalance,
-  WalletQuest,
-  WalletQuestCreator,
-  WalletQuestStatus,
-  WalletTransaction,
-  WalletTransactionType,
   WikiEntry,
   WikiEntryStatus,
   WikiEntryType,
@@ -312,34 +306,6 @@ type CheckinRow = {
   created_at: string
 }
 
-type WalletQuestRow = {
-  id: string
-  user_id: string
-  created_by: WalletQuestCreator
-  title: string
-  description: string | null
-  reward_points: number
-  status: WalletQuestStatus
-  completed_at: string | null
-  completed_note: string | null
-  created_at: string
-}
-
-type WalletTransactionRow = {
-  id: string
-  type: WalletTransactionType
-  points_delta: number | null
-  coins_delta: number | null
-  description: string | null
-  quest_id: string | null
-  created_at: string
-}
-
-type WalletBalanceRow = {
-  points: number | null
-  coins: number | null
-}
-
 type RpSessionRow = {
   id: string
   user_id: string
@@ -568,34 +534,6 @@ const mapCheckinRow = (row: CheckinRow): CheckinEntry => ({
   userId: row.user_id,
   checkinDate: row.checkin_date,
   createdAt: row.created_at,
-})
-
-const mapWalletQuestRow = (row: WalletQuestRow): WalletQuest => ({
-  id: row.id,
-  userId: row.user_id,
-  createdBy: row.created_by,
-  title: row.title,
-  description: row.description ?? '',
-  rewardPoints: row.reward_points,
-  status: row.status,
-  completedAt: row.completed_at,
-  completedNote: row.completed_note,
-  createdAt: row.created_at,
-})
-
-const mapWalletTransactionRow = (row: WalletTransactionRow): WalletTransaction => ({
-  id: row.id,
-  type: row.type,
-  pointsDelta: row.points_delta ?? 0,
-  coinsDelta: Number(row.coins_delta ?? 0),
-  description: row.description ?? '',
-  questId: row.quest_id,
-  createdAt: row.created_at,
-})
-
-const mapWalletBalanceRow = (row: WalletBalanceRow): WalletBalance => ({
-  points: row.points ?? 0,
-  coins: Number(row.coins ?? 0),
 })
 
 const mapMemoEntryRow = (row: MemoEntryRow, tagIds: string[]): MemoEntry => ({
@@ -1502,7 +1440,7 @@ export const updateRpSessionDashboard = async (
     playerDisplayName?: string
     playerAvatarUrl?: string
     worldbookText?: string
-    settings?: Json
+    settings?: NonNullable<Json>
     rpContextTokenLimit?: number
     rpKeepRecentMessages?: number
   },
@@ -1516,7 +1454,7 @@ export const updateRpSessionDashboard = async (
     player_display_name?: string
     player_avatar_url?: string
     worldbook_text?: string
-    settings?: Json
+    settings?: NonNullable<Json>
     rp_context_token_limit?: number
     rp_keep_recent_messages?: number
   } = {
@@ -1533,7 +1471,7 @@ export const updateRpSessionDashboard = async (
     nextUpdates.worldbook_text = updates.worldbookText
   }
   if (typeof updates.settings !== 'undefined') {
-    nextUpdates.settings = updates.settings as Json
+    nextUpdates.settings = updates.settings as NonNullable<Json>
   }
   if (typeof updates.rpContextTokenLimit !== 'undefined') {
     nextUpdates.rp_context_token_limit = updates.rpContextTokenLimit
@@ -1678,7 +1616,7 @@ export const createRpMessage = async (
     p_session_id: sessionId,
     p_role: role,
     p_content: content,
-    p_meta: (options?.meta ?? {}) as Json,
+    p_meta: (options?.meta ?? {}) as NonNullable<Json>,
     p_created_at: options?.createdAt,
     p_parent_message_id: options?.parentMessageId ?? undefined,
     p_use_current_parent: options?.useCurrentParent ?? true,
@@ -1696,7 +1634,7 @@ export const createRpMessage = async (
       role,
       content,
       created_at: now,
-      meta: (options?.meta ?? {}) as Json,
+      meta: (options?.meta ?? {}) as NonNullable<Json>,
     })
     .select(RP_MESSAGE_SELECT_FIELDS_LEGACY)
     .single()
@@ -1798,8 +1736,8 @@ export const createRpNpcCard = async (
       user_id: payload.userId,
       display_name: payload.displayName,
       system_prompt: normalizedSystemPrompt,
-      model_config: normalizedModelConfig as Json,
-      api_config: normalizedApiConfig as Json,
+      model_config: normalizedModelConfig as NonNullable<Json>,
+      api_config: normalizedApiConfig as NonNullable<Json>,
       enabled: payload.enabled ?? false,
       created_at: now,
       updated_at: now,
@@ -1830,8 +1768,8 @@ export const updateRpNpcCard = async (
     updated_at: string
     display_name?: string
     system_prompt?: string
-    model_config?: Json
-    api_config?: Json
+    model_config?: NonNullable<Json>
+    api_config?: NonNullable<Json>
     enabled?: boolean
   } = {
     updated_at: new Date().toISOString(),
@@ -1843,10 +1781,10 @@ export const updateRpNpcCard = async (
     nextUpdates.system_prompt = updates.systemPrompt ?? ''
   }
   if (typeof updates.modelConfig !== 'undefined') {
-    nextUpdates.model_config = (updates.modelConfig ?? {}) as Json
+    nextUpdates.model_config = (updates.modelConfig ?? {}) as NonNullable<Json>
   }
   if (typeof updates.apiConfig !== 'undefined') {
-    nextUpdates.api_config = (updates.apiConfig ?? {}) as Json
+    nextUpdates.api_config = (updates.apiConfig ?? {}) as NonNullable<Json>
   }
   if (typeof updates.enabled !== 'undefined') {
     nextUpdates.enabled = updates.enabled
@@ -5458,149 +5396,6 @@ export const deleteAgentCouncilTopic = async (topic: string): Promise<void> => {
   if (error) {
     throw error
   }
-}
-
-const assertRpcSuccess = (rpcName: string, payload: unknown) => {
-  const result =
-    payload && typeof payload === 'object' && 'success' in payload
-      ? (payload as { success?: unknown })
-      : null
-  if (!result || result.success !== true) {
-    throw new Error(`${rpcName} 执行失败`)
-  }
-}
-
-export const fetchWalletBalance = async (): Promise<WalletBalance> => {
-  if (!supabase) {
-    return { points: 0, coins: 0 }
-  }
-  const { data, error } = await supabase.from('wallet_balance').select('points,coins').maybeSingle()
-  if (error) {
-    throw error
-  }
-  if (!data) {
-    return { points: 0, coins: 0 }
-  }
-  return mapWalletBalanceRow(data as WalletBalanceRow)
-}
-
-export const listWalletQuests = async (status: 'open' | 'completed'): Promise<WalletQuest[]> => {
-  if (!supabase) {
-    return []
-  }
-  const userId = await requireAuthenticatedUserId()
-  const orderColumn = status === 'completed' ? 'completed_at' : 'created_at'
-  const { data, error } = await supabase
-    .from('quests')
-    .select('id,user_id,created_by,title,description,reward_points,status,completed_at,completed_note,created_at')
-    .eq('user_id', userId)
-    .eq('status', status)
-    .order(orderColumn, { ascending: false })
-    .order('created_at', { ascending: false })
-  if (error) {
-    throw error
-  }
-  return (data ?? []).map((row) => mapWalletQuestRow(row as WalletQuestRow))
-}
-
-export const createWalletQuest = async (payload: {
-  title: string
-  description: string
-  rewardPoints: number
-  createdBy: WalletQuestCreator
-}): Promise<void> => {
-  if (!supabase) {
-    throw new Error('Supabase 客户端未配置')
-  }
-  const userId = await requireAuthenticatedUserId()
-  const { error } = await supabase.from('quests').insert({
-    user_id: userId,
-    created_by: payload.createdBy,
-    title: payload.title,
-    description: payload.description.trim() ? payload.description : null,
-    reward_points: payload.rewardPoints,
-    status: 'open',
-  })
-  if (error) {
-    throw error
-  }
-}
-
-export const updateWalletQuest = async (
-  questId: string,
-  payload: { title: string; description: string; rewardPoints: number },
-): Promise<void> => {
-  if (!supabase) {
-    throw new Error('Supabase 客户端未配置')
-  }
-  const userId = await requireAuthenticatedUserId()
-  const { error } = await supabase
-    .from('quests')
-    .update({
-      title: payload.title,
-      description: payload.description.trim() ? payload.description : null,
-      reward_points: payload.rewardPoints,
-    })
-    .eq('id', questId)
-    .eq('user_id', userId)
-  if (error) {
-    throw error
-  }
-}
-
-export const completeWalletQuest = async (questId: string, note: string): Promise<void> => {
-  if (!supabase) {
-    throw new Error('Supabase 客户端未配置')
-  }
-  const { data, error } = await supabase.rpc('complete_quest', {
-    p_quest_id: questId,
-    p_note: note.trim() || undefined,
-  })
-  if (error) {
-    throw error
-  }
-  assertRpcSuccess('complete_quest', data)
-}
-
-export const exchangeWalletPointsToCoins = async (points: number): Promise<void> => {
-  if (!supabase) {
-    throw new Error('Supabase 客户端未配置')
-  }
-  const { data, error } = await supabase.rpc('exchange_points_to_coins', { p_points: points })
-  if (error) {
-    throw error
-  }
-  assertRpcSuccess('exchange_points_to_coins', data)
-}
-
-export const spendWalletCoins = async (amount: number, description: string): Promise<void> => {
-  if (!supabase) {
-    throw new Error('Supabase 客户端未配置')
-  }
-  const { data, error } = await supabase.rpc('spend_coins', {
-    p_amount: amount,
-    p_description: description,
-  })
-  if (error) {
-    throw error
-  }
-  assertRpcSuccess('spend_coins', data)
-}
-
-export const listWalletTransactions = async (): Promise<WalletTransaction[]> => {
-  if (!supabase) {
-    return []
-  }
-  const userId = await requireAuthenticatedUserId()
-  const { data, error } = await supabase
-    .from('wallet_transactions')
-    .select('id,type,points_delta,coins_delta,description,quest_id,created_at')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false })
-  if (error) {
-    throw error
-  }
-  return (data ?? []).map((row) => mapWalletTransactionRow(row as WalletTransactionRow))
 }
 
 export const createTodayCheckin = async (checkinDate: string): Promise<'created' | 'already_checked_in'> => {

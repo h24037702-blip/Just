@@ -2,6 +2,7 @@ import type { ChatMessage } from '../types'
 import { parseAssistantInlineDirectives } from './inlineUiDirectives'
 import {
   parseVeyrAffectReply,
+  releaseLegacyContinuityForcedGuilt,
   shouldBlockVeyrCalmResolution,
 } from './affectEngine'
 import {
@@ -30,7 +31,10 @@ export const postprocessDetachedAssistant = ({
   let visibleText = inline.visibleText
 
   const previousDrift = previousAssistant?.meta?.continuityDrift
-  const previousAffect = previousAssistant?.meta?.affectState
+  const previousAffect = releaseLegacyContinuityForcedGuilt(
+    previousAssistant?.meta?.affectState,
+    previousAssistant?.meta?.affectDiagnostic,
+  )
   const previousPatternState = previousAssistant?.meta?.responsePatternState
   const responsePatternActive = Object.values(previousPatternState?.scores ?? {})
     .some((score) => Number(score) > 0)
@@ -49,8 +53,7 @@ export const postprocessDetachedAssistant = ({
     visibleText,
     previousAffect,
     {
-      blockCalmResolution: calmResolutionBlocked || Boolean(continuityDrift),
-      forceGuilty: Boolean(continuityDrift),
+      blockCalmResolution: calmResolutionBlocked,
     },
   )
   visibleText = affect.visibleText

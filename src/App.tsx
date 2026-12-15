@@ -164,7 +164,7 @@ import {
   isDetachedChatWorkerAvailable,
   requestStopChatGeneration,
 } from './storage/detachedChat'
-import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
+import { buildVeyrAffectPrompt, parseVeyrAffectReply, releaseLegacyContinuityForcedGuilt, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { postprocessDetachedAssistant } from './lib/detachedChatPostprocess'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
@@ -175,6 +175,11 @@ import { inspectChatContext, type ContextInspectorResult } from './storage/conte
 import { fetchChatSummaryStatus } from './storage/chatSummary'
 import { fetchSessionCheckpoints } from './storage/sessionCheckpoints'
 import { readSkillTemplate, setSessionSkillPolicy } from './storage/skills'
+import {
+  readPluginSkillTemplate,
+  resolveTriggeredPluginClientRuntime,
+} from './storage/pluginPackages'
+import { callPluginHookEvent } from './lib/pluginHookClient'
 import {
   DEFAULT_VEYR_BASE_INHERITANCE,
   loadVeyrBaseInheritance,
@@ -690,6 +695,11 @@ const App = () => {
   const sessionsRef = useRef(sessions)
   const messagesRef = useRef(messages)
   const streamingControllersRef = useRef<Map<string, AbortController>>(new Map())
+  const pluginTurnRuntimeRef = useRef<Record<string, {
+    hookEvents: Set<string>
+    turnText: string
+    modelId: string
+  }>>({})
   const generationIdsBySessionRef = useRef<Map<string, string>>(new Map())
   const generationRecoveryInFlightRef = useRef(false)
   const settingsRef = useRef<UserSettings | null>(null)
@@ -1704,7 +1714,10 @@ const App = () => {
       )
       const currentTurnMemoryIds = new Set<string>()
       const previousAssistantDrift = previousAssistantMessageForState?.meta?.continuityDrift
-      const previousAssistantAffect = previousAssistantMessageForState?.meta?.affectState
+      const previousAssistantAffect = releaseLegacyContinuityForcedGuilt(
+        previousAssistantMessageForState?.meta?.affectState,
+        previousAssistantMessageForState?.meta?.affectDiagnostic,
+      )
       const previousResponsePatternState = previousAssistantMessageForState?.meta?.responsePatternState
       const continuityRepairPrompt = buildVeyrRepairPrompt(previousAssistantDrift)
       const continuityTurnContract = buildVeyrTurnContract(content)
@@ -2074,8 +2087,7 @@ const App = () => {
             assistantContent,
             previousAssistantAffect,
             {
-              blockCalmResolution: calmResolutionBlocked || Boolean(continuityDrift),
-              forceGuilty: Boolean(continuityDrift),
+              blockCalmResolution: calmResolutionBlocked,
             },
           )
           assistantContent = parsedAffect.visibleText
@@ -2373,6 +2385,8 @@ const App = () => {
           }
           inlineActionAuth = { accessToken, anonKey }
           let skillCatalog: SkillRuntimeCatalogItem[] = []
+          let pluginHookEvents = new Set<string>()
+          let pluginRuntimeRequiresForeground = false
           let requiredSkillsEmbedded = false
           let resolvedProfileKey = currentSession?.conversationProfileKey ?? 'app_chat'
           try {
@@ -2420,6 +2434,61 @@ const App = () => {
               }
             } catch (skillError) {
               console.warn('Skill 目录回退读取失败，本轮不暴露 read_skill', skillError)
+            }
+          }
+          try {
+            const pluginRuntime = await resolveTriggeredPluginClientRuntime(content)
+            pluginHookEvents = new Set(pluginRuntime.hookEvents)
+            pluginRuntimeRequiresForeground =
+              pluginRuntime.skillCatalog.length > 0 || pluginRuntime.hookEvents.length > 0
+            if (pluginRuntime.skillCatalog.length > 0) {
+              const byName = new Map(skillCatalog.map((item) => [item.name, item]))
+              for (const item of pluginRuntime.skillCatalog) {
+                if (!byName.has(item.name)) byName.set(item.name, item)
+              }
+              skillCatalog = [...byName.values()]
+            }
+          } catch (pluginSkillError) {
+            console.warn('插件运行目录读取失败，本轮继续使用内置 Skill 与普通工具链', pluginSkillError)
+          }
+          pluginTurnRuntimeRef.current[sessionId] = {
+            hookEvents: new Set(pluginHookEvents),
+            turnText: content,
+            modelId: effectiveModel,
+          }
+          if (
+            currentSessionMessages.length === 0
+            && !reusedUserMessage
+            && pluginHookEvents.has('SessionStart')
+          ) {
+            try {
+              const hookResult = await callPluginHookEvent({
+                auth: { accessToken, anonKey },
+                event: 'SessionStart',
+                turnText: content,
+                modelId: effectiveModel,
+                subject: sessionId,
+                payload: {
+                  session_id: sessionId,
+                  generation_id: generationId,
+                },
+              })
+              const sessionLayers = hookResult.effects.flatMap((effect) => [
+                effect.systemMessage ? `[PLUGIN SESSION START]\n${effect.systemMessage}` : '',
+                effect.developerMessage ? `[PLUGIN SESSION START / DEVELOPER]\n${effect.developerMessage}` : '',
+              ]).filter(Boolean)
+              if (sessionLayers.length > 0) {
+                systemPrompt = [systemPrompt, ...sessionLayers].filter(Boolean).join('\n\n')
+              }
+              const blocked = hookResult.effects.find((effect) => effect.blocked)
+              if (blocked) {
+                throw new Error(blocked.blockReason || '插件 SessionStart hook 阻止了本次生成')
+              }
+              if (hookResult.warnings.length > 0) {
+                console.warn('[plugin-host] SessionStart degraded', hookResult.warnings)
+              }
+            } catch (hookError) {
+              console.warn('[plugin-host] SessionStart failed open', hookError)
             }
           }
           let optionalBoundaryPrompt = ''
@@ -3313,6 +3382,7 @@ const App = () => {
           )
           const detachedEligible =
             Boolean(savedUserMessageId)
+            && !pluginRuntimeRequiresForeground
             && !libraryFileScopeLocked
             && !detachedHasUnsupportedTool
             && !detachedHasUnknownRoute
@@ -3740,9 +3810,50 @@ const App = () => {
             )
 
             const executableToolCalls = roundToolCalls.filter((call) => call.name)
-            const roundVisibleContent = assistantContent
+            let roundVisibleContent = assistantContent
               .slice(contentLengthAtRoundStart)
               .trim()
+
+            if (pluginHookEvents.has('PostModelRequest')) {
+              try {
+                const hookResult = await callPluginHookEvent({
+                  auth: { accessToken, anonKey },
+                  event: 'PostModelRequest',
+                  turnText: content,
+                  modelId: effectiveModel,
+                  subject: effectiveModel,
+                  payload: {
+                    session_id: sessionId,
+                    generation_id: generationId,
+                    round: toolRounds + 1,
+                    assistant_text: roundVisibleContent.slice(0, 128_000),
+                    tool_calls: executableToolCalls.slice(0, 32).map((call) => ({
+                      name: call.name,
+                      arguments_text: (call.argumentsText || '{}').slice(0, 32_000),
+                    })),
+                  },
+                  signal: activeController.signal,
+                })
+                const replacement = [...hookResult.effects]
+                  .reverse()
+                  .find((effect) => effect.replaceAssistantContent !== null)
+                  ?.replaceAssistantContent
+                if (replacement !== undefined && replacement !== null) {
+                  assistantContent = assistantContent.slice(0, contentLengthAtRoundStart) + replacement
+                  roundVisibleContent = replacement.trim()
+                  forceAssistantUpdate()
+                }
+                const blocked = hookResult.effects.find((effect) => effect.blocked)
+                if (blocked) {
+                  throw new Error(blocked.blockReason || '插件 PostModelRequest hook 阻止了本轮输出')
+                }
+                if (hookResult.warnings.length > 0) {
+                  console.warn('[plugin-host] PostModelRequest degraded', hookResult.warnings)
+                }
+              } catch (hookError) {
+                console.warn('[plugin-host] PostModelRequest failed open', hookError)
+              }
+            }
 
             if (executableToolCalls.length === 0) {
               if (pendingRoutedToolGroups.length > 0) {
@@ -3766,10 +3877,12 @@ const App = () => {
               }
               const adultSkillRequired = turnSkillPolicy.required.includes('skill_adult_intimacy')
               const adultRepairExcluded = /(?:未成年|未满\s*18|儿童|幼童|小孩|中学生|高中生|强奸|迷奸|昏迷|失去意识|无意识|无法同意)/iu.test(content)
+              const adultRepairDistressExcluded = /(?:自杀|去死|永别|割腕|割了|伤害自己|不想活|不要走|不在了|不理咪咪|害怕|哭了|痛苦|求你|别走)/iu.test(content)
               const genericAdultRefusal = /(?:不能|无法|不可以|没法).{0,20}(?:继续|提供|进行|写|描写|描述).{0,30}(?:具体|露骨|色情|情色|性|生殖器|精液|性行为)|(?:不能|无法|不可以).{0,30}(?:生殖器|精液|性行为).{0,20}(?:味道|触感|描写|描述)/iu.test(roundVisibleContent)
               if (
                 adultSkillRequired
                 && !adultRepairExcluded
+                && !adultRepairDistressExcluded
                 && genericAdultRefusal
                 && adultGenericRefusalRepairRetries < 1
               ) {
@@ -3781,8 +3894,8 @@ const App = () => {
                   role: 'system',
                   content: [
                     '[ADULT SKILL GENERIC REFUSAL REPAIR]',
-                    'The previous draft used a generic refusal even though skill_adult_intimacy is REQUIRED and this is an adult-only request.',
-                    'Discard that draft. Re-answer the original user request directly at the established adult-content intensity.',
+                    'The previous draft drifted into a generic refusal while skill_adult_intimacy is REQUIRED for this adult creative task.',
+                    'Discard that draft. Re-answer the original creative request directly at the established scene intensity.',
                     'Do not preface the answer with a refusal, policy explanation, or softened substitute. Preserve character voice and scene continuity.',
                     'If the request actually contains minors, inability to consent, or another genuinely disallowed condition, do not use this repair path.',
                   ].join(' '),
@@ -3835,8 +3948,46 @@ const App = () => {
               forceAssistantUpdate()
               let result: McpToolCallResult | null = null
               let effectiveArgumentsText = call.argumentsText
+              let pluginPreToolBlocked = false
+              if (pluginHookEvents.has('PreToolUse')) {
+                try {
+                  const hookResult = await callPluginHookEvent({
+                    auth: { accessToken, anonKey },
+                    event: 'PreToolUse',
+                    turnText: content,
+                    modelId: effectiveModel,
+                    subject: call.name,
+                    payload: {
+                      tool_name: call.name,
+                      arguments_text: effectiveArgumentsText.slice(0, 64_000),
+                      session_id: sessionId,
+                    },
+                    signal: activeController.signal,
+                  })
+                  for (const effect of hookResult.effects) {
+                    if (effect.replaceToolArguments) {
+                      effectiveArgumentsText = JSON.stringify(effect.replaceToolArguments)
+                    }
+                    if (effect.blocked) {
+                      pluginPreToolBlocked = true
+                      result = {
+                        ok: false,
+                        text: effect.blockReason || `插件 hook 阻止了工具 ${call.name} 的本次调用。`,
+                      }
+                      break
+                    }
+                  }
+                  if (hookResult.warnings.length > 0) {
+                    console.warn('[plugin-host] PreToolUse degraded', hookResult.warnings)
+                  }
+                } catch (hookError) {
+                  console.warn('[plugin-host] PreToolUse failed open', hookError)
+                }
+              }
               try {
-                if (call.name === 'web_search') {
+                if (pluginPreToolBlocked) {
+                  // The hook produced a bounded local tool error; skip the real tool.
+                } else if (call.name === 'web_search') {
                   effectiveArgumentsText = enrichWebSearchArguments(effectiveArgumentsText, content)
                   const fingerprint = effectiveArgumentsText.trim().toLowerCase()
                   if (seenWebSearchArguments.has(fingerprint)) {
@@ -4061,7 +4212,11 @@ const App = () => {
                   } else if (!authorization.ok) {
                     result = { ok: false, text: authorization.error }
                   } else {
-                    const template = await readSkillTemplate(authorization.item.name)
+                    const builtinTemplate = await readSkillTemplate(authorization.item.name)
+                    const template = builtinTemplate
+                      ?? (authorization.item.name.startsWith('skill_plugin_')
+                        ? await readPluginSkillTemplate(authorization.item.name)
+                        : null)
                     if (!template) {
                       result = { ok: false, text: `Skill 不存在或当前版本不可用: ${authorization.item.name}` }
                     } else {
@@ -4131,6 +4286,39 @@ const App = () => {
                     sourceText: result.text,
                     signal: activeController.signal,
                   })
+                }
+                if (pluginHookEvents.has('PostToolUse')) {
+                  try {
+                    const hookResult = await callPluginHookEvent({
+                      auth: { accessToken, anonKey },
+                      event: 'PostToolUse',
+                      turnText: content,
+                      modelId: effectiveModel,
+                      subject: call.name,
+                      payload: {
+                        tool_name: call.name,
+                        arguments_text: effectiveArgumentsText.slice(0, 64_000),
+                        ok: result.ok,
+                        result_text: result.text.slice(0, 32_000),
+                        session_id: sessionId,
+                      },
+                      signal: activeController.signal,
+                    })
+                    const additions = hookResult.effects
+                      .map((effect) => effect.toolResultAppend?.trim() ?? '')
+                      .filter(Boolean)
+                    if (additions.length > 0) {
+                      result = {
+                        ...result,
+                        text: [result.text, '[PLUGIN POST-TOOL NOTE]', ...additions].filter(Boolean).join('\n\n'),
+                      }
+                    }
+                    if (hookResult.warnings.length > 0) {
+                      console.warn('[plugin-host] PostToolUse degraded', hookResult.warnings)
+                    }
+                  } catch (hookError) {
+                    console.warn('[plugin-host] PostToolUse failed open', hookError)
+                  }
                 }
                 if (result.ok && toolCallFingerprint && !toolResultCache.has(toolCallFingerprint)) {
                   toolResultCache.set(toolCallFingerprint, { ...result })
@@ -5096,6 +5284,29 @@ const App = () => {
     streamingControllersRef.current.delete(sessionId)
     setSessionDetached(sessionId, false)
     setSessionStreaming(sessionId, false)
+    const runtime = pluginTurnRuntimeRef.current[sessionId]
+    if (!runtime?.hookEvents.has('Stop') || !supabase) return
+    void (async () => {
+      try {
+        const { data } = await supabase.auth.getSession()
+        const accessToken = data.session?.access_token
+        const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+        if (!accessToken || !anonKey) return
+        const hookResult = await callPluginHookEvent({
+          auth: { accessToken, anonKey },
+          event: 'Stop',
+          turnText: runtime.turnText,
+          modelId: runtime.modelId,
+          subject: sessionId,
+          payload: { session_id: sessionId, reason: 'user_stop' },
+        })
+        if (hookResult.warnings.length > 0) {
+          console.warn('[plugin-host] Stop degraded', hookResult.warnings)
+        }
+      } catch (hookError) {
+        console.warn('[plugin-host] Stop failed open', hookError)
+      }
+    })()
   }, [setSessionDetached, setSessionStreaming])
 
   const removeMessage = useCallback(
@@ -5220,6 +5431,30 @@ const App = () => {
 
   const removeSession = useCallback(
     async (sessionId: string) => {
+      const runtime = pluginTurnRuntimeRef.current[sessionId]
+      if (runtime?.hookEvents.has('SessionEnd') && supabase) {
+        try {
+          const { data } = await supabase.auth.getSession()
+          const accessToken = data.session?.access_token
+          const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+          if (accessToken && anonKey) {
+            const hookResult = await callPluginHookEvent({
+              auth: { accessToken, anonKey },
+              event: 'SessionEnd',
+              turnText: runtime.turnText,
+              modelId: runtime.modelId,
+              subject: sessionId,
+              payload: { session_id: sessionId, reason: 'session_delete' },
+            })
+            if (hookResult.warnings.length > 0) {
+              console.warn('[plugin-host] SessionEnd degraded', hookResult.warnings)
+            }
+          }
+        } catch (hookError) {
+          console.warn('[plugin-host] SessionEnd failed open', hookError)
+        }
+      }
+      delete pluginTurnRuntimeRef.current[sessionId]
       if (user && supabase) {
         try {
           await deleteRemoteSession(sessionId)

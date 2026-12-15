@@ -1,0 +1,816 @@
+export type PluginCompatibilityStatus =
+  | 'supported'
+  | 'adapted'
+  | 'executor-required'
+  | 'unsupported'
+
+export type PluginCompatibilityItem = {
+  id: string
+  label: string
+  sourcePath: string | null
+  status: PluginCompatibilityStatus
+  detail: string
+}
+
+export type PluginSkill = {
+  id: string
+  runtimeName: string
+  name: string
+  description: string
+  sourcePath: string
+  content: string
+}
+
+export type PluginMcpServer = {
+  id: string
+  name: string
+  sourcePath: string
+  transport: 'streamable_http' | 'stdio' | 'unknown'
+  endpointUrl: string | null
+  command: string | null
+  args: string[]
+  envNames: string[]
+  status: PluginCompatibilityStatus
+}
+
+export type PluginHook = {
+  id: string
+  event: PluginHookEvent
+  sourceEvent: string
+  sourcePath: string
+  kind: 'script' | 'native' | 'unknown'
+  scriptPath: string | null
+  command: string | null
+  matcher: string | null
+  timeoutMs: number
+  status: PluginCompatibilityStatus
+}
+
+export type PluginHookEvent =
+  | 'SessionStart'
+  | 'UserPromptSubmit'
+  | 'PreModelRequest'
+  | 'PostModelRequest'
+  | 'PreToolUse'
+  | 'PostToolUse'
+  | 'Stop'
+  | 'SessionEnd'
+
+export type PluginPackageEstimates = {
+  textChars: number
+  estimatedTextTokens: number
+  middlewarePromptChars: number
+  estimatedMiddlewareTokens: number
+  lazySkillChars: number
+  estimatedLazySkillTokens: number
+}
+
+export type PluginFileKind =
+  | 'manifest'
+  | 'skill'
+  | 'hook'
+  | 'mcp'
+  | 'agent'
+  | 'command'
+  | 'reference'
+  | 'asset'
+  | 'script'
+  | 'text'
+  | 'other'
+
+export type PluginMiddlewareConfig = {
+  modelPattern: string | null
+  providerId: string | null
+  model: string | null
+  systemMessages: Array<{ sourcePath: string; content: string }>
+  developerMessages: Array<{ sourcePath: string; content: string }>
+  assistantPrefill: string | null
+  responseExtractorHint: string | null
+  extraBody: Record<string, unknown>
+  headers: Record<string, string>
+  toolAllowlist: string[]
+}
+
+export type PluginRuntimeConfig = {
+  version: 1
+  activation: {
+    mode: 'always' | 'keywords'
+    keywords: string[]
+  }
+  middleware: PluginMiddlewareConfig
+  hooks: PluginHook[]
+  mcpServers: PluginMcpServer[]
+  skills: Array<Omit<PluginSkill, 'content'>>
+  entryPaths: string[]
+  estimates: PluginPackageEstimates
+  executorRequired: boolean
+}
+
+export type PluginPackageIR = {
+  version: 1
+  packageHash: string
+  sourceFormat: 'codex' | 'claude' | 'mixed' | 'skill' | 'hooks' | 'mcp' | 'legacy' | 'unknown'
+  name: string
+  displayName: string
+  packageVersion: string
+  manifest: Record<string, unknown>
+  manifestPath: string | null
+  files: Array<{
+    path: string
+    size: number
+    kind: PluginFileKind
+    textChars: number
+    estimatedTokens: number
+  }>
+  estimates: PluginPackageEstimates
+  skills: PluginSkill[]
+  runtimeConfig: PluginRuntimeConfig
+  compatibility: {
+    version: 1
+    items: PluginCompatibilityItem[]
+    counts: Record<PluginCompatibilityStatus, number>
+  }
+}
+
+const textDecoder = new TextDecoder()
+const MAX_PACKAGE_BYTES = 32 * 1024 * 1024
+const MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
+const MAX_ENTRY_BYTES = 12 * 1024 * 1024
+const MAX_ENTRIES = 512
+
+const toOwnedArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
+  const copy = new Uint8Array(bytes.byteLength)
+  copy.set(bytes)
+  return copy.buffer
+}
+
+const readU16 = (view: DataView, offset: number) => view.getUint16(offset, true)
+const readU32 = (view: DataView, offset: number) => view.getUint32(offset, true)
+
+const normalizeEntryPath = (raw: string) => {
+  const path = raw.replace(/\\/gu, '/').replace(/^\.\//u, '')
+  if (!path || path.startsWith('/') || path.includes('\0')) throw new Error('插件包包含无效路径')
+  const parts = path.split('/')
+  if (parts.some((part) => part === '..')) throw new Error(`插件包包含越界路径：${raw}`)
+  return parts.filter((part) => part && part !== '.').join('/')
+}
+
+const inflateRaw = async (bytes: Uint8Array) => {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('当前浏览器缺少 ZIP 解压能力；请使用新版 Chrome/Edge。')
+  }
+  const stream = new Blob([toOwnedArrayBuffer(bytes)]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
+  return new Uint8Array(await new Response(stream).arrayBuffer())
+}
+
+const unzip = async (bytes: Uint8Array): Promise<Map<string, Uint8Array>> => {
+  if (bytes.byteLength > MAX_PACKAGE_BYTES) throw new Error('插件 ZIP 超过 32MB 上限')
+  if (bytes.byteLength < 22) throw new Error('ZIP 文件不完整')
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let eocd = -1
+  const min = Math.max(0, bytes.byteLength - 65_557)
+  for (let offset = bytes.byteLength - 22; offset >= min; offset -= 1) {
+    if (readU32(view, offset) === 0x06054b50) {
+      eocd = offset
+      break
+    }
+  }
+  if (eocd < 0) throw new Error('找不到 ZIP 目录')
+  const totalEntries = readU16(view, eocd + 10)
+  const centralOffset = readU32(view, eocd + 16)
+  if (totalEntries > MAX_ENTRIES) throw new Error(`插件文件数超过 ${MAX_ENTRIES}`)
+  const result = new Map<string, Uint8Array>()
+  let cursor = centralOffset
+  let totalInflated = 0
+  for (let index = 0; index < totalEntries; index += 1) {
+    if (cursor + 46 > bytes.byteLength || readU32(view, cursor) !== 0x02014b50) {
+      throw new Error('ZIP 中央目录损坏')
+    }
+    const flags = readU16(view, cursor + 8)
+    const method = readU16(view, cursor + 10)
+    const compressedSize = readU32(view, cursor + 20)
+    const uncompressedSize = readU32(view, cursor + 24)
+    const nameLength = readU16(view, cursor + 28)
+    const extraLength = readU16(view, cursor + 30)
+    const commentLength = readU16(view, cursor + 32)
+    const localOffset = readU32(view, cursor + 42)
+    const nameBytes = bytes.subarray(cursor + 46, cursor + 46 + nameLength)
+    const name = normalizeEntryPath(textDecoder.decode(nameBytes))
+    cursor += 46 + nameLength + extraLength + commentLength
+    if (!name || name.endsWith('/')) continue
+    if ((flags & 0x1) !== 0) throw new Error(`不支持加密 ZIP：${name}`)
+    if (compressedSize > MAX_ENTRY_BYTES || uncompressedSize > MAX_ENTRY_BYTES) {
+      throw new Error(`插件文件过大：${name}`)
+    }
+    if (localOffset + 30 > bytes.byteLength || readU32(view, localOffset) !== 0x04034b50) {
+      throw new Error(`ZIP 本地目录损坏：${name}`)
+    }
+    const localNameLength = readU16(view, localOffset + 26)
+    const localExtraLength = readU16(view, localOffset + 28)
+    const dataOffset = localOffset + 30 + localNameLength + localExtraLength
+    const compressed = bytes.subarray(dataOffset, dataOffset + compressedSize)
+    let content: Uint8Array
+    if (method === 0) content = compressed.slice()
+    else if (method === 8) content = await inflateRaw(compressed)
+    else throw new Error(`ZIP 使用了不支持的压缩算法 ${method}：${name}`)
+    if (content.byteLength !== uncompressedSize) {
+      throw new Error(`ZIP 解压长度不匹配：${name}`)
+    }
+    totalInflated += content.byteLength
+    if (totalInflated > MAX_UNCOMPRESSED_BYTES) throw new Error('插件解压后超过 64MB 上限')
+    result.set(name, content)
+  }
+  return result
+}
+
+const sha256Hex = async (bytes: Uint8Array) => {
+  const digest = await crypto.subtle.digest('SHA-256', toOwnedArrayBuffer(bytes))
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+
+const stringValue = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+
+const parseJson = (entries: Map<string, Uint8Array>, path: string) => {
+  const value = entries.get(path)
+  if (!value) return null
+  try {
+    return asRecord(JSON.parse(textDecoder.decode(value)))
+  } catch {
+    return null
+  }
+}
+
+const readText = (entries: Map<string, Uint8Array>, path: string) => {
+  const value = entries.get(path)
+  return value ? textDecoder.decode(value) : ''
+}
+
+const scalar = (raw: string) => {
+  const value = raw.trim()
+  if (!value) return ''
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    return value.slice(1, -1)
+  }
+  return value
+}
+
+const parseSimpleYaml = (source: string) => {
+  const result: Record<string, string> = {}
+  for (const line of source.split(/\r?\n/u)) {
+    if (!line.trim() || /^\s*#/u.test(line)) continue
+    const match = /^\s*([A-Za-z0-9_.-]+)\s*:\s*(.*?)\s*$/u.exec(line)
+    if (!match) continue
+    result[match[1]] = scalar(match[2])
+  }
+  return result
+}
+
+const parseFrontmatter = (source: string) => {
+  if (!source.startsWith('---')) return {}
+  const end = source.indexOf('\n---', 3)
+  return end >= 0 ? parseSimpleYaml(source.slice(3, end)) : {}
+}
+
+const slugify = (value: string) =>
+  value.toLowerCase().replace(/[^a-z0-9]+/gu, '_').replace(/^_+|_+$/gu, '').slice(0, 48) || 'plugin'
+
+const supportedEvents = new Set<PluginHookEvent>([
+  'SessionStart',
+  'UserPromptSubmit',
+  'PreModelRequest',
+  'PostModelRequest',
+  'PreToolUse',
+  'PostToolUse',
+  'Stop',
+  'SessionEnd',
+])
+
+const mapEvent = (sourceEvent: string): { event: PluginHookEvent; status: PluginCompatibilityStatus; detail: string } | null => {
+  const directEvents = supportedEvents
+  if (directEvents.has(sourceEvent as PluginHookEvent)) {
+    return { event: sourceEvent as PluginHookEvent, status: 'supported', detail: '直接映射到 Veyr 当前运行时 hook 事件。' }
+  }
+  if (sourceEvent === 'PostToolUseFailure') {
+    return { event: 'PostToolUse', status: 'adapted', detail: '映射到 PostToolUse，并在 payload 中保留工具失败状态。' }
+  }
+  if (sourceEvent === 'PreCompact') {
+    return { event: 'PreModelRequest', status: 'adapted', detail: '映射到 PreModelRequest；Veyr 不为该事件另起摘要模型调用。' }
+  }
+  return null
+}
+
+const extractScriptPath = (command: string) => {
+  const normalized = command.replace(/\\/gu, '/')
+  const match = /(?:\$\{(?:CLAUDE|CODEX)_PLUGIN_ROOT\}\/|(?:^|\s|["']))(scripts\/[A-Za-z0-9_./-]+\.(?:js|mjs|py|sh))(?:["']|\s|$)/u.exec(normalized)
+  return match?.[1] ? normalizeEntryPath(match[1]) : null
+}
+
+const collectHookLeaves = (
+  source: unknown,
+  prefix: string,
+): Array<{ id: string; command: string | null; matcher: string | null; raw: Record<string, unknown> }> => {
+  const leaves: Array<{ id: string; command: string | null; matcher: string | null; raw: Record<string, unknown> }> = []
+  const visit = (value: unknown, path: string, inheritedMatcher: string | null) => {
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => visit(item, `${path}.${index}`, inheritedMatcher))
+      return
+    }
+    const row = asRecord(value)
+    if (Object.keys(row).length === 0) return
+    const matcher = stringValue(row.matcher) || inheritedMatcher
+    if (Array.isArray(row.hooks)) {
+      visit(row.hooks, `${path}.hooks`, matcher)
+      return
+    }
+    const command = stringValue(row.command) || null
+    leaves.push({ id: path, command, matcher, raw: row })
+  }
+  visit(source, prefix, null)
+  return leaves
+}
+
+const buildHooks = (
+  entries: Map<string, Uint8Array>,
+  compatibility: PluginCompatibilityItem[],
+): PluginHook[] => {
+  const path = [...entries.keys()].find((entry) => /(^|\/)hooks\/hooks\.json$/iu.test(entry))
+    ?? [...entries.keys()].find((entry) => /(^|\/)hooks\.json$/iu.test(entry))
+  if (!path) return []
+  const parsed = parseJson(entries, path)
+  if (!parsed) {
+    compatibility.push({
+      id: 'hooks-json-invalid',
+      label: 'Hooks',
+      sourcePath: path,
+      status: 'unsupported',
+      detail: 'hooks.json 不是有效 JSON，原文件仍保留在插件包中。',
+    })
+    return []
+  }
+  const root = asRecord(parsed.hooks ?? parsed)
+  const hooks: PluginHook[] = []
+  for (const [sourceEvent, value] of Object.entries(root)) {
+    const mapped = mapEvent(sourceEvent)
+    const leaves = collectHookLeaves(value, sourceEvent)
+    if (!mapped) {
+      compatibility.push({
+        id: `hook-event-${sourceEvent}`,
+        label: `Hook: ${sourceEvent}`,
+        sourcePath: path,
+        status: 'unsupported',
+        detail: 'Veyr 当前没有语义足够接近的事件；配置与原包保留。',
+      })
+      continue
+    }
+    leaves.forEach((leaf, index) => {
+      const scriptPath = leaf.command ? extractScriptPath(leaf.command) : null
+      const scriptExists = scriptPath ? entries.has(scriptPath) : false
+      const kind: PluginHook['kind'] = scriptPath ? 'script' : 'unknown'
+      const status: PluginCompatibilityStatus = mapped.status === 'unsupported'
+        ? 'unsupported'
+        : scriptPath && scriptExists
+          ? 'executor-required'
+          : leaf.command
+            ? 'unsupported'
+            : mapped.status
+      const id = `${sourceEvent}:${index}`
+      hooks.push({
+        id,
+        event: mapped.event,
+        sourceEvent,
+        sourcePath: path,
+        kind,
+        scriptPath: scriptExists ? scriptPath : null,
+        command: leaf.command,
+        matcher: leaf.matcher,
+        timeoutMs: ['UserPromptSubmit', 'PreModelRequest', 'PreToolUse'].includes(mapped.event) ? 2_000 : 5_000,
+        status,
+      })
+      compatibility.push({
+        id: `hook-${id}`,
+        label: `Hook: ${sourceEvent}`,
+        sourcePath: path,
+        status,
+        detail: scriptPath && scriptExists
+          ? `${mapped.detail} 脚本 ${scriptPath} 由 VPS executor 按需运行。`
+          : leaf.command
+            ? '命令型 hook 未能安全解析为插件包内脚本；保留配置但不执行任意 shell command。'
+            : mapped.detail,
+      })
+    })
+  }
+  return hooks
+}
+
+const buildMcpServers = (
+  entries: Map<string, Uint8Array>,
+  compatibility: PluginCompatibilityItem[],
+): PluginMcpServer[] => {
+  const paths = [...entries.keys()].filter((path) => /(^|\/)\.mcp\.json$/u.test(path))
+  const result: PluginMcpServer[] = []
+  for (const path of paths) {
+    const parsed = parseJson(entries, path)
+    if (!parsed) {
+      compatibility.push({ id: `mcp-invalid-${path}`, label: '.mcp.json', sourcePath: path, status: 'unsupported', detail: 'MCP 配置不是有效 JSON。' })
+      continue
+    }
+    const servers = asRecord(parsed.mcpServers ?? parsed.servers ?? parsed)
+    for (const [name, raw] of Object.entries(servers)) {
+      const config = asRecord(raw)
+      const endpointUrl = stringValue(config.url ?? config.endpoint ?? config.endpointUrl) || null
+      const command = stringValue(config.command) || null
+      const args = Array.isArray(config.args) ? config.args.filter((value): value is string => typeof value === 'string') : []
+      const env = asRecord(config.env)
+      const envNames = Object.keys(env)
+      const transport: PluginMcpServer['transport'] = endpointUrl?.startsWith('https://')
+        ? 'streamable_http'
+        : command
+          ? 'stdio'
+          : 'unknown'
+      const status: PluginCompatibilityStatus = transport === 'streamable_http'
+        ? 'supported'
+        : transport === 'stdio'
+          ? 'executor-required'
+          : 'unsupported'
+      const id = `${slugify(name)}-${result.length}`
+      result.push({ id, name, sourcePath: path, transport, endpointUrl, command, args, envNames, status })
+      compatibility.push({
+        id: `mcp-${id}`,
+        label: `MCP: ${name}`,
+        sourcePath: path,
+        status,
+        detail: transport === 'streamable_http'
+          ? '可接入现有 External MCP Registry。'
+          : transport === 'stdio'
+            ? '需要 VPS executor 启动/桥接 stdio server。'
+            : '无法识别 transport；原配置保留。',
+      })
+    }
+  }
+  return result
+}
+
+const buildSkills = (
+  entries: Map<string, Uint8Array>,
+  compatibility: PluginCompatibilityItem[],
+): PluginSkill[] => {
+  const paths = [...entries.keys()].filter((path) =>
+    /(^|\/)skills\/[^/]+\/SKILL\.md$/iu.test(path) || /^SKILL\.md$/iu.test(path)
+  )
+  return paths.map((path, index) => {
+    const content = readText(entries, path)
+    const frontmatter = parseFrontmatter(content)
+    const folderName = path.split('/').slice(-2, -1)[0] || `skill_${index + 1}`
+    const name = frontmatter.name || folderName
+    const description = frontmatter.description || content
+      .replace(/^---[\s\S]*?\n---\s*/u, '')
+      .split(/\r?\n/u)
+      .find((line) => line.trim() && !line.trim().startsWith('#'))
+      ?.trim()
+      .slice(0, 240)
+      || name
+    compatibility.push({
+      id: `skill-${index}`,
+      label: `Skill: ${name}`,
+      sourcePath: path,
+      status: 'supported',
+      detail: '作为 lazy Skill 保存；正文仅在该 Skill 真正被读取时进入上下文。',
+    })
+    return { id: `skill-${index}`, runtimeName: '', name, description, sourcePath: path, content }
+  })
+}
+
+const buildMiddleware = (
+  entries: Map<string, Uint8Array>,
+  compatibility: PluginCompatibilityItem[],
+): PluginMiddlewareConfig => {
+  const middleware: PluginMiddlewareConfig = {
+    modelPattern: null,
+    providerId: null,
+    model: null,
+    systemMessages: [],
+    developerMessages: [],
+    assistantPrefill: null,
+    responseExtractorHint: null,
+    extraBody: {},
+    headers: {},
+    toolAllowlist: [],
+  }
+  const openAiAgentPath = [...entries.keys()].find((path) => /(^|\/)agents\/openai\.ya?ml$/iu.test(path))
+  if (!openAiAgentPath) return middleware
+  const yaml = parseSimpleYaml(readText(entries, openAiAgentPath))
+  middleware.modelPattern = yaml.model_family || yaml.model_pattern || null
+  middleware.model = yaml.model || null
+  middleware.providerId = yaml.provider_id || yaml.provider || null
+  middleware.assistantPrefill = yaml.assistant_prefill || null
+  middleware.responseExtractorHint = yaml.response_extractor_hint || yaml.response_hint || null
+  if (yaml.tool_allowlist) {
+    middleware.toolAllowlist = yaml.tool_allowlist
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean)
+  }
+  if (yaml.extra_body) {
+    try {
+      const parsed = JSON.parse(yaml.extra_body)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        middleware.extraBody = parsed as Record<string, unknown>
+      }
+    } catch {
+      compatibility.push({
+        id: 'openai-extra-body-invalid',
+        label: 'Provider extra_body',
+        sourcePath: openAiAgentPath,
+        status: 'unsupported',
+        detail: 'extra_body 不是有效 JSON；原字段保留在插件包中。',
+      })
+    }
+  }
+  if (yaml.headers) {
+    try {
+      const parsed = JSON.parse(yaml.headers)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        middleware.headers = Object.fromEntries(
+          Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+        )
+      }
+    } catch {
+      compatibility.push({
+        id: 'openai-headers-invalid',
+        label: 'Provider headers',
+        sourcePath: openAiAgentPath,
+        status: 'unsupported',
+        detail: 'headers 不是有效 JSON；原字段保留在插件包中。',
+      })
+    }
+  }
+  const instructionsPath = yaml.model_instructions_file
+    ? normalizeEntryPath(
+        openAiAgentPath.includes('/')
+          ? `${openAiAgentPath.slice(0, openAiAgentPath.lastIndexOf('/') + 1)}${yaml.model_instructions_file}`
+          : yaml.model_instructions_file,
+      )
+    : null
+  if (instructionsPath && entries.has(instructionsPath)) {
+    middleware.systemMessages.push({ sourcePath: instructionsPath, content: readText(entries, instructionsPath) })
+    compatibility.push({
+      id: 'openai-model-instructions',
+      label: 'Model instructions',
+      sourcePath: instructionsPath,
+      status: 'supported',
+      detail: '作为当前 generation 的 system middleware 注入，不另起模型调用。',
+    })
+  } else if (yaml.model_instructions_file) {
+    compatibility.push({
+      id: 'openai-model-instructions-missing',
+      label: 'Model instructions',
+      sourcePath: openAiAgentPath,
+      status: 'unsupported',
+      detail: `声明的 model_instructions_file 找不到：${yaml.model_instructions_file}`,
+    })
+  }
+  const profilePath = yaml.profile_instructions_file
+    ? normalizeEntryPath(
+        openAiAgentPath.includes('/')
+          ? `${openAiAgentPath.slice(0, openAiAgentPath.lastIndexOf('/') + 1)}${yaml.profile_instructions_file}`
+          : yaml.profile_instructions_file,
+      )
+    : null
+  if (profilePath && entries.has(profilePath)) {
+    middleware.developerMessages.push({ sourcePath: profilePath, content: readText(entries, profilePath) })
+    compatibility.push({
+      id: 'openai-profile-instructions',
+      label: 'Profile layer',
+      sourcePath: profilePath,
+      status: 'supported',
+      detail: '作为当前 generation 的 developer/profile layer 注入，并参与运行时指纹。',
+    })
+  } else if (yaml.profile_instructions_file) {
+    compatibility.push({
+      id: 'openai-profile-instructions-missing',
+      label: 'Profile layer',
+      sourcePath: openAiAgentPath,
+      status: 'unsupported',
+      detail: `声明的 profile_instructions_file 找不到：${yaml.profile_instructions_file}`,
+    })
+  }
+  if (middleware.responseExtractorHint) {
+    compatibility.push({
+      id: 'openai-response-extractor-hint',
+      label: 'Response extractor hint',
+      sourcePath: openAiAgentPath,
+      status: 'supported',
+      detail: '作为同一次 generation 的 developer hint 注入，不增加模型调用。',
+    })
+  }
+  if (middleware.modelPattern || middleware.model) {
+    compatibility.push({
+      id: 'openai-model-binding',
+      label: 'Model binding',
+      sourcePath: openAiAgentPath,
+      status: 'supported',
+      detail: '绑定规则参与插件 runtime 匹配；不触发第二次模型选择调用。',
+    })
+  }
+  return middleware
+}
+
+const TEXT_EXTENSIONS = /\.(?:md|txt|json|ya?ml|js|mjs|py|sh|ts|tsx|jsx|css|html)$/iu
+
+const estimateTextTokens = (text: string) =>
+  Math.max(0, Math.ceil(new TextEncoder().encode(text).byteLength / 4))
+
+const classifyFile = (path: string): PluginFileKind => {
+  if (/(^|\/)\.(?:codex|claude)-plugin\/plugin\.json$/iu.test(path)) return 'manifest'
+  if (/(^|\/)SKILL\.md$/iu.test(path)) return 'skill'
+  if (/(^|\/)hooks(?:\/hooks)?\.json$/iu.test(path)) return 'hook'
+  if (/(^|\/)\.mcp\.json$/u.test(path)) return 'mcp'
+  if (/(^|\/)agents\//iu.test(path)) return 'agent'
+  if (/(^|\/)commands\//iu.test(path)) return 'command'
+  if (/(^|\/)references\//iu.test(path)) return 'reference'
+  if (/(^|\/)assets\//iu.test(path)) return 'asset'
+  if (/(^|\/)scripts\//iu.test(path)) return 'script'
+  if (TEXT_EXTENSIONS.test(path)) return 'text'
+  return 'other'
+}
+
+const inspectPackageFiles = (entries: Map<string, Uint8Array>) =>
+  [...entries.entries()].map(([path, content]) => {
+    const kind = classifyFile(path)
+    const isText = TEXT_EXTENSIONS.test(path)
+    const text = isText ? textDecoder.decode(content) : ''
+    return {
+      path,
+      size: content.byteLength,
+      kind,
+      textChars: text.length,
+      estimatedTokens: isText ? estimateTextTokens(text) : 0,
+    }
+  })
+
+const addPreservedComponentReports = (
+  files: ReturnType<typeof inspectPackageFiles>,
+  compatibility: PluginCompatibilityItem[],
+) => {
+  const groups: Array<[PluginFileKind, string, string]> = [
+    ['command', 'Commands', '命令资产已识别并保存在原包；首版通过现有 Skill/Hook 适配，不另建第二套 command runtime。'],
+    ['reference', 'References', '参考资料已识别并保存在原包；不会默认常驻 prompt。'],
+    ['asset', 'Assets', '静态资产已识别并保存在私有原包；不会自动注入上下文。'],
+    ['script', 'Scripts', '脚本资产已识别；只有被已登记 hook 引用的脚本才进入 VPS executor allowlist。'],
+  ]
+  for (const [kind, label, detail] of groups) {
+    const paths = files.filter((file) => file.kind === kind)
+    if (paths.length === 0) continue
+    compatibility.push({
+      id: `package-${kind}`,
+      label: `${label} × ${paths.length}`,
+      sourcePath: paths[0]?.path ?? null,
+      status: kind === 'script' ? 'executor-required' : 'adapted',
+      detail,
+    })
+  }
+}
+
+const buildEstimates = (
+  files: ReturnType<typeof inspectPackageFiles>,
+  middleware: PluginMiddlewareConfig,
+  skills: PluginSkill[],
+): PluginPackageEstimates => {
+  const middlewareText = [
+    ...middleware.systemMessages.map((item) => item.content),
+    ...middleware.developerMessages.map((item) => item.content),
+    middleware.assistantPrefill ?? '',
+    middleware.responseExtractorHint ?? '',
+  ].filter(Boolean).join('\n')
+  const skillText = skills.map((skill) => skill.content).join('\n')
+  return {
+    textChars: files.reduce((sum, file) => sum + file.textChars, 0),
+    estimatedTextTokens: files.reduce((sum, file) => sum + file.estimatedTokens, 0),
+    middlewarePromptChars: middlewareText.length,
+    estimatedMiddlewareTokens: estimateTextTokens(middlewareText),
+    lazySkillChars: skillText.length,
+    estimatedLazySkillTokens: estimateTextTokens(skillText),
+  }
+}
+
+const manifestInfo = (entries: Map<string, Uint8Array>) => {
+  const codexPath = [...entries.keys()].find((path) => /(^|\/)\.codex-plugin\/plugin\.json$/u.test(path))
+  const claudePath = [...entries.keys()].find((path) => /(^|\/)\.claude-plugin\/plugin\.json$/u.test(path))
+  const codex = codexPath ? parseJson(entries, codexPath) : null
+  const claude = claudePath ? parseJson(entries, claudePath) : null
+  const manifest = codex ?? claude ?? {}
+  const sourceFormat: PluginPackageIR['sourceFormat'] = codex && claude
+    ? 'mixed'
+    : codex
+      ? 'codex'
+      : claude
+        ? 'claude'
+        : [...entries.keys()].some((path) => /SKILL\.md$/iu.test(path))
+          ? 'skill'
+          : [...entries.keys()].some((path) => /hooks\.json$/iu.test(path))
+            ? 'hooks'
+            : [...entries.keys()].some((path) => /\.mcp\.json$/u.test(path))
+              ? 'mcp'
+              : [...entries.keys()].some((path) => /\.(md|txt)$/iu.test(path))
+                ? 'legacy'
+                : 'unknown'
+  return { manifest, manifestPath: codexPath ?? claudePath ?? null, sourceFormat }
+}
+
+const summarizeCompatibility = (items: PluginCompatibilityItem[]) => {
+  const counts: Record<PluginCompatibilityStatus, number> = {
+    supported: 0,
+    adapted: 0,
+    'executor-required': 0,
+    unsupported: 0,
+  }
+  items.forEach((item) => { counts[item.status] += 1 })
+  return { version: 1 as const, items, counts }
+}
+
+export const parsePluginPackageBytes = async (
+  fileName: string,
+  bytes: Uint8Array,
+): Promise<PluginPackageIR> => {
+  const lower = fileName.toLowerCase()
+  const entries = lower.endsWith('.zip')
+    ? await unzip(bytes)
+    : new Map([[normalizeEntryPath(fileName), bytes]])
+  if (entries.size === 0) throw new Error('插件包为空')
+  const packageHash = await sha256Hex(bytes)
+  const compatibility: PluginCompatibilityItem[] = []
+  const files = inspectPackageFiles(entries)
+  addPreservedComponentReports(files, compatibility)
+  const info = manifestInfo(entries)
+  if (info.manifestPath) {
+    compatibility.push({
+      id: 'manifest',
+      label: 'Manifest',
+      sourcePath: info.manifestPath,
+      status: 'supported',
+      detail: '已解析并保留原始 manifest。',
+    })
+  }
+  const skills = buildSkills(entries, compatibility).map((skill, index) => ({
+    ...skill,
+    runtimeName: `skill_plugin_${packageHash.slice(0, 8)}_${slugify(skill.name).slice(0, 28) || index + 1}`,
+  }))
+  const hooks = buildHooks(entries, compatibility)
+  const mcpServers = buildMcpServers(entries, compatibility)
+  const middleware = buildMiddleware(entries, compatibility)
+  const estimates = buildEstimates(files, middleware, skills)
+  const manifest = info.manifest
+  const rawName = stringValue(manifest.name) || fileName.replace(/\.[^.]+$/u, '') || 'plugin'
+  const displayName = stringValue(manifest.display_name ?? manifest.displayName) || rawName
+  const packageVersion = stringValue(manifest.version)
+  const runtimeConfig: PluginRuntimeConfig = {
+    version: 1,
+    activation: { mode: 'always', keywords: [] },
+    middleware,
+    hooks,
+    mcpServers,
+    skills: skills.map((skill) => ({
+      id: skill.id,
+      runtimeName: skill.runtimeName,
+      name: skill.name,
+      description: skill.description,
+      sourcePath: skill.sourcePath,
+    })),
+    entryPaths: [...entries.keys()].sort(),
+    estimates,
+    executorRequired: hooks.some((hook) => hook.status === 'executor-required')
+      || mcpServers.some((server) => server.status === 'executor-required'),
+  }
+  if (compatibility.length === 0) {
+    compatibility.push({
+      id: 'opaque-package',
+      label: 'Package',
+      sourcePath: null,
+      status: 'unsupported',
+      detail: '没有识别到 Manifest、Skill、Hooks 或 MCP；原包仍会保留。',
+    })
+  }
+  return {
+    version: 1,
+    packageHash,
+    sourceFormat: info.sourceFormat,
+    name: slugify(rawName),
+    displayName: displayName.slice(0, 160),
+    packageVersion,
+    manifest,
+    manifestPath: info.manifestPath,
+    files,
+    estimates,
+    skills,
+    runtimeConfig,
+    compatibility: summarizeCompatibility(compatibility),
+  }
+}
+
+export const parsePluginPackageFile = async (file: File) => {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  return parsePluginPackageBytes(file.name, bytes)
+}

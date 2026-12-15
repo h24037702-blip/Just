@@ -38,6 +38,14 @@ import {
   shouldRefreshHandoff,
   type SummaryRefreshOutput,
 } from '../_shared/veyr_handoff.ts'
+import {
+  applyPluginHookEffects,
+  applyPluginMessageMiddleware,
+  applyPluginRequestPatches,
+  invokePluginHooks,
+  loadPluginRuntimeContext,
+  type PluginRuntimeContext,
+} from '../_shared/plugin-host-runtime.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
 
@@ -56,6 +64,8 @@ type OpenRouterPayload = {
   model?: string
   modelId?: string
   providerId?: string
+  providerExtraBody?: Record<string, unknown>
+  providerHeaders?: Record<string, string>
   conversationId?: string
   branchTipMessageId?: string
   clientHistoryComplete?: boolean
@@ -332,6 +342,8 @@ type BuildProviderRequestOptions = {
   tool_choice?: unknown
   stream: boolean
   endpointUrl?: string
+  extraBody?: Record<string, unknown>
+  headers?: Record<string, string>
 }
 
 // Vendor prefixes used by OpenRouter-style IDs (e.g. `anthropic/claude-sonnet-4.5`).
@@ -562,6 +574,38 @@ const buildAnthropicMessageContent = (content: ChatMessageContent): ChatMessageC
   })
 }
 
+const mergeProviderExtraBody = (
+  payload: Record<string, unknown>,
+  extraBody: Record<string, unknown> | undefined,
+) => {
+  if (!extraBody) return
+  const protectedKeys = new Set([
+    'model', 'messages', 'input', 'stream', 'tools', 'tool_choice', 'system',
+  ])
+  for (const [key, value] of Object.entries(extraBody)) {
+    if (!protectedKeys.has(key)) payload[key] = value
+  }
+}
+
+const mergeProviderHeaders = (
+  headers: Record<string, string>,
+  pluginHeaders: Record<string, string> | undefined,
+) => {
+  if (!pluginHeaders) return headers
+  const denied = new Set([
+    'authorization', 'cookie', 'host', 'content-length', 'apikey',
+    'x-api-key', 'x-auth-token', 'proxy-authorization',
+  ])
+  for (const [rawName, rawValue] of Object.entries(pluginHeaders)) {
+    const name = rawName.trim()
+    const value = rawValue.trim()
+    const lower = name.toLowerCase()
+    if (!name || !value || denied.has(lower) || lower.startsWith('sec-') || lower.startsWith('proxy-')) continue
+    headers[name] = value
+  }
+  return headers
+}
+
 const buildProviderRequestPayload = (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
@@ -675,6 +719,8 @@ const buildProviderRequestPayload = (
     basePayload.system = topLevelSystem
   }
 
+  mergeProviderExtraBody(basePayload, options.extraBody)
+
   // Anthropic prompt caching (tools, system prompt, conversation history); see
   // prompt-cache.ts. Only Claude models honor this.
   if (isClaudeModel) {
@@ -708,6 +754,7 @@ const buildResponsesRequestPayload = (
   if (tools !== undefined) payload.tools = tools
   const toolChoice = convertToolChoiceForResponses(options.tool_choice)
   if (toolChoice !== undefined) payload.tool_choice = toolChoice
+  mergeProviderExtraBody(payload, options.extraBody)
   return payload
 }
 
@@ -733,7 +780,7 @@ const requestProvider = async (
       : buildProviderRequestPayload(provider, { ...options, endpointUrl: endpoint.url })
     const response = await fetch(endpoint.url, {
       method: 'POST',
-      headers: buildUpstreamHeaders(provider, options.resolvedModelId),
+      headers: mergeProviderHeaders(buildUpstreamHeaders(provider, options.resolvedModelId), options.headers),
       body: JSON.stringify(payload),
       redirect: 'error',
     })
@@ -3192,6 +3239,7 @@ const maybeCompressRuntimeContext = async (
     }
 
     const runtimeConfigFingerprint = await sha256Hex(stableSerialize({
+      provider: payload.providerId ?? null,
       model: payload.modelId ?? payload.model ?? null,
       stablePrompt: systemMessages.map((message) => ({ role: message.role, content: chatMessageContentText(message.content) })),
       toolSchemas: payload.tools ?? [],
@@ -3626,6 +3674,7 @@ const inspectRuntimeContext = async (
   }
 
   const inspectionConfigFingerprint = await sha256Hex(stableSerialize({
+    provider: payload.providerId ?? null,
     model: payload.modelId ?? payload.model ?? null,
     stablePrompt: systemMessages.map((message) => ({ role: message.role, content: chatMessageContentText(message.content) })),
     toolSchemas: payload.tools ?? [],
@@ -4756,6 +4805,55 @@ serve(async (req) => {
     }
   }
 
+  let pluginRuntimeContext: PluginRuntimeContext = { active: [], warnings: [] }
+  let pluginRuntimeClient: ReturnType<typeof buildSupabaseServiceRoleClient> | null = null
+  const pluginRuntimeEligible =
+    !internalLounge
+    && !visionDiagnosticMode
+    && !imageDiagnosticMode
+    && !rpSummaryMode
+    && !chatSummaryMode
+  if (pluginRuntimeEligible) {
+    try {
+      pluginRuntimeClient = buildSupabaseServiceRoleClient()
+      pluginRuntimeContext = await loadPluginRuntimeContext(pluginRuntimeClient, userId, payload)
+      applyPluginRequestPatches(payload, pluginRuntimeContext)
+      if (!contextInspectorMode && pluginRuntimeContext.active.length > 0) {
+        const userHook = await invokePluginHooks(
+          pluginRuntimeClient,
+          pluginRuntimeContext,
+          'UserPromptSubmit',
+          {
+            generation_id: payload.generationId ?? null,
+            generation_round: payload.generationRound ?? 0,
+            latest_user_text: [...payload.messages].reverse().find((message) => message.role === 'user')?.content ?? '',
+          },
+        )
+        pluginRuntimeContext.warnings.push(...userHook.warnings)
+        const applied = applyPluginHookEffects(payload.messages, userHook.effects)
+        payload.messages = applied.messages as OpenAiMessage[]
+        if (applied.blocked) {
+          return new Response(JSON.stringify({
+            error: applied.blockReason ?? '插件 hook 阻止了本次生成',
+            code: 'PLUGIN_HOOK_BLOCKED',
+          }), {
+            status: 409,
+            headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+          })
+        }
+      }
+      if (pluginRuntimeContext.warnings.length > 0) {
+        console.warn('[openrouter-chat][plugin-host]', pluginRuntimeContext.warnings)
+      }
+    } catch (pluginError) {
+      console.warn('[openrouter-chat][plugin-host] runtime degraded; continuing without plugin patches', {
+        error: pluginError instanceof Error ? pluginError.message : String(pluginError),
+      })
+      pluginRuntimeContext = { active: [], warnings: ['runtime degraded'] }
+      pluginRuntimeClient = null
+    }
+  }
+
   let selectedProvider: RuntimeProviderConfig | null = null
   const requestedProviderId = typeof payload.providerId === 'string' && payload.providerId.trim()
     ? payload.providerId.trim()
@@ -4798,7 +4896,7 @@ serve(async (req) => {
     })
   }
 
-  const { temperature, top_p, frequency_penalty, max_tokens, reasoning, tools, tool_choice } = payload
+  const { temperature, top_p, frequency_penalty, max_tokens, reasoning, tools, tool_choice, providerExtraBody, providerHeaders } = payload
   const stream = payload.stream ?? true
   const isForumModule = payload.module === 'forum'
   if (isForumModule) {
@@ -4842,6 +4940,9 @@ serve(async (req) => {
     ...payload,
     model: resolvedModelId,
     modelId: resolvedModelId,
+  }
+  if (pluginRuntimeContext.active.length > 0) {
+    messages = applyPluginMessageMiddleware(messages, pluginRuntimeContext) as OpenAiMessage[]
   }
 
   if (contextInspectorMode && userId && !internalLounge) {
@@ -5014,6 +5115,33 @@ serve(async (req) => {
     messages = [...messages, ...tail]
   }
 
+  if (pluginRuntimeClient && pluginRuntimeContext.active.length > 0 && !contextInspectorMode) {
+    const preModelHook = await invokePluginHooks(
+      pluginRuntimeClient,
+      pluginRuntimeContext,
+      'PreModelRequest',
+      {
+        generation_id: resolvedPayload.generationId ?? null,
+        generation_round: resolvedPayload.generationRound ?? 0,
+        provider: runtimeProvider.provider,
+        model: resolvedModelId,
+        messages,
+      },
+    )
+    pluginRuntimeContext.warnings.push(...preModelHook.warnings)
+    const applied = applyPluginHookEffects(messages, preModelHook.effects)
+    messages = applied.messages as OpenAiMessage[]
+    if (applied.blocked) {
+      return new Response(JSON.stringify({
+        error: applied.blockReason ?? '插件 hook 阻止了本次生成',
+        code: 'PLUGIN_HOOK_BLOCKED',
+      }), {
+        status: 409,
+        headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+      })
+    }
+  }
+
   const buildProviderTraceHeaders = (protocol: ProviderProtocol): Record<string, string> => ({
     'x-veyr-provider': encodeURIComponent(runtimeProvider.provider),
     'x-veyr-provider-protocol': protocol,
@@ -5081,6 +5209,8 @@ serve(async (req) => {
       tools,
       tool_choice,
       stream,
+      extraBody: providerExtraBody,
+      headers: providerHeaders,
     })
     const upstream = providerResult.response
 

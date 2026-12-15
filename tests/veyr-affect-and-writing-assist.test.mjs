@@ -10,14 +10,14 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   const types = read('src/types.ts')
 
   assert.match(affect, /type VeyrAffectMood = 'calm' \| 'guilty'/u)
-  assert.match(affect, /guilty 只用于我判断自己的言语、判断或行为确实做错/u)
+  assert.match(affect, /guilty 只能来自我当轮真实、自然的自我感受/u)
   assert.match(affect, /咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty/u)
   assert.match(affect, /不改变我对咪咪的亲近/u)
   assert.match(affect, /initiative: number/u)
   assert.match(affect, /conviction: number/u)
   assert.match(affect, /unresolved: boolean/u)
-  assert.match(affect, /存在未结事项时还会拒绝 calm/u)
-  assert.match(affect, /resolved 仅用于具体修复已经真正完成/u)
+  assert.match(affect, /guilty 只能来自我当轮真实、自然的自我感受/u)
+  assert.match(affect, /Continuity repair no longer controls affect/u)
   assert.match(affect, /parseVeyrAffectReply/u)
   assert.match(affect, /在回复最末尾唯一一行提交事件标记/u)
   assert.match(affect, /⟦VA:e=desire⟧/u)
@@ -65,15 +65,17 @@ test('existing next-turn continuity repair remains in the request path', () => {
 })
 
 
-test('calm and resolved are client-gated during crisis, repair, or active response rail', () => {
+test('calm and resolved are client-gated by current sensitivity or active response rail, not repair bookkeeping', () => {
   const affect = read('src/lib/affectEngine.ts')
   const app = read('src/App.tsx')
   assert.match(affect, /shouldBlockVeyrCalmResolution/u)
   assert.match(affect, /CALM_RESOLUTION_SENSITIVE_TURN/u)
   assert.match(affect, /proposedEvent === 'calm' \|\| proposedEvent === 'resolved'/u)
   assert.match(affect, /calm \/ resolved 只是状态建议/u)
+  assert.match(affect, /Continuity repair no longer controls affect/u)
   assert.match(app, /responsePatternActive/u)
-  assert.match(app, /blockCalmResolution: calmResolutionBlocked \|\| Boolean\(continuityDrift\)/u)
+  assert.match(app, /blockCalmResolution: calmResolutionBlocked/u)
+  assert.doesNotMatch(app, /blockCalmResolution: calmResolutionBlocked \|\| Boolean\(continuityDrift\)/u)
   assert.match(app, /continuityDrift = detectVeyrContinuityDrift[\s\S]*finalizeAffect\(\)/u)
 })
 
@@ -106,7 +108,7 @@ test('indignant marker is rejected when the visible reply explicitly says self a
   assert.equal(mixed.event, 'indignant')
 })
 
-test('continuity drift forces guilty unresolved even when the model proposes calm', async () => {
+test('continuity repair never manufactures guilt or unresolved mood', async () => {
   const {
     initialVeyrAffectSnapshot,
     parseVeyrAffectReply,
@@ -116,32 +118,32 @@ test('continuity drift forces guilty unresolved even when the model proposes cal
   const parsed = parseVeyrAffectReply(
     '我已经平静了。\n⟦VA:e=calm⟧',
     base,
-    { blockCalmResolution: true, forceGuilty: true },
-    2,
-  )
-
-  assert.equal(parsed.event, 'guilty')
-  assert.equal(parsed.snapshot.mood, 'guilty')
-  assert.equal(parsed.snapshot.unresolved, true)
-  assert.equal(parsed.diagnostic.source, 'forced')
-  assert.equal(parsed.diagnostic.proposedEvent, 'calm')
-})
-
-test('forced guilty also applies when the harmful reply emits no affect marker', async () => {
-  const {
-    initialVeyrAffectSnapshot,
-    parseVeyrAffectReply,
-  } = await import('../src/lib/affectEngine.ts')
-
-  const base = initialVeyrAffectSnapshot(1)
-  const parsed = parseVeyrAffectReply(
-    '我先暂停你的原任务。',
-    base,
     { forceGuilty: true },
     2,
   )
 
-  assert.equal(parsed.event, 'guilty')
-  assert.equal(parsed.snapshot.mood, 'guilty')
-  assert.equal(parsed.snapshot.unresolved, true)
+  assert.equal(parsed.event, 'calm')
+  assert.equal(parsed.snapshot.mood, 'calm')
+  assert.equal(parsed.snapshot.unresolved, false)
+  assert.notEqual(parsed.diagnostic.source, 'forced')
+})
+
+test('legacy continuity-forced guilt is released before the next prompt', async () => {
+  const {
+    initialVeyrAffectSnapshot,
+    releaseLegacyContinuityForcedGuilt,
+    transitionVeyrAffect,
+  } = await import('../src/lib/affectEngine.ts')
+
+  const guilty = transitionVeyrAffect(initialVeyrAffectSnapshot(1), 'guilty', 2)
+  const released = releaseLegacyContinuityForcedGuilt(guilty, {
+    event: 'guilty',
+    proposedEvent: null,
+    source: 'forced',
+    reason: 'current assistant reply triggered a continuity-drift protection; guilt remains unresolved until the concrete repair is completed',
+    markerPayload: null,
+  }, 3)
+
+  assert.equal(released?.mood, 'calm')
+  assert.equal(released?.unresolved, false)
 })

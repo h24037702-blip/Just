@@ -715,7 +715,7 @@ const VeyrConsolePage = ({ user }: { user: User | null }) => {
         cooldown_after_interaction_minutes: parseNumberField(agentForm.cooldown_after_interaction_minutes, 15),
         max_daily_checkins_day: parseNumberField(agentForm.max_daily_checkins_day, 10),
         max_daily_checkins_night: parseNumberField(agentForm.max_daily_checkins_night, 3),
-        per_channel_schedule: parsedSchedule,
+        per_channel_schedule: parsedSchedule as NonNullable<Json>,
       })
       .eq('user_id', scopedUserId)
 

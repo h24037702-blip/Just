@@ -125,6 +125,15 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261214070000_veyr_prompt_runtime_slimming.sql',
   '20261214075500_veyr_prompt_canonical_slim_suite.sql',
   '20261214123000_veyr_memory_groups.sql',
+  '20261215140000_veyr_detached_chat_worker_queue.sql',
+  '20261215142000_veyr_detached_chat_worker_finalize.sql',
+  '20261215143000_veyr_plugin_host_foundation.sql',
+  '20261215143500_veyr_runtime_worker_heartbeat.sql',
+  '20261215144000_veyr_detached_chat_worker_checkpoint.sql',
+  '20261215145500_veyr_detached_tool_receipts.sql',
+  '20261215150500_veyr_detached_chat_explicit_stop.sql',
+  '20261215151500_veyr_detached_worker_terminal_state.sql',
+  '20261215152500_veyr_voice_distress_natural_adult_framing.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {

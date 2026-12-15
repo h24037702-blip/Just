@@ -7,6 +7,7 @@ import EmbeddingSettingsPanel from '../components/EmbeddingSettingsPanel'
 import WebSearchSettingsPanel from '../components/WebSearchSettingsPanel'
 import WeReadSettingsPanel from '../components/WeReadSettingsPanel'
 import ExternalMcpSettingsPanel from '../components/ExternalMcpSettingsPanel'
+import PluginHostSettingsPanel from '../components/PluginHostSettingsPanel'
 import DataUsageSettingsPanel from '../components/DataUsageSettingsPanel'
 import AppUpdateSettingsPanel from '../components/AppUpdateSettingsPanel'
 import TtsSettingsPanel from '../components/TtsSettingsPanel'
@@ -3681,6 +3682,7 @@ const SettingsPage = ({
             <WebSearchSettingsPanel userId={user?.id ?? null} />
             <WeReadSettingsPanel userId={user?.id ?? null} />
             <ExternalMcpSettingsPanel userId={user?.id ?? null} />
+            <PluginHostSettingsPanel userId={user?.id ?? null} />
             <TtsSettingsPanel userId={user?.id ?? null} />
           </div>
         ) : null}

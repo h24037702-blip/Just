@@ -62,7 +62,7 @@ test('network interruptions stay explicit and never trigger an automatic resend'
   const app = read('src/App.tsx')
   const page = read('src/pages/ChatPage.tsx')
   assert.match(app, /networkFailure/u)
-  assert.match(app, /本轮没有自动重发，避免重复计费/u)
+  assert.match(app, /本轮不会自动重发，避免重复计费/u)
   assert.doesNotMatch(app, /networkFailure[\s\S]{0,500}postChatRound\(/u)
   assert.match(page, /navigator\.onLine/u)
   assert.match(page, /addEventListener\('offline'/u)

@@ -39,6 +39,7 @@ jobs:
           bash -n scripts/veyr-bilibili-vps-prepare.sh
           bash -n scripts/veyr-media-vps-bootstrap.sh
           bash -n scripts/veyr-chat-worker-install.sh
+          bash -n scripts/veyr-plugin-executor-bootstrap.sh
           python3 -m py_compile scripts/veyr-chat-worker/worker.py
           python3 scripts/veyr-chat-worker/test_worker.py
           bash -n scripts/vps-security-audit.sh
