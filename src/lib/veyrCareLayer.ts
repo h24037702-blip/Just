@@ -17,7 +17,7 @@ export const shouldActivateVeyrCareLayer = (
     .find(Boolean)
   if (!previous || !CARE_SIGNAL_RE.test(previous)) return false
 
-  return CARE_CONTINUATION_RE.test(current)
+  return current.length <= 24 && CARE_CONTINUATION_RE.test(current)
 }
 
 export const buildVeyrCarePrompt = (
