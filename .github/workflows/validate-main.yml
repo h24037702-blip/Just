@@ -38,6 +38,8 @@ jobs:
           bash -n scripts/veyr-bilibili-vps-install.sh
           bash -n scripts/veyr-bilibili-vps-prepare.sh
           bash -n scripts/veyr-media-vps-bootstrap.sh
+          bash -n scripts/veyr-chat-worker-install.sh
+          python3 -m py_compile scripts/veyr-chat-worker/worker.py
           bash -n scripts/vps-security-audit.sh
           bash -n scripts/vps-crowdsec-stage.sh
       - name: Check every Edge entrypoint without executing servers
