@@ -6,7 +6,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.1
 import { isMcpKeyAuthorized } from './mcp_key_auth.ts'
 import { getVerifiedUserJwtId, timingSafeEqual } from './auth.ts'
 import { getOwnerUserId } from './owner.ts'
-import { getSupabaseAdminKey } from './supabase_secret.ts'
+import { getSupabaseAdminKey, isApprovedSupabaseSecretKey } from './supabase_secret.ts'
 import { isAllowedBrowserOrigin } from './cors.ts'
 
 export const MCP_VERSION = '5.18.1'
@@ -77,7 +77,7 @@ const isAllowedOrigin = (origin: string) => isAllowedBrowserOrigin(origin)
 
 const buildCorsHeaders = (origin: string): Record<string, string> => ({
   'Access-Control-Allow-Origin': origin,
-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, mcp-session-id, mcp-protocol-version, x-hamster-mcp-key',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, mcp-session-id, mcp-protocol-version, x-hamster-mcp-key, x-veyr-worker-generation-id, x-veyr-worker-claim-token',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   'Access-Control-Max-Age': '86400',
   Vary: 'Origin',
@@ -86,6 +86,27 @@ const buildCorsHeaders = (origin: string): Record<string, string> => ({
 const isAuthorizedRequest = async (req: Request): Promise<boolean> => {
   const expectedKey = Deno.env.get('HAMSTER_MCP_KEY') ?? ''
   if (isMcpKeyAuthorized(req, expectedKey)) return true
+
+  const workerGenerationId = req.headers.get('x-veyr-worker-generation-id')?.trim() ?? ''
+  const workerClaimToken = req.headers.get('x-veyr-worker-claim-token')?.trim() ?? ''
+  const apiKey = req.headers.get('apikey')?.trim() ?? ''
+  if (
+    workerGenerationId
+    && workerClaimToken
+    && isApprovedSupabaseSecretKey(apiKey)
+  ) {
+    const { data: generation, error } = await supabase
+      .from('veyr_chat_generations')
+      .select('user_id')
+      .eq('id', workerGenerationId)
+      .eq('worker_claim_token', workerClaimToken)
+      .eq('worker_state', 'running')
+      .eq('background_mode', 'detached')
+      .maybeSingle()
+    if (!error && generation?.user_id && timingSafeEqual(generation.user_id, USER_ID)) {
+      return true
+    }
+  }
 
   const verifiedUserId = await getVerifiedUserJwtId(req)
   return Boolean(verifiedUserId && timingSafeEqual(verifiedUserId, USER_ID))
