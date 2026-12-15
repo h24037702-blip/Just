@@ -3865,13 +3865,40 @@ const LANGUAGE_PRACTICE_MEMORY_LIMITS: MemoryRetrievalLimits = {
   fallbackPending: LANGUAGE_PRACTICE_MEMORY_FALLBACK_PENDING_LIMIT,
 }
 
+const isMissingMemoryLineageColumnError = (error: unknown) => {
+  const text = String(
+    (error && typeof error === 'object' && 'message' in error)
+      ? (error as { message?: unknown }).message ?? ''
+      : error ?? '',
+  ).toLowerCase()
+  return text.includes('valid_until')
+    && (text.includes('column') || text.includes('schema cache') || text.includes('pgrst'))
+}
+
 const fetchRecentMemories = async (
   client: ReturnType<typeof buildSupabaseServiceRoleClient>,
   userId: string,
   status: MemorySearchStatus,
   limit: number,
 ): Promise<string[]> => {
-  const { data, error } = await client
+  const active = await client
+    .from('memory_entries')
+    .select('content,valid_until')
+    .eq('user_id', userId)
+    .eq('status', status)
+    .eq('is_deleted', false)
+    .is('valid_until', null)
+    .order('updated_at', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (!active.error) {
+    return ((active.data ?? []) as Array<{ content?: unknown }>)
+      .map((entry) => typeof entry.content === 'string' ? entry.content.trim() : '')
+      .filter(Boolean)
+  }
+  if (!isMissingMemoryLineageColumnError(active.error)) return []
+
+  const legacy = await client
     .from('memory_entries')
     .select('content')
     .eq('user_id', userId)
@@ -3880,8 +3907,8 @@ const fetchRecentMemories = async (
     .order('updated_at', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false })
     .limit(limit)
-  if (error) return []
-  return ((data ?? []) as Array<{ content?: unknown }>)
+  if (legacy.error) return []
+  return ((legacy.data ?? []) as Array<{ content?: unknown }>)
     .map((entry) => typeof entry.content === 'string' ? entry.content.trim() : '')
     .filter(Boolean)
 }
@@ -4285,14 +4312,26 @@ const retrieveFocusedChatMemoryContext = async (
     ])
     const fallbackContent = confirmed[0] ?? pending[0]
     if (!fallbackContent) return { confirmed: [], pending: [] }
-    const { data } = await client
+    let direct = await client
       .from('memory_entries')
-      .select('id,content,source,status,created_at,updated_at')
+      .select('id,content,source,status,created_at,updated_at,valid_until')
       .eq('user_id', userId)
       .eq('is_deleted', false)
+      .is('valid_until', null)
       .eq('content', fallbackContent)
       .limit(1)
       .maybeSingle()
+    if (direct.error && isMissingMemoryLineageColumnError(direct.error)) {
+      direct = await client
+        .from('memory_entries')
+        .select('id,content,source,status,created_at,updated_at')
+        .eq('user_id', userId)
+        .eq('is_deleted', false)
+        .eq('content', fallbackContent)
+        .limit(1)
+        .maybeSingle()
+    }
+    const data = direct.data
     if (!data) return { confirmed: [], pending: [] }
     const row: MemoryHybridRow = {
       memory_id: String(data.id),
