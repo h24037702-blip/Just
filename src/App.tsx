@@ -127,6 +127,7 @@ import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { bindImageJobsToMessage } from './storage/imageJobs'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
+import { buildVeyrCarePrompt } from './lib/veyrCareLayer'
 import {
   appendWorkflowTailReminder,
   createDefaultWorkflowInstructionConfig,
@@ -2573,6 +2574,11 @@ const App = () => {
           const inputDecoderPrompt = user
             ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), content)
             : ''
+          const recentUserTextsForCare = currentSessionMessages
+            .filter((message) => message.role === 'user')
+            .slice(-2)
+            .map((message) => message.content)
+          const veyrCarePrompt = buildVeyrCarePrompt(content, recentUserTextsForCare)
           const compactBodyAnchor = user && shouldInjectVeyrBodyAnchor(content)
             ? await buildVeyrCompactBodyAnchor(user.id).catch((error) => {
                 console.warn('Veyr compact body anchor 读取失败，本轮继续使用稳定声线层', error)
@@ -2602,6 +2608,7 @@ const App = () => {
             adultRequiredDynamicPrompt,
             homeCheckPrompt,
             inputDecoderPrompt,
+            veyrCarePrompt,
             compactBodyAnchor,
             memoInjectionBlock,
             affectPrompt,
@@ -4815,8 +4822,13 @@ const App = () => {
       const inputDecoderPrompt = user
         ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), previewDraftText)
         : ''
+      const inspectorRecentUserTexts = messagesRef.current
+        .filter((message) => message.sessionId === sessionId && message.role === 'user')
+        .slice(-2)
+        .map((message) => message.content)
+      const inspectorCarePrompt = buildVeyrCarePrompt(previewDraftText, inspectorRecentUserTexts)
       const inspectorTurnContract = buildVeyrTurnContract(previewDraftText)
-      const inspectorDynamicSystemPrompt = [inspectorBoundaryPrompt, inputDecoderPrompt, inspectorTurnContract]
+      const inspectorDynamicSystemPrompt = [inspectorBoundaryPrompt, inputDecoderPrompt, inspectorCarePrompt, inspectorTurnContract]
         .filter((item): item is string => Boolean(item?.trim()))
         .join('\n\n')
       const selectedBranchMessages = selectCurrentBranchMessages(session, messagesRef.current)
