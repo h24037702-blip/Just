@@ -51,6 +51,53 @@ type HybridSearchRow = {
   file_source_type: string
 }
 
+type ReadingProgressResult = {
+  available: boolean
+  byFile: Map<string, number>
+}
+
+const isMissingReadingProgressError = (error: unknown) => {
+  const text = String(
+    error && typeof error === 'object' && 'message' in error
+      ? (error as { message?: unknown }).message ?? ''
+      : error ?? '',
+  ).toLowerCase()
+  return (text.includes('veyr_library_reading_progress') || text.includes('reading_progress'))
+    && (text.includes('relation') || text.includes('schema cache') || text.includes('pgrst'))
+}
+
+const readProgressForFiles = async (fileIds: string[]): Promise<ReadingProgressResult> => {
+  const ids = [...new Set(fileIds.filter(Boolean))]
+  if (!ids.length) return { available: true, byFile: new Map() }
+  const { data, error } = await supabase.from('veyr_library_reading_progress')
+    .select('file_id,max_chunk_index')
+    .eq('user_id', USER_ID)
+    .in('file_id', ids)
+  if (error) {
+    if (isMissingReadingProgressError(error)) {
+      return { available: false, byFile: new Map() }
+    }
+    throw error
+  }
+  return {
+    available: true,
+    byFile: new Map(
+      (data ?? [])
+        .filter((row) => typeof row.file_id === 'string' && Number.isInteger(row.max_chunk_index))
+        .map((row) => [String(row.file_id), Number(row.max_chunk_index)]),
+    ),
+  }
+}
+
+const withinReadingBoundary = (
+  fileId: string,
+  chunkIndex: number,
+  progress: ReadingProgressResult,
+  allowBeyondProgress: boolean,
+) => allowBeyondProgress
+  || !progress.byFile.has(fileId)
+  || chunkIndex <= (progress.byFile.get(fileId) ?? chunkIndex)
+
 const MAX_DIRECT_EDIT_BYTES = 32 * 1024 * 1024
 const EDITABLE_TEXT_EXTENSION = /\.(?:txt|md|markdown|json|jsonl|csv|tsv|ya?ml|toml|ini|cfg|conf|xml|html?|css|js|mjs|cjs|ts|tsx|jsx|srt|vtt)$/iu
 
@@ -255,6 +302,8 @@ const LIBRARY_MCP_INSTRUCTIONS = [
   '搜索时先用 library_search；需要连续上下文时用 library_neighbors 或 library_read 扩展。',
   '修改已有文件默认采用局部编辑：先 library_find_in_file 定位必要片段，再 library_patch_file 精确写回；不要为了编辑而顺序读取或输出整个文件。',
   '只有用户明确要求全文检查、整份重写或完整输出时，才扩大到整文件。',
+  'Reader progress 存在时，library_search / library_read / library_neighbors 默认不得返回进度之后正文；只有用户明确要求后文、结局、未读部分或全书搜索时，才传 allow_beyond_progress=true。',
+  '如果某个文件没有可用 progress，保持原有普通检索，不把 Library 变成不可用状态。',
   '后台为定位/写回而读取完整字节不等于把全文送进模型上下文；工具结果必须保持紧凑。',
   'PDF 的 source_locator / page_start / page_end 与 EPUB href 可用于说明出处。',
   '能确定标签或来源类型时，把它们传给 library_search 先缩小候选范围；需要逐字原文时优先 original_chat，避免摘要 / Skill 抢排名。',
@@ -348,7 +397,7 @@ serveMcp('veyr-library-mcp', (server) => {
 
   server.registerTool('library_search', {
     title: 'Search Veyr Library',
-    description: '搜索资料库正文，可附带命中片段前后的连续上下文。',
+    description: '搜索资料库正文，可附带命中片段前后的连续上下文。存在 Reader progress 时默认只返回已读范围。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       query: z.string().min(1).describe('搜索问题或关键词'),
@@ -359,11 +408,14 @@ serveMcp('veyr-library-mcp', (server) => {
       tags: z.array(z.string().min(1)).max(12).optional().describe('可选标签范围；多个标签默认全部命中'),
       tag_match: z.enum(['all', 'any']).optional().describe('多标签匹配方式，默认 all'),
       source_type: z.string().min(1).optional().describe('可选来源类型，例如 original_chat / user_setting / memory_summary / skill_prompt / engineering / book / roleplay'),
+      allow_beyond_progress: z.boolean().optional().describe('仅当用户明确要求未读后文、结局或全书搜索时设 true；默认 false'),
     },
-  }, async ({ query, file_id, limit, neighbors, semantic, tags, tag_match, source_type }) => {
+  }, async ({ query, file_id, limit, neighbors, semantic, tags, tag_match, source_type, allow_beyond_progress }) => {
     try {
       const cleanQuery = query.trim()
       if (!cleanQuery) return jsonResult({ results: [] })
+      const requestedLimit = clampLimit(limit, 8, 30)
+      const bypass = allow_beyond_progress === true
       const profile = semantic === false ? null : await activeEmbeddingProfile()
       const embedded = semantic === false
         ? { vector: null as number[] | null, error: null as string | null }
@@ -377,11 +429,17 @@ serveMcp('veyr-library-mcp', (server) => {
         p_tags: cleanTags.length ? cleanTags : null,
         p_match_all_tags: tag_match !== 'any',
         p_source_type: source_type ?? null,
-        p_limit: clampLimit(limit, 8, 30),
+        p_limit: bypass ? requestedLimit : 30,
         p_user_id: USER_ID,
       })
       if (error) return errorResult(error)
-      const hits = (data ?? []) as HybridSearchRow[]
+      const rawHits = (data ?? []) as HybridSearchRow[]
+      const progress = bypass
+        ? { available: true, byFile: new Map<string, number>() }
+        : await readProgressForFiles(rawHits.map((hit) => hit.file_id))
+      const hits = rawHits
+        .filter((hit) => withinReadingBoundary(hit.file_id, hit.chunk_index, progress, bypass))
+        .slice(0, requestedLimit)
       const neighborCount = Math.min(Math.max(neighbors ?? 1, 0), 4)
       const results = await Promise.all(hits.map(async (hit) => {
         if (neighborCount === 0) return { ...hit, neighbors: [] }
@@ -391,15 +449,24 @@ serveMcp('veyr-library-mcp', (server) => {
           p_after: neighborCount,
           p_user_id: USER_ID,
         })
-        return {
-          ...hit,
-          neighbors: neighborError ? [] : (neighborData ?? []),
-        }
+        const boundedNeighbors = neighborError
+          ? []
+          : (neighborData ?? []).filter((row) => {
+              const candidate = row as { file_id?: unknown; chunk_index?: unknown }
+              const rowFileId = typeof candidate.file_id === 'string' ? candidate.file_id : hit.file_id
+              const rowChunk = typeof candidate.chunk_index === 'number' ? candidate.chunk_index : hit.chunk_index
+              return withinReadingBoundary(rowFileId, rowChunk, progress, bypass)
+            })
+        return { ...hit, neighbors: boundedNeighbors }
       }))
       return jsonResult({
         retrieval: embedded.vector ? 'hybrid' : 'text_fallback',
         semantic_profile_id: profile?.id ?? null,
         semantic_fallback_reason: embedded.error,
+        spoiler_boundary: {
+          mode: bypass ? 'explicit_bypass' : progress.available ? 'reader_progress' : 'unavailable_fallback',
+          bounded_files: bypass ? [] : [...progress.byFile.entries()].map(([file_id, max_chunk_index]) => ({ file_id, max_chunk_index })),
+        },
         results,
       })
     } catch (error) {
@@ -615,30 +682,64 @@ serveMcp('veyr-library-mcp', (server) => {
 
   server.registerTool('library_read', {
     title: 'Read Veyr Library File',
-    description: '读取一个资料库文件的一段连续正文。编辑任务默认先定位局部，不要为了修改而连续翻完整文件。',
+    description: '读取一个资料库文件的一段连续正文。存在 Reader progress 时默认不越过已读范围。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       file_id: z.string().uuid().describe('Library file UUID'),
       start_chunk: z.number().min(0).optional().describe('起始 chunk_index，默认0'),
       limit: z.number().optional().describe('读取 chunk 数，默认12，最多50'),
+      allow_beyond_progress: z.boolean().optional().describe('仅当用户明确要求未读后文、结局或全书内容时设 true；默认 false'),
     },
-  }, async ({ file_id, start_chunk, limit }) => {
+  }, async ({ file_id, start_chunk, limit, allow_beyond_progress }) => {
     try {
       const start = Math.max(0, Math.floor(start_chunk ?? 0))
       const take = clampLimit(limit, 12, 50)
-      const [{ data: file, error: fileError }, { data: chunks, error: chunksError }] = await Promise.all([
+      const bypass = allow_beyond_progress === true
+      const [{ data: file, error: fileError }, progress] = await Promise.all([
         supabase.from('veyr_library_files')
           .select('id,file_name,mime_type,parse_status,parser,parser_version,page_count,metadata,tags,source_type')
           .eq('user_id', USER_ID).eq('id', file_id).maybeSingle(),
-        supabase.from('veyr_library_chunks')
-          .select('id,chunk_index,content,heading,chapter,page_start,page_end,start_offset,end_offset,source_locator')
-          .eq('user_id', USER_ID).eq('file_id', file_id)
-          .gte('chunk_index', start).order('chunk_index', { ascending: true }).limit(take),
+        bypass
+          ? Promise.resolve({ available: true, byFile: new Map<string, number>() })
+          : readProgressForFiles([file_id]),
       ])
       if (fileError) return errorResult(fileError)
       if (!file) return errorResult(new Error('Library file not found'))
+
+      const maxReadable = bypass ? undefined : progress.byFile.get(file_id)
+      if (typeof maxReadable === 'number' && start > maxReadable) {
+        return jsonResult({
+          file,
+          chunks: [],
+          next_chunk: null,
+          spoiler_boundary: { mode: 'reader_progress', max_chunk_index: maxReadable, blocked: true },
+        })
+      }
+
+      let chunkQuery = supabase.from('veyr_library_chunks')
+        .select('id,chunk_index,content,heading,chapter,page_start,page_end,start_offset,end_offset,source_locator')
+        .eq('user_id', USER_ID).eq('file_id', file_id)
+        .gte('chunk_index', start)
+        .order('chunk_index', { ascending: true })
+        .limit(take)
+      if (typeof maxReadable === 'number') chunkQuery = chunkQuery.lte('chunk_index', maxReadable)
+      const { data: chunks, error: chunksError } = await chunkQuery
       if (chunksError) return errorResult(chunksError)
-      return jsonResult({ file, chunks: chunks ?? [], next_chunk: (chunks?.length ?? 0) < take ? null : start + (chunks?.length ?? 0) })
+      const rows = chunks ?? []
+      const nextCandidate = rows.length < take ? null : start + rows.length
+      const nextChunk = typeof maxReadable === 'number' && nextCandidate !== null && nextCandidate > maxReadable
+        ? null
+        : nextCandidate
+      return jsonResult({
+        file,
+        chunks: rows,
+        next_chunk: nextChunk,
+        spoiler_boundary: {
+          mode: bypass ? 'explicit_bypass' : progress.available ? 'reader_progress' : 'unavailable_fallback',
+          max_chunk_index: maxReadable ?? null,
+          blocked: false,
+        },
+      })
     } catch (error) {
       return errorResult(error)
     }
@@ -646,15 +747,32 @@ serveMcp('veyr-library-mcp', (server) => {
 
   server.registerTool('library_neighbors', {
     title: 'Read Neighboring Library Chunks',
-    description: '读取命中片段前后的连续上下文。',
+    description: '读取命中片段前后的连续上下文；存在 Reader progress 时默认不越过已读范围。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       chunk_id: z.string().uuid().describe('命中 chunk UUID'),
       before: z.number().min(0).max(8).optional().describe('向前读取数量，默认2'),
       after: z.number().min(0).max(8).optional().describe('向后读取数量，默认2'),
+      allow_beyond_progress: z.boolean().optional().describe('仅当用户明确要求未读后文、结局或全书内容时设 true；默认 false'),
     },
-  }, async ({ chunk_id, before, after }) => {
+  }, async ({ chunk_id, before, after, allow_beyond_progress }) => {
     try {
+      const bypass = allow_beyond_progress === true
+      const { data: anchor, error: anchorError } = await supabase.from('veyr_library_chunks')
+        .select('file_id,chunk_index')
+        .eq('user_id', USER_ID)
+        .eq('id', chunk_id)
+        .maybeSingle()
+      if (anchorError) return errorResult(anchorError)
+      if (!anchor) return errorResult(new Error('Library chunk not found'))
+      const progress = bypass
+        ? { available: true, byFile: new Map<string, number>() }
+        : await readProgressForFiles([String(anchor.file_id)])
+      const maxReadable = bypass ? undefined : progress.byFile.get(String(anchor.file_id))
+      if (typeof maxReadable === 'number' && Number(anchor.chunk_index) > maxReadable) {
+        return jsonResult([])
+      }
+
       const { data, error } = await supabase.rpc('veyr_library_chunk_neighbors', {
         p_chunk_id: chunk_id,
         p_before: Math.min(Math.max(before ?? 2, 0), 8),
@@ -662,7 +780,34 @@ serveMcp('veyr-library-mcp', (server) => {
         p_user_id: USER_ID,
       })
       if (error) return errorResult(error)
-      return jsonResult(data ?? [])
+      const rows = (data ?? []).filter((row) => {
+        if (typeof maxReadable !== 'number') return true
+        const candidate = row as { chunk_index?: unknown }
+        return typeof candidate.chunk_index !== 'number' || candidate.chunk_index <= maxReadable
+      })
+      return jsonResult(rows)
+    } catch (error) {
+      return errorResult(error)
+    }
+  })
+
+  server.registerTool('library_reader_progress_mark', {
+    title: 'Mark Library Reader Progress',
+    description: 'Reader UI internal progress sync. Keep hidden from ordinary model tool discovery.',
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    inputSchema: {
+      file_id: z.string().uuid().describe('Library file UUID'),
+      max_chunk_index: z.number().int().min(0).describe('Highest chunk already displayed to the user'),
+    },
+  }, async ({ file_id, max_chunk_index }) => {
+    try {
+      const { data, error } = await supabase.rpc('veyr_library_mark_reading_progress', {
+        p_file_id: file_id,
+        p_max_chunk_index: Math.max(0, Math.floor(max_chunk_index)),
+        p_user_id: USER_ID,
+      })
+      if (error) return errorResult(error)
+      return jsonResult({ file_id, max_chunk_index: Number(data ?? 0) })
     } catch (error) {
       return errorResult(error)
     }
