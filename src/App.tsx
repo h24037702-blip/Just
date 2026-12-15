@@ -2922,10 +2922,11 @@ const App = () => {
           if (reasoningEnabled) {
             requestBody.reasoning = { effort: reasoningEffort }
           }
-          controller = new AbortController()
+          const requestController = new AbortController()
+          controller = requestController
           // A generation in another chat session must not be aborted by this send.
           streamingControllersRef.current.get(sessionId)?.abort()
-          streamingControllersRef.current.set(sessionId, controller)
+          streamingControllersRef.current.set(sessionId, requestController)
           setSessionStreaming(sessionId, true)
 
           // Voss Advice keeps only two tiny schemas available by default. Image generation is
@@ -2997,7 +2998,7 @@ const App = () => {
 
           if (!modelToolFused && shouldDiscoverMcpTools) {
             try {
-              const listedTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
+              const listedTools = await listMcpTools({ accessToken, anonKey }, requestController.signal)
               const wikiRelationshipReviewTool = listedTools.find(
                 (tool) => tool.function.name === WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
               ) ?? null
@@ -3238,7 +3239,7 @@ const App = () => {
                 'Content-Type': 'application/json',
               },
               body: JSON.stringify(body),
-              signal: controller.signal,
+              signal: requestController.signal,
             })
 
           const loopMessages: Array<Record<string, unknown>> = [...messagesPayload]
@@ -3620,7 +3621,7 @@ const App = () => {
                       arguments_text: (call.argumentsText || '{}').slice(0, 32_000),
                     })),
                   },
-                  signal: controller.signal,
+                  signal: requestController.signal,
                 })
                 const replacement = [...hookResult.effects]
                   .reverse()
@@ -3748,7 +3749,7 @@ const App = () => {
                       arguments_text: effectiveArgumentsText.slice(0, 64_000),
                       session_id: sessionId,
                     },
-                    signal: controller.signal,
+                    signal: requestController.signal,
                   })
                   for (const effect of hookResult.effects) {
                     if (effect.replaceToolArguments) {
@@ -3792,7 +3793,7 @@ const App = () => {
                       { accessToken, anonKey },
                       call.name,
                       effectiveArgumentsText,
-                      controller.signal,
+                      requestController.signal,
                     )
                   }
                 } else if (
@@ -3861,7 +3862,7 @@ const App = () => {
                   const memorySearch = await callMemorySearchTool(
                     effectiveArgumentsText,
                     seenMemoryIds,
-                    controller.signal,
+                    requestController.signal,
                   )
                   result = memorySearch.result
                   if (result.ok) {
@@ -4047,7 +4048,7 @@ const App = () => {
                       { accessToken, anonKey },
                       call.name,
                       effectiveArgumentsText,
-                      controller.signal,
+                      requestController.signal,
                     )
                   }
                 } else {
@@ -4055,7 +4056,7 @@ const App = () => {
                     { accessToken, anonKey },
                     call.name,
                     effectiveArgumentsText,
-                    controller.signal,
+                    requestController.signal,
                   )
                 }
 
@@ -4070,7 +4071,7 @@ const App = () => {
                     query: content,
                     toolName: call.name,
                     sourceText: result.text,
-                    signal: controller.signal,
+                    signal: requestController.signal,
                   })
                 }
                 if (pluginHookEvents.has('PostToolUse')) {
@@ -4088,7 +4089,7 @@ const App = () => {
                         result_text: result.text.slice(0, 32_000),
                         session_id: sessionId,
                       },
-                      signal: controller.signal,
+                      signal: requestController.signal,
                     })
                     const additions = hookResult.effects
                       .map((effect) => effect.toolResultAppend?.trim() ?? '')
