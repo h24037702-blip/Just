@@ -94,7 +94,7 @@ import { resolveModelId } from './utils/modelResolver'
 import { extractLlmUsage, logLlmUsage } from './utils/llmUsage'
 import { buildMemoInjectionBlock, buildMemoInjectionFromToggle } from './utils/memoRetrieval'
 import { resolveTimelineFromToggle } from './utils/timelineManualRetrieval'
-import { maybePrefilterScraplingToolResult } from './lib/scraplingPrefilter'
+import { maybeLimitExternalMcpToolResult } from './lib/scraplingPrefilter'
 import {
   callMcpTool,
   listMcpTools,
@@ -4288,16 +4288,6 @@ const App = () => {
                   throw new Error(`工具 ${call.name} 没有返回执行结果。`)
                 }
 
-                if (result.ok) {
-                  result = await maybePrefilterScraplingToolResult({
-                    accessToken,
-                    anonKey,
-                    query: content,
-                    toolName: call.name,
-                    sourceText: result.text,
-                    signal: activeController.signal,
-                  })
-                }
                 if (pluginHookEvents.has('PostToolUse')) {
                   try {
                     const hookResult = await callPluginHookEvent({
@@ -4331,6 +4321,11 @@ const App = () => {
                     console.warn('[plugin-host] PostToolUse failed open', hookError)
                   }
                 }
+                result = maybeLimitExternalMcpToolResult({
+                  query: content,
+                  toolName: call.name,
+                  result,
+                })
                 if (result.ok && toolCallFingerprint && !toolResultCache.has(toolCallFingerprint)) {
                   toolResultCache.set(toolCallFingerprint, { ...result })
                 }
