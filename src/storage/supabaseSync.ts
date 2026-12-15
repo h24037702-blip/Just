@@ -1440,7 +1440,7 @@ export const updateRpSessionDashboard = async (
     playerDisplayName?: string
     playerAvatarUrl?: string
     worldbookText?: string
-    settings?: Json
+    settings?: NonNullable<Json>
     rpContextTokenLimit?: number
     rpKeepRecentMessages?: number
   },
@@ -1768,8 +1768,8 @@ export const updateRpNpcCard = async (
     updated_at: string
     display_name?: string
     system_prompt?: string
-    model_config?: Json
-    api_config?: Json
+    model_config?: NonNullable<Json>
+    api_config?: NonNullable<Json>
     enabled?: boolean
   } = {
     updated_at: new Date().toISOString(),
