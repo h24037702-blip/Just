@@ -88,7 +88,7 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
   if (!supabase) return []
   const { data, error } = await supabase
     .from('veyr_chat_generations')
-    .select('id,user_id,session_id,user_message_id,assistant_message_id,assistant_client_id,attempt,state,request_snapshot,partial_content,model,error_message,created_at,updated_at')
+    .select('id,user_id,session_id,user_message_id,assistant_message_id,assistant_client_id,attempt,state,background_mode,worker_state,request_snapshot,partial_content,model,error_message,created_at,updated_at')
     .eq('user_id', userId)
     .in('state', ['saving_user', 'user_saved', 'generating', 'interrupted', 'failed', 'completed'])
     .order('updated_at', { ascending: false })
@@ -143,7 +143,12 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
       injectionOptions: boolRecord(snapshot.injectionOptions),
       state: recoveredCompleted
         ? 'completed'
-        : row.state === 'generating' ? 'interrupted' : row.state as ChatGenerationJournalEntry['state'],
+        : row.background_mode === 'detached'
+          && ['queued', 'running', 'retry'].includes(String(row.worker_state ?? ''))
+          ? 'generating'
+          : row.state === 'generating'
+            ? 'interrupted'
+            : row.state as ChatGenerationJournalEntry['state'],
       error: row.error_message,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
