@@ -165,7 +165,7 @@ import {
   isDetachedChatWorkerAvailable,
   requestStopChatGeneration,
 } from './storage/detachedChat'
-import { buildVeyrAffectPrompt, parseVeyrAffectReply, releaseLegacyContinuityForcedGuilt, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
+import { applyVeyrLikeFeedback, buildVeyrAffectPrompt, parseVeyrAffectReply, releaseLegacyContinuityForcedGuilt, shouldBlockVeyrCalmResolution, type VeyrAffectDiagnostic } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { postprocessDetachedAssistant } from './lib/detachedChatPostprocess'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
@@ -5253,6 +5253,85 @@ const App = () => {
     [applySnapshot, isStreaming, user],
   )
 
+  const likeAssistantMessage = useCallback(async (sessionId: string, messageId: string) => {
+    const session = sessionsRef.current.find((item) => item.id === sessionId)
+    const branchMessages = selectCurrentBranchMessages(session, messagesRef.current)
+    const recentAssistantMessages = branchMessages
+      .filter((message) =>
+        message.role === 'assistant'
+        && !message.pending
+        && message.content.trim().length > 0
+      )
+      .slice(-3)
+    const target = recentAssistantMessages.find((message) => message.id === messageId)
+    if (!target || target.meta?.likedByUserAt) return
+
+    const latestAssistant = recentAssistantMessages.at(-1)
+    if (!latestAssistant) return
+
+    const ordinal = Math.min(
+      3,
+      recentAssistantMessages.filter((message) => Boolean(message.meta?.likedByUserAt)).length + 1,
+    )
+    const likedAt = new Date().toISOString()
+    const nextAffect = applyVeyrLikeFeedback(latestAssistant.meta?.affectState, ordinal)
+    const feedbackDiagnostic: VeyrAffectDiagnostic = {
+      event: 'pleased',
+      proposedEvent: 'pleased',
+      source: 'feedback',
+      reason: `咪咪喜欢了最近 3 个 Veyr 回复中的第 ${ordinal} 个正向反馈`,
+      markerPayload: null,
+    }
+
+    const targetMeta: NonNullable<ChatMessage['meta']> = {
+      ...(target.meta ?? {}),
+      likedByUserAt: likedAt,
+      ...(target.id === latestAssistant.id
+        ? { affectState: nextAffect, affectDiagnostic: feedbackDiagnostic }
+        : {}),
+    }
+    const latestMeta: NonNullable<ChatMessage['meta']> = {
+      ...(latestAssistant.meta ?? {}),
+      affectState: nextAffect,
+      affectDiagnostic: feedbackDiagnostic,
+      ...(latestAssistant.id === target.id ? { likedByUserAt: likedAt } : {}),
+    }
+
+    try {
+      let updatedTarget: ChatMessage = {
+        ...target,
+        meta: targetMeta,
+      }
+      let updatedLatest: ChatMessage = {
+        ...latestAssistant,
+        meta: latestMeta,
+      }
+
+      if (user && supabase) {
+        if (target.id === latestAssistant.id) {
+          updatedTarget = await updateRemoteMessageMeta(target.id, targetMeta)
+          updatedLatest = updatedTarget
+        } else {
+          const [savedTarget, savedLatest] = await Promise.all([
+            updateRemoteMessageMeta(target.id, targetMeta),
+            updateRemoteMessageMeta(latestAssistant.id, latestMeta),
+          ])
+          updatedTarget = savedTarget
+          updatedLatest = savedLatest
+        }
+      }
+
+      let nextMessages = updateMessage(messagesRef.current, { ...updatedTarget, pending: false })
+      if (updatedLatest.id !== updatedTarget.id) {
+        nextMessages = updateMessage(nextMessages, { ...updatedLatest, pending: false })
+      }
+      applySnapshot(sessionsRef.current, nextMessages)
+    } catch (error) {
+      console.warn('保存喜欢反馈失败', error)
+      throw error
+    }
+  }, [applySnapshot, user])
+
   const switchChatBranch = useCallback(
     async (sessionId: string, messageId: string, direction: -1 | 1) => {
       if (!user || !supabase || isStreaming) {
@@ -5946,6 +6025,7 @@ const App = () => {
                 workflowInstructionConfig={workflowInstructionConfig}
                 onSelectWorkflowPreset={handleSessionWorkflowPresetChange}
                 onSetMessageContextExcluded={setMessageContextExcluded}
+                onLikeMessage={likeAssistantMessage}
                 onSwitchBranch={switchChatBranch}
                 onDeleteMessage={removeMessage}
                 onPreviewDeleteBranch={previewMessageBranchDelete}
@@ -6420,6 +6500,7 @@ const ChatRoute = ({
   workflowInstructionConfig,
   onSelectWorkflowPreset,
   onSetMessageContextExcluded,
+  onLikeMessage,
   onSwitchBranch,
   onDeleteMessage,
   onPreviewDeleteBranch,
@@ -6463,6 +6544,7 @@ const ChatRoute = ({
   workflowInstructionConfig: WorkflowInstructionConfig
   onSelectWorkflowPreset: (sessionId: string, presetId: string | null | undefined) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
+  onLikeMessage: (sessionId: string, messageId: string) => Promise<void>
   onSwitchBranch: (sessionId: string, messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => Promise<void>
   onPreviewDeleteBranch: (messageId: string) => Promise<{ sessionId: string; deleteCount: number; siblingCount: number; currentInsideBranch: boolean }>
@@ -6599,6 +6681,7 @@ const ChatRoute = ({
         workflowDefaultPresetId={workflowInstructionConfig.defaultPresetId}
         onSelectWorkflowPreset={(presetId) => onSelectWorkflowPreset(activeSession.id, presetId)}
         onSetMessageContextExcluded={onSetMessageContextExcluded}
+        onLikeMessage={(messageId) => onLikeMessage(activeSession.id, messageId)}
         onSwitchBranch={(messageId, direction) => onSwitchBranch(activeSession.id, messageId, direction)}
         onDeleteMessage={onDeleteMessage}
         onPreviewDeleteBranch={onPreviewDeleteBranch}
