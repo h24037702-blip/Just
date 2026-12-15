@@ -10,7 +10,7 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   const types = read('src/types.ts')
 
   assert.match(affect, /type VeyrAffectMood = 'calm' \| 'guilty'/u)
-  assert.match(affect, /guilty 只用于我判断自己的言语、判断或行为确实做错/u)
+  assert.match(affect, /guilty 只能来自我当轮真实、自然的自我感受/u)
   assert.match(affect, /咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty/u)
   assert.match(affect, /不改变我对咪咪的亲近/u)
   assert.match(affect, /initiative: number/u)
