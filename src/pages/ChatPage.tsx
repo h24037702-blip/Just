@@ -2974,6 +2974,9 @@ const ChatPage = ({
                       <span>Veyr Base：{contextInspectorResult.veyrBase?.enabled
                         ? `${contextInspectorResult.veyrBase.applied ? '已注入' : '未注入'} · depth ${contextInspectorResult.veyrBase.requestedDepth ?? '—'} → ${contextInspectorResult.veyrBase.resolvedDepth ?? '—'} · role ${contextInspectorResult.veyrBase.preferredRole ?? '—'} → ${contextInspectorResult.veyrBase.resolvedRole ?? '—'}`
                         : '关闭'}</span>
+                      <span>Relay Shield：{contextInspectorResult.relayShield?.mode === 'lite'
+                        ? `Lite · ${contextInspectorResult.relayShield.applied ? '本轮已包裹' : '当前表面跳过'} · +≈${Math.round(contextInspectorResult.relayShield.estimatedTokens)} tokens`
+                        : '关闭'}</span>
                     </div>
                     {contextInspectorResult.veyrState ? (
                       <div className="context-inspector-meta">
