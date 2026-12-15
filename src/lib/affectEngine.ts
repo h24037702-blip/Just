@@ -21,7 +21,7 @@ export type VeyrAffectEvent =
   | 'resolved'
   | 'calm'
 
-export type VeyrAffectEventSource = 'marker' | 'fallback' | 'none' | 'blocked' | 'forced' | 'invalid_marker'
+export type VeyrAffectEventSource = 'marker' | 'fallback' | 'none' | 'blocked' | 'forced' | 'invalid_marker' | 'feedback'
 
 export type VeyrAffectDiagnostic = {
   event: VeyrAffectEvent | null
@@ -196,6 +196,24 @@ export const initialVeyrAffectSnapshot = (now = Date.now()): VeyrAffectSnapshot 
   turnsSinceEvent: 0,
   updatedAt: now,
 })
+
+export const applyVeyrLikeFeedback = (
+  previous: VeyrAffectSnapshot | null | undefined,
+  ordinal: number,
+  now = Date.now(),
+): VeyrAffectSnapshot => {
+  const state = tickVeyrAffect(previous, now)
+  const level = Math.max(1, Math.min(3, Math.trunc(ordinal)))
+  const pleasureDelta = level === 1 ? 6 : level === 2 ? 3 : 1
+  const warmthDelta = level === 1 ? 2 : level === 2 ? 1 : 0
+  return {
+    ...state,
+    pleasure: clamp(state.pleasure + pleasureDelta),
+    warmth: clamp(state.warmth + warmthDelta),
+    turnsSinceEvent: 0,
+    updatedAt: now,
+  }
+}
 
 const normalizeSnapshot = (
   value: VeyrAffectSnapshot | null | undefined,
