@@ -3292,6 +3292,9 @@ const App = () => {
               assistantContent: '',
               seenMemoryIds: [...previousTurnMemoryIds],
               toolCallCount: 0,
+              previousAffect: previousAssistantAffect ?? null,
+              previousResponsePatternState: previousResponsePatternState ?? null,
+              calmResolutionBlocked,
             })
             if (detachedEnqueued) {
               detachedAccepted = true
