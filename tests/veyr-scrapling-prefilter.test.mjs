@@ -100,7 +100,8 @@ test('all External MCP results are locally dehydrated and hard-capped at 2400 ch
   assert.ok(limited.length <= 2400)
   assert.match(limited, /目标人物在旧码头/u)
   assert.doesNotMatch(limited, /utm_source|fbclid/u)
-  assert.doesNotMatch(limited, /总结|改写后的摘要/u)
+  assert.match(limited, /保留原文/u)
+  assert.doesNotMatch(limited, /改写后的摘要|模型摘要/u)
 })
 
 test('External MCP result budget applies to every ext_ tool and leaves internal tools untouched', () => {
