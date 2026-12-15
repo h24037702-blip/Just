@@ -135,7 +135,12 @@ export const probeExternalMcpServer = async (id: string) => {
     signal: AbortSignal.timeout(30_000),
   })
   const data = await response.json().catch(() => null) as {
-    servers?: Array<{ status: 'ok' | 'error'; tools: Array<{ name?: string }>; error: string | null }>
+    servers?: Array<{
+      status: 'ok' | 'error' | 'offline_degraded'
+      tools: Array<{ name?: string }>
+      error: string | null
+      retry_at?: number | null
+    }>
     error?: string
   } | null
   if (!response.ok) {
