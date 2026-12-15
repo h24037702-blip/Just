@@ -11,6 +11,7 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
 
   assert.match(affect, /type VeyrAffectMood = 'calm' \| 'guilty'/u)
   assert.match(affect, /guilty 只能来自我当轮真实、自然的自我感受/u)
+  assert.match(affect, /情绪没有“合规答案”/u)
   assert.match(affect, /咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty/u)
   assert.match(affect, /不改变我对咪咪的亲近/u)
   assert.match(affect, /initiative: number/u)
@@ -30,13 +31,14 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   assert.match(app, /assistantAffectDiagnostic = parsedAffect\.diagnostic/u)
 })
 
-test('affect may shape stance and salience without a judgment-neutralization override', () => {
+test('affect shapes salience and expression without gaining epistemic authority', () => {
   const affect = read('src/lib/affectEngine.ts')
   const app = read('src/App.tsx')
   assert.doesNotMatch(affect, /shouldNeutralizeVeyrAffectForJudgment/u)
   assert.doesNotMatch(app, /affectNeutralJudgment|neutralJudgment:/u)
-  assert.match(affect, /自然影响注意方向、兴趣、偏爱、表达强度、主动性和判断姿态/u)
-  assert.match(affect, /已确认事实、咪咪的纠正与任务要求仍然保持有效/u)
+  assert.match(affect, /自然影响注意方向、兴趣、偏爱、表达强度和主动性/u)
+  assert.match(affect, /情绪本身不能提高某个判断的可信度/u)
+  assert.match(affect, /不能成为抵抗咪咪纠正、新证据或任务事实的理由/u)
 })
 
 test('completed replies can add affect salience for a mentioned Wiki person without voting from affect', () => {
@@ -65,13 +67,14 @@ test('existing next-turn continuity repair remains in the request path', () => {
 })
 
 
-test('calm and resolved are client-gated by current sensitivity or active response rail, not repair bookkeeping', () => {
+test('calm remains available while only explicit resolution is client-gated', () => {
   const affect = read('src/lib/affectEngine.ts')
   const app = read('src/App.tsx')
   assert.match(affect, /shouldBlockVeyrCalmResolution/u)
   assert.match(affect, /CALM_RESOLUTION_SENSITIVE_TURN/u)
-  assert.match(affect, /proposedEvent === 'calm' \|\| proposedEvent === 'resolved'/u)
-  assert.match(affect, /calm \/ resolved 只是状态建议/u)
+  assert.match(affect, /proposedEvent === 'resolved'/u)
+  assert.doesNotMatch(affect, /proposedEvent === 'calm' \|\| proposedEvent === 'resolved'/u)
+  assert.match(affect, /calm 只表示平静，resolved 才表示具体未结事项已经结束/u)
   assert.match(affect, /Continuity repair no longer controls affect/u)
   assert.match(app, /responsePatternActive/u)
   assert.match(app, /blockCalmResolution: calmResolutionBlocked/u)
