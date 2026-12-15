@@ -1,6 +1,8 @@
 import { supabase } from '../supabase/client'
 import type { Database, Json } from '../supabase/database.types'
 
+export type RelayShieldMode = 'off' | 'lite'
+
 export type LlmProvider = {
   id: string
   userId: string
@@ -11,6 +13,7 @@ export type LlmProvider = {
   apiKey: string
   active: boolean
   priority: number
+  relayShieldMode: RelayShieldMode
 }
 
 export type ModelCapabilities = Record<string, boolean>
@@ -165,13 +168,14 @@ const mapProvider = (row: Record<string, unknown>): LlmProvider => ({
   apiKey: String(row.api_key ?? ''),
   active: Boolean(row.active),
   priority: Number(row.priority ?? 1000),
+  relayShieldMode: row.relay_shield_mode === 'lite' ? 'lite' : 'off',
 })
 
 export const fetchLlmProviders = async (userId: string): Promise<LlmProvider[]> => {
   if (!supabase) return []
   const { data, error } = await supabase
     .from('llm_providers')
-    .select('id,user_id,name,display_name,base_url,secret_name,api_key,active,priority')
+    .select('id,user_id,name,display_name,base_url,secret_name,api_key,active,priority,relay_shield_mode')
     .eq('user_id', userId)
     .order('priority', { ascending: true })
     .order('created_at', { ascending: true })
@@ -242,6 +246,27 @@ export const setActiveProvider = async (userId: string, providerId: string) => {
   if (!active.some((provider) => provider.id === providerId && provider.active)) {
     throw new Error('Provider active state did not persist')
   }
+}
+
+export const setProviderRelayShieldMode = async (
+  userId: string,
+  providerId: string,
+  mode: RelayShieldMode,
+): Promise<LlmProvider> => {
+  if (!supabase) throw new Error('Supabase client unavailable')
+  const { error } = await supabase
+    .from('llm_providers')
+    .update({
+      relay_shield_mode: mode,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('user_id', userId)
+    .eq('id', providerId)
+  if (error) throw error
+  const providers = await fetchLlmProviders(userId)
+  const updated = providers.find((provider) => provider.id === providerId)
+  if (!updated) throw new Error('Provider Relay Shield state did not persist')
+  return updated
 }
 
 const mapProviderDependencyReport = (value: unknown): ProviderDependencyReport => {
