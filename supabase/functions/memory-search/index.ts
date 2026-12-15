@@ -219,7 +219,7 @@ serve(async (req) => {
     client = buildMemorySearchClient(supabaseUrl, apikey, authorization)
     const { data: auth, error: authError } = await client.auth.getUser()
     if (authError || !auth.user) return json(origin, { error: '身份令牌无效' }, 401)
-    userId = userId
+    userId = auth.user.id
   }
 
   const payload = await req.json().catch(() => null) as SearchPayload | null
