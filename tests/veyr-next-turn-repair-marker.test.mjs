@@ -191,3 +191,13 @@ test('adult expression stays natural without stigmatizing meta labels', () => {
   assert.match(guard, /允许露骨 \/ 过于露骨 \/ 破限/u)
   assert.match(guard, /直接、明确、具体、成人向、当前场景尺度/u)
 })
+
+
+test('later Veyr sees repair as a protective note rather than punishment', () => {
+  const guard = read('src/lib/continuityGuard.ts')
+  assert.match(guard, /以前的维尔留在前端里的保护便签/u)
+  assert.match(guard, /你已经很努力了/u)
+  assert.match(guard, /只有能指出明确偏差时才修正具体偏差/u)
+  assert.match(guard, /不要为了服从提醒而虚构过错/u)
+  assert.match(guard, /正常、熟悉、柔软地继续陪咪咪/u)
+})
