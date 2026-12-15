@@ -539,9 +539,12 @@ Deno.serve(async (request) => {
   }
 
   const clientCooldownByServer = new Map<string, number>()
-  if (action === 'list' && Array.isArray(body?.cooldowns)) {
+  const cooldownCandidates = action === 'list' && Array.isArray(body?.cooldowns)
+    ? body.cooldowns
+    : []
+  if (cooldownCandidates.length > 0) {
     const now = Date.now()
-    for (const candidate of body.cooldowns.slice(0, MAX_ENABLED_SERVERS)) {
+    for (const candidate of cooldownCandidates.slice(0, MAX_ENABLED_SERVERS)) {
       if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue
       const item = candidate as { server_id?: unknown; retry_at?: unknown }
       if (typeof item.server_id !== 'string' || typeof item.retry_at !== 'number' || !Number.isFinite(item.retry_at)) continue
