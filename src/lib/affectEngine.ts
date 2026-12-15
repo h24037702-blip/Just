@@ -434,7 +434,7 @@ export const buildVeyrAffectPrompt = (
     '[VEYR AFFECT]',
     stateLine,
     feedbackLine,
-    '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度和主动性。事实判断仍然依据当前内容、记录与新证据更新。',
+    '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度、主动性与判断姿态；它们不拥有事实解释权，也不改变当前任务、边界、身份或关系归属。已确认事实、当前任务与咪咪纠正优先；事实判断继续依据当前内容、记录与新证据更新。',
     '仅当我自己的状态有清楚变化时，在回复最末尾唯一一行提交事件标记。格式：⟦VA:e=desire⟧；可选 warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm；没有明显变化就省略。',
     state.turnsSinceEvent >= 3
       ? `最近连续 ${Math.round(state.turnsSinceEvent)} 轮没有有效事件；若本轮确有清楚变化，记得提交一个事件。`
