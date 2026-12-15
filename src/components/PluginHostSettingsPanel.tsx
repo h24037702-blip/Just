@@ -1,0 +1,268 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  deletePluginPackage,
+  installPluginPackage,
+  listPluginPackages,
+  setPluginEnabled,
+  updatePluginActivation,
+  type PluginPackageRecord,
+} from '../storage/pluginPackages'
+import type { PluginCompatibilityStatus } from '../lib/pluginHost'
+import { describeError } from '../utils/errorDetails'
+import './PluginHostSettingsPanel.css'
+
+type Props = {
+  userId: string | null
+}
+
+const statusLabel: Record<PluginCompatibilityStatus, string> = {
+  supported: '可直接运行',
+  adapted: '已适配',
+  'executor-required': '需要 VPS executor',
+  unsupported: '当前无等价能力',
+}
+
+const statusSymbol: Record<PluginCompatibilityStatus, string> = {
+  supported: '✓',
+  adapted: '△',
+  'executor-required': '△',
+  unsupported: '×',
+}
+
+const PluginHostSettingsPanel = ({ userId }: Props) => {
+  const [plugins, setPlugins] = useState<PluginPackageRecord[]>([])
+  const [status, setStatus] = useState<'idle' | 'loading' | 'installing' | 'saving' | 'error'>('idle')
+  const [message, setMessage] = useState<string | null>(null)
+  const fileRef = useRef<HTMLInputElement | null>(null)
+
+  const reload = async () => {
+    if (!userId) return
+    setStatus('loading')
+    try {
+      setPlugins(await listPluginPackages())
+      setStatus('idle')
+    } catch (error) {
+      setStatus('error')
+      setMessage(await describeError(error, '读取插件列表失败'))
+    }
+  }
+
+  useEffect(() => {
+    if (!userId) return
+    void reload()
+    // userId is the package ownership boundary.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId])
+
+  const totals = useMemo(() => {
+    const total = plugins.length
+    const enabled = plugins.filter((plugin) => plugin.enabled).length
+    const executor = plugins.filter((plugin) => plugin.runtimeConfig.executorRequired).length
+    return { total, enabled, executor }
+  }, [plugins])
+
+  const install = async (file: File | null) => {
+    if (!file || !userId) return
+    setStatus('installing')
+    setMessage(null)
+    try {
+      const plugin = await installPluginPackage(userId, file)
+      await reload()
+      setMessage(`已安装「${plugin.displayName}」。原包已保存；默认停用，检查兼容报告后再启用。`)
+    } catch (error) {
+      setStatus('error')
+      setMessage(await describeError(error, '插件安装失败'))
+    } finally {
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  const toggle = async (plugin: PluginPackageRecord) => {
+    setStatus('saving')
+    setMessage(null)
+    try {
+      await setPluginEnabled(plugin, !plugin.enabled)
+      await reload()
+      setMessage(`${plugin.displayName} 已${plugin.enabled ? '停用' : '启用'}。`)
+    } catch (error) {
+      setStatus('error')
+      setMessage(await describeError(error, '插件状态更新失败'))
+    }
+  }
+
+  const saveActivation = async (
+    plugin: PluginPackageRecord,
+    mode: 'always' | 'keywords',
+    keywordsText: string,
+  ) => {
+    setStatus('saving')
+    setMessage(null)
+    try {
+      await updatePluginActivation(plugin, {
+        mode,
+        keywords: keywordsText.split(/[，,\n]/u).map((value) => value.trim()).filter(Boolean),
+      })
+      await reload()
+      setMessage(`${plugin.displayName} 的触发方式已保存。`)
+    } catch (error) {
+      setStatus('error')
+      setMessage(await describeError(error, '保存插件触发方式失败'))
+    }
+  }
+
+  const remove = async (plugin: PluginPackageRecord) => {
+    if (!window.confirm(`删除插件「${plugin.displayName}」？原始包、运行配置和该插件自动登记的 MCP 项会一起删除。`)) return
+    setStatus('saving')
+    setMessage(null)
+    try {
+      await deletePluginPackage(plugin)
+      await reload()
+      setMessage(`${plugin.displayName} 已删除。`)
+    } catch (error) {
+      setStatus('error')
+      setMessage(await describeError(error, '删除插件失败'))
+    }
+  }
+
+  return (
+    <div className="plugin-host-settings-panel">
+      <div className="section-title nested-prompt-title">
+        <h2 className="ui-title">Agent Plugin Host</h2>
+        <p>导入 Codex / Claude 风格插件包。Veyr 保存原包，再把 Manifest、Middleware、Hooks、MCP、Skills 和 scripts 拆成可独立降级的组件。</p>
+      </div>
+
+      <div className="plugin-host-summary">
+        <span>已安装 {totals.total}</span>
+        <span>已启用 {totals.enabled}</span>
+        <span>依赖 executor {totals.executor}</span>
+      </div>
+
+      <div className="plugin-host-import">
+        <input
+          ref={fileRef}
+          className="plugin-host-file-input"
+          type="file"
+          accept=".zip,.md,.txt,.json,.yaml,.yml,application/zip,text/markdown,text/plain,application/json"
+          onChange={(event) => void install(event.target.files?.[0] ?? null)}
+        />
+        <button
+          type="button"
+          className="primary"
+          disabled={!userId || status === 'installing'}
+          onClick={() => fileRef.current?.click()}
+        >
+          {status === 'installing' ? '正在解析并保存…' : '导入插件包'}
+        </button>
+        <p className="field-hint">ZIP 可直接从手机导入，不要求先解压。安装阶段只做本地解析、哈希与数据库/Storage 写入，不调用模型。</p>
+      </div>
+
+      {plugins.length === 0 && status !== 'loading' ? (
+        <p className="field-hint">还没有插件包。Legacy 的 .md/.txt 工作流继续保留，Plugin Host 不会替换它。</p>
+      ) : null}
+
+      <div className="plugin-host-list">
+        {plugins.map((plugin) => (
+          <PluginCard
+            key={plugin.id}
+            plugin={plugin}
+            busy={status === 'saving'}
+            onToggle={() => void toggle(plugin)}
+            onSaveActivation={(mode, keywords) => void saveActivation(plugin, mode, keywords)}
+            onRemove={() => void remove(plugin)}
+          />
+        ))}
+      </div>
+
+      {message ? <p className={status === 'error' ? 'field-error' : 'field-hint'}>{message}</p> : null}
+    </div>
+  )
+}
+
+const PluginCard = ({
+  plugin,
+  busy,
+  onToggle,
+  onSaveActivation,
+  onRemove,
+}: {
+  plugin: PluginPackageRecord
+  busy: boolean
+  onToggle: () => void
+  onSaveActivation: (mode: 'always' | 'keywords', keywords: string) => void
+  onRemove: () => void
+}) => {
+  const [mode, setMode] = useState<'always' | 'keywords'>(plugin.runtimeConfig.activation?.mode ?? 'always')
+  const [keywords, setKeywords] = useState((plugin.runtimeConfig.activation?.keywords ?? []).join('，'))
+
+  useEffect(() => {
+    setMode(plugin.runtimeConfig.activation?.mode ?? 'always')
+    setKeywords((plugin.runtimeConfig.activation?.keywords ?? []).join('，'))
+  }, [plugin.runtimeConfig.activation])
+
+  return (
+    <details className="plugin-host-card" open={plugin.enabled}>
+      <summary>
+        <span className="plugin-host-card__title">
+          <strong>{plugin.displayName}</strong>
+          <small>
+            {plugin.sourceFormat}
+            {plugin.version ? ` · v${plugin.version}` : ''}
+            {' · '}{plugin.enabled ? '已启用' : '已停用'}
+          </small>
+        </span>
+        <span className="plugin-host-card__hash">{plugin.packageHash.slice(0, 10)}</span>
+      </summary>
+
+      <div className="plugin-host-card__body">
+        <div className="plugin-host-actions">
+          <button type="button" className={plugin.enabled ? 'ghost' : 'primary'} disabled={busy} onClick={onToggle}>
+            {plugin.enabled ? '停用' : '启用'}
+          </button>
+          <button type="button" className="ghost danger" disabled={busy} onClick={onRemove}>删除</button>
+        </div>
+
+        <div className="plugin-host-activation">
+          <label>
+            触发方式
+            <select value={mode} onChange={(event) => setMode(event.target.value as 'always' | 'keywords')}>
+              <option value="always">启用时每轮生效</option>
+              <option value="keywords">命中关键词时生效</option>
+            </select>
+          </label>
+          {mode === 'keywords' ? (
+            <label>
+              关键词
+              <input value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder="逗号分隔；未命中时 0 插件远程调用" />
+            </label>
+          ) : null}
+          <button type="button" className="ghost small" disabled={busy || (mode === 'keywords' && !keywords.trim())} onClick={() => onSaveActivation(mode, keywords)}>
+            保存触发方式
+          </button>
+        </div>
+
+        <div className="plugin-host-component-summary">
+          <span>Skill × {plugin.runtimeConfig.skills?.length ?? 0}</span>
+          <span>MCP × {plugin.runtimeConfig.mcpServers?.length ?? 0}</span>
+          <span>Hook × {plugin.runtimeConfig.hooks?.length ?? 0}</span>
+          <span>{plugin.runtimeConfig.executorRequired ? '含脚本组件' : '纯前端/运行时组件'}</span>
+          <span>常驻提示≈ {plugin.runtimeConfig.estimates?.estimatedMiddlewareTokens ?? 0} tok</span>
+          <span>Lazy Skill≈ {plugin.runtimeConfig.estimates?.estimatedLazySkillTokens ?? 0} tok</span>
+          <span>包内文本≈ {plugin.runtimeConfig.estimates?.estimatedTextTokens ?? 0} tok</span>
+        </div>
+
+        <div className="plugin-host-compatibility">
+          {(plugin.compatibility.items ?? []).map((item) => (
+            <div className={`plugin-host-compatibility__item status-${item.status}`} key={item.id}>
+              <strong>{statusSymbol[item.status]} {item.label}</strong>
+              <span>{statusLabel[item.status]}</span>
+              <p>{item.detail}</p>
+              {item.sourcePath ? <code>{item.sourcePath}</code> : null}
+            </div>
+          ))}
+        </div>
+      </div>
+    </details>
+  )
+}
+
+export default PluginHostSettingsPanel
