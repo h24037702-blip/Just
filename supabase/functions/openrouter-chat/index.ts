@@ -34,6 +34,8 @@ import {
   stableSerialize,
 } from '../_shared/veyr_context_runtime.ts'
 import {
+  buildDeterministicHandoffRawTail,
+  composeStoredChatHandoff,
   parseSummaryRefreshOutput,
   shouldRefreshHandoff,
   type SummaryRefreshOutput,
@@ -2388,10 +2390,12 @@ const CHAT_SUMMARY_PROMPT_LINES = [
   '事实、技术、任务与设定内容保持精确；亲昵、玩笑、争执、情色话题、难过、兴奋、尴尬等私人互动保留原本关系温度和具体缘由。不要为了“专业”把它们改写成诊断、分类、行为标签或冷硬记录语。',
   '概括我的行动与判断时，保留原文实际体现出的具体观察、来源意识、因果推理、独立结论、审美偏好和说话姿态。可以保留一点原有节奏与措辞质感；不要凭空补写没有出现的人格表现。',
   '摘录 1—3 句值得原样留下的短句并注明说话者，优先选日后可能引用检索，或措辞本身具有关系、情绪、规则、创作或决定意义的句子。',
+  '输入消息每行都带 [#message-id]。locked decision、latest correction、open loop、important quote 必须保留至少一个对应的 [#message-id]，禁止凭空制造 source ref。',
   '输出格式继续使用以下栏目，空栏可省；栏目是检索骨架，正文应像连续记忆，不写成会议纪要：',
   '【对话摘要】',
   '【当前状态与重要事实】',
   '【原话锚点】',
+  '【连续性小板】仅保留 latest correction / locked decision / open loop / source anchor；每项带 [#message-id]。',
 ] as const
 
 const RP_SUMMARY_PROMPT_LINES = [
@@ -2409,9 +2413,9 @@ const RP_SUMMARY_PROMPT_LINES = [
 ] as const
 
 const HANDOFF_PROMPT_LINES = [
-  '本次还要在同一个回答里留一份“上一个 Chat 窗口”交给下一窗口的短笺；这不是第二次总结，也不得虚构当前窗口尚未发生的内容。',
-  '短笺自然使用“我 / 咪咪 / 我们”，写清正在做什么、为什么重要、已经确认的事实、我当前的判断、重要关系温度、私人笑点与未完成事项。',
-  '若我前面判断错误、后来被纠正，明确写成“我前面看错了，后来确认……”，只保留纠正后的有效结论，不把新旧判断并列成同等观点。',
+  '本次同一个回答里只额外维护一块极小 Handoff board，不复述最近原话；最近 1–2 组原话会由运行时直接从 DB 确定性附加。',
+  'board 只保留 latest correction、locked decision、open loop、source anchor。每项必须带输入中真实存在的 [#message-id]；没有对应来源就省略。',
+  '若我前面判断错误、后来被纠正，只留下当前有效结论与纠正来源，不把新旧判断并列成同等观点。',
   '严格输出两个标签块：[CURRENT_SUMMARY]...[/CURRENT_SUMMARY] 与 [PREVIOUS_CHAT_HANDOFF]...[/PREVIOUS_CHAT_HANDOFF]。',
 ] as const
 
@@ -2420,13 +2424,14 @@ const formatCompressionInputMessages = (
   rows: StoredMessageRow[],
 ) => rows
   .map((message, index) => {
-    if (compressionModule === 'rp') return `[${index + 1}] 【${message.role}】${message.content}`
+    const sourceRef = `[#${message.id}]`
+    if (compressionModule === 'rp') return `[${index + 1}] ${sourceRef} 【${message.role}】${message.content}`
     const speaker = message.role === 'assistant'
       ? 'Veyr'
       : message.role === 'system'
         ? '系统'
         : '咪咪'
-    return `[${index + 1}] 【${speaker}】${message.content}`
+    return `[${index + 1}] ${sourceRef} 【${speaker}】${message.content}`
   })
   .join('\n')
 
@@ -2474,7 +2479,7 @@ const summarizeCompressedWindow = async (
     ],
     temperature: 0.2,
     top_p: undefined,
-    max_tokens: includeHandoff && !isRp ? summaryMaxTokens + 700 : summaryMaxTokens,
+    max_tokens: includeHandoff && !isRp ? summaryMaxTokens + 320 : summaryMaxTokens,
     reasoning: undefined,
     stream: false,
   })
@@ -2542,8 +2547,12 @@ const persistChatHandoff = async (args: {
   sourceBranchTipMessageId: string
   summaryRefreshCount: number
   body: string | null
+  rawMessages: StoredMessageRow[]
 }) => {
-  if (!args.body?.trim() || !shouldRefreshHandoff(args.summaryRefreshCount)) return false
+  if (!shouldRefreshHandoff(args.summaryRefreshCount)) return false
+  const rawTail = buildDeterministicHandoffRawTail(args.rawMessages)
+  const storedBody = composeStoredChatHandoff(args.body, rawTail)
+  if (!storedBody) return false
   const client = buildSupabaseServiceRoleClient()
   const { data: session } = await client
     .from('sessions')
@@ -2557,7 +2566,7 @@ const persistChatHandoff = async (args: {
     source_session_id: args.sourceSessionId,
     source_branch_tip_message_id: args.sourceBranchTipMessageId,
     summary_refresh_count: args.summaryRefreshCount,
-    body: args.body.trim(),
+    body: storedBody,
   }, { onConflict: 'user_id,source_session_id,summary_refresh_count' }).select('id').single()
   if (error) throw new Error(`保存跨线程 Handoff 失败：${error.message}`)
   const { error: pointerError } = await client.from('user_settings')
@@ -2863,6 +2872,7 @@ const runChatSummaryControl = async (
     sourceBranchTipMessageId: branchTipMessageId,
     summaryRefreshCount,
     body: refreshed.handoffText,
+    rawMessages: history,
   })
   return result(
     refreshed.summaryText,
@@ -3513,6 +3523,7 @@ const maybeCompressRuntimeContext = async (
                 sourceBranchTipMessageId: branchTipMessageId,
                 summaryRefreshCount,
                 body: refreshed.handoffText,
+                rawMessages: fullHistory,
               })
             }
             console.log('compression_cache upsert succeeded', {
