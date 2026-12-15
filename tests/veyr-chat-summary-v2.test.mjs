@@ -112,10 +112,27 @@ test('summary output budgets are persisted and visible instead of hard-coded in 
   assert.match(migration, /chat_summary_max_tokens integer not null default 1800/u)
   assert.match(migration, /rp_summary_max_tokens integer not null default 2800/u)
   assert.match(edge, /resolveSummaryMaxTokens/u)
-  assert.match(edge, /max_tokens: includeHandoff && !isRp \? summaryMaxTokens \+ 700 : summaryMaxTokens/u)
+  assert.match(edge, /max_tokens: includeHandoff && !isRp \? summaryMaxTokens \+ 320 : summaryMaxTokens/u)
   assert.doesNotMatch(edge, /const RP_SUMMARY_MAX_TOKENS|const CHAT_SUMMARY_MAX_TOKENS/u)
   assert.match(page, /Chat 摘要最大输出 Token/u)
   assert.match(page, /RP 摘要最大输出 Token/u)
   assert.match(storage, /chatSummaryMaxTokens/u)
   assert.match(storage, /rpSummaryMaxTokens/u)
+})
+
+
+test('Chat Summary source anchors and Handoff raw tail follow the P1 continuity contract', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  const handoff = read('supabase/functions/_shared/veyr_handoff.ts')
+
+  assert.match(edge, /const sourceRef = `\[#\$\{message\.id\}\]`/u)
+  assert.match(edge, /locked decision、latest correction、open loop、important quote/u)
+  assert.match(edge, /【连续性小板】/u)
+  assert.match(edge, /rawMessages: history/u)
+  assert.match(edge, /rawMessages: fullHistory/u)
+  assert.match(edge, /buildDeterministicHandoffRawTail/u)
+  assert.match(edge, /composeStoredChatHandoff/u)
+  assert.match(handoff, /HANDOFF_RAW_TAIL_MAX_GROUPS = 2/u)
+  assert.match(handoff, /HANDOFF_RAW_TAIL_MAX_CHARS = 3_600/u)
+  assert.match(handoff, /\[DETERMINISTIC RAW TAIL\]/u)
 })
