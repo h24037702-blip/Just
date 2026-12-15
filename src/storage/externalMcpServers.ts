@@ -1,5 +1,5 @@
 import { buildEdgeAuthHeaders } from '../lib/edgeAuth'
-import { externalMcpEndpoint, invalidateMcpToolsCache } from '../lib/mcpTools'
+import { clearExternalMcpCircuitHint, externalMcpEndpoint, invalidateMcpToolsCache } from '../lib/mcpTools'
 import { supabase } from '../supabase/client'
 
 export type ExternalMcpServer = {
@@ -148,6 +148,7 @@ export const probeExternalMcpServer = async (id: string) => {
   }
   const server = Array.isArray(data?.servers) ? data.servers[0] : null
   if (!server) throw new Error('External MCP 测试没有返回 server 结果')
+  if (server.status === 'ok') clearExternalMcpCircuitHint(id)
   return {
     ...server,
     error: explainExternalMcpProbeError(server.error),
