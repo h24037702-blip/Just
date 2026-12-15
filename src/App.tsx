@@ -665,7 +665,12 @@ const buildRecentExtractionMessages = (
         new Date(a.clientCreatedAt ?? a.createdAt).getTime() -
           new Date(b.clientCreatedAt ?? b.createdAt).getTime(),
     )
-  return scoped.slice(-limit).map((message) => ({ id: message.id, role: message.role, content: message.content }))
+  return scoped.slice(-limit).map((message) => ({
+    id: message.id,
+    role: message.role,
+    content: message.content,
+    createdAt: message.createdAt,
+  }))
 }
 
 const App = () => {
