@@ -1400,18 +1400,19 @@ Bilibili tool 默认只做以下工作：
 ### Level B — 部分完成
 典型情况：
 
-- 评论抓了 200 条，前 120 条已经完成过滤，后面网络抖动；
-- 弹幕只拿到一部分分段；
+- 评论抓了 200 条，前 120 条已经完成过滤，后 80 条因中途网络抖动尚未过滤；
+- 弹幕只完成了一部分聚合；
 - chapters 成功、transcript 某区间失败。
 
 处理原则：
 
-- **已经完成处理的部分立即保留并返回**；
-- 不因为后半段失败把前半段结果作废；
+- **明显属于中途网络抖动、且当前 payload 仍在 token budget 内时，允许把已经取得的数据直接返回，即使其中一部分已过滤、一部分尚未过滤**；
+- 已过滤与未过滤部分必须带简短状态标记，避免模型误以为全部经过净化；
+- 不因为处理链只完成一半就把整批结果作废；
 - 标记 `partial=true`；
 - 附极短机器可读诊断，例如：
-  `[Bilibili VPS: comments partial, 120/200 processed]`；
-- 原始未处理的大块数据不补进模型上下文。
+  `[Bilibili VPS: comments partial, 120/200 filtered; 80 unfiltered due to transient interruption]`；
+- **只有当未过滤部分会把 payload 推到 token 风险区时，才对未过滤部分截断或省略。**
 
 ### Level C — 处理延迟 / 短暂网络抖动
 如果阶段看起来仍可能完成：
@@ -1424,28 +1425,30 @@ Bilibili tool 默认只做以下工作：
 禁止 retry storm。
 
 ### Level D — 净化器异常或只拿到极少结果
-如果 VPS 处理器明显异常、一直只能处理很少数据：
+如果 VPS 处理器明显异常、长时间只能处理出很少数据：
 
 - metadata / chapters 等轻量结果照常返回；
-- 已经净化好的少量评论/弹幕可以返回；
+- 已经得到的少量评论/弹幕直接返回；
 - 明确附一行：
-  `[Bilibili VPS degraded: only a small processed subset is available]`；
-- **不会为了凑数量把大量未经处理的评论/弹幕补进上下文**；
+  `[Bilibili VPS degraded: only a small subset is available]`；
+- 不为了等完整净化无限卡住；
+- 如果继续追加原始数据会触发 token 风险，就在当前少量结果处停止；
 - Chat 仍继续，不把工具整体报成不可用。
 
 ## 22.5 Token 爆炸保护
 
-Bilibili 的输出必须有独立 payload budget。
+Bilibili 的输出必须有独立 payload budget。**截断/不读是 token 风险下的兜底，不是净化流程一有异常就自动触发。**
 
 规则：
 
 1. **处理成功但结果太大**：先裁数量、再裁单条长度、再省略低价值频道；
-2. **净化器异常且原始评论/弹幕很大**：直接不读该大块原始数据，只返回 metadata / chapters / 已处理小样本；
-3. **长字幕过大**：默认返回章节目录 + 当前相关片段，不返回全文；
-4. **部分处理中断**：只返回已处理部分，不把“剩下未经筛的半截”拼进去；
-5. payload 逼近预算时优先级：
+2. **短暂处理异常但总 payload 仍小**：允许返回部分已过滤 + 部分未过滤的数据，并明确标记处理状态；
+3. **净化器异常且原始评论/弹幕大到会造成 token 爆炸**：才截断或直接不读该大块；
+4. **长字幕过大**：返回章节目录 + 当前相关片段，不返回全文；
+5. **部分处理中断**：是否保留未处理部分由 payload budget 决定，不能机械地一律删除；
+6. payload 逼近预算时优先级：
    `metadata/chapters > timestamped correction/highlight > processed comments > processed danmaku brief > transcript excerpt > raw noisy data`；
-6. raw noisy comments/danmaku 的优先级最低，必要时可以直接为 0。
+7. raw noisy comments/danmaku 在 token 风险出现时优先截断，必要时可以为 0。
 
 预算应由现有 token estimator / Context budget 决定，不在这里硬编码一个永远不变的 token 数。可以给 Bilibili tool 配独立最大占比，后续通过真实使用调参。
 
@@ -1479,10 +1482,10 @@ transcript=ok|partial|unavailable
 
 ## 22.7 VPS / 网络异常的核心原则
 
-- **能返回多少有用的已处理数据，就返回多少。**
-- **宁可少，也不拿大量未筛数据填满 Context。**
-- **一半处理成功、一半因网络抖动失败时，允许返回已处理的一半。**
-- **短暂故障允许 tool 内部等待/单次重试；长期卡住立即降级。**
+- **能返回多少当前已取得的数据，就返回多少；是否截断由 token budget 决定。**
+- **一半处理成功、一半因网络抖动未处理时，只要总量可控，就允许一起返回，并标清哪部分未完成净化。**
+- **短暂故障允许 tool 内部等待/单次重试；长期卡住立即返回现有结果。**
+- **只有原始未筛数据会造成 token 爆炸时，才截断或直接不读。**
 - **VPS 净化器离线不等于 Bilibili tool 离线。**
 - **任何净化阶段都不能成为整个视频读取的硬前置门。**
 
@@ -1492,7 +1495,7 @@ transcript=ok|partial|unavailable
 
 1. **鱼灾评论 fixture**：能 hard-delete 批量 AI/水军，0 额外 LLM calls；
 2. **3000 条弹幕 fixture**：能压成有限波峰 + 合并计数 + 少量时间戳提醒；
-3. **中途网络抖动 fixture**：返回已处理部分，标记 partial，不全盘失败；
+3. **中途网络抖动 fixture**：在 payload 可控时返回已过滤 + 未过滤的现有部分，标记 partial；只有触及 token budget 才截断未处理部分；
 4. **VPS 净化器离线 fixture**：仍返回 metadata/chapters/可用字幕小片段；大块未筛评论/弹幕不进入 Context。
 
 ---
