@@ -337,7 +337,7 @@ AFFECT_BASELINE = {
     "playfulness": 45.0,
     "curiosity": 50.0,
     "protectiveness": 55.0,
-    "desire": 35.0,
+    "desire": 50.0,
     "pleasure": 50.0,
     "initiative": 62.0,
     "conviction": 66.0,
@@ -349,6 +349,8 @@ VALID_AFFECT_EVENTS = {
     "indignant", "resolved", "calm",
 }
 VALID_AFFECT_MOODS = {"calm", "guilty", "concerned", "excited", "indignant"}
+LEGACY_DESIRE_BASELINE = 35.0
+DESIRE_NEUTRAL_VERSION = 2
 
 
 def clamp100(value: float) -> float:
@@ -365,9 +367,9 @@ def move_toward(value: float, target: float, step: float) -> float:
 
 def normalize_affect(value: Any, now_ms: int) -> dict[str, Any]:
     source = value if isinstance(value, dict) and value.get("version") == 1 else {}
-    state: dict[str, Any] = {"version": 1}
+    state: dict[str, Any] = {"version": 1, "desireNeutralVersion": DESIRE_NEUTRAL_VERSION}
     for key in (
-        "warmth", "playfulness", "curiosity", "protectiveness", "desire",
+        "warmth", "playfulness", "curiosity", "protectiveness",
         "pleasure", "initiative", "conviction", "moodIntensity",
     ):
         try:
@@ -375,6 +377,24 @@ def normalize_affect(value: Any, now_ms: int) -> dict[str, Any]:
         except (TypeError, ValueError):
             number = AFFECT_BASELINE[key]
         state[key] = clamp100(number)
+    try:
+        desire = float(
+            source.get(
+                "desire",
+                AFFECT_BASELINE["desire"]
+                if source.get("desireNeutralVersion") == DESIRE_NEUTRAL_VERSION
+                else LEGACY_DESIRE_BASELINE,
+            )
+        )
+    except (TypeError, ValueError):
+        desire = (
+            AFFECT_BASELINE["desire"]
+            if source.get("desireNeutralVersion") == DESIRE_NEUTRAL_VERSION
+            else LEGACY_DESIRE_BASELINE
+        )
+    if source.get("desireNeutralVersion") != DESIRE_NEUTRAL_VERSION:
+        desire += AFFECT_BASELINE["desire"] - LEGACY_DESIRE_BASELINE
+    state["desire"] = clamp100(desire)
     mood = source.get("mood")
     state["mood"] = mood if mood in VALID_AFFECT_MOODS else "calm"
     state["unresolved"] = source.get("unresolved") is True
