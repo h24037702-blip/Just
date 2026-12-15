@@ -67,22 +67,36 @@ jobs:
 
       - name: Commit generated database types back to main
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cp src/supabase/database.types.ts /tmp/veyr-database.types.ts
-          git fetch origin main
-          git checkout -B main origin/main
-          cp /tmp/veyr-database.types.ts src/supabase/database.types.ts
+          set -euo pipefail
+          GENERATED="src/supabase/database.types.ts"
+          REMOTE_TMP="/tmp/veyr-main-database.types.ts"
 
-          if git diff --quiet -- src/supabase/database.types.ts; then
+          gh api             -H "Accept: application/vnd.github.raw+json"             "repos/${GITHUB_REPOSITORY}/contents/${GENERATED}?ref=main"             > "${REMOTE_TMP}"
+
+          if cmp -s "${GENERATED}" "${REMOTE_TMP}"; then
             echo "Generated database types already match main."
             exit 0
           fi
 
-          git config user.name "veyr-release-bot"
-          git config user.email "veyr-release-bot@users.noreply.github.com"
-          git add src/supabase/database.types.ts
-          git commit -m "chore: sync Supabase database types"
-          git push origin HEAD:main
+          CONTENT_B64="$(base64 -w0 "${GENERATED}")"
+
+          for attempt in 1 2 3; do
+            CURRENT_SHA="$(gh api               "repos/${GITHUB_REPOSITORY}/contents/${GENERATED}?ref=main"               --jq '.sha')"
+
+            if gh api --method PUT               "repos/${GITHUB_REPOSITORY}/contents/${GENERATED}"               -f message='chore: sync Supabase database types'               -f content="${CONTENT_B64}"               -f sha="${CURRENT_SHA}"               -f branch='main' >/tmp/veyr-types-commit.json; then
+              echo "Committed generated database types to main."
+              exit 0
+            fi
+
+            echo "Types file changed concurrently; retrying file-only update (${attempt}/3)." >&2
+            sleep 2
+          done
+
+          echo "::error::Could not commit generated database types after three file-level retries."
+          exit 1
 
       - name: Release summary
         if: success()
