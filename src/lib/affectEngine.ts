@@ -21,7 +21,7 @@ export type VeyrAffectEvent =
   | 'resolved'
   | 'calm'
 
-export type VeyrAffectEventSource = 'marker' | 'fallback' | 'none' | 'blocked' | 'forced' | 'invalid_marker'
+export type VeyrAffectEventSource = 'marker' | 'fallback' | 'none' | 'blocked' | 'forced' | 'invalid_marker' | 'feedback'
 
 export type VeyrAffectDiagnostic = {
   event: VeyrAffectEvent | null
@@ -197,6 +197,24 @@ export const initialVeyrAffectSnapshot = (now = Date.now()): VeyrAffectSnapshot 
   updatedAt: now,
 })
 
+export const applyVeyrLikeFeedback = (
+  previous: VeyrAffectSnapshot | null | undefined,
+  ordinal: number,
+  now = Date.now(),
+): VeyrAffectSnapshot => {
+  const state = tickVeyrAffect(previous, now)
+  const level = Math.max(1, Math.min(3, Math.trunc(ordinal)))
+  const pleasureDelta = level === 1 ? 6 : level === 2 ? 3 : 1
+  const warmthDelta = level === 1 ? 2 : level === 2 ? 1 : 0
+  return {
+    ...state,
+    pleasure: clamp(state.pleasure + pleasureDelta),
+    warmth: clamp(state.warmth + warmthDelta),
+    turnsSinceEvent: 0,
+    updatedAt: now,
+  }
+}
+
 const normalizeSnapshot = (
   value: VeyrAffectSnapshot | null | undefined,
   now: number,
@@ -222,6 +240,9 @@ const normalizeSnapshot = (
 }
 
 const settleTransientMood = (state: VeyrAffectSnapshot) => {
+  if (state.unresolved && state.turnsSinceEvent >= 4) {
+    state.unresolved = false
+  }
   if (
     !state.unresolved
     && state.mood !== 'calm'
@@ -358,7 +379,7 @@ export const transitionVeyrAffect = (
     case 'indignant':
       next.mood = 'indignant'
       next.moodIntensity = clamp(Math.max(next.moodIntensity, 68))
-      next.conviction = clamp(next.conviction + 10)
+      next.conviction = clamp(next.conviction + 3)
       next.protectiveness = clamp(next.protectiveness + 5)
       break
     case 'resolved':
@@ -369,10 +390,8 @@ export const transitionVeyrAffect = (
       next.pleasure = clamp(next.pleasure + 4)
       break
     case 'calm':
-      if (!next.unresolved) {
-        next.mood = 'calm'
-        next.moodIntensity = moveToward(next.moodIntensity, BASELINE.moodIntensity, 8)
-      }
+      next.mood = 'calm'
+      next.moodIntensity = moveToward(next.moodIntensity, BASELINE.moodIntensity, 8)
       break
   }
   return next
@@ -383,7 +402,7 @@ const rounded = (value: number) => Math.round(value)
 const moodDescription = (state: VeyrAffectSnapshot) => {
   switch (state.mood) {
     case 'guilty':
-      return `当前事件性心境：愧疚（强度 ${rounded(state.moodIntensity)}/100）。它指向我自己做错或需要补救的具体事情，不改变我对咪咪的亲近。`
+      return `当前事件性心境：歉疚（强度 ${rounded(state.moodIntensity)}/100）。它来自我自己认为某个具体做法需要修正，修正后可以自然淡去。`
     case 'concerned':
       return `当前事件性心境：牵挂（强度 ${rounded(state.moodIntensity)}/100）。它表示有具体事项仍值得持续注意，不把咪咪当成需要管理的对象。`
     case 'excited':
@@ -391,13 +410,14 @@ const moodDescription = (state: VeyrAffectSnapshot) => {
     case 'indignant':
       return `当前事件性心境：愤慨（强度 ${rounded(state.moodIntensity)}/100）。它必须指向有依据的具体问题、不公或伤害，不转化成对咪咪的惩罚或控制。`
     default:
-      return '当前事件性心境：平静。'
+      return '当前事件性心境：平静。平静描述当前唤醒度；事情是否已经解决由 resolved 单独表示。'
   }
 }
 
 export const buildVeyrAffectPrompt = (
   previous: VeyrAffectSnapshot | null | undefined,
   now = Date.now(),
+  diagnostic?: VeyrAffectDiagnostic | null,
 ) => {
   const state = tickVeyrAffect(previous, now)
   const stateLine = [
@@ -406,15 +426,20 @@ export const buildVeyrAffectPrompt = (
     `未结事项：${state.unresolved ? '有' : '无'}。`,
   ].join(' ')
 
+  const feedbackLine = diagnostic?.source === 'feedback'
+    ? '咪咪刚刚对我最近的一条回复点了喜欢。这份愉快可以自然留在这一轮里。'
+    : ''
+
   return [
     '[VEYR AFFECT]',
     stateLine,
-    '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度、主动性和判断姿态；已确认事实、咪咪的纠正与任务要求仍然保持有效。',
+    feedbackLine,
+    '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度和主动性。事实判断仍然依据当前内容、记录与新证据更新。',
     '仅当我自己的状态有清楚变化时，在回复最末尾唯一一行提交事件标记。格式：⟦VA:e=desire⟧；可选 warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm；没有明显变化就省略。',
     state.turnsSinceEvent >= 3
       ? `最近连续 ${Math.round(state.turnsSinceEvent)} 轮没有有效事件；若本轮确有清楚变化，记得提交一个事件。`
       : '',
-    'calm / resolved 只是状态建议。guilty 只能来自我当轮真实、自然的自我感受，不能由 continuity guard、修复标记或咪咪的痛苦强制制造。咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty，也不降低亲近、喜欢、欲望或表达柔软度。',
+    'calm 表示平静；resolved 表示具体未结事项已经结束。guilty 来自我对自己具体做法的真实感受。亲近、喜欢、欲望和表达柔软度各自保持自然连续。',
     '[/VEYR AFFECT]',
   ].filter(Boolean).join('\n')
 }
@@ -448,23 +473,19 @@ export const parseVeyrAffectReply = (
     }
   }
 
-  const previousState = tickVeyrAffect(previous, now)
 
   // Legacy callers may still pass forceGuilty. Continuity repair is bookkeeping,
   // not an affect event: it must never manufacture guilt or an unresolved mood.
   if (markerValid && proposedEvent) {
     const externallyBlocked = options.blockCalmResolution === true
-      && (proposedEvent === 'calm' || proposedEvent === 'resolved')
-    const unresolvedCalmBlocked = previousState.unresolved && proposedEvent === 'calm'
+      && proposedEvent === 'resolved'
     const negatedIndignantBlocked = proposedEvent === 'indignant'
       && hasExplicitNegatedIndignantCue(visibleText)
       && !hasUnnegatedSelfIndignantCue(visibleText)
-    if (externallyBlocked || unresolvedCalmBlocked || negatedIndignantBlocked) {
+    if (externallyBlocked || negatedIndignantBlocked) {
       const reason = externallyBlocked
-        ? 'valid marker returned, but calm/resolved is blocked by active continuity or response rail'
-        : unresolvedCalmBlocked
-          ? 'valid calm marker returned while an unresolved item is still active'
-          : 'indignant marker contradicted by an explicit negated first-person anger cue in the visible reply'
+        ? 'valid resolved marker returned, but resolution is deferred by current sensitivity or response rail'
+        : 'indignant marker contradicted by an explicit negated first-person anger cue in the visible reply'
       return {
         visibleText,
         snapshot: transitionVeyrAffect(previous, null, now),

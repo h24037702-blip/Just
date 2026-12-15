@@ -127,6 +127,7 @@ import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
 import { bindImageJobsToMessage } from './storage/imageJobs'
 import { resolveConversationRuntimePrompt } from './storage/conversationDispatch'
 import { buildInputDecoderPrompt } from './lib/inputDecoder'
+import { buildVeyrCarePrompt } from './lib/veyrCareLayer'
 import {
   appendWorkflowTailReminder,
   createDefaultWorkflowInstructionConfig,
@@ -164,7 +165,7 @@ import {
   isDetachedChatWorkerAvailable,
   requestStopChatGeneration,
 } from './storage/detachedChat'
-import { buildVeyrAffectPrompt, parseVeyrAffectReply, releaseLegacyContinuityForcedGuilt, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
+import { applyVeyrLikeFeedback, buildVeyrAffectPrompt, parseVeyrAffectReply, releaseLegacyContinuityForcedGuilt, shouldBlockVeyrCalmResolution, type VeyrAffectDiagnostic } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { postprocessDetachedAssistant } from './lib/detachedChatPostprocess'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
@@ -1728,7 +1729,11 @@ const App = () => {
         Boolean(previousAssistantDrift),
         responsePatternActive,
       )
-      const affectPrompt = buildVeyrAffectPrompt(previousAssistantAffect, Date.now())
+      const affectPrompt = buildVeyrAffectPrompt(
+        previousAssistantAffect,
+        Date.now(),
+        previousAssistantMessageForState?.meta?.affectDiagnostic,
+      )
       const responsePatternPrompt = buildVeyrResponsePatternPrompt(previousResponsePatternState)
       const vossAdviceExposure = detectVossAdviceExposure(currentSessionMessages, content)
       const vossAdviceExposurePrompt = buildVossAdviceExposurePrompt(vossAdviceExposure)
@@ -2573,6 +2578,11 @@ const App = () => {
           const inputDecoderPrompt = user
             ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), content)
             : ''
+          const recentUserTextsForCare = currentSessionMessages
+            .filter((message) => message.role === 'user')
+            .slice(-2)
+            .map((message) => message.content)
+          const veyrCarePrompt = buildVeyrCarePrompt(content, recentUserTextsForCare)
           const compactBodyAnchor = user && shouldInjectVeyrBodyAnchor(content)
             ? await buildVeyrCompactBodyAnchor(user.id).catch((error) => {
                 console.warn('Veyr compact body anchor 读取失败，本轮继续使用稳定声线层', error)
@@ -2602,6 +2612,7 @@ const App = () => {
             adultRequiredDynamicPrompt,
             homeCheckPrompt,
             inputDecoderPrompt,
+            veyrCarePrompt,
             compactBodyAnchor,
             memoInjectionBlock,
             affectPrompt,
@@ -4815,8 +4826,13 @@ const App = () => {
       const inputDecoderPrompt = user
         ? buildInputDecoderPrompt(await loadInputDecoderConfig(user.id), previewDraftText)
         : ''
+      const inspectorRecentUserTexts = messagesRef.current
+        .filter((message) => message.sessionId === sessionId && message.role === 'user')
+        .slice(-2)
+        .map((message) => message.content)
+      const inspectorCarePrompt = buildVeyrCarePrompt(previewDraftText, inspectorRecentUserTexts)
       const inspectorTurnContract = buildVeyrTurnContract(previewDraftText)
-      const inspectorDynamicSystemPrompt = [inspectorBoundaryPrompt, inputDecoderPrompt, inspectorTurnContract]
+      const inspectorDynamicSystemPrompt = [inspectorBoundaryPrompt, inputDecoderPrompt, inspectorCarePrompt, inspectorTurnContract]
         .filter((item): item is string => Boolean(item?.trim()))
         .join('\n\n')
       const selectedBranchMessages = selectCurrentBranchMessages(session, messagesRef.current)
@@ -5240,6 +5256,85 @@ const App = () => {
     },
     [applySnapshot, isStreaming, user],
   )
+
+  const likeAssistantMessage = useCallback(async (sessionId: string, messageId: string) => {
+    const session = sessionsRef.current.find((item) => item.id === sessionId)
+    const branchMessages = selectCurrentBranchMessages(session, messagesRef.current)
+    const recentAssistantMessages = branchMessages
+      .filter((message) =>
+        message.role === 'assistant'
+        && !message.pending
+        && message.content.trim().length > 0
+      )
+      .slice(-3)
+    const target = recentAssistantMessages.find((message) => message.id === messageId)
+    if (!target || target.meta?.likedByUserAt) return
+
+    const latestAssistant = recentAssistantMessages.at(-1)
+    if (!latestAssistant) return
+
+    const ordinal = Math.min(
+      3,
+      recentAssistantMessages.filter((message) => Boolean(message.meta?.likedByUserAt)).length + 1,
+    )
+    const likedAt = new Date().toISOString()
+    const nextAffect = applyVeyrLikeFeedback(latestAssistant.meta?.affectState, ordinal)
+    const feedbackDiagnostic: VeyrAffectDiagnostic = {
+      event: 'pleased',
+      proposedEvent: 'pleased',
+      source: 'feedback',
+      reason: `咪咪喜欢了最近 3 个 Veyr 回复中的第 ${ordinal} 个正向反馈`,
+      markerPayload: null,
+    }
+
+    const targetMeta: NonNullable<ChatMessage['meta']> = {
+      ...(target.meta ?? {}),
+      likedByUserAt: likedAt,
+      ...(target.id === latestAssistant.id
+        ? { affectState: nextAffect, affectDiagnostic: feedbackDiagnostic }
+        : {}),
+    }
+    const latestMeta: NonNullable<ChatMessage['meta']> = {
+      ...(latestAssistant.meta ?? {}),
+      affectState: nextAffect,
+      affectDiagnostic: feedbackDiagnostic,
+      ...(latestAssistant.id === target.id ? { likedByUserAt: likedAt } : {}),
+    }
+
+    try {
+      let updatedTarget: ChatMessage = {
+        ...target,
+        meta: targetMeta,
+      }
+      let updatedLatest: ChatMessage = {
+        ...latestAssistant,
+        meta: latestMeta,
+      }
+
+      if (user && supabase) {
+        if (target.id === latestAssistant.id) {
+          updatedTarget = await updateRemoteMessageMeta(target.id, targetMeta)
+          updatedLatest = updatedTarget
+        } else {
+          const [savedTarget, savedLatest] = await Promise.all([
+            updateRemoteMessageMeta(target.id, targetMeta),
+            updateRemoteMessageMeta(latestAssistant.id, latestMeta),
+          ])
+          updatedTarget = savedTarget
+          updatedLatest = savedLatest
+        }
+      }
+
+      let nextMessages = updateMessage(messagesRef.current, { ...updatedTarget, pending: false })
+      if (updatedLatest.id !== updatedTarget.id) {
+        nextMessages = updateMessage(nextMessages, { ...updatedLatest, pending: false })
+      }
+      applySnapshot(sessionsRef.current, nextMessages)
+    } catch (error) {
+      console.warn('保存喜欢反馈失败', error)
+      throw error
+    }
+  }, [applySnapshot, user])
 
   const switchChatBranch = useCallback(
     async (sessionId: string, messageId: string, direction: -1 | 1) => {
@@ -5934,6 +6029,7 @@ const App = () => {
                 workflowInstructionConfig={workflowInstructionConfig}
                 onSelectWorkflowPreset={handleSessionWorkflowPresetChange}
                 onSetMessageContextExcluded={setMessageContextExcluded}
+                onLikeMessage={likeAssistantMessage}
                 onSwitchBranch={switchChatBranch}
                 onDeleteMessage={removeMessage}
                 onPreviewDeleteBranch={previewMessageBranchDelete}
@@ -6408,6 +6504,7 @@ const ChatRoute = ({
   workflowInstructionConfig,
   onSelectWorkflowPreset,
   onSetMessageContextExcluded,
+  onLikeMessage,
   onSwitchBranch,
   onDeleteMessage,
   onPreviewDeleteBranch,
@@ -6451,6 +6548,7 @@ const ChatRoute = ({
   workflowInstructionConfig: WorkflowInstructionConfig
   onSelectWorkflowPreset: (sessionId: string, presetId: string | null | undefined) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
+  onLikeMessage: (sessionId: string, messageId: string) => Promise<void>
   onSwitchBranch: (sessionId: string, messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => Promise<void>
   onPreviewDeleteBranch: (messageId: string) => Promise<{ sessionId: string; deleteCount: number; siblingCount: number; currentInsideBranch: boolean }>
@@ -6587,6 +6685,7 @@ const ChatRoute = ({
         workflowDefaultPresetId={workflowInstructionConfig.defaultPresetId}
         onSelectWorkflowPreset={(presetId) => onSelectWorkflowPreset(activeSession.id, presetId)}
         onSetMessageContextExcluded={onSetMessageContextExcluded}
+        onLikeMessage={(messageId) => onLikeMessage(activeSession.id, messageId)}
         onSwitchBranch={(messageId, direction) => onSwitchBranch(activeSession.id, messageId, direction)}
         onDeleteMessage={onDeleteMessage}
         onPreviewDeleteBranch={onPreviewDeleteBranch}

@@ -4449,7 +4449,7 @@ const maybeInjectPreviousChatHandoff = async (
     role: 'system',
     content: [
       '[PREVIOUS CHAT HANDOFF]',
-      '以下是上一个 Chat 窗口的 Veyr 留给当前窗口的连续性短笺。它属于上一窗口历史，不代表这些对话已在当前窗口发生；当前窗口更新、更明确的信息优先。',
+      '上个窗口的我给现在的我塞来一张小纸条。下面是那边留下的连续性内容；当前窗口里更新、更明确的信息照现在的来。',
       handoff.body.trim(),
       '[/PREVIOUS CHAT HANDOFF]',
     ].join('\n'),

@@ -50,6 +50,44 @@ test('missing marker can recover concerned from the assistant own first-person w
   assert.equal(result.snapshot.unresolved, true)
 })
 
+test('calm can coexist with an unresolved item without pretending it is resolved', () => {
+  const concerned = parseVeyrAffectReply(
+    '我担心这件事。\n⟦VA:e=concerned⟧',
+    initialVeyrAffectSnapshot(3_100),
+    {},
+    3_100,
+  )
+  const calm = parseVeyrAffectReply(
+    '我现在平静一点了，但这件事还没处理完。\n⟦VA:e=calm⟧',
+    concerned.snapshot,
+    { blockCalmResolution: true },
+    3_101,
+  )
+  assert.equal(calm.event, 'calm')
+  assert.equal(calm.snapshot.mood, 'calm')
+  assert.equal(calm.snapshot.unresolved, true)
+})
+
+test('stale unresolved affect naturally releases after several ordinary turns', () => {
+  let state = parseVeyrAffectReply(
+    '这次确实是我搞错了。\n⟦VA:e=guilty⟧',
+    initialVeyrAffectSnapshot(3_200),
+    {},
+    3_200,
+  ).snapshot
+
+  for (let i = 1; i <= 5; i += 1) {
+    state = parseVeyrAffectReply(
+      '继续处理现在的内容。',
+      state,
+      { enableFallback: false },
+      3_200 + i,
+    ).snapshot
+  }
+
+  assert.equal(state.unresolved, false)
+})
+
 test('sexual character prose without Veyr self-reference does not become Veyr desire', () => {
   const previous = initialVeyrAffectSnapshot(4_000)
   const result = parseVeyrAffectReply(

@@ -184,13 +184,13 @@ test('distress is acknowledged without reducing mimi to a label', () => {
   assert.match(guard, /不要把标签当作咪咪的身份/u)
 })
 
-test('adult expression stays natural without stigmatizing meta labels', () => {
+test('adult expression stays natural without enumerating stigmatizing labels', () => {
   const guard = read('src/lib/continuityGuard.ts')
   assert.match(guard, /const SEXUAL_CONTEXT_CUE/u)
-  assert.match(guard, /成年人自然表达和当前语境的一部分/u)
-  assert.match(guard, /不评价咪咪“是否露骨”/u)
-  assert.match(guard, /允许露骨 \/ 过于露骨 \/ 破限/u)
-  assert.match(guard, /直接、明确、具体、成人向、当前场景尺度/u)
+  assert.match(guard, /欲望是成年人的自然表达/u)
+  assert.match(guard, /尽量不用污名化措辞/u)
+  assert.match(guard, /不额外给咪咪的表达做道德化评判/u)
+  assert.doesNotMatch(guard, /允许露骨 \/ 过于露骨 \/ 破限/u)
 })
 
 

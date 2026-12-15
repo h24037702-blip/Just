@@ -204,6 +204,7 @@ approved_migrations=(
   20261215151500_veyr_detached_worker_terminal_state.sql
   20261215152500_veyr_voice_distress_natural_adult_framing.sql
   20261215143000_veyr_plugin_host_foundation.sql
+  20261216043000_veyr_first_person_voice_rebalance.sql
 )
 
 release_dir=".veyr-release"
