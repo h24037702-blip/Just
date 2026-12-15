@@ -1333,25 +1333,63 @@ Gemini 当时还查过 `Mrgaols/bili-ai-comment-filter`、`ybyz2/bilibili-dafeiy
 
 其中 `BilibiliSponsorBlock` 已于 2026-12-04 停止维护并关闭配套服务，只保留“按时间段裁掉 sponsor/selfpromo/intro/outro/filler”的设计思想，不作为在线依赖。
 
-## 22.2 最小流水线
+## 22.2 最小流水线 + 账号个人过滤
 
-Bilibili tool 默认只做以下工作：
+Bilibili tool 的信息质量优先级必须是：
 
-### 评论
-- UID blacklist 命中：整账号评论直接剔除；
-- 明显鱼灾 / AI 挂机 / 模板灌水 / 水军 / 营销引流：hard-delete；
-- 重复或高度同构长评形成模板簇：整簇删除；
-- 官方 AI 总结：不进入模型上下文；
-- 记录 `blocked_count / blocked_uid_count / blocked_cluster_count`，但不把被删原文回灌给模型。
+`咪咪账号自己的屏蔽/排序偏好 → 本地鱼灾/水军硬过滤 → 聚合/截断 → 模型`
 
-### 弹幕
+### A. 评论：先吃账号黑名单，再做水军净化
+
+1. 使用当前登录 Cookie 读取账号黑名单（`/x/relation/blacks`），VPS 缓存；黑名单同步失败时使用最近一次成功缓存，不阻断视频读取。
+2. 评论结构必须保留上游 `member.mid` 为 `author_mid`。当前参考 MCP 在 normalize 时会丢掉 mid，Veyr 不能照抄这一点。
+3. `author_mid` 命中咪咪账号黑名单：整账号评论直接剔除。
+4. 再跑 Veyr 自己的鱼灾 / AI 挂机 / 模板灌水 / 水军 / 营销引流 hard-delete。
+5. 重复或高度同构长评形成模板簇：整簇删除。
+6. 官方 AI 总结不进入模型上下文。
+7. 记录 `blocked_by_account / blocked_fish / blocked_cluster` 计数，不回灌被删原文。
+
+### B. 评论排序：默认同时保留“热门”和“最新”两个视角
+
+现有参考 MCP 已支持 `sort=hot|time`，但 Veyr 默认普通阅读不应只看一边。
+
+默认 mixed：
+
+- `hot` 拉 **12 条**；
+- `time` 拉 **8 条**；
+- 用 `rpid` 去重；
+- 账号黑名单 + hard-delete 后再决定最终返回多少；
+- **保持 Bilibili 上游 hot 顺序和 time 顺序本身，不在本地把 hot 评论再按时间戳/点赞重新洗牌**；
+- 输出时标记来源 `hot` / `time`，让模型知道它看到的是热评还是新评。
+
+如果用户明确要求“只看最新 / 只看热门”，则单独使用对应排序。现有接口的主评论 `limit` 可保留 1–50 范围。
+
+### C. 弹幕：先吃咪咪账号自己的弹幕设置
+
+每个视频在拉弹幕后，先读取登录账号的 `/x/v2/dm/web/view` 用户弹幕配置，并应用：
+
+- 弹幕总开关；
+- 智能云屏蔽 `ai_switch / ai_level`；
+- 顶部 / 滚动 / 底部 / 彩色 / 特殊 / 重复等个人显示过滤；
+- `DanmakuElem.weight` 与账号智能屏蔽等级；
+- 账号黑名单用户：把 `/x/relation/blacks` 中的 mid 本地计算成 Bilibili 弹幕 `midHash`，匹配后过滤，不做反向破解、不增加网络请求。
+
+Bilibili 的同步“关键词 / 正则 / 用户”弹幕屏蔽表也属于应继承的个人偏好。当前已核实 `dm/web/view` 能给个人 player config 和是否开启 blocklist，但尚未确认一个稳定、可直接读取完整同步规则内容的接口。因此施工要求是：
+
+1. 先实现已确认可读的账号黑名单 + player config + AI level；
+2. 再定位当前网页播放器的同步 blocklist 读取路径；
+3. 若该接口不可稳定使用，保留一个 VPS 本地 `danmaku_block_rules` 缓存/导入入口；
+4. **这一步失败只让“自定义关键词/正则规则”标记 unavailable，不得让整个弹幕读取失败。**
+
+账号个人过滤完成后，再做：
+
 - 按短时间桶统计密度；
 - 同文本合并成 `文本 × N`；
 - 取少量高能波峰；
 - 抽取“省流 / 课代表 / 空降 / 恰饭 / 商单 / 造谣 / 误导 / 纠正 / 避雷 / AI文案 / 标题党”等带时间戳提醒；
-- 最终只返回一个短 `danmaku_brief`，原始几千条弹幕不进入 Chat。
+- 最终返回短 `danmaku_brief`。
 
-### 视频正文
+### D. 视频正文
 - 优先 metadata + chapters；
 - 字幕按章节/时间段读取；
 - 普通“看看这个视频”不默认一次性返回完整长字幕；
@@ -1435,22 +1473,37 @@ Bilibili tool 默认只做以下工作：
 - 如果继续追加原始数据会触发 token 风险，就在当前少量结果处停止；
 - Chat 仍继续，不把工具整体报成不可用。
 
-## 22.5 Token 爆炸保护
+## 22.5 Token / 未处理尾巴固定限制
 
-Bilibili 的输出必须有独立 payload budget。**截断/不读是 token 风险下的兜底，不是净化流程一有异常就自动触发。**
+Bilibili 的输出有独立 payload budget。**异常本身不触发删数据；只有达到下面的数量/token上限才截断。**
 
-规则：
+### 普通请求总预算
+- 默认 Bilibili tool 目标上限：**约 3500 input tokens**；
+- 用户明确要求“细看评论 / 弹幕 / 某段字幕”时可以进入 deep read，由当前 Context budget 决定更高上限；
+- 3500 是默认目标，不是把已经很短且有用的数据硬凑到该数。
 
-1. **处理成功但结果太大**：先裁数量、再裁单条长度、再省略低价值频道；
-2. **短暂处理异常但总 payload 仍小**：允许返回部分已过滤 + 部分未过滤的数据，并明确标记处理状态；
-3. **净化器异常且原始评论/弹幕大到会造成 token 爆炸**：才截断或直接不读该大块；
-4. **长字幕过大**：返回章节目录 + 当前相关片段，不返回全文；
-5. **部分处理中断**：是否保留未处理部分由 payload budget 决定，不能机械地一律删除；
-6. payload 逼近预算时优先级：
-   `metadata/chapters > timestamped correction/highlight > processed comments > processed danmaku brief > transcript excerpt > raw noisy data`；
-7. raw noisy comments/danmaku 在 token 风险出现时优先截断，必要时可以为 0。
+### 评论处理中断
+若一部分评论还没完成本地净化：
 
-预算应由现有 token estimator / Context budget 决定，不在这里硬编码一个永远不变的 token 数。可以给 Bilibili tool 配独立最大占比，后续通过真实使用调参。
+- **未处理评论 ≤ 12 条 且估算 ≤ 1200 tokens：全部返回**，只标记 `unfiltered_partial`；
+- 超过任一条件：在已处理结果之后，**最多再附 6 条未处理评论，且最多 600 tokens**，哪个先到就停；
+- 未处理评论按原上游顺序截取，不重新挑“看起来好”的内容；
+- 若已处理结果本身已经逼近总预算，则未处理尾巴可以进一步缩短。
+
+### 弹幕处理中断
+原始弹幕数量更容易爆炸，因此单独限制：
+
+- **未处理弹幕 ≤ 30 条 且估算 ≤ 500 tokens：全部返回**，标记 `unfiltered_partial`；
+- 超过任一条件：最多附 **12 条 / 250 tokens** 的未处理弹幕；
+- 已经完成的 `danmaku_brief` 正常保留；
+- 未处理弹幕只能作为异常尾巴，不能替代正常聚合而把几百/几千条原始弹幕送进 Chat。
+
+### 其它
+1. 处理成功但结果太大：先裁数量、再裁单条长度、再省略低价值频道；
+2. 长字幕过大：返回章节目录 + 当前相关片段；
+3. payload 逼近预算时优先级：
+   `metadata/chapters > timestamped correction/highlight > processed comments > processed danmaku brief > transcript excerpt > unfiltered partial tail`；
+4. “未处理尾巴上限”只负责异常回归，不得变成正常模式下主动绕过净化器的快捷路径。
 
 ## 22.6 默认返回结构
 
@@ -1495,7 +1548,7 @@ transcript=ok|partial|unavailable
 
 1. **鱼灾评论 fixture**：能 hard-delete 批量 AI/水军，0 额外 LLM calls；
 2. **3000 条弹幕 fixture**：能压成有限波峰 + 合并计数 + 少量时间戳提醒；
-3. **中途网络抖动 fixture**：在 payload 可控时返回已过滤 + 未过滤的现有部分，标记 partial；只有触及 token budget 才截断未处理部分；
+3. **中途网络抖动 fixture**：验证评论未处理尾巴 12条/1200token 全回归、超限后最多 6条/600token；弹幕验证 30条/500token 全回归、超限后最多 12条/250token；
 4. **VPS 净化器离线 fixture**：仍返回 metadata/chapters/可用字幕小片段；大块未筛评论/弹幕不进入 Context。
 
 ---
