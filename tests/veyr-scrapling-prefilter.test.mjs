@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { dehydrateScraplingText, selectRelevantScraplingOriginalText } from '../src/lib/scraplingPrefilter.ts'
+import {
+  dehydrateScraplingText,
+  EXTERNAL_MCP_RESULT_MAX_CHARS,
+  limitExternalMcpOriginalText,
+  maybeLimitExternalMcpToolResult,
+  selectRelevantScraplingOriginalText,
+} from '../src/lib/scraplingPrefilter.ts'
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 
@@ -11,7 +17,8 @@ test('Scrapling realtime pre-filter is local, source-preserving, and does not re
   const edge = read('supabase/functions/veyr-scrapling-prefilter/index.ts')
   const settings = read('src/pages/SettingsPage.tsx')
 
-  assert.match(app, /maybePrefilterScraplingToolResult/u)
+  assert.match(app, /maybeLimitExternalMcpToolResult/u)
+  assert.match(client, /EXTERNAL_MCP_RESULT_MAX_CHARS = 2_400/u)
   assert.match(client, /ext_scrapling__/u)
   assert.match(client, /LOCAL_SELECTION_FLOOR_CHARS = 12_000/u)
   assert.match(client, /selectRelevantScraplingOriginalText/u)
@@ -67,4 +74,65 @@ test('Scrapling local relevance selection returns original passages without mode
   assert.match(selected, /目标人物随后乘船离开/u)
   assert.doesNotMatch(selected, /预过滤模型/u)
   assert.ok(selected.length < source.length)
+})
+
+
+test('all External MCP results are locally dehydrated and hard-capped at 2400 characters', () => {
+  assert.equal(EXTERNAL_MCP_RESULT_MAX_CHARS, 2400)
+
+  const filler = Array.from(
+    { length: 180 },
+    (_, index) => `无关段落${index}：天气平静，市场照常营业，钟楼每小时报时，记录仍在继续。`,
+  ).join('\n\n')
+  const source = [
+    '标题',
+    'https://example.com/path?id=42&utm_source=feed&fbclid=abc',
+    filler,
+    '目标人物在旧码头留下了一封信，随后去了北方航线。',
+    filler,
+  ].join('\n\n')
+
+  const limited = limitExternalMcpOriginalText({
+    sourceText: source,
+    query: '查目标人物在旧码头和北方航线的记录',
+  })
+
+  assert.ok(limited.length <= 2400)
+  assert.match(limited, /目标人物在旧码头/u)
+  assert.doesNotMatch(limited, /utm_source|fbclid/u)
+  assert.doesNotMatch(limited, /总结|改写后的摘要/u)
+})
+
+test('External MCP result budget applies to every ext_ tool and leaves internal tools untouched', () => {
+  const long = '甲'.repeat(5000)
+  const external = maybeLimitExternalMcpToolResult({
+    query: '甲',
+    toolName: 'ext_github__search_code',
+    result: { ok: true, text: long },
+  })
+  const freeGate = maybeLimitExternalMcpToolResult({
+    query: '甲',
+    toolName: 'ext_veyr_gateway__gateway_fetch',
+    result: { ok: true, text: long },
+  })
+  const internal = maybeLimitExternalMcpToolResult({
+    query: '甲',
+    toolName: 'library_read',
+    result: { ok: true, text: long },
+  })
+
+  assert.ok(external.text.length <= 2400)
+  assert.ok(freeGate.text.length <= 2400)
+  assert.equal(internal.text.length, 5000)
+})
+
+test('Chat applies External MCP budget after PostToolUse so plugin additions cannot bypass the cap', () => {
+  const app = read('src/App.tsx')
+  const postHook = app.indexOf("pluginHookEvents.has('PostToolUse')")
+  const budget = app.indexOf('result = maybeLimitExternalMcpToolResult', postHook)
+  const cache = app.indexOf('toolResultCache.set', budget)
+
+  assert.ok(postHook >= 0)
+  assert.ok(budget > postHook)
+  assert.ok(cache > budget)
 })
