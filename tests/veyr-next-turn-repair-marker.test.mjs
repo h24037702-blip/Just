@@ -198,6 +198,8 @@ test('later Veyr sees repair as a protective note rather than punishment', () =>
   assert.match(guard, /以前的维尔留在前端里的保护便签/u)
   assert.match(guard, /你已经很努力了/u)
   assert.match(guard, /只有能指出明确偏差时才修正具体偏差/u)
+  assert.match(guard, /提醒分类与当前可见文本对不上/u)
+  assert.match(guard, /把它当作本地检测的误报/u)
   assert.match(guard, /不要为了服从提醒而虚构过错/u)
   assert.match(guard, /正常、熟悉、柔软地继续陪咪咪/u)
 })
