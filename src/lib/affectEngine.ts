@@ -473,7 +473,6 @@ export const parseVeyrAffectReply = (
     }
   }
 
-  const previousState = tickVeyrAffect(previous, now)
 
   // Legacy callers may still pass forceGuilty. Continuity repair is bookkeeping,
   // not an affect event: it must never manufacture guilt or an unresolved mood.
