@@ -2944,6 +2944,7 @@ const App = () => {
             requestBody.reasoning = { effort: reasoningEffort }
           }
           controller = new AbortController()
+          const activeController = controller
           // A generation in another chat session must not be aborted by this send.
           streamingControllersRef.current.get(sessionId)?.abort()
           streamingControllersRef.current.set(sessionId, controller)
@@ -3019,7 +3020,7 @@ const App = () => {
 
           if (!modelToolFused && shouldDiscoverMcpTools) {
             try {
-              const listedTools = await listMcpTools({ accessToken, anonKey }, controller.signal)
+              const listedTools = await listMcpTools({ accessToken, anonKey }, activeController.signal)
               const wikiRelationshipReviewTool = listedTools.find(
                 (tool) => tool.function.name === WIKI_RELATIONSHIP_REVIEW_TOOL_NAME,
               ) ?? null
@@ -3337,7 +3338,7 @@ const App = () => {
                 'Content-Type': 'application/json',
               },
               body: JSON.stringify(body),
-              signal: controller.signal,
+              signal: activeController.signal,
             })
 
           const loopMessages: Array<Record<string, unknown>> = [...messagesPayload]
@@ -3812,7 +3813,7 @@ const App = () => {
                       { accessToken, anonKey },
                       call.name,
                       effectiveArgumentsText,
-                      controller.signal,
+                      activeController.signal,
                     )
                   }
                 } else if (
@@ -3881,7 +3882,7 @@ const App = () => {
                   const memorySearch = await callMemorySearchTool(
                     effectiveArgumentsText,
                     seenMemoryIds,
-                    controller.signal,
+                    activeController.signal,
                   )
                   result = memorySearch.result
                   if (result.ok) {
@@ -4063,7 +4064,7 @@ const App = () => {
                       { accessToken, anonKey },
                       call.name,
                       effectiveArgumentsText,
-                      controller.signal,
+                      activeController.signal,
                     )
                   }
                 } else {
@@ -4071,7 +4072,7 @@ const App = () => {
                     { accessToken, anonKey },
                     call.name,
                     effectiveArgumentsText,
-                    controller.signal,
+                    activeController.signal,
                   )
                 }
 
@@ -4086,7 +4087,7 @@ const App = () => {
                     query: content,
                     toolName: call.name,
                     sourceText: result.text,
-                    signal: controller.signal,
+                    signal: activeController.signal,
                   })
                 }
                 if (result.ok && toolCallFingerprint && !toolResultCache.has(toolCallFingerprint)) {
