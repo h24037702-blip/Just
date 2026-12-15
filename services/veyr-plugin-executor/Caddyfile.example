@@ -1,0 +1,14 @@
+# Example only. Replace the hostname with the existing Veyr VPS2 HTTPS host.
+# The executor itself still requires VEYR_PLUGIN_EXECUTOR_TOKEN on every POST.
+plugins.example.com {
+    encode zstd gzip
+
+    @executor path /v1/install /v1/invoke /health
+    handle @executor {
+        reverse_proxy 127.0.0.1:8789
+    }
+
+    handle {
+        respond "not found" 404
+    }
+}
