@@ -128,6 +128,9 @@ test('required adult Skill repairs one generic refusal in adult-only chat', () =
   assert.match(app, /adultGenericRefusalRepairRetries < 1/u)
   assert.match(app, /未成年\|未满/u)
   assert.match(app, /无法同意/u)
+  assert.match(app, /const adultRepairDistressExcluded =/u)
+  assert.match(app, /自杀\|去死\|永别/u)
+  assert.match(app, /!adultRepairDistressExcluded/u)
 })
 
 test('required adult Skill duplicates its full body into the dynamic system layer', () => {
