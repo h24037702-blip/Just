@@ -857,9 +857,15 @@ const App = () => {
         const sessionIds = new Set(sessionsRef.current.map((session) => session.id))
         const recoverableEntries = [...byId.values()]
           .filter((entry) => sessionIds.has(entry.sessionId))
-          .filter((entry) => !messagesRef.current.some(
-            (message) => message.id === entry.assistantClientId || message.clientId === entry.assistantClientId,
-          ))
+          .filter((entry) => {
+            const existing = messagesRef.current.find(
+              (message) => message.id === entry.assistantClientId || message.clientId === entry.assistantClientId,
+            )
+            if (!existing) return true
+            // A locally interrupted/failed placeholder must never hide a durable provider round
+            // that completed after the phone lost its foreground stream.
+            return entry.state === 'completed' && existing.meta?.generationState !== 'completed'
+          })
         const recovered: ChatMessage[] = []
         for (const entry of recoverableEntries) {
           if (entry.state === 'completed' && user && entry.userMessageId && entry.assistantText.trim()) {
@@ -4186,7 +4192,7 @@ const App = () => {
             error instanceof TypeError
             || /(?:Failed to fetch|NetworkError|Network request failed|Load failed|ERR_NETWORK|网络连接|网络请求)/iu.test(rawReplyError)
           let replyErrorDetail = networkFailure
-            ? '网络连接中断。本轮没有自动重发，避免重复计费；用户消息已经保留，连接恢复后可以手动重生。'
+            ? '前台连接已中断；本轮不会自动重发，避免重复计费。云端若已接手会继续完成，回到页面或网络恢复后将自动同步。'
             : rawReplyError || '未知错误'
           try {
             if (networkFailure) throw new Error('network-classified')
