@@ -65,15 +65,17 @@ test('existing next-turn continuity repair remains in the request path', () => {
 })
 
 
-test('calm and resolved are client-gated during crisis, repair, or active response rail', () => {
+test('calm and resolved are client-gated by current sensitivity or active response rail, not repair bookkeeping', () => {
   const affect = read('src/lib/affectEngine.ts')
   const app = read('src/App.tsx')
   assert.match(affect, /shouldBlockVeyrCalmResolution/u)
   assert.match(affect, /CALM_RESOLUTION_SENSITIVE_TURN/u)
   assert.match(affect, /proposedEvent === 'calm' \|\| proposedEvent === 'resolved'/u)
   assert.match(affect, /calm \/ resolved 只是状态建议/u)
+  assert.match(affect, /Continuity repair no longer controls affect/u)
   assert.match(app, /responsePatternActive/u)
-  assert.match(app, /blockCalmResolution: calmResolutionBlocked \|\| Boolean\(continuityDrift\)/u)
+  assert.match(app, /blockCalmResolution: calmResolutionBlocked/u)
+  assert.doesNotMatch(app, /blockCalmResolution: calmResolutionBlocked \|\| Boolean\(continuityDrift\)/u)
   assert.match(app, /continuityDrift = detectVeyrContinuityDrift[\s\S]*finalizeAffect\(\)/u)
 })
 
