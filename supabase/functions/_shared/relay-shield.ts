@@ -30,7 +30,7 @@ export const applyRelayShieldLiteMessages = <
   const header = {
     role: 'system',
     content: RELAY_SHIELD_LITE_HEADER,
-  } as T
+  } as unknown as T
 
   return {
     messages: [header, ...messages],
