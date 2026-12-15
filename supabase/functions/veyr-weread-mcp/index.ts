@@ -2,7 +2,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.110.8'
 import { isAllowedBrowserOrigin } from '../_shared/cors.ts'
 import { getOwnerUserId } from '../_shared/owner.ts'
-import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
+import { getSupabaseAdminKey, isApprovedSupabaseSecretKey } from '../_shared/supabase_secret.ts'
 
 const GATEWAY_URL = 'https://i.weread.qq.com/api/agent/gateway'
 const SKILL_VERSION = '1.0.7'
@@ -25,7 +25,7 @@ type JsonRpcBody = {
 
 const corsHeadersForOrigin = (origin: string): Record<string, string> => ({
   'Access-Control-Allow-Origin': origin,
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-veyr-worker-generation-id, x-veyr-worker-claim-token',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   Vary: 'Origin',
 })
@@ -530,7 +530,7 @@ Deno.serve(async (request) => {
   const corsHeaders = corsHeadersForOrigin(origin)
 
   try {
-    if (!isAllowedBrowserOrigin(origin)) {
+    if (origin && !isAllowedBrowserOrigin(origin)) {
       return jsonResponse({ error: '来源不允许' }, 403, corsHeaders)
     }
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders })
@@ -543,12 +543,32 @@ Deno.serve(async (request) => {
       return jsonResponse({ error: '缺少身份或服务配置' }, 401, corsHeaders)
     }
 
-    const userId = await verifyUser(supabaseUrl, apiKey, authorization)
-    if (!userId) return jsonResponse({ error: '身份令牌无效' }, 401, corsHeaders)
-
     const admin = createClient(supabaseUrl, getSupabaseAdminKey(), {
       auth: { autoRefreshToken: false, persistSession: false },
     })
+    const workerGenerationId = request.headers.get('x-veyr-worker-generation-id')?.trim() ?? ''
+    const workerClaimToken = request.headers.get('x-veyr-worker-claim-token')?.trim() ?? ''
+    const internalWorker = isApprovedSupabaseSecretKey(apiKey) && Boolean(workerGenerationId && workerClaimToken)
+
+    let userId = ''
+    if (internalWorker) {
+      const { data: generation, error: generationError } = await admin
+        .from('veyr_chat_generations')
+        .select('user_id')
+        .eq('id', workerGenerationId)
+        .eq('worker_claim_token', workerClaimToken)
+        .eq('worker_state', 'running')
+        .eq('background_mode', 'detached')
+        .maybeSingle()
+      if (generationError || !generation) {
+        return jsonResponse({ error: '后台任务 claim 无效或已过期' }, 403, corsHeaders)
+      }
+      userId = generation.user_id
+    } else {
+      userId = await verifyUser(supabaseUrl, apiKey, authorization)
+      if (!userId) return jsonResponse({ error: '身份令牌无效' }, 401, corsHeaders)
+    }
+
     const ownerId = await ownerIdForRequest(admin)
     if (userId !== ownerId) return jsonResponse({ error: '无权访问' }, 403, corsHeaders)
 
