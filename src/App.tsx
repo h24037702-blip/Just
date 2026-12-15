@@ -3185,6 +3185,80 @@ const App = () => {
             })
           }
 
+          const detachedToolNames = (mcpTools ?? []).map((tool) => tool.function.name)
+          const detachedToolRoutes = snapshotMcpToolRoutes([
+            ...detachedToolNames,
+            // Inline diary/timeline actions are not exposed as normal model tools,
+            // but the detached worker may need their routes during finalization.
+            'add_diary_entry',
+            'add_timeline',
+          ])
+          const detachedLocalToolNames = new Set([
+            MEMORY_SEARCH_TOOL_NAME,
+            READ_SKILL_TOOL_NAME,
+          ])
+          const detachedHasUnsupportedTool = detachedToolNames.some(
+            (name) => DETACHED_CHAT_UNSUPPORTED_TOOL_NAMES.has(name),
+          )
+          const detachedHasUnknownRoute = detachedToolNames.some(
+            (name) => !detachedLocalToolNames.has(name) && !detachedToolRoutes[name],
+          )
+          const detachedEligible =
+            Boolean(savedUserMessageId)
+            && !libraryFileScopeLocked
+            && !detachedHasUnsupportedTool
+            && !detachedHasUnknownRoute
+
+          if (detachedEligible && await isDetachedChatWorkerAvailable()) {
+            const detachedRequestBody: Record<string, unknown> = {
+              ...requestBody,
+              ...(mcpTools && mcpTools.length > 0 ? { tools: mcpTools } : {}),
+              stream: false,
+            }
+            const detachedEnqueued = await enqueueDetachedChatGeneration(generationId, {
+              version: 1,
+              requestBody: detachedRequestBody,
+              toolRoutes: detachedToolRoutes,
+              userText: content,
+              createdAt: new Date().toISOString(),
+              allowedSkills: skillCatalog.map((skill) => skill.name),
+              requiredSkills: [...turnSkillPolicy.required],
+              tail: [],
+              round: 0,
+              assistantContent: '',
+              seenMemoryIds: [...previousTurnMemoryIds],
+              toolCallCount: 0,
+            })
+            if (detachedEnqueued) {
+              detachedAccepted = true
+              applyStreamingMessage({
+                id: assistantClientId,
+                sessionId,
+                role: 'assistant',
+                clientId: assistantClientId,
+                content: '',
+                createdAt: assistantClientCreatedAt,
+                clientCreatedAt: assistantClientCreatedAt,
+                meta: {
+                  model: effectiveModel,
+                  provider: 'detached-worker',
+                  streaming: true,
+                  generationId,
+                  generationAttempt,
+                  generationState: 'generating',
+                  params: paramsSnapshot,
+                },
+                pending: true,
+              })
+              acceptSend()
+              return
+            }
+          }
+
+          // Fail-soft: no fresh worker heartbeat, enqueue failure, or unsupported
+          // per-turn feature keeps the established foreground runtime unchanged.
+          acceptSend()
+
           const postChatRound = (body: Record<string, unknown>) =>
             fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/openrouter-chat`, {
               method: 'POST',
@@ -4266,7 +4340,12 @@ const App = () => {
           if (!acceptedSettled) acceptSend()
           if (streamingControllersRef.current.get(sessionId) === controller) {
             streamingControllersRef.current.delete(sessionId)
-            setSessionStreaming(sessionId, false)
+            if (!detachedAccepted) {
+              if (generationIdsBySessionRef.current.get(sessionId) === generationId) {
+                generationIdsBySessionRef.current.delete(sessionId)
+              }
+              setSessionStreaming(sessionId, false)
+            }
           }
         }
       }
