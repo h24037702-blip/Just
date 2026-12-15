@@ -81,12 +81,27 @@ jobs:
             exit 0
           fi
 
-          CONTENT_B64="$(base64 -w0 "${GENERATED}")"
-
           for attempt in 1 2 3; do
             CURRENT_SHA="$(gh api               "repos/${GITHUB_REPOSITORY}/contents/${GENERATED}?ref=main"               --jq '.sha')"
 
-            if gh api --method PUT               "repos/${GITHUB_REPOSITORY}/contents/${GENERATED}"               -f message='chore: sync Supabase database types'               -f content="${CONTENT_B64}"               -f sha="${CURRENT_SHA}"               -f branch='main' >/tmp/veyr-types-commit.json; then
+            python3 - "${GENERATED}" "${CURRENT_SHA}" /tmp/veyr-types-payload.json <<'PY'
+import base64
+import json
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1])
+current_sha = sys.argv[2]
+target = pathlib.Path(sys.argv[3])
+target.write_text(json.dumps({
+    "message": "chore: sync Supabase database types",
+    "content": base64.b64encode(source.read_bytes()).decode("ascii"),
+    "sha": current_sha,
+    "branch": "main",
+}))
+PY
+
+            if gh api --method PUT               "repos/${GITHUB_REPOSITORY}/contents/${GENERATED}"               --input /tmp/veyr-types-payload.json >/tmp/veyr-types-commit.json; then
               echo "Committed generated database types to main."
               exit 0
             fi
