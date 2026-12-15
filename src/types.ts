@@ -119,6 +119,7 @@ export type ChatMessage = {
     }
     affectState?: VeyrAffectSnapshot
     affectDiagnostic?: VeyrAffectDiagnostic
+    likedByUserAt?: string
     responsePatternState?: VeyrResponsePatternState
   }
   parentMessageId?: string | null
