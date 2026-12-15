@@ -72,7 +72,7 @@ export const journalToRecoveredAssistant = (entry: ChatGenerationJournalEntry): 
     streaming: entry.state === 'generating',
     generationId: entry.generationId,
     generationAttempt: entry.attempt,
-    generationState: entry.state === 'generating' ? 'interrupted' : entry.state,
+    generationState: entry.state,
     ...(entry.error ? { generationError: entry.error } : {}),
   },
 })
