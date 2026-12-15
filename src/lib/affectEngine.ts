@@ -429,8 +429,10 @@ export const isVeyrDesireContextActive = ({
 }) => {
   if (ADULT_DESIRE_CONTEXT_CUE.test(userText)) return true
   const state = tickVeyrAffect(previous, now)
-  if (diagnostic?.event === 'desire') return true
-  return state.desire > BASELINE.desire
+  const recentDesireEvent = diagnostic?.event === 'desire'
+    || state.desire > BASELINE.desire
+  return recentDesireEvent
+    && state.desire > BASELINE.desire
     && state.turnsSinceEvent <= DESIRE_CONTEXT_MEMORY_TURNS
 }
 
