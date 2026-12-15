@@ -1846,7 +1846,6 @@ const App = () => {
 
         updateGenerationJournal({ state: 'generating', userMessageId: savedUserMessageId })
         await upsertRemoteGeneration(generationJournal)
-        acceptSend()
 
         let assistantContent = ''
         let adultGenericRefusalRepairRetries = 0
@@ -2878,9 +2877,11 @@ const App = () => {
             requestBody.reasoning = { effort: reasoningEffort }
           }
           const controller = new AbortController()
+          let detachedAccepted = false
           // A generation in another chat session must not be aborted by this send.
           streamingControllersRef.current.get(sessionId)?.abort()
           streamingControllersRef.current.set(sessionId, controller)
+          generationIdsBySessionRef.current.set(sessionId, generationId)
           setSessionStreaming(sessionId, true)
 
           // Voss Advice keeps only two tiny schemas available by default. Image generation is
