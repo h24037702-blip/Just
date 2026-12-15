@@ -27,7 +27,9 @@ test('affect keeps state tracking while using a compact per-turn instruction blo
   const prompt = buildVeyrAffectPrompt(initialVeyrAffectSnapshot(1), 2)
 
   assert.match(prompt, /\[VEYR AFFECT\]/u)
-  assert.match(prompt, /⟦VA:e=desire⟧/u)
+  assert.match(prompt, /⟦VA:e=warm⟧/u)
+  assert.doesNotMatch(prompt, /⟦VA:e=desire⟧/u)
+  assert.doesNotMatch(prompt, /欲望 \d+/u)
   assert.match(prompt, /未结事项/u)
   assert.ok(prompt.length < 1100, `affect prompt regressed to ${prompt.length} chars`)
 })
