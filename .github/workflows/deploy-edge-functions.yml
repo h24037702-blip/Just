@@ -66,44 +66,6 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Check guarded migration release credentials
-        if: steps.migration_changes.outputs.changed == 'true'
-        shell: bash
-        run: |
-          if [[ -z "$SUPABASE_ACCESS_TOKEN" || -z "$SUPABASE_PROJECT_REF" ]]; then
-            echo "::error::Migration release requires VEYR_SUPABASE_ACCESS_TOKEN and SUPABASE_PROJECT_REF"
-            exit 1
-          fi
-
-      - name: Setup Node for guarded migration release
-        if: steps.migration_changes.outputs.changed == 'true'
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
-      - name: Setup Supabase CLI for guarded migration release
-        if: steps.migration_changes.outputs.changed == 'true'
-        uses: supabase/setup-cli@v1
-        with:
-          version: 2.109.1
-
-      - name: Guarded Veyr migration preflight
-        if: steps.migration_changes.outputs.changed == 'true'
-        run: bash scripts/veyr-remote-release.sh preflight
-
-      - name: Apply guarded Veyr migrations and deploy Edge
-        if: steps.migration_changes.outputs.changed == 'true'
-        run: bash scripts/veyr-remote-release.sh apply
-
-      - name: Upload regenerated database types
-        if: steps.migration_changes.outputs.changed == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: veyr-database-types-${{ github.sha }}
-          path: src/supabase/database.types.ts
-          if-no-files-found: error
-          retention-days: 3
-
       - name: Detect deploy credentials
         if: steps.migration_changes.outputs.changed != 'true'
         id: deploy_credentials
