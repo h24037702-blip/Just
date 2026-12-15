@@ -339,6 +339,16 @@ const externalToolName = (slug: string, originalName: string) => {
   return `ext_${safeSlug}__${safeName}`.slice(0, 64)
 }
 
+class ExternalMcpRequestError extends Error {
+  readonly retryAt: number | null
+
+  constructor(message: string, retryAt: number | null = null) {
+    super(message)
+    this.name = 'ExternalMcpRequestError'
+    this.retryAt = retryAt
+  }
+}
+
 const requestExternalMcp = async (
   auth: McpAuth,
   body: Record<string, unknown>,
@@ -359,7 +369,10 @@ const requestExternalMcp = async (
   const payload = await response.json().catch(() => null) as Record<string, unknown> | null
   if (!response.ok) {
     const message = typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`
-    throw new Error(`External MCP Registry 请求失败: ${message}`)
+    const retryAt = payload?.status === 'offline_degraded' && typeof payload?.retry_at === 'number'
+      ? payload.retry_at
+      : null
+    throw new ExternalMcpRequestError(`External MCP Registry 请求失败: ${message}`, retryAt)
   }
   return payload ?? {}
 }
@@ -655,6 +668,15 @@ export const callMcpTool = async (
       throw error
     }
     const errorText = error instanceof Error ? error.message : String(error)
+    if (
+      route?.kind === 'external'
+      && error instanceof ExternalMcpRequestError
+      && typeof error.retryAt === 'number'
+      && error.retryAt > Date.now()
+    ) {
+      externalMcpCooldownHints.set(route.serverId, { retryAt: error.retryAt, error: errorText })
+      invalidateMcpToolsCache()
+    }
     if (isXhsExternal) {
       const guard = recordXhsOutcome(errorText, true)
       if (!guard.allowed) {
