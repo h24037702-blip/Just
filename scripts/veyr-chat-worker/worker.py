@@ -273,6 +273,63 @@ def strip_internal_markup(text: str) -> str:
         visible = visible.replace(f"\u0000VEYR_FENCE_{index}\u0000", block)
     return visible
 
+
+INLINE_CAPTURE_RE = re.compile(
+    r"<veyr:(feeling|speak|diary|timeline)(?P<attrs>\s+[^>]*)?>"
+    r"(?P<body>[\s\S]*?)</veyr:\1>",
+    re.IGNORECASE,
+)
+ATTR_RE = re.compile(r'([a-z_]+)="([^"]*)"', re.IGNORECASE)
+
+
+def parse_inline_directives(text: str) -> list[dict[str, Any]]:
+    if "<veyr:" not in text.lower():
+        return []
+    fence_spans = [(match.start(), match.end()) for match in FENCED_CODE_RE.finditer(text)]
+    directives: list[dict[str, Any]] = []
+    removed_before = 0
+    for match in INLINE_CAPTURE_RE.finditer(text):
+        if any(start <= match.start() < end for start, end in fence_spans):
+            continue
+        kind = match.group(1).lower()
+        body = (match.group("body") or "").strip()
+        if not body:
+            continue
+        attrs = {
+            key.lower(): value.strip()
+            for key, value in ATTR_RE.findall(match.group("attrs") or "")
+        }
+        directive: dict[str, Any] = {
+            "type": kind,
+            "text": body[:20_000 if kind == "diary" else 4_000 if kind == "timeline" else 2_000],
+            "offset": max(0, match.start() - removed_before),
+        }
+        if kind == "diary":
+            if attrs.get("title"):
+                directive["title"] = attrs["title"][:120]
+            if attrs.get("mood"):
+                directive["mood"] = attrs["mood"][:40]
+        elif kind == "timeline":
+            date = attrs.get("date", "")
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+                continue
+            directive["date"] = date
+        directives.append(directive)
+        removed_before += len(match.group(0))
+        if len(directives) >= 8:
+            break
+    return directives
+
+
+def writer_from_model(model: str | None) -> str:
+    identity = (model or "").lower()
+    if "claude" in identity or "anthropic" in identity:
+        return "claude"
+    if "gemini" in identity or "google" in identity:
+        return "gemini"
+    return "gpt"
+
+
 def parse_tool_args(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict):
         return raw
@@ -756,12 +813,79 @@ class DetachedWorker:
         self.finish_tool_execution(job, name, args, result[0], result[1])
         return result
 
+    def execute_inline_actions(
+        self,
+        job: dict[str, Any],
+        snapshot: dict[str, Any],
+        directives: list[dict[str, Any]],
+        model: str | None,
+        round_index: int,
+    ) -> list[dict[str, Any]]:
+        receipts: list[dict[str, Any]] = []
+        writer = writer_from_model(model)
+        for directive in directives:
+            kind = directive.get("type")
+            if kind not in ("diary", "timeline"):
+                continue
+            if kind == "diary":
+                args: dict[str, Any] = {
+                    "author": writer,
+                    "content": directive.get("text", ""),
+                    "activity_type": "daily_note",
+                    "visibility": "private",
+                    "metadata": {
+                        "source": "chat_inline_action_detached",
+                        "generation_id": job["generation_id"],
+                    },
+                }
+                if directive.get("title"):
+                    args["title"] = directive["title"]
+                if directive.get("mood"):
+                    args["mood"] = directive["mood"]
+                name = "add_diary_entry"
+            else:
+                args = {
+                    "event_date": directive.get("date"),
+                    "summary": directive.get("text", ""),
+                    "recorder": "syzygy",
+                    "source": writer,
+                }
+                name = "add_timeline"
+
+            call = {
+                "id": f"inline_{kind}_{round_index}",
+                "function": {
+                    "name": name,
+                    "arguments": json.dumps(args, ensure_ascii=False),
+                },
+            }
+            ok, text = self.execute_tool(
+                job,
+                snapshot,
+                call,
+                set(),
+                round_index,
+            )
+            receipts.append(
+                {
+                    "type": kind,
+                    "status": "done" if ok else "error",
+                    "label": (
+                        "日记已写入" if kind == "diary" and ok
+                        else "时间线已写入" if kind == "timeline" and ok
+                        else f"{'日记' if kind == 'diary' else '时间线'}写入失败：{text[:160]}"
+                    ),
+                }
+            )
+        return receipts
+
     def finalize(
         self,
         job: dict[str, Any],
         content: str,
         model: str | None,
         headers: dict[str, str],
+        extra_meta: dict[str, Any] | None = None,
     ) -> None:
         if self.current_claim_cancelled.is_set():
             raise JobCancelled("generation stop requested")
@@ -778,6 +902,8 @@ class DetachedWorker:
                 "protocol": headers.get("x-veyr-provider-protocol"),
             },
         }
+        if extra_meta:
+            meta.update(extra_meta)
         value = self.http.rpc(
             "veyr_worker_finalize_chat_reply",
             {
@@ -821,11 +947,24 @@ class DetachedWorker:
             if not isinstance(tool_calls, list) or not tool_calls:
                 if not assistant_content.strip():
                     raise WorkerError("provider returned no visible assistant content")
+                final_model = str(payload.get("model") or "") or None
+                inline_directives = parse_inline_directives(assistant_content)
+                inline_receipts = self.execute_inline_actions(
+                    job,
+                    snapshot,
+                    inline_directives,
+                    final_model,
+                    round_index,
+                )
                 self.finalize(
                     job,
                     strip_internal_markup(assistant_content),
-                    str(payload.get("model") or "") or None,
+                    final_model,
                     headers,
+                    {
+                        **({"inlineDirectives": inline_directives} if inline_directives else {}),
+                        **({"inlineActionReceipts": inline_receipts} if inline_receipts else {}),
+                    },
                 )
                 return
 
