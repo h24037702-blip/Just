@@ -8,6 +8,7 @@ export type ChatGenerationJournalEntry = {
   sessionId: string
   userClientId: string
   assistantClientId: string
+  assistantMessageId?: string | null
   userMessageId: string | null
   parentMessageId: string | null
   userText: string
