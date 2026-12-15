@@ -99,8 +99,53 @@ if ! systemctl is-active --quiet veyr-chat-worker.service; then
   exit 5
 fi
 
+set -a
+# shellcheck disable=SC1090
+source "${ENV_FILE}"
+set +a
+
+worker_ready=""
+for attempt in 1 2 3 4 5; do
+  worker_ready="$(python3 - <<'PY'
+import json
+import os
+import urllib.request
+
+url = os.environ["VEYR_SUPABASE_URL"].rstrip("/") + "/rest/v1/rpc/veyr_chat_worker_available"
+key = os.environ["VEYR_SUPABASE_SERVICE_ROLE_KEY"]
+request = urllib.request.Request(
+    url,
+    data=b"{}",
+    method="POST",
+    headers={
+        "Authorization": "Bearer " + key,
+        "apikey": key,
+        "Content-Type": "application/json",
+    },
+)
+try:
+    with urllib.request.urlopen(request, timeout=10) as response:
+        print(str(json.loads(response.read().decode("utf-8"))).lower())
+except Exception:
+    print("false")
+PY
+)"
+  if [[ "${worker_ready}" == "true" ]]; then
+    break
+  fi
+  sleep 2
+done
+
+unset VEYR_SUPABASE_SERVICE_ROLE_KEY
+
+if [[ "${worker_ready}" != "true" ]]; then
+  echo "worker 进程已启动，但 Supabase 尚未看到有效 heartbeat。最近日志："
+  journalctl -u veyr-chat-worker.service -n 80 --no-pager || true
+  exit 6
+fi
+
 echo
-echo "Veyr detached chat worker 已启动。"
+echo "Veyr detached chat worker 已启动，Supabase heartbeat 正常。"
 systemctl --no-pager --full status veyr-chat-worker.service | sed -n '1,12p'
 echo
 echo "以后更新仓库后重复执行这一条即可："
