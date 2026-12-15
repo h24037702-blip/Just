@@ -15,6 +15,7 @@ Design:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import signal
@@ -23,6 +24,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -529,29 +531,175 @@ class DetachedWorker:
             return False, "External MCP 返回格式无效。"
         return flatten_mcp_content(payload.get("result"))
 
+    def read_skill(
+        self,
+        job: dict[str, Any],
+        snapshot: dict[str, Any],
+        args: dict[str, Any],
+    ) -> tuple[bool, str]:
+        name = str(args.get("name") or "").strip()
+        allowed = {
+            str(value)
+            for value in snapshot.get("allowedSkills", [])
+            if isinstance(value, str)
+        }
+        if not name or name not in allowed:
+            return False, "read_skill 只能读取本轮已经授权的 Skill。"
+        query = urllib.parse.urlencode(
+            {
+                "user_id": f"eq.{job['user_id']}",
+                "name": f"eq.{name}",
+                "category": "eq.scenario",
+                "active": "eq.true",
+                "select": "name,description,content,version",
+                "limit": "1",
+            }
+        )
+        status, _, raw = self.http.request(
+            "GET",
+            f"{self.cfg.supabase_url}/rest/v1/prompt_templates?{query}",
+            timeout=30,
+        )
+        if status < 200 or status >= 300:
+            return False, f"Skill 读取失败（HTTP {status}）"
+        try:
+            rows = json.loads(raw.decode("utf-8"))
+        except json.JSONDecodeError:
+            return False, "Skill 读取结果无效。"
+        if not isinstance(rows, list) or not rows:
+            return False, f"Skill 不存在或当前版本不可用: {name}"
+        row = rows[0]
+        return True, json.dumps(
+            {
+                "name": row.get("name"),
+                "version": row.get("version"),
+                "required": name in {
+                    str(value)
+                    for value in snapshot.get("requiredSkills", [])
+                    if isinstance(value, str)
+                },
+                "content": row.get("content"),
+            },
+            ensure_ascii=False,
+        )
+
+    @staticmethod
+    def tool_fingerprint(name: str, args: dict[str, Any]) -> str:
+        stable = json.dumps(
+            {"name": name, "arguments": args},
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(stable.encode("utf-8")).hexdigest()
+
+    def claim_tool_execution(
+        self,
+        job: dict[str, Any],
+        name: str,
+        args: dict[str, Any],
+        round_index: int,
+    ) -> tuple[str, dict[str, Any] | None]:
+        fingerprint = self.tool_fingerprint(name, args)
+        result = self.http.rpc(
+            "veyr_claim_chat_worker_tool",
+            {
+                "p_generation_id": job["generation_id"],
+                "p_claim_token": job["claim_token"],
+                "p_fingerprint": fingerprint,
+                "p_round_index": round_index,
+                "p_tool_name": name,
+                "p_arguments": args,
+            },
+        )
+        if not isinstance(result, dict):
+            raise WorkerError("tool receipt claim returned invalid payload")
+        action = str(result.get("action") or "")
+        replay = result.get("result")
+        return action, replay if isinstance(replay, dict) else None
+
+    def finish_tool_execution(
+        self,
+        job: dict[str, Any],
+        name: str,
+        args: dict[str, Any],
+        ok: bool,
+        text: str,
+    ) -> None:
+        fingerprint = self.tool_fingerprint(name, args)
+        self.http.rpc(
+            "veyr_finish_chat_worker_tool",
+            {
+                "p_generation_id": job["generation_id"],
+                "p_claim_token": job["claim_token"],
+                "p_fingerprint": fingerprint,
+                "p_status": "completed" if ok else "failed",
+                "p_result": {"ok": ok, "text": text},
+            },
+        )
+
     def execute_tool(
         self,
         job: dict[str, Any],
         snapshot: dict[str, Any],
         call: dict[str, Any],
         seen_memory_ids: set[str],
+        round_index: int,
     ) -> tuple[bool, str]:
         function = call.get("function")
         if not isinstance(function, dict):
             return False, "工具调用缺少 function。"
         name = str(function.get("name") or "")
         args = parse_tool_args(function.get("arguments"))
-        if name == "search_memory":
-            return self.memory_search(job, args, seen_memory_ids)
-        routes = snapshot.get("toolRoutes")
-        route = routes.get(name) if isinstance(routes, dict) else None
-        if not isinstance(route, dict):
-            return False, f"后台 worker 尚未获得工具 {name} 的可执行路由。"
-        if route.get("kind") == "internal":
-            return self.internal_mcp(job, route, args)
-        if route.get("kind") in ("external", "external_slug"):
-            return self.external_mcp(job, route, args)
-        return False, f"后台 worker 不认识工具路由：{route.get('kind')}"
+
+        if name == "leave_voss_question":
+            args["session_id"] = job["session_id"]
+            if job.get("user_message_id"):
+                args["message_id"] = job["user_message_id"]
+
+        action, replay = self.claim_tool_execution(
+            job, name, args, round_index
+        )
+        if action == "replay" and replay is not None:
+            return bool(replay.get("ok")), str(replay.get("text") or "")
+        if action == "unknown":
+            return (
+                False,
+                "这个工具调用之前已经开始执行，但 worker 在写回执行回执前中断。"
+                "为避免重复写入，本次没有再次执行；请依据现有记录核对结果。",
+            )
+        if action != "execute":
+            return False, "后台工具执行凭据状态异常，未重复调用。"
+
+        try:
+            if name == "search_memory":
+                result = self.memory_search(job, args, seen_memory_ids)
+            elif name == "read_skill":
+                result = self.read_skill(job, snapshot, args)
+            else:
+                routes = snapshot.get("toolRoutes")
+                route = routes.get(name) if isinstance(routes, dict) else None
+                if not isinstance(route, dict):
+                    result = (
+                        False,
+                        f"后台 worker 尚未获得工具 {name} 的可执行路由。",
+                    )
+                elif route.get("kind") == "internal":
+                    result = self.internal_mcp(job, route, args)
+                elif route.get("kind") in ("external", "external_slug"):
+                    result = self.external_mcp(job, route, args)
+                else:
+                    result = (
+                        False,
+                        f"后台 worker 不认识工具路由：{route.get('kind')}",
+                    )
+        except Exception as exc:
+            # The receipt remains running if the process dies before this point.
+            # If we still control the process, record the failure explicitly.
+            result = False, f"工具调用失败：{exc}"
+
+        self.finish_tool_execution(job, name, args, result[0], result[1])
+        return result
 
     def finalize(
         self,
@@ -641,7 +789,7 @@ class DetachedWorker:
             for call in normalized_calls:
                 call_id = str(call.get("id") or f"call_{round_index}_{uuid.uuid4()}")
                 ok, text = self.execute_tool(
-                    job, snapshot, call, seen_memory_ids
+                    job, snapshot, call, seen_memory_ids, round_index
                 )
                 tail.append(
                     {
