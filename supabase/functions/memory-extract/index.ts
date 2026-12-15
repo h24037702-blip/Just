@@ -858,6 +858,7 @@ ${JSON.stringify(mergeInput)}`,
     }
 
     let insertedRows: InsertedMemoryRow[] = []
+    let replacementsLinked = 0
     if (acceptedItems.length > 0) {
       const { data: insertedData, error: insertError } = await supabase.from('memory_entries').insert(
         acceptedItems.map((content) => ({
@@ -909,6 +910,7 @@ ${JSON.stringify(mergeInput)}`,
           continue
         }
         usedOldIds.add(target.id)
+        replacementsLinked += 1
       }
     }
 
@@ -919,10 +921,7 @@ ${JSON.stringify(mergeInput)}`,
       task_checkpoints: taskCheckpoints,
       merge_used: modelMergeNeeded,
       replacements_detected: explicitReplacements.length,
-      replacements_linked: insertedRows.filter((row) => {
-        const replacement = replacementForCandidate(row.content, explicitReplacements)
-        return Boolean(replacement && replacementTargets.has(replacement))
-      }).length,
+      replacements_linked: replacementsLinked,
       pending_full: pendingState.count + insertedRows.length >= PENDING_CAP,
     })
   } catch {
