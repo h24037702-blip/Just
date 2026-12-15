@@ -1,5 +1,5 @@
 /// <reference types="npm:@supabase/functions-js@2.110.8/src/edge-runtime.d.ts" />
-import { createClient } from 'npm:@supabase/supabase-js@2.110.8'
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { isAllowedBrowserOrigin } from '../_shared/cors.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 import {
