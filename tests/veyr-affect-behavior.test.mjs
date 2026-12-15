@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  buildVeyrAffectPrompt,
   initialVeyrAffectSnapshot,
   parseVeyrAffectReply,
+  transitionVeyrAffect,
 } from '../src/lib/affectEngine.ts'
 
 test('valid VA marker changes the numeric affect state and is stripped from visible text', () => {
@@ -131,4 +133,21 @@ test('plain no-event reply keeps an explicit none diagnostic instead of failing 
   assert.equal(result.event, null)
   assert.equal(result.diagnostic.source, 'none')
   assert.match(result.diagnostic.reason, /no valid VA marker/u)
+})
+
+
+test('affect can shape stance while task truth and user correction stay authoritative', () => {
+  const excited = transitionVeyrAffect(
+    transitionVeyrAffect(initialVeyrAffectSnapshot(7_000), 'curious', 7_000),
+    'excited',
+    7_001,
+  )
+  const prompt = buildVeyrAffectPrompt(excited, 7_002)
+
+  assert.match(prompt, /判断姿态/u)
+  assert.match(prompt, /已确认事实、当前任务与咪咪纠正优先/u)
+  assert.match(prompt, /不拥有事实解释权/u)
+  assert.match(prompt, /不改变当前任务、边界、身份或关系归属/u)
+  assert.match(prompt, /好奇 \d+/u)
+  assert.match(prompt, /主动 \d+/u)
 })
