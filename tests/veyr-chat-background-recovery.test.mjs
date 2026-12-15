@@ -13,5 +13,7 @@ test('returning to the app reconciles durable generations without a model retry'
   assert.match(app, /window\.addEventListener\('online', handleOnline\)/u)
   assert.match(app, /loadRemoteRecoverableGenerations\(user\.id\)/u)
   assert.match(app, /journalToRecoveredAssistant/u)
+  assert.match(app, /entry\.state === 'completed' && existing\.meta\?\.generationState !== 'completed'/u)
+  assert.match(app, /云端若已接手会继续完成/u)
   assert.doesNotMatch(app, /handleVisible[\s\S]{0,600}sendMessage\(/u)
 })
