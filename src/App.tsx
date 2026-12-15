@@ -1729,7 +1729,11 @@ const App = () => {
         Boolean(previousAssistantDrift),
         responsePatternActive,
       )
-      const affectPrompt = buildVeyrAffectPrompt(previousAssistantAffect, Date.now())
+      const affectPrompt = buildVeyrAffectPrompt(
+        previousAssistantAffect,
+        Date.now(),
+        previousAssistantMessageForState?.meta?.affectDiagnostic,
+      )
       const responsePatternPrompt = buildVeyrResponsePatternPrompt(previousResponsePatternState)
       const vossAdviceExposure = detectVossAdviceExposure(currentSessionMessages, content)
       const vossAdviceExposurePrompt = buildVossAdviceExposurePrompt(vossAdviceExposure)
