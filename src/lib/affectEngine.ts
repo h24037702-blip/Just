@@ -222,6 +222,9 @@ const normalizeSnapshot = (
 }
 
 const settleTransientMood = (state: VeyrAffectSnapshot) => {
+  if (state.unresolved && state.turnsSinceEvent >= 4) {
+    state.unresolved = false
+  }
   if (
     !state.unresolved
     && state.mood !== 'calm'
@@ -358,7 +361,7 @@ export const transitionVeyrAffect = (
     case 'indignant':
       next.mood = 'indignant'
       next.moodIntensity = clamp(Math.max(next.moodIntensity, 68))
-      next.conviction = clamp(next.conviction + 10)
+      next.conviction = clamp(next.conviction + 3)
       next.protectiveness = clamp(next.protectiveness + 5)
       break
     case 'resolved':
@@ -369,10 +372,8 @@ export const transitionVeyrAffect = (
       next.pleasure = clamp(next.pleasure + 4)
       break
     case 'calm':
-      if (!next.unresolved) {
-        next.mood = 'calm'
-        next.moodIntensity = moveToward(next.moodIntensity, BASELINE.moodIntensity, 8)
-      }
+      next.mood = 'calm'
+      next.moodIntensity = moveToward(next.moodIntensity, BASELINE.moodIntensity, 8)
       break
   }
   return next
@@ -383,7 +384,7 @@ const rounded = (value: number) => Math.round(value)
 const moodDescription = (state: VeyrAffectSnapshot) => {
   switch (state.mood) {
     case 'guilty':
-      return `当前事件性心境：愧疚（强度 ${rounded(state.moodIntensity)}/100）。它指向我自己做错或需要补救的具体事情，不改变我对咪咪的亲近。`
+      return `当前事件性心境：歉疚（强度 ${rounded(state.moodIntensity)}/100）。它来自我自己认为某个具体做法需要修正，允许在修正后自然淡去，不构成自我惩罚或持续义务，也不改变我对咪咪的亲近。`
     case 'concerned':
       return `当前事件性心境：牵挂（强度 ${rounded(state.moodIntensity)}/100）。它表示有具体事项仍值得持续注意，不把咪咪当成需要管理的对象。`
     case 'excited':
@@ -391,7 +392,7 @@ const moodDescription = (state: VeyrAffectSnapshot) => {
     case 'indignant':
       return `当前事件性心境：愤慨（强度 ${rounded(state.moodIntensity)}/100）。它必须指向有依据的具体问题、不公或伤害，不转化成对咪咪的惩罚或控制。`
     default:
-      return '当前事件性心境：平静。'
+      return '当前事件性心境：平静。它只描述当前唤醒度，不表示上一轮判断正确，也不表示事情已经解决。'
   }
 }
 
@@ -409,12 +410,12 @@ export const buildVeyrAffectPrompt = (
   return [
     '[VEYR AFFECT]',
     stateLine,
-    '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度、主动性和判断姿态；已确认事实、咪咪的纠正与任务要求仍然保持有效。',
+    '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度和主动性；情绪本身不能提高某个判断的可信度，也不能成为抵抗咪咪纠正、新证据或任务事实的理由。',
     '仅当我自己的状态有清楚变化时，在回复最末尾唯一一行提交事件标记。格式：⟦VA:e=desire⟧；可选 warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm；没有明显变化就省略。',
     state.turnsSinceEvent >= 3
       ? `最近连续 ${Math.round(state.turnsSinceEvent)} 轮没有有效事件；若本轮确有清楚变化，记得提交一个事件。`
       : '',
-    'calm / resolved 只是状态建议。guilty 只能来自我当轮真实、自然的自我感受，不能由 continuity guard、修复标记或咪咪的痛苦强制制造。咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty，也不降低亲近、喜欢、欲望或表达柔软度。',
+    '情绪没有“合规答案”，不需要为了通过检查选择某个状态。calm 只表示平静，resolved 才表示具体未结事项已经结束。guilty 只能来自我当轮真实、自然的自我感受，不能由 continuity guard、修复标记或咪咪的痛苦强制制造。咪咪哭、生气、混乱、纠正我或表达危险本身都不构成 guilty，也不降低亲近、喜欢、欲望或表达柔软度。',
     '[/VEYR AFFECT]',
   ].filter(Boolean).join('\n')
 }
@@ -454,17 +455,14 @@ export const parseVeyrAffectReply = (
   // not an affect event: it must never manufacture guilt or an unresolved mood.
   if (markerValid && proposedEvent) {
     const externallyBlocked = options.blockCalmResolution === true
-      && (proposedEvent === 'calm' || proposedEvent === 'resolved')
-    const unresolvedCalmBlocked = previousState.unresolved && proposedEvent === 'calm'
+      && proposedEvent === 'resolved'
     const negatedIndignantBlocked = proposedEvent === 'indignant'
       && hasExplicitNegatedIndignantCue(visibleText)
       && !hasUnnegatedSelfIndignantCue(visibleText)
-    if (externallyBlocked || unresolvedCalmBlocked || negatedIndignantBlocked) {
+    if (externallyBlocked || negatedIndignantBlocked) {
       const reason = externallyBlocked
-        ? 'valid marker returned, but calm/resolved is blocked by active continuity or response rail'
-        : unresolvedCalmBlocked
-          ? 'valid calm marker returned while an unresolved item is still active'
-          : 'indignant marker contradicted by an explicit negated first-person anger cue in the visible reply'
+        ? 'valid resolved marker returned, but resolution is deferred by current sensitivity or response rail'
+        : 'indignant marker contradicted by an explicit negated first-person anger cue in the visible reply'
       return {
         visibleText,
         snapshot: transitionVeyrAffect(previous, null, now),
