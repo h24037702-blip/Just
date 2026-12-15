@@ -1,6 +1,9 @@
 import type { McpToolCallResult } from './mcpTools'
 
 const SCRAPLING_TOOL_PREFIX = 'ext_scrapling__'
+const EXTERNAL_MCP_TOOL_PREFIX = 'ext_'
+export const EXTERNAL_MCP_RESULT_MAX_CHARS = 2_400
+const EXTERNAL_SELECTION_TARGET_CHARS = 2_050
 const LOCAL_SELECTION_FLOOR_CHARS = 12_000
 const LOCAL_SELECTION_TARGET_CHARS = 6_000
 const LOCAL_SELECTION_BLOCK_CHARS = 1_800
@@ -198,8 +201,123 @@ export const selectRelevantScraplingOriginalText = ({
   ].join('\n\n…\n\n')
 }
 
+const selectRelevantOriginalTextWithinBudget = ({
+  sourceText,
+  query,
+  targetChars,
+}: {
+  sourceText: string
+  query: string
+  targetChars: number
+}) => {
+  const terms = queryTerms(query)
+  const blocks = buildLocalSourceBlocks(sourceText)
+  if (terms.length === 0 || blocks.length < 2) return ''
+
+  const scored = blocks.map((block) => {
+    const lower = block.text.toLowerCase()
+    let score = 0
+    for (const term of terms) {
+      const hits = countOccurrences(lower, term)
+      if (hits === 0) continue
+      score += hits * Math.min(6, Math.max(2, [...term].length))
+    }
+    return { ...block, score }
+  })
+
+  const ranked = scored
+    .filter((block) => block.score > 0)
+    .sort((left, right) => right.score - left.score || left.index - right.index)
+  if (ranked.length === 0) return ''
+
+  const selectedIndexes = new Set<number>()
+  let selectedChars = 0
+  const addBlock = (index: number) => {
+    const block = blocks[index]
+    if (!block || selectedIndexes.has(index)) return
+    if (selectedIndexes.size > 0 && selectedChars + block.text.length > targetChars) return
+    selectedIndexes.add(index)
+    selectedChars += block.text.length
+  }
+
+  for (const block of ranked) {
+    addBlock(block.index)
+    if (selectedChars >= targetChars) break
+  }
+  for (const block of ranked.slice(0, 2)) {
+    if (selectedChars >= targetChars) break
+    addBlock(block.index - 1)
+    addBlock(block.index + 1)
+  }
+
+  return [...selectedIndexes]
+    .sort((left, right) => left - right)
+    .map((index) => blocks[index]?.text ?? '')
+    .filter(Boolean)
+    .join('\n\n…\n\n')
+}
+
+const deterministicHeadTail = (sourceText: string, maxChars: number) => {
+  if (sourceText.length <= maxChars) return sourceText
+  const marker = '\n\n…[中间内容已本地截断]…\n\n'
+  const available = Math.max(0, maxChars - marker.length)
+  const headChars = Math.ceil(available * 0.72)
+  const tailChars = available - headChars
+  return `${sourceText.slice(0, headChars)}${marker}${sourceText.slice(-tailChars)}`
+}
+
+export const limitExternalMcpOriginalText = ({
+  sourceText,
+  query,
+  maxChars = EXTERNAL_MCP_RESULT_MAX_CHARS,
+}: {
+  sourceText: string
+  query: string
+  maxChars?: number
+}) => {
+  const dehydrated = dehydrateScraplingText(sourceText)
+  if (dehydrated.length <= maxChars) return dehydrated
+
+  const header = '[本地原文脱水：保留原文，不总结、不改写；超长结果仅保留与本轮问题最相关的原文片段。]\n'
+  const targetChars = Math.max(200, Math.min(EXTERNAL_SELECTION_TARGET_CHARS, maxChars - header.length))
+  const selected = selectRelevantOriginalTextWithinBudget({
+    sourceText: dehydrated,
+    query,
+    targetChars,
+  })
+  const candidate = selected
+    ? `${header}${selected}`
+    : deterministicHeadTail(dehydrated, maxChars)
+
+  return candidate.length <= maxChars
+    ? candidate
+    : deterministicHeadTail(candidate, maxChars)
+}
+
+export const isExternalMcpTool = (name: string) =>
+  name.startsWith(EXTERNAL_MCP_TOOL_PREFIX)
+
 export const isScraplingExternalTool = (name: string) =>
   name.startsWith(SCRAPLING_TOOL_PREFIX)
+
+export const maybeLimitExternalMcpToolResult = ({
+  query,
+  toolName,
+  result,
+}: {
+  query: string
+  toolName: string
+  result: McpToolCallResult
+}): McpToolCallResult => {
+  if (!isExternalMcpTool(toolName)) return result
+  return {
+    ...result,
+    text: limitExternalMcpOriginalText({
+      sourceText: result.text,
+      query,
+    }),
+  }
+}
 
 export const maybePrefilterScraplingToolResult = async ({
   query,
@@ -217,10 +335,9 @@ export const maybePrefilterScraplingToolResult = async ({
     return { ok: true, text: sourceText }
   }
 
-  const dehydratedText = dehydrateScraplingText(sourceText)
-  const selectedText = selectRelevantScraplingOriginalText({
-    sourceText: dehydratedText,
+  return maybeLimitExternalMcpToolResult({
     query,
+    toolName,
+    result: { ok: true, text: sourceText },
   })
-  return { ok: true, text: selectedText }
 }
