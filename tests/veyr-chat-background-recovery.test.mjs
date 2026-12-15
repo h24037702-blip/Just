@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+test('returning to the app reconciles durable generations without a model retry', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const recoverGenerationState = useCallback/u)
+  assert.match(app, /generationRecoveryInFlightRef/u)
+  assert.match(app, /document\.addEventListener\('visibilitychange', handleVisible\)/u)
+  assert.match(app, /window\.addEventListener\('pageshow', handlePageShow\)/u)
+  assert.match(app, /window\.addEventListener\('online', handleOnline\)/u)
+  assert.match(app, /loadRemoteRecoverableGenerations\(user\.id\)/u)
+  assert.match(app, /journalToRecoveredAssistant/u)
+  assert.doesNotMatch(app, /handleVisible[\s\S]{0,600}sendMessage\(/u)
+})
