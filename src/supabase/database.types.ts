@@ -5555,83 +5555,6 @@ export type Database = {
           },
         ]
       }
-      veyr_plugin_packages: {
-        Row: {
-          display_name: string
-          enabled: boolean
-          id: string
-          installed_at: string
-          manifest_json: Json
-          name: string
-          package_hash: string
-          source_format: string
-          storage_path: string
-          updated_at: string
-          user_id: string
-          version: string
-        }
-        Insert: {
-          display_name: string
-          enabled?: boolean
-          id?: string
-          installed_at?: string
-          manifest_json?: Json
-          name: string
-          package_hash: string
-          source_format: string
-          storage_path: string
-          updated_at?: string
-          user_id: string
-          version?: string
-        }
-        Update: {
-          display_name?: string
-          enabled?: boolean
-          id?: string
-          installed_at?: string
-          manifest_json?: Json
-          name?: string
-          package_hash?: string
-          source_format?: string
-          storage_path?: string
-          updated_at?: string
-          user_id?: string
-          version?: string
-        }
-        Relationships: []
-      }
-      veyr_plugin_runtime_configs: {
-        Row: {
-          compatibility: Json
-          config: Json
-          plugin_id: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          compatibility?: Json
-          config?: Json
-          plugin_id: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          compatibility?: Json
-          config?: Json
-          plugin_id?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "veyr_plugin_runtime_configs_owner_fkey"
-            columns: ["plugin_id", "user_id"]
-            isOneToOne: true
-            referencedRelation: "veyr_plugin_packages"
-            referencedColumns: ["id", "user_id"]
-          },
-        ]
-      }
       veyr_external_mcp_servers: {
         Row: {
           created_at: string
@@ -6323,6 +6246,85 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "veyr_library_files"
             referencedColumns: ["user_id", "id"]
+          },
+        ]
+      }
+      veyr_plugin_packages: {
+        Row: {
+          display_name: string
+          enabled: boolean
+          id: string
+          installed_at: string
+          manifest_json: NonNullable<Json>
+          name: string
+          package_hash: string
+          source_format: string
+          storage_path: string
+          updated_at: string
+          user_id: string
+          version: string
+        }
+        ComputedFields: never
+        Insert: {
+          display_name: string
+          enabled?: boolean
+          id?: string
+          installed_at?: string
+          manifest_json?: NonNullable<Json>
+          name: string
+          package_hash: string
+          source_format: string
+          storage_path: string
+          updated_at?: string
+          user_id: string
+          version?: string
+        }
+        Update: {
+          display_name?: string
+          enabled?: boolean
+          id?: string
+          installed_at?: string
+          manifest_json?: NonNullable<Json>
+          name?: string
+          package_hash?: string
+          source_format?: string
+          storage_path?: string
+          updated_at?: string
+          user_id?: string
+          version?: string
+        }
+        Relationships: []
+      }
+      veyr_plugin_runtime_configs: {
+        Row: {
+          compatibility: NonNullable<Json>
+          config: NonNullable<Json>
+          plugin_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          compatibility?: NonNullable<Json>
+          config?: NonNullable<Json>
+          plugin_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          compatibility?: NonNullable<Json>
+          config?: NonNullable<Json>
+          plugin_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_plugin_runtime_configs_owner_fkey"
+            columns: ["plugin_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_plugin_packages"
+            referencedColumns: ["id", "user_id"]
           },
         ]
       }
