@@ -1751,6 +1751,7 @@ const App = () => {
       }
 
       const persist = async () => {
+        let controller: AbortController | null = null
         if (!user || !supabase) {
           acceptSend()
           const localMessages = updateMessage(messagesRef.current, {
@@ -2921,7 +2922,7 @@ const App = () => {
           if (reasoningEnabled) {
             requestBody.reasoning = { effort: reasoningEffort }
           }
-          const controller = new AbortController()
+          controller = new AbortController()
           // A generation in another chat session must not be aborted by this send.
           streamingControllersRef.current.get(sessionId)?.abort()
           streamingControllersRef.current.set(sessionId, controller)
