@@ -1,0 +1,97 @@
+.plugin-host-settings-panel {
+  display: grid;
+  gap: 14px;
+}
+.plugin-host-summary,
+.plugin-host-component-summary,
+.plugin-host-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.plugin-host-summary span,
+.plugin-host-component-summary span {
+  border: 1px solid var(--border-color, #4a4338);
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: .82rem;
+  opacity: .86;
+}
+.plugin-host-import {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.plugin-host-file-input {
+  display: none;
+}
+.plugin-host-list {
+  display: grid;
+  gap: 10px;
+}
+.plugin-host-card {
+  border: 1px solid var(--border-color, #4a4338);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.plugin-host-card > summary {
+  cursor: pointer;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px;
+}
+.plugin-host-card__title {
+  display: grid;
+  gap: 3px;
+}
+.plugin-host-card__title small,
+.plugin-host-card__hash {
+  opacity: .68;
+  font-size: .78rem;
+}
+.plugin-host-card__hash {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.plugin-host-card__body {
+  display: grid;
+  gap: 12px;
+  padding: 0 12px 14px;
+}
+.plugin-host-activation {
+  display: grid;
+  gap: 8px;
+}
+.plugin-host-activation label {
+  display: grid;
+  gap: 5px;
+}
+.plugin-host-compatibility {
+  display: grid;
+  gap: 7px;
+}
+.plugin-host-compatibility__item {
+  border-left: 3px solid currentColor;
+  padding: 7px 9px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  border-radius: 6px;
+}
+.plugin-host-compatibility__item strong,
+.plugin-host-compatibility__item span {
+  margin-right: 8px;
+}
+.plugin-host-compatibility__item p {
+  margin: 5px 0;
+  opacity: .84;
+}
+.plugin-host-compatibility__item code {
+  font-size: .76rem;
+  opacity: .72;
+  overflow-wrap: anywhere;
+}
+.plugin-host-compatibility__item.status-supported { color: inherit; }
+.plugin-host-compatibility__item.status-adapted,
+.plugin-host-compatibility__item.status-executor-required { opacity: .9; }
+.plugin-host-compatibility__item.status-unsupported { opacity: .72; }
