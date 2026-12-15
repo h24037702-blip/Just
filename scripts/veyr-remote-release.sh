@@ -201,6 +201,7 @@ approved_migrations=(
   20261215144000_veyr_detached_chat_worker_checkpoint.sql
   20261215145500_veyr_detached_tool_receipts.sql
   20261215150500_veyr_detached_chat_explicit_stop.sql
+  20261215151500_veyr_detached_worker_terminal_state.sql
 )
 
 release_dir=".veyr-release"
