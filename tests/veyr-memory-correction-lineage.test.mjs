@@ -69,3 +69,15 @@ test('ordinary Chat recent fallback also excludes superseded Memory rows', () =>
   assert.match(chat, /\.is\('valid_until', null\)/u)
   assert.match(chat, /select\('id,content,source,status,created_at,updated_at,valid_until'\)/u)
 })
+
+
+test('correction source ids reuse the write-independence extraction context instead of a second prompt path', () => {
+  const edge = read('supabase/functions/memory-extract/index.ts')
+  const context = read('supabase/functions/memory-extract/context-independence.ts')
+
+  assert.match(edge, /buildMemoryExtractionConversation/u)
+  assert.match(edge, /userPrompt: extractionContext\.userPrompt/u)
+  assert.match(context, /id\?: string/u)
+  assert.match(context, /\[message_id=\$\{message\.id\.trim\(\)\}\]/u)
+  assert.match(edge, /source_message_id MUST be the id of the USER message/u)
+})
