@@ -885,12 +885,21 @@ const App = () => {
         }
         const byId = new Map([...local, ...remote].map((entry) => [entry.generationId, entry]))
         const sessionIds = new Set(sessionsRef.current.map((session) => session.id))
+        const localGenerationIds = new Set(local.map((entry) => entry.generationId))
         const recoverableEntries = [...byId.values()]
           .filter((entry) => sessionIds.has(entry.sessionId))
           .filter((entry) => {
             const existing = messagesRef.current.find(
               (message) => message.id === entry.assistantClientId || message.clientId === entry.assistantClientId,
             )
+            const trackedGeneration =
+              localGenerationIds.has(entry.generationId)
+              || generationIdsBySessionRef.current.get(entry.sessionId) === entry.generationId
+            if (entry.state === 'completed' && !existing && !trackedGeneration) {
+              // Completed history outside the currently loaded/tracked generation is already
+              // canonical in messages; do not rehydrate the latest 20 completed jobs on every resume.
+              return false
+            }
             if (!existing) return true
             // Durable terminal state always wins over an older local placeholder.
             // Live detached work also refreshes an older saving/interrupted placeholder.
@@ -973,7 +982,11 @@ const App = () => {
           applySnapshot(sessionsRef.current, mergeMessages(messagesRef.current, recovered))
         }
         for (const entry of recoverableEntries) {
-          if (entry.state === 'generating' || entry.state === 'saving_user' || entry.state === 'user_saved') continue
+          if (entry.state === 'generating' || entry.state === 'saving_user' || entry.state === 'user_saved') {
+            generationIdsBySessionRef.current.set(entry.sessionId, entry.generationId)
+            setSessionStreaming(entry.sessionId, true)
+            continue
+          }
           if (generationIdsBySessionRef.current.get(entry.sessionId) === entry.generationId) {
             generationIdsBySessionRef.current.delete(entry.sessionId)
           }
