@@ -11,7 +11,8 @@ test('Scrapling realtime pre-filter is local, source-preserving, and does not re
   const edge = read('supabase/functions/veyr-scrapling-prefilter/index.ts')
   const settings = read('src/pages/SettingsPage.tsx')
 
-  assert.match(app, /maybePrefilterScraplingToolResult/u)
+  assert.match(app, /dehydrateExternalMcpToolResult/u)
+  assert.doesNotMatch(app, /maybePrefilterScraplingToolResult/u)
   assert.match(client, /ext_scrapling__/u)
   assert.match(client, /LOCAL_SELECTION_FLOOR_CHARS = 12_000/u)
   assert.match(client, /selectRelevantScraplingOriginalText/u)
