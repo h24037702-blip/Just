@@ -2453,6 +2453,7 @@ export type Database = {
           id: string
           name: string
           priority: number
+          relay_shield_mode: string
           secret_name: string
           updated_at: string
           user_id: string
@@ -2467,6 +2468,7 @@ export type Database = {
           id?: string
           name: string
           priority?: number
+          relay_shield_mode?: string
           secret_name: string
           updated_at?: string
           user_id: string
@@ -2480,6 +2482,7 @@ export type Database = {
           id?: string
           name?: string
           priority?: number
+          relay_shield_mode?: string
           secret_name?: string
           updated_at?: string
           user_id?: string
