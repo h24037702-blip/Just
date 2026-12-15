@@ -909,9 +909,16 @@ const App = () => {
               // canonical in messages; do not rehydrate the latest 20 completed jobs on every resume.
               return false
             }
+            if (
+              entry.backgroundMode === 'detached'
+              && (entry.state === 'generating' || entry.state === 'saving_user' || entry.state === 'user_saved')
+            ) {
+              // Even if the placeholder already says "generating", a fresh page needs this
+              // remote fact to restore detached/streaming session state.
+              return true
+            }
             if (!existing) return true
             // Durable terminal state always wins over an older local placeholder.
-            // Live detached work also refreshes an older saving/interrupted placeholder.
             return existing.meta?.generationState !== entry.state
           })
         const recovered: ChatMessage[] = []
