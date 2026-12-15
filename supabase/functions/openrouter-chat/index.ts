@@ -89,6 +89,7 @@ type OpenRouterPayload = {
   generationId?: string
   generationAttempt?: number
   generationRound?: number
+  generationTail?: OpenAiMessage[]
   veyrBase?: {
     surface?: 'lounge' | 'bubble' | string
     enabled?: boolean
@@ -185,7 +186,7 @@ const isAllowedOrigin = (origin: string | null) => {
 
 const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Allow-Origin': origin ?? '*',
-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-veyr-worker-generation-id, x-veyr-worker-claim-token',
   'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Max-Age': '86400',
@@ -4597,9 +4598,36 @@ serve(async (req) => {
     })
   }
 
-  const internalLounge = isApprovedSupabaseSecretKey(apiKeyHeader)
-  let userId: string | null = internalLounge ? getOwnerUserId() : null
-  if (!internalLounge) try {
+  const internalSecretRequest = isApprovedSupabaseSecretKey(apiKeyHeader)
+  const workerGenerationId = req.headers.get('x-veyr-worker-generation-id')?.trim() ?? ''
+  const workerClaimToken = req.headers.get('x-veyr-worker-claim-token')?.trim() ?? ''
+  let internalWorker = false
+  let internalLounge = internalSecretRequest
+  let userId: string | null = internalSecretRequest ? getOwnerUserId() : null
+
+  if (internalSecretRequest && workerGenerationId && workerClaimToken) {
+    const workerClient = buildSupabaseServiceRoleClient()
+    const { data: claimedGeneration, error: workerClaimError } = await workerClient
+      .from('veyr_chat_generations')
+      .select('user_id')
+      .eq('id', workerGenerationId)
+      .eq('worker_claim_token', workerClaimToken)
+      .eq('worker_state', 'running')
+      .eq('background_mode', 'detached')
+      .maybeSingle()
+    if (workerClaimError || !claimedGeneration) {
+      return new Response(JSON.stringify({ error: '后台任务 claim 无效或已过期' }), {
+        status: 403,
+        headers: {
+          ...buildCorsHeaders(origin),
+          'Content-Type': 'application/json',
+        },
+      })
+    }
+    userId = claimedGeneration.user_id
+    internalWorker = true
+    internalLounge = false
+  } else if (!internalSecretRequest) try {
     const authUrl = new URL('/auth/v1/user', new URL(req.url).origin)
     const authResponse = await fetch(authUrl, {
       headers: {
@@ -4638,6 +4666,16 @@ serve(async (req) => {
   } catch {
     return new Response(JSON.stringify({ error: '请求体格式错误' }), {
       status: 400,
+      headers: {
+        ...buildCorsHeaders(origin),
+        'Content-Type': 'application/json',
+      },
+    })
+  }
+
+  if (internalWorker && payload.generationId?.trim() !== workerGenerationId) {
+    return new Response(JSON.stringify({ error: '后台任务 generation identity 不匹配' }), {
+      status: 409,
       headers: {
         ...buildCorsHeaders(origin),
         'Content-Type': 'application/json',
@@ -5056,6 +5094,26 @@ serve(async (req) => {
       messages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
     )
     messages = veyrBaseResult.messages
+  }
+
+  if (internalWorker && Array.isArray(resolvedPayload.generationTail) && resolvedPayload.generationTail.length > 0) {
+    // Detached workers send only the in-flight assistant/tool tail. Canonical chat history
+    // is still reconstructed server-side from conversationId + branchTipMessageId.
+    // This preserves the 12/10 compact first-round contract and avoids uploading the branch.
+    const tail = resolvedPayload.generationTail
+      .filter((message) => message && ['assistant', 'tool', 'system', 'developer'].includes(message.role))
+      .slice(-64)
+    const tailBytes = new TextEncoder().encode(JSON.stringify(tail)).byteLength
+    if (tailBytes > 256 * 1024) {
+      return new Response(JSON.stringify({ error: '后台工具上下文过大，请缩小工具结果后重试' }), {
+        status: 413,
+        headers: {
+          ...buildCorsHeaders(origin),
+          'Content-Type': 'application/json',
+        },
+      })
+    }
+    messages = [...messages, ...tail]
   }
 
   if (pluginRuntimeClient && pluginRuntimeContext.active.length > 0 && !contextInspectorMode) {
