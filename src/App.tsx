@@ -166,6 +166,7 @@ import {
 } from './storage/detachedChat'
 import { buildVeyrAffectPrompt, parseVeyrAffectReply, shouldBlockVeyrCalmResolution } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
+import { postprocessDetachedAssistant } from './lib/detachedChatPostprocess'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
 import { buildReplyQuotePrompt, normalizeReplyQuotes } from './lib/messageReplyQuotes'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
@@ -899,28 +900,71 @@ const App = () => {
         for (const entry of recoverableEntries) {
           if (entry.state === 'completed' && user && entry.userMessageId && entry.assistantText.trim()) {
             try {
-              const saved = await addRemoteMessage(
-                entry.sessionId,
-                user.id,
-                'assistant',
-                entry.assistantText,
-                entry.assistantClientId,
-                entry.createdAt,
-                {
-                  model: entry.model,
-                  provider: 'durable-replay',
-                  streaming: false,
-                  generationId: entry.generationId,
-                  generationAttempt: entry.attempt,
-                  generationState: 'completed',
-                },
-                { parentMessageId: entry.userMessageId, useCurrentParent: false },
+              const session = sessionsRef.current.find((item) => item.id === entry.sessionId)
+              const sessionMessages = selectCurrentBranchMessages(session, messagesRef.current)
+              const userIndex = sessionMessages.findIndex((message) =>
+                message.id === entry.userMessageId || message.clientId === entry.userClientId,
               )
-              recovered.push(saved.message)
+              const previousAssistant = (
+                userIndex >= 0
+                  ? sessionMessages.slice(0, userIndex)
+                  : sessionMessages.filter((message) => message.createdAt < entry.createdAt)
+              )
+                .reverse()
+                .find((message) => message.role === 'assistant' && message.meta?.generationId !== entry.generationId)
+
+              const processed = postprocessDetachedAssistant({
+                assistantText: entry.assistantText,
+                userText: entry.userText,
+                previousAssistant,
+              })
+              const recoveredMeta: NonNullable<ChatMessage['meta']> = {
+                model: entry.model,
+                provider: entry.assistantMessageId ? 'detached-worker' : 'durable-replay',
+                streaming: false,
+                generationId: entry.generationId,
+                generationAttempt: entry.attempt,
+                generationState: 'completed',
+                ...processed.metaPatch,
+              }
+
+              let recoveredMessage: ChatMessage
+              if (entry.assistantMessageId) {
+                const contentUpdated = await updateRemoteMessageContent(
+                  entry.assistantMessageId,
+                  processed.visibleText,
+                )
+                recoveredMessage = await updateRemoteMessageMeta(
+                  entry.assistantMessageId,
+                  {
+                    ...(contentUpdated.meta ?? {}),
+                    ...recoveredMeta,
+                  },
+                )
+              } else {
+                const saved = await addRemoteMessage(
+                  entry.sessionId,
+                  user.id,
+                  'assistant',
+                  processed.visibleText,
+                  entry.assistantClientId,
+                  entry.createdAt,
+                  recoveredMeta,
+                  { parentMessageId: entry.userMessageId, useCurrentParent: false },
+                )
+                recoveredMessage = saved.message
+              }
+
+              recovered.push({ ...recoveredMessage, pending: false })
               removeGenerationJournal(entry.generationId)
+              void noteWikiPersonAffectSalience({
+                userText: entry.userText,
+                assistantText: processed.visibleText,
+                event: processed.metaPatch.affectDiagnostic?.event ?? null,
+              })
               continue
             } catch (error) {
-              console.warn('持久流已恢复，但写回助手消息失败；先显示本地恢复结果', error)
+              console.warn('持久流已恢复，但确定性后处理/写回失败；先显示恢复结果', error)
             }
           }
           recovered.push(journalToRecoveredAssistant(entry))
