@@ -3437,7 +3437,7 @@ const App = () => {
             let response = await postChatRound(roundBody)
             let roundResponseAt = performance.now()
             recordChatToolResponseStatus(response.status)
-            if (!response.ok && includeTools && response.status >= 400 && response.status < 500) {
+            if (!response.ok && includeTools && [400, 404, 405, 415, 422].includes(response.status)) {
               // 模型或上游不支持 function calling：降级为不带 tools 重发本轮。
               const originalError = await response.text()
               console.warn('带 tools 的请求被上游拒绝，尝试降级重试', {
