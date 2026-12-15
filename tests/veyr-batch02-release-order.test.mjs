@@ -136,6 +136,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261215152500_veyr_voice_distress_natural_adult_framing.sql',
   '20261216043000_veyr_first_person_voice_rebalance.sql',
   '20261216070000_veyr_relay_shield_lite.sql',
+  '20261216100000_veyr_memory_correction_lineage.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
