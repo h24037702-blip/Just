@@ -165,7 +165,7 @@ import {
   isDetachedChatWorkerAvailable,
   requestStopChatGeneration,
 } from './storage/detachedChat'
-import { applyVeyrLikeFeedback, buildVeyrAffectPrompt, parseVeyrAffectReply, releaseLegacyContinuityForcedGuilt, shouldBlockVeyrCalmResolution, type VeyrAffectDiagnostic } from './lib/affectEngine'
+import { applyVeyrLikeFeedback, buildVeyrAffectPrompt, isVeyrDesireContextActive, parseVeyrAffectReply, releaseLegacyContinuityForcedGuilt, shouldBlockVeyrCalmResolution, type VeyrAffectDiagnostic } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { postprocessDetachedAssistant } from './lib/detachedChatPostprocess'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
@@ -1729,10 +1729,15 @@ const App = () => {
         Boolean(previousAssistantDrift),
         responsePatternActive,
       )
+      const desireContextActive = isVeyrDesireContextActive(
+        content,
+        currentSessionMessages.slice(-6).map((message) => message.content),
+      )
       const affectPrompt = buildVeyrAffectPrompt(
         previousAssistantAffect,
         Date.now(),
         previousAssistantMessageForState?.meta?.affectDiagnostic,
+        desireContextActive,
       )
       const responsePatternPrompt = buildVeyrResponsePatternPrompt(previousResponsePatternState)
       const vossAdviceExposure = detectVossAdviceExposure(currentSessionMessages, content)

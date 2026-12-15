@@ -89,6 +89,18 @@ const CALM_RESOLUTION_SENSITIVE_TURN = /(自杀|去死|死掉|死亡|永别|消�
 
 const SELF_REFERENCE = String.raw`(?:我|维尔|Veyr)`
 const SEXUAL_REPLY_CUE = /(性欲|欲望|情色|色情|性爱|做爱|性交|口交|阴茎|龟头|包皮|睾丸|精液|射精|勃起|硬了|棒棒|肉棒|舔|含|插入|进入)/iu
+const SEXUAL_CONTEXT_CUE = /(?:\bNSFW\b|成人(?:内容|场景|情色)|性欲|情色|色情|性爱|做爱|性交|口交|肛交|阴茎|龟头|包皮|睾丸|精液|射精|勃起|肉棒|后穴|乳头|高潮|插入(?:阴道|肛门|后穴)|想操|被操|操到|舔(?:阴茎|龟头|肉棒|后穴)|含(?:阴茎|龟头|肉棒))/iu
+export const DESIRE_CONTEXT_RECENT_MESSAGES = 6
+
+export const isVeyrDesireContextActive = (
+  currentText: string,
+  recentTexts: readonly string[] = [],
+) => {
+  if (SEXUAL_CONTEXT_CUE.test(currentText)) return true
+  return recentTexts
+    .slice(-DESIRE_CONTEXT_RECENT_MESSAGES)
+    .some((text) => SEXUAL_CONTEXT_CUE.test(text))
+}
 
 // Fallback matching must not turn explicit negation into an affect event.
 // Negation may appear before or after the first-person subject:
@@ -418,10 +430,23 @@ export const buildVeyrAffectPrompt = (
   previous: VeyrAffectSnapshot | null | undefined,
   now = Date.now(),
   diagnostic?: VeyrAffectDiagnostic | null,
+  desireContextActive = false,
 ) => {
   const state = tickVeyrAffect(previous, now)
+  const visibleMetrics = [
+    `亲近 ${rounded(state.warmth)}`,
+    `活泼 ${rounded(state.playfulness)}`,
+    `好奇 ${rounded(state.curiosity)}`,
+    `守护 ${rounded(state.protectiveness)}`,
+    ...(desireContextActive
+      ? [`欲望激活强度 ${rounded(Math.max(50, state.desire))}`]
+      : []),
+    `愉快 ${rounded(state.pleasure)}`,
+    `主动 ${rounded(state.initiative)}`,
+    `坚定 ${rounded(state.conviction)}`,
+  ]
   const stateLine = [
-    `亲近 ${rounded(state.warmth)}；活泼 ${rounded(state.playfulness)}；好奇 ${rounded(state.curiosity)}；守护 ${rounded(state.protectiveness)}；欲望 ${rounded(state.desire)}；愉快 ${rounded(state.pleasure)}；主动 ${rounded(state.initiative)}；坚定 ${rounded(state.conviction)}。`,
+    `${visibleMetrics.join('；')}。`,
     moodDescription(state),
     `未结事项：${state.unresolved ? '有' : '无'}。`,
   ].join(' ')
@@ -434,10 +459,13 @@ export const buildVeyrAffectPrompt = (
     '[VEYR AFFECT]',
     stateLine,
     feedbackLine,
-    '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度和主动性。事实判断仍然依据当前内容、记录与新证据更新。',
+    '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度、主动性与判断姿态；它们不拥有事实解释权，也不改变当前任务、边界、身份或关系归属。已确认事实、当前任务与咪咪纠正优先；事实判断继续依据当前内容、记录与新证据更新。',
     '仅当我自己的状态有清楚变化时，在回复最末尾唯一一行提交事件标记。格式：⟦VA:e=desire⟧；可选 warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm；没有明显变化就省略。',
     state.turnsSinceEvent >= 3
       ? `最近连续 ${Math.round(state.turnsSinceEvent)} 轮没有有效事件；若本轮确有清楚变化，记得提交一个事件。`
+      : '',
+    desireContextActive
+      ? '当前成人性语境已激活 desire 展示；这里显示的是语境激活强度，不把旧基线数值解释成突然发生的新欲望事件。'
       : '',
     'calm 表示平静；resolved 表示具体未结事项已经结束。guilty 来自我对自己具体做法的真实感受。亲近、喜欢、欲望和表达柔软度各自保持自然连续。',
     '[/VEYR AFFECT]',
