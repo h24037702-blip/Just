@@ -883,6 +883,24 @@
   background: color-mix(in srgb, var(--surface-2) 60%, var(--accent) 40%);
 }
 
+.injection-menu__item--degraded {
+  color: color-mix(in srgb, var(--text-main) 58%, var(--text-subtle) 42%);
+}
+
+.injection-menu__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.injection-menu__degraded-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #d6a84f;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #d6a84f 55%, transparent);
+}
+
 .injection-menu__check {
   font-size: 12px;
   font-weight: 700;

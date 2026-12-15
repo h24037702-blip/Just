@@ -1,9 +1,10 @@
 export type McpServerDiagnostic = {
   key: string
   functionName: string
-  status: 'ok' | 'empty' | 'error'
+  status: 'ok' | 'empty' | 'error' | 'offline_degraded'
   toolNames: string[]
   error: string | null
+  retryAt?: number | null
 }
 
 export type McpDiscoveryDiagnostic = {

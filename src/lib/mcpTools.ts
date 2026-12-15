@@ -1,4 +1,4 @@
-import { recordMcpDiscovery, type McpServerDiagnostic } from './runtimeToolDiagnostics'
+import { getRuntimeToolDiagnostics, recordMcpDiscovery, type McpServerDiagnostic } from './runtimeToolDiagnostics'
 import { checkXhsRiskGate, isXhsAutoReadArmed, recordXhsCallStarted, recordXhsOutcome } from './xhsRiskGuard'
 import { FREE_GATEWAY_SLUG, freeGatewayOriginalToolName } from './freeGateway'
 
@@ -75,7 +75,25 @@ const RETIRED_MCP_TOOL_NAMES = new Set([
 let cachedTools: McpToolDefinition[] | null = null
 let cachedToolsExpiresAt = 0
 const toolRouteByName = new Map<string, McpToolRoute>()
+const externalMcpCooldownHints = new Map<string, { retryAt: number; error: string | null }>()
 
+const activeExternalMcpCooldownHints = () => {
+  const now = Date.now()
+  const active: Array<{ server_id: string; retry_at: number }> = []
+  for (const [serverId, hint] of externalMcpCooldownHints) {
+    if (hint.retryAt <= now) {
+      externalMcpCooldownHints.delete(serverId)
+      continue
+    }
+    active.push({ server_id: serverId, retry_at: hint.retryAt })
+  }
+  return active
+}
+
+export const clearExternalMcpCircuitHint = (serverId: string) => {
+  externalMcpCooldownHints.delete(serverId)
+  invalidateMcpToolsCache()
+}
 
 export const invalidateMcpToolsCache = () => {
   cachedTools = null
@@ -266,9 +284,10 @@ type ExternalMcpServerResult = {
   id: string
   name: string
   slug: string
-  status: 'ok' | 'error'
+  status: 'ok' | 'error' | 'offline_degraded'
   tools?: Array<Record<string, unknown>>
   error: string | null
+  retry_at?: number | null
 }
 
 const XHS_READ_ONLY_TOOLS = new Set([
@@ -320,6 +339,16 @@ const externalToolName = (slug: string, originalName: string) => {
   return `ext_${safeSlug}__${safeName}`.slice(0, 64)
 }
 
+class ExternalMcpRequestError extends Error {
+  readonly retryAt: number | null
+
+  constructor(message: string, retryAt: number | null = null) {
+    super(message)
+    this.name = 'ExternalMcpRequestError'
+    this.retryAt = retryAt
+  }
+}
+
 const requestExternalMcp = async (
   auth: McpAuth,
   body: Record<string, unknown>,
@@ -340,13 +369,20 @@ const requestExternalMcp = async (
   const payload = await response.json().catch(() => null) as Record<string, unknown> | null
   if (!response.ok) {
     const message = typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`
-    throw new Error(`External MCP Registry 请求失败: ${message}`)
+    const retryAt = payload?.status === 'offline_degraded' && typeof payload?.retry_at === 'number'
+      ? payload.retry_at
+      : null
+    throw new ExternalMcpRequestError(`External MCP Registry 请求失败: ${message}`, retryAt)
   }
   return payload ?? {}
 }
 
 const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
-  const payload = await requestExternalMcp(auth, { action: 'list' }, signal)
+  const cooldowns = activeExternalMcpCooldownHints()
+  const payload = await requestExternalMcp(auth, {
+    action: 'list',
+    ...(cooldowns.length > 0 ? { cooldowns } : {}),
+  }, signal)
   const servers = Array.isArray(payload.servers)
     ? payload.servers.filter((item): item is ExternalMcpServerResult => Boolean(
         item
@@ -363,6 +399,11 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
   )
 
   for (const server of servers) {
+    if (server.status === 'offline_degraded' && typeof server.retry_at === 'number') {
+      externalMcpCooldownHints.set(server.id, { retryAt: server.retry_at, error: server.error })
+    } else if (server.status === 'ok') {
+      externalMcpCooldownHints.delete(server.id)
+    }
     const serverToolNames: string[] = []
     const xhsLocked = isXhsSlug(server.slug) && !isXhsAutoReadArmed()
     const vpsXhsSuppressed = server.slug === 'xiaohongshu' && localXhsReady
@@ -389,13 +430,20 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
     diagnostics.push({
       key: `external:${server.slug}`,
       functionName: server.name,
-      status: server.status === 'error' ? 'error' : serverToolNames.length > 0 ? 'ok' : 'empty',
+      status: server.status === 'offline_degraded'
+        ? 'offline_degraded'
+        : server.status === 'error'
+          ? 'error'
+          : serverToolNames.length > 0
+            ? 'ok'
+            : 'empty',
       toolNames: serverToolNames,
       error: xhsLocked
         ? '小红书自动读取当前锁定，未向聊天暴露工具。'
         : vpsXhsSuppressed
           ? '本机浏览器小红书已在线，VPS 版作为备用暂不暴露。'
           : server.error,
+      retryAt: typeof server.retry_at === 'number' ? server.retry_at : null,
     })
   }
   return { tools, routes, diagnostics }
@@ -407,12 +455,13 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
  */
 export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise<McpToolDefinition[]> => {
   if (cachedTools && Date.now() < cachedToolsExpiresAt) {
+    const previousDiscovery = getRuntimeToolDiagnostics().mcpDiscovery
     recordMcpDiscovery({
       cacheHit: true,
-      partial: false,
+      partial: previousDiscovery?.partial ?? false,
       cacheExpiresAt: cachedToolsExpiresAt,
       toolNames: cachedTools.map((tool) => tool.function.name),
-      servers: [],
+      servers: previousDiscovery?.servers ?? [],
     })
     return cachedTools
   }
@@ -476,7 +525,9 @@ export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise
       tools.push(tool)
     }
     for (const diagnostic of external.diagnostics) {
-      if (diagnostic.status === 'error' && diagnostic.error) failures.push(diagnostic.error)
+      if ((diagnostic.status === 'error' || diagnostic.status === 'offline_degraded') && diagnostic.error) {
+        failures.push(diagnostic.error)
+      }
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
@@ -617,6 +668,15 @@ export const callMcpTool = async (
       throw error
     }
     const errorText = error instanceof Error ? error.message : String(error)
+    if (
+      route?.kind === 'external'
+      && error instanceof ExternalMcpRequestError
+      && typeof error.retryAt === 'number'
+      && error.retryAt > Date.now()
+    ) {
+      externalMcpCooldownHints.set(route.serverId, { retryAt: error.retryAt, error: errorText })
+      invalidateMcpToolsCache()
+    }
     if (isXhsExternal) {
       const guard = recordXhsOutcome(errorText, true)
       if (!guard.allowed) {
