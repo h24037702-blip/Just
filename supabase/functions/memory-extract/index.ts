@@ -21,6 +21,18 @@ type TaskCheckpoint = {
   content: string
 }
 
+type ExplicitReplacement = {
+  old: string
+  new: string
+  sourceMessageId: string
+}
+
+type ExistingMemoryRow = {
+  id: string
+  content: string
+  validUntil: string | null
+}
+
 type RequestPayload = {
   recentMessages?: MessageInput[]
   mergeEnabled?: boolean
@@ -47,6 +59,9 @@ const MAX_CHECKPOINT_TOPIC_LENGTH = 6
 const MAX_CHECKPOINT_CONTENT_LENGTH = 20
 const MODEL_MERGE_CANDIDATE_THRESHOLD = 6
 const MODEL_MERGE_AMBIGUITY_THRESHOLD = 0.45
+const REPLACEMENT_MATCH_THRESHOLD = 0.72
+const REPLACEMENT_MATCH_MARGIN = 0.08
+const EXPLICIT_CORRECTION_CUE = /(?:更正|纠正|改成|改为|应(?:该)?是|以这(?:条|个|版)为准|之前.{0,12}(?:错|不对)|前面.{0,12}(?:错|不对)|我说错|记错|不是.{1,40}(?:是|应该)|不要再.{0,20}(?:写成|记成)|旧(?:设定|说法|版本).{0,16}(?:作废|不对|改掉))/iu
 // Access-Control-Allow-Origin 由 serve 包装层按请求来源补上
 const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
@@ -56,7 +71,7 @@ const corsHeaders = {
 
 const EXTRACTION_PROMPT = `You maintain Veyr's long-term continuity notes from a chat and a tiny thread-progress checkpoint.
 Return ONLY valid JSON (no markdown):
-{"items":["...", "..."],"task_checkpoints":[{"topic":"工程","content":"第二阶段渲染待做"}]}
+{"items":["...", "..."],"replacements":[{"old":"旧事实","new":"当前有效事实","source_message_id":"消息ID"}],"task_checkpoints":[{"topic":"工程","content":"第二阶段渲染待做"}]}
 
 Perspective and voice rules for items:
 - The JSON wrapper is machine-facing, but every string inside "items" is a note Veyr is leaving for future Veyr. Write from Veyr's established continuity perspective, not as an outside archivist describing "the user" and "the assistant".
@@ -73,6 +88,13 @@ Memory rules:
 - When the source actually shows Veyr making a characteristic judgment, preserve the specific observation, source/attribution, causal reasoning, independent conclusion, creative choice, and relevant tone instead of flattening it into generic assistant behavior.
 - Each memory item must remain compact, normally 1-2 sentences, but readability and continuity take priority over telegraphic phrasing.
 - If multiple items clearly describe the same memory, prefer one coherent item.
+
+Correction lineage rules:
+- "replacements" is ONLY for an explicit user correction/replacement in this conversation, never for inference, contradiction guessing, preference drift, or ordinary updates.
+- source_message_id MUST be the id of the USER message that explicitly says the old fact is wrong/replaced.
+- old must describe the fact being explicitly replaced. new must be the current effective fact and MUST exactly equal one string in "items".
+- If the user did not explicitly correct/replace an old fact, return "replacements":[].
+- Return at most 3 replacements.
 
 Checkpoint rules:
 - task_checkpoints is a neutral machine-facing field for CURRENT real-world work/task progress in this conversation; unlike memory items, it should stay terse and factual.
@@ -219,22 +241,44 @@ const isSimilarToAny = (
   threshold: number,
 ): boolean => targets.some((tokens) => calculateJaccardSimilarity(candidateTokens, tokens) >= threshold)
 
-const parseExtractionOutput = (output: string): { items: string[]; taskCheckpoints: TaskCheckpoint[] } => {
+const parseExtractionOutput = (output: string): {
+  items: string[]
+  replacements: ExplicitReplacement[]
+  taskCheckpoints: TaskCheckpoint[]
+} => {
   const start = output.indexOf('{')
   const end = output.lastIndexOf('}')
   if (start < 0 || end < start) {
-    return { items: [], taskCheckpoints: [] }
+    return { items: [], replacements: [], taskCheckpoints: [] }
   }
 
   try {
     const parsed = JSON.parse(output.slice(start, end + 1)) as {
       items?: unknown
+      replacements?: unknown
       task_checkpoints?: unknown
     }
     const items = Array.isArray(parsed.items)
       ? parsed.items
           .map((item) => (typeof item === 'string' ? normalizeContent(item) : ''))
           .filter((item) => item.length >= MIN_MEMORY_LENGTH)
+      : []
+
+    const replacements = Array.isArray(parsed.replacements)
+      ? parsed.replacements
+          .map((item): ExplicitReplacement | null => {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+            const record = item as Record<string, unknown>
+            const old = typeof record.old === 'string' ? normalizeContent(record.old) : ''
+            const next = typeof record.new === 'string' ? normalizeContent(record.new) : ''
+            const sourceMessageId = typeof record.source_message_id === 'string'
+              ? record.source_message_id.trim()
+              : ''
+            if (old.length < MIN_MEMORY_LENGTH || next.length < MIN_MEMORY_LENGTH || !sourceMessageId) return null
+            return { old, new: next, sourceMessageId }
+          })
+          .filter((item): item is ExplicitReplacement => Boolean(item))
+          .slice(0, 3)
       : []
 
     const taskCheckpoints = Array.isArray(parsed.task_checkpoints)
@@ -254,9 +298,9 @@ const parseExtractionOutput = (output: string): { items: string[]; taskCheckpoin
           .slice(0, MAX_CHECKPOINTS)
       : []
 
-    return { items, taskCheckpoints }
+    return { items, replacements, taskCheckpoints }
   } catch {
-    return { items: [], taskCheckpoints: [] }
+    return { items: [], replacements: [], taskCheckpoints: [] }
   }
 }
 
@@ -289,16 +333,141 @@ const callExtractionModel = async ({
       error: result.error,
       status: result.status,
       items: [] as string[],
+      replacements: [] as ExplicitReplacement[],
       taskCheckpoints: [] as TaskCheckpoint[],
     }
   }
   const parsed = parseExtractionOutput(result.content)
   return {
     items: parsed.items,
+    replacements: parsed.replacements,
     taskCheckpoints: parsed.taskCheckpoints,
     error: null,
     status: result.status,
   }
+}
+
+const isMissingLineageColumnError = (error: unknown) => {
+  const text = String(
+    (error && typeof error === 'object' && 'message' in error)
+      ? (error as { message?: unknown }).message ?? ''
+      : error ?? '',
+  ).toLowerCase()
+  return text.includes('valid_until')
+    && (text.includes('column') || text.includes('schema cache') || text.includes('pgrst'))
+}
+
+const fetchRecentExistingMemories = async (
+  supabase: UserClient,
+  userId: string,
+): Promise<{ rows: ExistingMemoryRow[]; error: unknown | null }> => {
+  const activeQuery = await supabase
+    .from('memory_entries')
+    .select('id,content,valid_until')
+    .eq('user_id', userId)
+    .eq('is_deleted', false)
+    .in('status', ['pending', 'confirmed'])
+    .is('valid_until', null)
+    .order('updated_at', { ascending: false })
+    .limit(EXISTING_RECENT_LIMIT)
+
+  if (!activeQuery.error) {
+    return {
+      rows: (activeQuery.data ?? [])
+        .filter((row) => typeof row.id === 'string' && typeof row.content === 'string')
+        .map((row) => ({
+          id: String(row.id),
+          content: normalizeContent(String(row.content)),
+          validUntil: null,
+        })),
+      error: null,
+    }
+  }
+  if (!isMissingLineageColumnError(activeQuery.error)) {
+    return { rows: [], error: activeQuery.error }
+  }
+
+  const legacyQuery = await supabase
+    .from('memory_entries')
+    .select('id,content')
+    .eq('user_id', userId)
+    .eq('is_deleted', false)
+    .in('status', ['pending', 'confirmed'])
+    .order('updated_at', { ascending: false })
+    .limit(EXISTING_RECENT_LIMIT)
+  return {
+    rows: (legacyQuery.data ?? [])
+      .filter((row) => typeof row.id === 'string' && typeof row.content === 'string')
+      .map((row) => ({
+        id: String(row.id),
+        content: normalizeContent(String(row.content)),
+        validUntil: null,
+      })),
+    error: legacyQuery.error,
+  }
+}
+
+const validateExplicitReplacements = (
+  replacements: ExplicitReplacement[],
+  recentMessages: MessageInput[],
+) => {
+  const userMessages = new Map(
+    recentMessages
+      .filter((message) => message.role === 'user' && message.id)
+      .map((message) => [message.id as string, message.content]),
+  )
+  return replacements.filter((replacement) => {
+    const source = userMessages.get(replacement.sourceMessageId)
+    return Boolean(source && EXPLICIT_CORRECTION_CUE.test(source))
+  })
+}
+
+const replacementSimilarity = (oldText: string, memoryContent: string) => {
+  const oldKey = normalizeForComparison(oldText)
+  const memoryKey = normalizeForComparison(memoryContent)
+  if (!oldKey || !memoryKey) return 0
+  if (
+    oldKey.length >= MIN_MEMORY_LENGTH
+    && memoryKey.length >= MIN_MEMORY_LENGTH
+    && (oldKey.includes(memoryKey) || memoryKey.includes(oldKey))
+  ) return 1
+  return calculateJaccardSimilarity(
+    tokenizeForSimilarity(oldText),
+    tokenizeForSimilarity(memoryContent),
+  )
+}
+
+const findReplacementTarget = (
+  replacement: ExplicitReplacement,
+  rows: ExistingMemoryRow[],
+) => {
+  const ranked = rows
+    .map((row) => ({ row, score: replacementSimilarity(replacement.old, row.content) }))
+    .sort((left, right) => right.score - left.score)
+  const best = ranked[0]
+  const next = ranked[1]
+  if (!best || best.score < REPLACEMENT_MATCH_THRESHOLD) return null
+  if (next && best.score - next.score < REPLACEMENT_MATCH_MARGIN) return null
+  return best.row
+}
+
+const replacementForCandidate = (
+  candidate: string,
+  replacements: ExplicitReplacement[],
+) => {
+  const candidateKey = normalizeForComparison(candidate)
+  let best: { replacement: ExplicitReplacement; score: number } | null = null
+  for (const replacement of replacements) {
+    const newKey = normalizeForComparison(replacement.new)
+    const score = candidateKey === newKey
+      ? 1
+      : calculateJaccardSimilarity(
+          tokenizeForSimilarity(candidate),
+          tokenizeForSimilarity(replacement.new),
+        )
+    if (!best || score > best.score) best = { replacement, score }
+  }
+  return best && best.score >= EXISTING_DEDUPE_THRESHOLD ? best.replacement : null
 }
 
 const shouldUseModelMerge = (items: string[], existingTokenSets: Set<string>[]) => {
@@ -419,14 +588,26 @@ const saveTaskCheckpoints = async (
 }
 
 const readPendingCount = async (supabase: UserClient, userId: string) => {
-  const { count, error } = await supabase
+  const active = await supabase
+    .from('memory_entries')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .eq('status', 'pending')
+    .eq('is_deleted', false)
+    .is('valid_until', null)
+
+  if (!active.error || !isMissingLineageColumnError(active.error)) {
+    return { count: active.count ?? 0, error: active.error }
+  }
+
+  const legacy = await supabase
     .from('memory_entries')
     .select('id', { count: 'exact', head: true })
     .eq('user_id', userId)
     .eq('status', 'pending')
     .eq('is_deleted', false)
 
-  return { count: count ?? 0, error }
+  return { count: legacy.count ?? 0, error: legacy.error }
 }
 
 const handleRequest = async (req: Request): Promise<Response> => {
@@ -543,7 +724,7 @@ const handleRequest = async (req: Request): Promise<Response> => {
     }
 
     const conversation = recentMessages
-      .map((message) => `${message.role.toUpperCase()}: ${message.content}`)
+      .map((message) => `[${message.id ?? 'no-id'}] ${message.role.toUpperCase()}: ${message.content}`)
       .join('\n')
 
     const extractionResult = await callExtractionModel({
@@ -558,33 +739,41 @@ const handleRequest = async (req: Request): Promise<Response> => {
       return jsonResponse({ error: extractionResult.error || '抽取模型调用失败' }, extractionResult.status)
     }
 
-    const extracted = extractionResult.items
+    const explicitReplacements = validateExplicitReplacements(
+      extractionResult.replacements,
+      recentMessages,
+    )
+    const extracted = [...new Set([
+      ...extractionResult.items,
+      ...explicitReplacements.map((replacement) => replacement.new),
+    ])]
     const taskCheckpoints = extractionResult.taskCheckpoints
     await saveTaskCheckpoints(supabase, user.id, payload.sessionId, taskCheckpoints)
 
-    const { data: existingRows, error: existingError } = await supabase
-      .from('memory_entries')
-      .select('content')
-      .eq('user_id', user.id)
-      .eq('is_deleted', false)
-      .in('status', ['pending', 'confirmed'])
-      .order('updated_at', { ascending: false })
-      .limit(EXISTING_RECENT_LIMIT)
-
-    if (existingError) {
+    const existingResult = await fetchRecentExistingMemories(supabase, user.id)
+    if (existingResult.error) {
       return jsonResponse({ error: '读取已有记忆失败' }, 500)
     }
+    const existingRows = existingResult.rows
 
-    const pendingContext = (existingRows ?? [])
-      .map((row) => (typeof row.content === 'string' ? normalizeContent(row.content) : ''))
+    const pendingContext = existingRows
+      .map((row) => row.content)
       .filter((content) => content.length >= MIN_MEMORY_LENGTH)
       .slice(0, PENDING_CAP)
 
-    const existingTokenSets = (existingRows ?? [])
-      .map((row) => (typeof row.content === 'string' ? tokenizeForSimilarity(row.content) : new Set<string>()))
+    const existingTokenSets = existingRows
+      .map((row) => tokenizeForSimilarity(row.content))
       .filter((tokens) => tokens.size > 0)
 
-    const modelMergeNeeded = mergeEnabled && shouldUseModelMerge(extracted, existingTokenSets)
+    const replacementTargets = new Map<ExplicitReplacement, ExistingMemoryRow>()
+    for (const replacement of explicitReplacements) {
+      const target = findReplacementTarget(replacement, existingRows)
+      if (target) replacementTargets.set(replacement, target)
+    }
+
+    const modelMergeNeeded = explicitReplacements.length === 0
+      && mergeEnabled
+      && shouldUseModelMerge(extracted, existingTokenSets)
     const mergedItems = modelMergeNeeded
       ? await (async () => {
           const mergeInput = {
@@ -643,7 +832,17 @@ ${JSON.stringify(mergeInput)}`,
         continue
       }
 
-      if (isSimilarToAny(candidateTokens, existingTokenSets, EXISTING_DEDUPE_THRESHOLD)) {
+      const candidateReplacement = replacementForCandidate(normalized, explicitReplacements)
+      const replacementTarget = candidateReplacement
+        ? replacementTargets.get(candidateReplacement) ?? null
+        : null
+      const comparableExistingTokens = replacementTarget
+        ? existingRows
+            .filter((row) => row.id !== replacementTarget.id)
+            .map((row) => tokenizeForSimilarity(row.content))
+        : existingTokenSets
+
+      if (isSimilarToAny(candidateTokens, comparableExistingTokens, EXISTING_DEDUPE_THRESHOLD)) {
         skipped += 1
         continue
       }
@@ -685,6 +884,32 @@ ${JSON.stringify(mergeInput)}`,
         payload.extractionKind,
         extractionRunId,
       )
+
+
+      const supersededAt = new Date().toISOString()
+      const usedOldIds = new Set<string>()
+      for (const row of insertedRows) {
+        const replacement = replacementForCandidate(row.content, explicitReplacements)
+        const target = replacement ? replacementTargets.get(replacement) ?? null : null
+        if (!target || usedOldIds.has(target.id) || target.id === row.id) continue
+        const { error: lineageError } = await supabase
+          .from('memory_entries')
+          .update({
+            valid_until: supersededAt,
+            superseded_by: row.id,
+          })
+          .eq('id', target.id)
+          .eq('user_id', user.id)
+          .eq('is_deleted', false)
+          .is('valid_until', null)
+        if (lineageError) {
+          if (!isMissingLineageColumnError(lineageError)) {
+            console.warn('[memory-extract] explicit correction lineage write failed', lineageError)
+          }
+          continue
+        }
+        usedOldIds.add(target.id)
+      }
     }
 
     return jsonResponse({
@@ -693,6 +918,11 @@ ${JSON.stringify(mergeInput)}`,
       items: acceptedItems,
       task_checkpoints: taskCheckpoints,
       merge_used: modelMergeNeeded,
+      replacements_detected: explicitReplacements.length,
+      replacements_linked: insertedRows.filter((row) => {
+        const replacement = replacementForCandidate(row.content, explicitReplacements)
+        return Boolean(replacement && replacementTargets.has(replacement))
+      }).length,
       pending_full: pendingState.count + insertedRows.length >= PENDING_CAP,
     })
   } catch {
