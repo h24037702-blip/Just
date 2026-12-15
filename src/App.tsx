@@ -640,7 +640,7 @@ const App = () => {
   const [user, setUser] = useState<User | null>(null)
   const [authReady, setAuthReady] = useState(false)
   const [syncing, setSyncing] = useState(false)
-  const [isStreaming, setIsStreaming] = useState(false)
+  const [streamingSessionIds, setStreamingSessionIds] = useState<Set<string>>(() => new Set())
   const [userSettings, setUserSettings] = useState<UserSettings | null>(null)
   const [workflowInstructionConfig, setWorkflowInstructionConfig] = useState<WorkflowInstructionConfig>(createDefaultWorkflowInstructionConfig)
   const [veyrBaseInheritance, setVeyrBaseInheritance] = useState<VeyrBaseInheritanceConfig>(DEFAULT_VEYR_BASE_INHERITANCE)
@@ -656,12 +656,21 @@ const App = () => {
   const hasUnreadLetters = false
   const sessionsRef = useRef(sessions)
   const messagesRef = useRef(messages)
-  const streamingControllerRef = useRef<AbortController | null>(null)
+  const streamingControllersRef = useRef<Map<string, AbortController>>(new Map())
   const generationRecoveryInFlightRef = useRef(false)
   const settingsRef = useRef<UserSettings | null>(null)
   const autoExtractStateRef = useRef<Record<string, { lastUserCount: number; lastExtractedAt: number }>>({})
   const automaticSearchStateRef = useRef<Record<string, { fingerprint: string; at: number }>>({})
   const homeCheckStateRef = useRef<Record<string, { messageCount: number; at: number }>>({})
+  const isStreaming = streamingSessionIds.size > 0
+  const setSessionStreaming = useCallback((sessionId: string, active: boolean) => {
+    setStreamingSessionIds((current) => {
+      const next = new Set(current)
+      if (active) next.add(sessionId)
+      else next.delete(sessionId)
+      return next
+    })
+  }, [])
   const fallbackSettings = useMemo(
     () => createDefaultSettings(user?.id ?? 'local'),
     [user?.id],
@@ -2849,9 +2858,10 @@ const App = () => {
             requestBody.reasoning = { effort: reasoningEffort }
           }
           const controller = new AbortController()
-          streamingControllerRef.current?.abort()
-          streamingControllerRef.current = controller
-          setIsStreaming(true)
+          // A generation in another chat session must not be aborted by this send.
+          streamingControllersRef.current.get(sessionId)?.abort()
+          streamingControllersRef.current.set(sessionId, controller)
+          setSessionStreaming(sessionId, true)
 
           // Voss Advice keeps only two tiny schemas available by default. Image generation is
           // similarly exposed only when the user enabled it. Ordinary action tools are exposed
@@ -4233,8 +4243,10 @@ const App = () => {
           })
         } finally {
           if (!acceptedSettled) acceptSend()
-          setIsStreaming(false)
-          streamingControllerRef.current = null
+          if (streamingControllersRef.current.get(sessionId) === controller) {
+            streamingControllersRef.current.delete(sessionId)
+            setSessionStreaming(sessionId, false)
+          }
         }
       }
 
@@ -4859,10 +4871,12 @@ const App = () => {
     [applySnapshot, isStreaming, user],
   )
 
-  const handleStopStreaming = useCallback(() => {
-    streamingControllerRef.current?.abort()
-    setIsStreaming(false)
-  }, [])
+  const handleStopStreaming = useCallback((sessionId: string) => {
+    const controller = streamingControllersRef.current.get(sessionId)
+    controller?.abort()
+    streamingControllersRef.current.delete(sessionId)
+    setSessionStreaming(sessionId, false)
+  }, [setSessionStreaming])
 
   const removeMessage = useCallback(
     async (messageId: string) => {
@@ -5448,7 +5462,7 @@ const App = () => {
                 drawerOpen={drawerOpen}
                 syncing={syncing}
                 sessionsReady={sessionsReady}
-                isStreaming={isStreaming}
+                streamingSessionIds={streamingSessionIds}
                 onStopStreaming={handleStopStreaming}
                 onOpenDrawer={() => setDrawerOpen(true)}
                 onCloseDrawer={() => setDrawerOpen(false)}
@@ -5921,7 +5935,7 @@ const ChatRoute = ({
   drawerOpen,
   syncing,
   sessionsReady,
-  isStreaming,
+  streamingSessionIds,
   onStopStreaming,
   onOpenDrawer,
   onCloseDrawer,
@@ -5963,8 +5977,8 @@ const ChatRoute = ({
   drawerOpen: boolean
   syncing: boolean
   sessionsReady: boolean
-  isStreaming: boolean
-  onStopStreaming: () => void
+  streamingSessionIds: Set<string>
+  onStopStreaming: (sessionId: string) => void
   onOpenDrawer: () => void
   onCloseDrawer: () => void
   onCreateSession: (title?: string) => Promise<ChatSession>
@@ -6119,8 +6133,8 @@ const ChatRoute = ({
         onDeleteMessage={onDeleteMessage}
         onPreviewDeleteBranch={onPreviewDeleteBranch}
         onDeleteBranch={onDeleteBranch}
-        isStreaming={isStreaming}
-        onStopStreaming={onStopStreaming}
+        isStreaming={streamingSessionIds.has(activeSession.id)}
+        onStopStreaming={() => onStopStreaming(activeSession.id)}
         enabledModels={enabledModels}
         defaultModel={defaultModel}
         onSelectModel={(model) => onSelectModel(activeSession.id, model)}
