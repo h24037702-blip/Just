@@ -4,6 +4,7 @@ import type { McpAuth } from './mcpTools'
 export type ClientPluginHookEvent =
   | 'PreToolUse'
   | 'PostToolUse'
+  | 'PostModelRequest'
   | 'SessionStart'
   | 'Stop'
   | 'SessionEnd'
