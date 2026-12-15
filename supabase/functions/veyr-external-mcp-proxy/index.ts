@@ -36,11 +36,32 @@ type CachedRemoteSession = {
   expiresAt: number
 }
 
-const remoteSessionCache = new Map<string, CachedRemoteSession>()
+type RemoteCircuitState = {
+  consecutiveFailures: number
+  openedUntil: number
+  lastError: string
+}
 
-const REQUEST_TIMEOUT_MS = 20_000
+class RemoteCircuitOpenError extends Error {
+  readonly retryAt: number
+
+  constructor(retryAt: number, lastError: string) {
+    const seconds = Math.max(1, Math.ceil((retryAt - Date.now()) / 1000))
+    super(`External MCP 暂时离线降级；约 ${seconds} 秒后可自动重试。最近错误：${lastError}`)
+    this.name = 'RemoteCircuitOpenError'
+    this.retryAt = retryAt
+  }
+}
+
+const remoteSessionCache = new Map<string, CachedRemoteSession>()
+const remoteCircuitByServer = new Map<string, RemoteCircuitState>()
+
+const REQUEST_TIMEOUT_MS = 4_000
 const TOOL_CALL_TIMEOUT_MS = 90_000
 const SESSION_REUSE_TTL_MS = 60_000
+const REMOTE_CIRCUIT_FAILURE_THRESHOLD = 2
+const REMOTE_CIRCUIT_COOLDOWN_MS = 3 * 60_000
+const REMOTE_CIRCUIT_SLOW_FAILURE_MS = 4_000
 const MAX_ENABLED_SERVERS = 20
 const MAX_TOOLS_PER_SERVER = 100
 const ALLOWED_CREDENTIAL_HEADERS = new Set(['Authorization', 'X-API-Key', 'X-Auth-Token'])
@@ -283,6 +304,44 @@ const cachedSessionMatches = (
   && cached.credentialHeaderValue === (credential?.header_value ?? null)
   && cached.expiresAt > Date.now()
 
+const activeRemoteCircuit = (serverId: string, now = Date.now()) => {
+  const state = remoteCircuitByServer.get(serverId)
+  if (!state || state.openedUntil <= 0) return null
+  if (state.openedUntil <= now) {
+    remoteCircuitByServer.delete(serverId)
+    return null
+  }
+  return state
+}
+
+const resetRemoteCircuit = (serverId: string) => {
+  remoteCircuitByServer.delete(serverId)
+}
+
+const recordRemoteFailure = (
+  serverId: string,
+  error: unknown,
+  elapsedMs: number,
+): RemoteCircuitState => {
+  const now = Date.now()
+  const previous = remoteCircuitByServer.get(serverId)
+  const consecutiveFailures = previous && previous.openedUntil > now
+    ? previous.consecutiveFailures + 1
+    : previous && previous.openedUntil <= 0
+      ? previous.consecutiveFailures + 1
+      : 1
+  const lastError = error instanceof Error ? error.message : String(error)
+  const shouldOpen = consecutiveFailures >= REMOTE_CIRCUIT_FAILURE_THRESHOLD
+    || elapsedMs >= REMOTE_CIRCUIT_SLOW_FAILURE_MS
+  const state: RemoteCircuitState = {
+    consecutiveFailures,
+    openedUntil: shouldOpen ? now + REMOTE_CIRCUIT_COOLDOWN_MS : 0,
+    lastError,
+  }
+  remoteCircuitByServer.set(serverId, state)
+  return state
+}
+
 const acquireRemoteMcpSession = async (
   server: ExternalServerRow,
   endpoint: URL,
@@ -318,12 +377,19 @@ const sendRemoteRequest = async ({
   credential,
   method,
   params,
+  bypassCircuit = false,
 }: {
   server: ExternalServerRow
   credential: CredentialRow | null
   method: 'tools/list' | 'tools/call'
   params?: Record<string, unknown>
+  bypassCircuit?: boolean
 }) => {
+  if (!bypassCircuit) {
+    const circuit = activeRemoteCircuit(server.id)
+    if (circuit) throw new RemoteCircuitOpenError(circuit.openedUntil, circuit.lastError)
+  }
+
   const baseEndpoint = parseSafeProviderBaseUrl(server.endpoint_url)
   if (!baseEndpoint) throw new Error('远程 MCP endpoint 不是安全的公开 HTTPS 地址')
   const target = resolveRemoteTarget(server, baseEndpoint, credential)
@@ -365,7 +431,19 @@ const sendRemoteRequest = async ({
     }
   }
 
-  return await execute(false)
+  const startedAt = Date.now()
+  try {
+    const result = await execute(false)
+    resetRemoteCircuit(server.id)
+    return result
+  } catch (error) {
+    if (error instanceof RemoteCircuitOpenError) throw error
+    const circuit = recordRemoteFailure(server.id, error, Date.now() - startedAt)
+    if (circuit.openedUntil > Date.now()) {
+      throw new RemoteCircuitOpenError(circuit.openedUntil, circuit.lastError)
+    }
+    throw error
+  }
 }
 
 Deno.serve(async (request) => {
@@ -526,6 +604,13 @@ Deno.serve(async (request) => {
       })
       return jsonResponse({ result }, 200, corsHeaders)
     } catch (error) {
+      if (error instanceof RemoteCircuitOpenError) {
+        return jsonResponse({
+          error: error.message,
+          status: 'offline_degraded',
+          retry_at: error.retryAt,
+        }, 503, corsHeaders)
+      }
       return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 502, corsHeaders)
     }
   }
@@ -537,12 +622,24 @@ Deno.serve(async (request) => {
         server,
         credential: credentialByServer.get(server.id) ?? null,
         method: 'tools/list',
+        bypassCircuit: action === 'probe',
       })
       const tools = Array.isArray(result.tools)
         ? result.tools.slice(0, MAX_TOOLS_PER_SERVER)
         : []
-      return { id: server.id, name: server.name, slug: server.slug, status: 'ok', tools, error: null }
+      return { id: server.id, name: server.name, slug: server.slug, status: 'ok', tools, error: null, retry_at: null }
     } catch (error) {
+      if (error instanceof RemoteCircuitOpenError) {
+        return {
+          id: server.id,
+          name: server.name,
+          slug: server.slug,
+          status: 'offline_degraded',
+          tools: [],
+          error: error.message,
+          retry_at: error.retryAt,
+        }
+      }
       return {
         id: server.id,
         name: server.name,
@@ -550,6 +647,7 @@ Deno.serve(async (request) => {
         status: 'error',
         tools: [],
         error: error instanceof Error ? error.message : String(error),
+        retry_at: null,
       }
     }
   }))
