@@ -1741,6 +1741,7 @@ const App = () => {
         previousAssistantAffect,
         Date.now(),
         previousAssistantMessageForState?.meta?.affectDiagnostic,
+        { userText: content },
       )
       const responsePatternPrompt = buildVeyrResponsePatternPrompt(previousResponsePatternState)
       const vossAdviceExposure = detectVossAdviceExposure(currentSessionMessages, content)
