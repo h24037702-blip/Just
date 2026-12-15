@@ -37,6 +37,13 @@ export type ContextInspectorResult = {
     affectDiagnostic: VeyrAffectDiagnostic | null
     responsePattern: VeyrResponsePatternState | null
   }
+  relayShield?: {
+    mode: 'off' | 'lite' | string
+    applied: boolean
+    scope: 'ordinary-chat' | string
+    overheadCharacters: number
+    estimatedTokens: number
+  }
   veyrBase?: {
     enabled: boolean
     applied: boolean
