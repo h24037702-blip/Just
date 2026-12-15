@@ -2854,8 +2854,11 @@ export type Database = {
           is_deleted: boolean
           source: string
           status: string
+          superseded_by: string | null
           updated_at: string
           user_id: string
+          valid_from: string
+          valid_until: string | null
         }
         ComputedFields: never
         Insert: {
@@ -2865,8 +2868,11 @@ export type Database = {
           is_deleted?: boolean
           source: string
           status: string
+          superseded_by?: string | null
           updated_at?: string
           user_id: string
+          valid_from?: string
+          valid_until?: string | null
         }
         Update: {
           content?: string
@@ -2875,10 +2881,21 @@ export type Database = {
           is_deleted?: boolean
           source?: string
           status?: string
+          superseded_by?: string | null
           updated_at?: string
           user_id?: string
+          valid_from?: string
+          valid_until?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "memory_entries_superseded_by_fkey"
+            columns: ["superseded_by"]
+            isOneToOne: false
+            referencedRelation: "memory_entries"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       messages: {
         Row: {
