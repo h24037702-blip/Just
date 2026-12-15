@@ -157,9 +157,15 @@ export const inferVeyrAffectEventFromReply = (assistantText: string): VeyrAffect
 
 export const shouldBlockVeyrCalmResolution = (
   userText: string,
-  _repairActive = false,
+  repairActive = false,
   responsePatternActive = false,
-) => responsePatternActive || CALM_RESOLUTION_SENSITIVE_TURN.test(userText)
+) => {
+  // Keep the call signature stable for foreground/detached parity.
+  // Continuity repair no longer controls affect; only current-turn sensitivity
+  // and an active response-pattern rail may defer calm/resolved.
+  void repairActive
+  return responsePatternActive || CALM_RESOLUTION_SENSITIVE_TURN.test(userText)
+}
 
 const clamp = (value: number) => Math.max(0, Math.min(100, value))
 
