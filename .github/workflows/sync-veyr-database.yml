@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/*_veyr_*.sql'
+      - '.github/workflows/sync-veyr-database.yml'
 
 permissions:
   contents: read
@@ -55,6 +56,14 @@ jobs:
 
       - name: Apply database migrations and align Edge Functions
         run: npm run release:remote:apply
+
+      - name: Upload regenerated database types
+        uses: actions/upload-artifact@v4
+        with:
+          name: veyr-database-types-${{ github.sha }}
+          path: src/supabase/database.types.ts
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Release summary
         if: success()
