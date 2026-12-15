@@ -33,15 +33,18 @@ test('Memory provenance stores source ranges without making source messages a de
   assert.match(extract, /provenance write failed; memory rows remain valid/u)
 })
 
-test('Automatic grouping is conservative and does not equate session or batch with a group', () => {
+test('Memory extraction stays write-time independent and leaves grouping to bounded Vault maintenance', () => {
   const extract = read('supabase/functions/memory-extract/index.ts')
-  assert.match(extract, /AUTO_GROUP_ATTACH_MARGIN/u)
-  assert.match(extract, /similarityEvidence/u)
-  assert.match(extract, /A single extraction batch is[\s\S]*?only proximity evidence/iu)
-  assert.match(extract, /leaving new memories ungrouped/u)
-  assert.match(extract, /assignmentByMemory\.has\(row\.id\)/u)
-  assert.doesNotMatch(extract, /group_id:\s*payload\.sessionId/u)
-  assert.doesNotMatch(extract, /group_id:\s*extractionRunId/u)
+  const page = read('src/pages/MemoryVaultPage.tsx')
+  const maintenance = read('supabase/functions/memory-group-maintenance/index.ts')
+
+  assert.doesNotMatch(extract, /autoGroupInsertedMemories|createAutomaticGroup|AUTO_GROUP_ATTACH_MARGIN/u)
+  assert.doesNotMatch(extract, /\.from\('veyr_memory_groups'\)|\.from\('veyr_memory_group_assignments'\)/u)
+  assert.match(extract, /saveMemoryProvenance/u)
+  assert.match(page, /runMemoryGroupMaintenance/u)
+  assert.match(page, /groupMaintenanceStarted/u)
+  assert.match(maintenance, /veyr_memory_list_unassigned/u)
+  assert.match(maintenance, /ATTACH_MARGIN/u)
 })
 
 test('Chat recall uses contextual queries, best-effort Top1 and group-scoped continuation', () => {
