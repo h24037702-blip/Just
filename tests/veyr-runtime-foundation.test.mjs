@@ -9,6 +9,8 @@ import {
   stableSerialize,
 } from '../supabase/functions/_shared/veyr_context_runtime.ts'
 import {
+  buildDeterministicHandoffRawTail,
+  composeStoredChatHandoff,
   parseSummaryRefreshOutput,
   shouldRefreshHandoff,
 } from '../supabase/functions/_shared/veyr_handoff.ts'
@@ -56,7 +58,7 @@ test('Handoff cadence is 1/2 summary-only and 3 summary plus handoff without a s
   assert.equal(parsed.summaryText, '当前摘要')
   assert.match(parsed.handoffText, /我前面看错了，后来确认/u)
   const edge = read('supabase/functions/openrouter-chat/index.ts')
-  assert.match(edge, /includeHandoff && !isRp \? summaryMaxTokens \+ 700/u)
+  assert.match(edge, /includeHandoff && !isRp \? summaryMaxTokens \+ 320/u)
   assert.match(edge, /persistChatHandoff/u)
   assert.match(edge, /parseSummaryRefreshOutput\([^,]+, includeHandoff && !isRp\)/u)
 })
@@ -112,4 +114,27 @@ test('visual digests, Cost Inspector and effective runtime inspection are zero-m
   assert.doesNotMatch(costs, /openrouter-chat|requestProvider|dispatchConversation/u)
   assert.match(inspector, /mode: 'context_inspector'/u)
   assert.match(inspector, /stream: false/u)
+})
+
+
+test('Handoff appends the last two DB message groups deterministically with source ids', () => {
+  const raw = buildDeterministicHandoffRawTail([
+    { id: 'm1', role: 'user', content: '第一问' },
+    { id: 'm2', role: 'assistant', content: '第一答' },
+    { id: 'm3', role: 'system', content: '系统行不进入 raw tail' },
+    { id: 'm4', role: 'user', content: '第二问' },
+    { id: 'm5', role: 'assistant', content: '第二答' },
+    { id: 'm6', role: 'user', content: '第三问' },
+    { id: 'm7', role: 'assistant', content: '第三答' },
+  ])
+  assert.doesNotMatch(raw, /第一问|第一答|系统行/u)
+  assert.match(raw, /\[#m4\] 咪咪：第二问/u)
+  assert.match(raw, /\[#m5\] Veyr：第二答/u)
+  assert.match(raw, /\[#m6\] 咪咪：第三问/u)
+  assert.match(raw, /\[#m7\] Veyr：第三答/u)
+
+  const stored = composeStoredChatHandoff('locked decision [#m4]', raw)
+  assert.match(stored ?? '', /\[IMMUTABLE SMALL BOARD\]/u)
+  assert.match(stored ?? '', /\[DETERMINISTIC RAW TAIL\]/u)
+  assert.match(stored ?? '', /locked decision \[#m4\]/u)
 })
