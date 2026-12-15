@@ -13,6 +13,9 @@ export type DetachedChatRunnerSnapshot = {
   assistantContent?: string
   seenMemoryIds?: string[]
   toolCallCount?: number
+  previousAffect?: Record<string, unknown> | null
+  previousResponsePatternState?: Record<string, unknown> | null
+  calmResolutionBlocked?: boolean
 }
 
 export const isDetachedChatWorkerAvailable = async (): Promise<boolean> => {
