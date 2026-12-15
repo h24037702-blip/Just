@@ -1058,6 +1058,16 @@ const App = () => {
     }
   }, [recoverGenerationState, sessionsReady])
 
+  useEffect(() => {
+    if (!sessionsReady || detachedSessionIds.size === 0) return
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void recoverGenerationState()
+      }
+    }, 4000)
+    return () => window.clearInterval(interval)
+  }, [detachedSessionIds.size, recoverGenerationState, sessionsReady])
+
 
   const applyStreamingMessage = useCallback((next: ChatMessage) => {
     const current = messagesRef.current
