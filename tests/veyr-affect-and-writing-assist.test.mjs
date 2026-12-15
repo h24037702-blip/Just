@@ -106,7 +106,7 @@ test('indignant marker is rejected when the visible reply explicitly says self a
   assert.equal(mixed.event, 'indignant')
 })
 
-test('continuity drift forces guilty unresolved even when the model proposes calm', async () => {
+test('continuity repair never manufactures guilt or unresolved mood', async () => {
   const {
     initialVeyrAffectSnapshot,
     parseVeyrAffectReply,
@@ -116,32 +116,32 @@ test('continuity drift forces guilty unresolved even when the model proposes cal
   const parsed = parseVeyrAffectReply(
     '我已经平静了。\n⟦VA:e=calm⟧',
     base,
-    { blockCalmResolution: true, forceGuilty: true },
-    2,
-  )
-
-  assert.equal(parsed.event, 'guilty')
-  assert.equal(parsed.snapshot.mood, 'guilty')
-  assert.equal(parsed.snapshot.unresolved, true)
-  assert.equal(parsed.diagnostic.source, 'forced')
-  assert.equal(parsed.diagnostic.proposedEvent, 'calm')
-})
-
-test('forced guilty also applies when the harmful reply emits no affect marker', async () => {
-  const {
-    initialVeyrAffectSnapshot,
-    parseVeyrAffectReply,
-  } = await import('../src/lib/affectEngine.ts')
-
-  const base = initialVeyrAffectSnapshot(1)
-  const parsed = parseVeyrAffectReply(
-    '我先暂停你的原任务。',
-    base,
     { forceGuilty: true },
     2,
   )
 
-  assert.equal(parsed.event, 'guilty')
-  assert.equal(parsed.snapshot.mood, 'guilty')
-  assert.equal(parsed.snapshot.unresolved, true)
+  assert.equal(parsed.event, 'calm')
+  assert.equal(parsed.snapshot.mood, 'calm')
+  assert.equal(parsed.snapshot.unresolved, false)
+  assert.notEqual(parsed.diagnostic.source, 'forced')
+})
+
+test('legacy continuity-forced guilt is released before the next prompt', async () => {
+  const {
+    initialVeyrAffectSnapshot,
+    releaseLegacyContinuityForcedGuilt,
+    transitionVeyrAffect,
+  } = await import('../src/lib/affectEngine.ts')
+
+  const guilty = transitionVeyrAffect(initialVeyrAffectSnapshot(1), 'guilty', 2)
+  const released = releaseLegacyContinuityForcedGuilt(guilty, {
+    event: 'guilty',
+    proposedEvent: null,
+    source: 'forced',
+    reason: 'current assistant reply triggered a continuity-drift protection; guilt remains unresolved until the concrete repair is completed',
+    markerPayload: null,
+  }, 3)
+
+  assert.equal(released?.mood, 'calm')
+  assert.equal(released?.unresolved, false)
 })
