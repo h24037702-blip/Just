@@ -673,7 +673,7 @@ class DetachedWorker:
             claim_token=job["claim_token"],
             timeout=self.cfg.http_timeout,
         )
-        if 400 <= status < 500 and isinstance(body.get("tools"), list) and body["tools"]:
+        if status in (400, 404, 405, 415, 422) and isinstance(body.get("tools"), list) and body["tools"]:
             # Match the foreground runtime: if the chosen model/provider rejects
             # function calling, retry this same logical round once without tools.
             fallback = dict(body)
