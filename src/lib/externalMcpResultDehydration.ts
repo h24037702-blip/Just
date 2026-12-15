@@ -1,5 +1,5 @@
 import type { McpToolCallResult, McpToolDefinition } from './mcpTools'
-import { dehydrateScraplingText } from './scraplingPrefilter'
+import { dehydrateScraplingText } from './scraplingPrefilter.ts'
 
 export const EXTERNAL_MCP_RESULT_MAX_CHARS = 2_400
 export const EXTERNAL_MCP_SOURCE_READ_TOOL_NAME = 'external_mcp_source_read'
