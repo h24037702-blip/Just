@@ -112,6 +112,10 @@ test('source reread tool is bounded and final plugin text cannot escape the 2400
   assert.match(capped, /^\[External MCP source_id=/u)
 
   assert.equal(
+    capExternalMcpModelText(EXTERNAL_MCP_SOURCE_READ_TOOL_NAME, oversized).length,
+    EXTERNAL_MCP_RESULT_MAX_CHARS,
+  )
+  assert.equal(
     capExternalMcpModelText('library_read', oversized),
     oversized,
   )
