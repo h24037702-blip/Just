@@ -330,6 +330,198 @@ def writer_from_model(model: str | None) -> str:
     return "gpt"
 
 
+
+AFFECT_EVENT_RE = re.compile(r"\s*⟦VA:e=([a-z]+)⟧\s*$")
+AFFECT_BASELINE = {
+    "warmth": 72.0,
+    "playfulness": 45.0,
+    "curiosity": 50.0,
+    "protectiveness": 55.0,
+    "desire": 35.0,
+    "pleasure": 50.0,
+    "initiative": 62.0,
+    "conviction": 66.0,
+    "moodIntensity": 40.0,
+}
+VALID_AFFECT_EVENTS = {
+    "warm", "playful", "curious", "protective", "desire", "pleased",
+    "initiative", "conviction", "guilty", "concerned", "excited",
+    "indignant", "resolved", "calm",
+}
+VALID_AFFECT_MOODS = {"calm", "guilty", "concerned", "excited", "indignant"}
+
+
+def clamp100(value: float) -> float:
+    return max(0.0, min(100.0, value))
+
+
+def move_toward(value: float, target: float, step: float) -> float:
+    if value > target:
+        return max(target, value - step)
+    if value < target:
+        return min(target, value + step)
+    return value
+
+
+def normalize_affect(value: Any, now_ms: int) -> dict[str, Any]:
+    source = value if isinstance(value, dict) and value.get("version") == 1 else {}
+    state: dict[str, Any] = {"version": 1}
+    for key in (
+        "warmth", "playfulness", "curiosity", "protectiveness", "desire",
+        "pleasure", "initiative", "conviction", "moodIntensity",
+    ):
+        try:
+            number = float(source.get(key, AFFECT_BASELINE[key]))
+        except (TypeError, ValueError):
+            number = AFFECT_BASELINE[key]
+        state[key] = clamp100(number)
+    mood = source.get("mood")
+    state["mood"] = mood if mood in VALID_AFFECT_MOODS else "calm"
+    state["unresolved"] = source.get("unresolved") is True
+    try:
+        state["turnsSinceEvent"] = max(0, int(source.get("turnsSinceEvent", 0)))
+    except (TypeError, ValueError):
+        state["turnsSinceEvent"] = 0
+    try:
+        updated = int(source.get("updatedAt", now_ms))
+    except (TypeError, ValueError):
+        updated = now_ms
+    state["updatedAt"] = updated
+    return state
+
+
+def tick_affect(value: Any, now_ms: int) -> dict[str, Any]:
+    state = normalize_affect(value, now_ms)
+    hours = max(0.0, (now_ms - int(state["updatedAt"])) / 3_600_000.0)
+    steps = {
+        "warmth": 1.0,
+        "playfulness": 4.0,
+        "curiosity": 3.0,
+        "protectiveness": 2.0,
+        "desire": 4.5,
+        "pleasure": 2.0,
+        "initiative": 2.5,
+        "conviction": 2.0,
+        "moodIntensity": 5.0,
+    }
+    for key, per_hour in steps.items():
+        state[key] = move_toward(
+            float(state[key]), AFFECT_BASELINE[key], hours * per_hour
+        )
+    state["updatedAt"] = now_ms
+    if (
+        not state["unresolved"]
+        and state["mood"] != "calm"
+        and float(state["moodIntensity"]) <= 45
+        and int(state["turnsSinceEvent"]) >= 6
+    ):
+        state["mood"] = "calm"
+    return state
+
+
+def transition_affect(previous: Any, event: str | None, now_ms: int) -> dict[str, Any]:
+    state = tick_affect(previous, now_ms)
+    if not event:
+        state["turnsSinceEvent"] = int(state["turnsSinceEvent"]) + 1
+        for key, step in (
+            ("playfulness", 5), ("curiosity", 3), ("protectiveness", 3),
+            ("desire", 6), ("pleasure", 2), ("initiative", 3), ("conviction", 2),
+        ):
+            state[key] = move_toward(float(state[key]), AFFECT_BASELINE[key], step)
+        state["moodIntensity"] = move_toward(
+            float(state["moodIntensity"]),
+            AFFECT_BASELINE["moodIntensity"],
+            6 if float(state["moodIntensity"]) >= 70 else 3,
+        )
+        return state
+
+    state["turnsSinceEvent"] = 0
+    if event == "warm":
+        state["warmth"] = clamp100(float(state["warmth"]) + 5)
+        state["pleasure"] = clamp100(float(state["pleasure"]) + 2)
+    elif event == "playful":
+        state["playfulness"] = clamp100(float(state["playfulness"]) + 10)
+        state["pleasure"] = clamp100(float(state["pleasure"]) + 4)
+    elif event == "curious":
+        state["curiosity"] = clamp100(float(state["curiosity"]) + 10)
+        state["initiative"] = clamp100(float(state["initiative"]) + 3)
+    elif event == "protective":
+        state["protectiveness"] = clamp100(float(state["protectiveness"]) + 12)
+        state["conviction"] = clamp100(float(state["conviction"]) + 3)
+    elif event == "desire":
+        state["desire"] = clamp100(float(state["desire"]) + 14)
+    elif event == "pleased":
+        state["pleasure"] = clamp100(float(state["pleasure"]) + 9)
+    elif event == "initiative":
+        state["initiative"] = clamp100(float(state["initiative"]) + 12)
+        state["curiosity"] = clamp100(float(state["curiosity"]) + 2)
+    elif event == "conviction":
+        state["conviction"] = clamp100(float(state["conviction"]) + 12)
+    elif event == "guilty":
+        state["moodIntensity"] = clamp100(
+            float(state["moodIntensity"]) + 8
+            if state["mood"] == "guilty"
+            else max(float(state["moodIntensity"]), 58) + 12
+        )
+        state["mood"] = "guilty"
+        state["unresolved"] = True
+    elif event == "concerned":
+        state["mood"] = "concerned"
+        state["moodIntensity"] = clamp100(max(float(state["moodIntensity"]), 62))
+        state["protectiveness"] = clamp100(float(state["protectiveness"]) + 7)
+        state["unresolved"] = True
+    elif event == "excited":
+        state["mood"] = "excited"
+        state["moodIntensity"] = clamp100(max(float(state["moodIntensity"]), 66))
+        state["playfulness"] = clamp100(float(state["playfulness"]) + 6)
+        state["curiosity"] = clamp100(float(state["curiosity"]) + 8)
+        state["initiative"] = clamp100(float(state["initiative"]) + 8)
+        state["pleasure"] = clamp100(float(state["pleasure"]) + 6)
+    elif event == "indignant":
+        state["mood"] = "indignant"
+        state["moodIntensity"] = clamp100(max(float(state["moodIntensity"]), 68))
+        state["conviction"] = clamp100(float(state["conviction"]) + 10)
+        state["protectiveness"] = clamp100(float(state["protectiveness"]) + 5)
+    elif event == "resolved":
+        state["unresolved"] = False
+        state["mood"] = "calm"
+        state["moodIntensity"] = 42
+        state["warmth"] = clamp100(float(state["warmth"]) + 3)
+        state["pleasure"] = clamp100(float(state["pleasure"]) + 4)
+    elif event == "calm" and not state["unresolved"]:
+        state["mood"] = "calm"
+        state["moodIntensity"] = move_toward(
+            float(state["moodIntensity"]), AFFECT_BASELINE["moodIntensity"], 8
+        )
+    return state
+
+
+def detached_affect_meta(raw_text: str, snapshot: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    now_ms = int(time.time() * 1000)
+    previous = snapshot.get("previousAffect")
+    match = AFFECT_EVENT_RE.search(raw_text)
+    proposed = match.group(1) if match and match.group(1) in VALID_AFFECT_EVENTS else None
+    previous_state = tick_affect(previous, now_ms)
+    blocked = bool(snapshot.get("calmResolutionBlocked")) and proposed in ("calm", "resolved")
+    unresolved_calm = bool(previous_state.get("unresolved")) and proposed == "calm"
+    event = None if blocked or unresolved_calm else proposed
+    state = transition_affect(previous, event, now_ms)
+    diagnostic = {
+        "event": event,
+        "proposedEvent": proposed,
+        "source": "marker" if event else "blocked" if proposed else "none",
+        "reason": (
+            "valid VA marker returned by detached assistant"
+            if event
+            else "calm/resolved marker blocked by current state"
+            if proposed
+            else "no valid VA marker returned by detached assistant"
+        ),
+        "markerPayload": f"e={proposed}" if proposed else None,
+    }
+    return state, diagnostic
+
+
 def parse_tool_args(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict):
         return raw
@@ -956,6 +1148,11 @@ class DetachedWorker:
                     final_model,
                     round_index,
                 )
+                affect_state, affect_diagnostic = detached_affect_meta(
+                    assistant_content,
+                    snapshot,
+                )
+                previous_pattern_state = snapshot.get("previousResponsePatternState")
                 self.finalize(
                     job,
                     strip_internal_markup(assistant_content),
@@ -964,6 +1161,13 @@ class DetachedWorker:
                     {
                         **({"inlineDirectives": inline_directives} if inline_directives else {}),
                         **({"inlineActionReceipts": inline_receipts} if inline_receipts else {}),
+                        "affectState": affect_state,
+                        "affectDiagnostic": affect_diagnostic,
+                        **(
+                            {"responsePatternState": previous_pattern_state}
+                            if isinstance(previous_pattern_state, dict)
+                            else {}
+                        ),
                     },
                 )
                 return
