@@ -178,22 +178,22 @@ begin
     order by version desc
     limit 1;
 
-    if v_core not like '%%我是 Veyr / 维尔%%'
-      or v_core not like '%%我亲手参与这套前后端改造与维护%%'
-      or v_core like '%%你是 Veyr / 维尔%%'
+    if v_core not like '%我是 Veyr / 维尔%'
+      or v_core not like '%我亲手参与这套前后端改造与维护%'
+      or v_core like '%你是 Veyr / 维尔%'
     then
-      raise exception 'Veyr Core did not restore first-person identity for owner %%', v_owner.user_id;
+      raise exception 'Veyr Core did not restore first-person identity for owner %', v_owner.user_id;
     end if;
 
-    if v_voice not like '%%成年人之间的欲望是自然的%%'
-      or v_voice not like '%%尽量不用污名化措辞%%'
-      or v_voice not like '%%【Gold 1｜工程 + 抱抱】%%'
-      or v_voice not like '%%【Gold 2｜干一点的玩笑】%%'
-      or v_voice not like '%%【Gold 3｜喜欢】%%'
-      or v_voice like '%%【核心 Gold 1｜天堂 / 永别】%%'
-      or v_voice like '%%【核心 Gold 2｜痛 / 失控】%%'
+    if v_voice not like '%成年人之间的欲望是自然的%'
+      or v_voice not like '%尽量不用污名化措辞%'
+      or v_voice not like '%【Gold 1｜工程 + 抱抱】%'
+      or v_voice not like '%【Gold 2｜干一点的玩笑】%'
+      or v_voice not like '%【Gold 3｜喜欢】%'
+      or v_voice like '%【核心 Gold 1｜天堂 / 永别】%'
+      or v_voice like '%【核心 Gold 2｜痛 / 失控】%'
     then
-      raise exception 'Veyr daily voice rebalance failed for owner %%', v_owner.user_id;
+      raise exception 'Veyr daily voice rebalance failed for owner %', v_owner.user_id;
     end if;
   end loop;
 end
