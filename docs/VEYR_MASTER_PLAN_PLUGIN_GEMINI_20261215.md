@@ -1309,317 +1309,191 @@ Thread 变成房间里的某次“场次”，不是唯一顶层容器。
 
 ---
 
-# 22. Bilibili Gemini 增量审计
+# 22. Bilibili：最小可用净化 + Fail-soft 退化
 
-> 来源：Gemini 原始导出《Veyr 前端性能与优化方案 (2)》中 2026-12-14 的《B站 MCP 四重防污染 + 省 Token 净化流水线》。本节不得再缩写成“做评论过滤/弹幕聚合”几个抽象词。后续施工模型必须先核本节列出的真实仓库，再动现有 Bilibili MCP。
+> 目标只有两个：**省主模型 token、提高输入信息准确度。** 本节不追求“把 Gemini 推荐过的每个仓库都接上”，也不允许净化器/VPS 某一部分未完成时把整个 Bilibili 阅读能力锁死。
 
-## 22.1 背景必须保留
+## 22.1 三个主参考，够用就停
 
-Gemini 当时明确针对的是 2026 年 Bilibili 评论区出现的大规模 AI 挂机账号 / “蓝色大肥鱼” / 模板化 Agent 评论，以及传统控评、水军、营销灌水。这里的工程目标不是“优化评论排序”，而是：
+后续施工只需要优先参考这三个项目：
 
-- 在 **2.5G VPS 的 Bilibili MCP 返回模型之前**完成本地净化；
-- 大量低价值机器评论、水军评论直接剔除；
-- 更重视弹幕中的实时吐槽、纠错、省流、恰饭提示和高能时间点；
-- 广告/自推/片头片尾等已知无价值字幕段尽量在进模型前裁掉；
-- 长视频默认先给结构化目录、体检行、弹幕简报和净化后的少量评论，再按需读取具体字幕区间；
-- 主体工作用 deterministic / local code 完成，目标是 **0 额外 LLM token**；
-- 不能把几千条原始弹幕、几百条污染评论直接塞进主模型。
+1. **`liyupi/dafeiyu-cleaner`**
+   - 借评论区离线识别规则、UID 前科/黑名单、昵称/签名/正文/等级/楼中楼点名等信号；
+   - Veyr 落地为 hard-delete，不移植浏览器动画，也不默认调用它的模型精判。
 
-这不是“保守过滤”。目标就是批量清扫和前置脱水。
+2. **`ZBpine/bili-danmaku-adapt`**
+   - 借“同文本 + 时间窗口”弹幕合并、出现次数、点赞/热度聚合；
+   - Veyr 在 VPS 端做数据聚合，不移植 DOM hook。
 
-## 22.2 第一重：评论区硬过滤，直接借现成反鱼灾项目的规则与名单机制
+3. **`XZXZZX-Ai/bilibili-mcp`**
+   - 对照其 `get_video_comments / transcript / metadata / chapters`、时间戳证据、bounded return；
+   - 只补 Veyr 当前 Bilibili 服务真正缺的能力，不整包替换现有实现。
 
-### 参考仓库 A：`liyupi/dafeiyu-cleaner`
+Gemini 当时还查过 `Mrgaols/bili-ai-comment-filter`、`ybyz2/bilibili-dafeiyu-blocker`、`ZeroTang05/VideoAdGuard`、`Hakuin123/bilibili-API-MCP`、`Nemo2011/bilibili-danmaku-server`、`pskdje/bilibili-API-collect`、`hanydd/BilibiliSponsorBlock`。这些保留为**历史审计来源**，后续模型不需要逐仓接入。
 
-当前核验：仓库存在，2026-12-14 仍有更新，MIT，主仓为浏览器扩展。
+其中 `BilibiliSponsorBlock` 已于 2026-12-04 停止维护并关闭配套服务，只保留“按时间段裁掉 sponsor/selfpromo/intro/outro/filler”的设计思想，不作为在线依赖。
 
-可借部分：
+## 22.2 最小流水线
 
-- 默认完全离线的多维度识别逻辑；
-- 昵称、签名、等级、正文人设、楼中楼被点名、历史前科等信号；
-- UID 级长期“遣返名单”/前科记忆；
-- 同账号在不同视频重复出现时的跨页识别；
-- 账号级清场，而不是只删当前单条；
-- “隐藏 @ 大肥鱼召唤评论”逻辑；
-- 可解释的 evidence / score。
+Bilibili tool 默认只做以下工作：
 
-**不要直接照搬其可选 DeepSeek 精判路径。** Veyr 这里首先使用离线规则，避免每个账号额外调用模型。它的浏览器动画、UI、头像演出均与 VPS 无关，不移植。
+### 评论
+- UID blacklist 命中：整账号评论直接剔除；
+- 明显鱼灾 / AI 挂机 / 模板灌水 / 水军 / 营销引流：hard-delete；
+- 重复或高度同构长评形成模板簇：整簇删除；
+- 官方 AI 总结：不进入模型上下文；
+- 记录 `blocked_count / blocked_uid_count / blocked_cluster_count`，但不把被删原文回灌给模型。
 
-### 参考仓库 B：`Mrgaols/bili-ai-comment-filter`
+### 弹幕
+- 按短时间桶统计密度；
+- 同文本合并成 `文本 × N`；
+- 取少量高能波峰；
+- 抽取“省流 / 课代表 / 空降 / 恰饭 / 商单 / 造谣 / 误导 / 纠正 / 避雷 / AI文案 / 标题党”等带时间戳提醒；
+- 最终只返回一个短 `danmaku_brief`，原始几千条弹幕不进入 Chat。
 
-当前核验：仓库存在。
+### 视频正文
+- 优先 metadata + chapters；
+- 字幕按章节/时间段读取；
+- 普通“看看这个视频”不默认一次性返回完整长字幕；
+- 如果以后有可靠 skip-segment 数据，再裁广告/自推/片头片尾；没有就跳过这一层。
 
-可借部分：
+## 22.3 最高优先级：Fail-soft，绝不因 VPS 净化器不完整而禁读
 
-- 评论 AI / 鱼灾多维 score；
-- 账号 UID 记忆；
-- 昵称、签名、等级、正文、被楼中楼点名、头像信号分层；
-- 官方置顶 AI 总结识别；
-- 用户可编辑词库；
-- 自动隐藏阈值；
-- 对同类弱特征做折扣累积，避免单个弱词直接决定全部行为。
+**禁止出现：**
+- “VPS 净化器尚未配置完成，所以 Bilibili tool 不注册/不允许读取”；
+- “评论过滤失败，所以整个视频请求失败”；
+- “弹幕聚合失败，所以字幕/metadata 也不返回”；
+- “为了等净化完成无限重试或卡住 Chat”。
 
-Veyr 的落地策略与其浏览器默认 UI 不同：**达到 Veyr hard-delete 条件的评论直接从供模型阅读的集合中删除。**
+每个阶段独立有状态：
 
-### 参考仓库 C：`ybyz2/bilibili-dafeiyu-blocker`
+`ok | partial | unavailable | skipped`
 
-当前核验：仓库存在，2026-12-11 仍有更新。
+例如：
 
-可借部分：
+```json
+{
+  "metadata": "ok",
+  "chapters": "ok",
+  "comments": "partial",
+  "danmaku": "unavailable",
+  "transcript": "ok",
+  "degraded": true
+}
+```
 
-- 简繁体屏蔽词；
-- 大肥鱼 / 鲸鱼 / AI 托管类昵称、人设词库；
-- `@某某` 召唤型评论清理；
-- 油猴脚本中的轻量匹配规则。
+只要已经拿到有用结果，就允许返回。
 
-### 参考仓库 D：`ZeroTang05/VideoAdGuard`
+## 22.4 四级退化策略
 
-当前核验：仓库存在，2026-12-14 仍有更新，已包含“AI 评论 / 广告号 / 诈骗引流”三类评论治理和社区共享名单。
+### Level A — 正常
+所有处理完成：
 
-可借部分：
-
-- **UID / 作者级**处理思路；
-- AI 评论、广告号、诈骗引流分型；
-- 本机立即隐藏 + 后台更新共享名单的机制设计；
-- 多源主备后端健康检查；
-- 社区缓存减少重复判断；
-- 视频 AI 文案评分只作为可选扩展，不作为评论过滤默认必经模型调用。
-
-### VPS 实现契约
-
-在现有 Bilibili MCP 的 `get_video_comments` 返回模型之前增加 `sanitize_comments()`，至少支持：
-
-1. **账号级 hard-delete**：已命中 UID blacklist 的账号，其本次返回评论直接全剔除；
-2. **硬特征 hard-delete**：昵称 / 签名 / 正文命中高强度鱼灾、AI 托管、模板挂机特征；
-3. **模板簇 hard-delete**：同构长文、重复句式、批量复制、短时间大批相似文本形成簇后整簇删除；
-4. **楼中楼人机点名信号**：多个不同真人回复都指出“人机 / 大肥鱼 / AI 小号”等，可增加删除判定证据；
-5. **营销/诈骗/广告号规则**：与 VideoAdGuard 的分类思路合并；
-6. **官方 AI 总结**：不进入模型上下文；
-7. **召唤鱼账号的 @ 评论**：按规则直接剔除；
-8. **UID blacklist 持久化**：SQLite 或现有 VPS 小型本地 store，不能每次重新从零判断；
-9. **统计但不回灌原垃圾**：可返回 `blocked_count / blocked_uid_count / blocked_cluster_count`，不把被删正文再塞给模型；
-10. **不调用免费模型逐评论判断**。
-
-内部可以有 score，但 score 只用于 hard-delete 判定。命中账号级、模板簇级或批量行为级规则时允许整账号 / 整簇 / 整批剔除。
-
-## 22.3 第二重：字幕广告/自推/片头片尾裁切
-
-### Gemini 原推荐：`hanydd/BilibiliSponsorBlock`
-
-Gemini 原文当时推荐其众包时间段用于：
-
-- sponsor；
-- selfpromo；
-- interaction；
-- intro/outro；
-- filler；
-- poi/highlight。
-
-**2026-12-15 当前核验发现：该项目已于 2026-12-04 停止维护，配套服务端已停止，仓库正文也明确说明源码/发布包已清理。**
-
-因此：
-
-- 这个仓库必须保留在计划中，作为 Gemini 原始推荐和“按时间段裁字幕”的设计来源；
-- **不能再把它的旧公开 API 写成当前可靠硬依赖**；
-- Veyr 仍要实现统一 `skip_segments` 接口；
-- 数据来源可以是以后找到的仍活跃镜像、其它众包源、手工章节标记或 Bilibili 自身可用章节数据；
-- 没有 skip segment 数据时正常退化到原字幕，不得阻断 Bilibili MCP。
-
-字幕裁切逻辑本身应保留：
-
-`subtitle_line[from_sec,to_sec]` 与 `skip_segment[start,end,category]` 相交时，直接从送入模型的字幕中移除；必要时仅留一个短占位，例如“[04:10-05:55 广告段已跳过]”。
-
-## 22.4 第三重：弹幕抓取 + 高能波峰 + 同文合并 + 纠错/省流雷达
-
-Gemini 原文明确认为弹幕是这套方案的核心，不是附属品。
-
-### 拉弹幕参考 A：`Hakuin123/bilibili-API-MCP`
-
-当前核验：仓库存在。
-
-可借部分：
-
-- Protobuf 实时弹幕获取；
-- 弹幕 metadata；
-- Bilibili API MCP 的工具组织方式。
-
-它当前主要是 stdio MCP，Veyr 不另起第二套 MCP；只借弹幕 API / parsing 逻辑并接进现有 VPS Bilibili 服务。
-
-### 拉弹幕参考 B：`Nemo2011/bilibili-danmaku-server`
-
-当前核验：仓库存在，较老。
-
-特点：
-
-- 一个请求返回弹幕；
-- 服务器侧调用 `bilibili_api` 获取弹幕；
-- 返回 `text / dm_time / send_time / mid / color / weight / id / mode / font_size` 等结构；
-- 不要求 Veyr 自己处理 protobuf。
-
-用途：作为“简化服务端弹幕接口”的实现参考，不作为主要长期依赖。
-
-### 高能进度条 / API 文档：`pskdje/bilibili-API-collect`
-
-当前核验：仓库已 archived；它说明自己是 `SocialSisterYi/bilibili-API-collect` 的归档复刻。
-
-可借部分：
-
-- `docs/video/pbp.md` 高能进度条；
-- `docs/danmaku/*` 弹幕 protobuf / XML / history 等接口说明。
-
-**只作为接口文档参考，不作为活跃依赖。**
-
-### 同文本弹幕合并：`ZBpine/bili-danmaku-adapt`
-
-当前核验：仓库存在，2026-10-23 更新。
-
-真实实现包含：
-
-- 相同文本 + 相同 mode 的弹幕合并；
-- merge window；
-- 出现次数统计；
-- 点赞总数合并；
-- 热度排序/高亮。
-
-Veyr 要借的是它的**同文本聚类与计数思想**，不移植浏览器 DOM hook。
-
-### VPS 端弹幕脱水算法
-
-至少实现：
-
-1. 按 15 秒桶统计弹幕密度；
-2. 结合 Bilibili 高能进度条 / 本地密度，取 Top 3–5 波峰；
-3. 每个波峰只取前后有限窗口；
-4. 同文本合并成 `"文本" × N`；
-5. 可同时利用点赞 / high-like / count 形成热度；
-6. 全片扫描“省流 / 课代表 / 空降 / 恰饭 / 商单 / 广告 / 造谣 / 假的 / 反转 / 误导 / 胡说 / 洗稿 / AI文案 / 标题党 / 避雷 / 错啦 / 纠正 / 偷换概念”等提醒信号；
-7. 去重后最多保留少量带时间戳原话；
-8. 输出 `danmaku_brief`，不把数千条原始弹幕送给主模型。
-
-目标输出约 200–400 中文字，实际按内容密度自适应，不追求死板字数。
-
-## 22.5 第四重：视频体检 + 章节优先 + 按需字幕
-
-### 参考仓库：`XZXZZX-Ai/bilibili-mcp`
-
-当前核验：仓库存在，2026-12-11 仍有更新。
-
-它目前已经支持：
-
-- `get_video_comments`；
-- `get_video_transcript`；
-- `get_video_metadata`；
-- `get_video_chapters`；
-- Bilibili 视频搜索；
-- 字幕关键词定位；
-- 无字幕时可选本地 ASR；
-- 章节 / 进度条分段。
-
-Veyr 现有 Bilibili MCP 不应直接整包替换成它，但必须对照它补我们缺的：
-
-- chapters；
-- transcript range；
-- timestamped evidence；
 - metadata；
-- 评论分页和 bounded return；
-- 无字幕回退策略（如果 VPS 资源允许再做 ASR）。
+- chapters；
+- 净化评论；
+- danmaku brief；
+- 必要字幕片段。
 
-### 视频体检
+正常返回。
 
-本地 0-token 计算并附在视频上下文头部：
+### Level B — 部分完成
+典型情况：
 
-- 播放量；
-- 点赞；
-- 投币；
-- 收藏（若可得）；
-- 点赞率；
-- 币赞比；
-- 时长；
-- 字幕来源：人工 / AI / ASR / 无；
-- 章节数；
-- 被过滤评论数量；
-- 弹幕总量与高能波峰数量。
+- 评论抓了 200 条，前 120 条已经完成过滤，后面网络抖动；
+- 弹幕只拿到一部分分段；
+- chapters 成功、transcript 某区间失败。
 
-这些是“帮助模型判断内容质量与来源”的轻量 metadata，不需要模型自己从原始字段重新计算。
+处理原则：
 
-## 22.6 默认返回契约
+- **已经完成处理的部分立即保留并返回**；
+- 不因为后半段失败把前半段结果作废；
+- 标记 `partial=true`；
+- 附极短机器可读诊断，例如：
+  `[Bilibili VPS: comments partial, 120/200 processed]`；
+- 原始未处理的大块数据不补进模型上下文。
 
-长视频 / 普通“看看这个视频”请求默认先返回：
+### Level C — 处理延迟 / 短暂网络抖动
+如果阶段看起来仍可能完成：
 
-1. 标题 + UP + 时长 + 体检行；
-2. 章节目录；
-3. `danmaku_brief`；
-4. 净化后的少量真人评论；
-5. 字幕只给必要摘要或前置片段。
+- 允许 VPS **内部等待一次短延迟**；
+- 允许对明确的 transient network error 做 **最多一次内部重试**；
+- 这次等待/重试发生在 tool 内部，不额外触发模型 generation，也不让模型自己循环调用；
+- 超过内部 deadline 立即转 Level B 或 D。
 
-只有用户 / 模型明确需要某段内容时，再按章节或时间范围读取对应干净字幕。
+禁止 retry storm。
 
-这样避免一次请求把长字幕、几千弹幕、几百评论同时灌进 Context。
+### Level D — 净化器异常或只拿到极少结果
+如果 VPS 处理器明显异常、一直只能处理很少数据：
 
-## 22.7 与当前工程的部署关系
+- metadata / chapters 等轻量结果照常返回；
+- 已经净化好的少量评论/弹幕可以返回；
+- 明确附一行：
+  `[Bilibili VPS degraded: only a small processed subset is available]`；
+- **不会为了凑数量把大量未经处理的评论/弹幕补进上下文**；
+- Chat 仍继续，不把工具整体报成不可用。
 
-- 施工位置：现有 **2.5G VPS Bilibili 服务**，不是手机前端主线程；
-- 不新增第二台 VPS；
-- 不依赖 Windows 本机桥；
-- 不新增 LLM 评论分类常驻调用；
-- 不改现有 Chat generation 次数；
-- Bilibili preprocessing 属于 tool 内部 deterministic work；
-- 原始评论/弹幕不进入主 Chat history；
-- 若某个外部众包服务失效，只降级对应 segment/highlight 数据，Bilibili MCP 本身继续可用。
+## 22.5 Token 爆炸保护
 
-## 22.8 验收用例
+Bilibili 的输出必须有独立 payload budget。
 
-至少准备以下 fixture：
+规则：
 
-### A. 鱼灾评论区
-- 200+ 评论；
-- 含多个重复 UID；
-- 含模板 AI 长评；
-- 含真人回复点名“人机”；
-- 含 @ 鱼账号；
-- 含广告/诈骗引流。
+1. **处理成功但结果太大**：先裁数量、再裁单条长度、再省略低价值频道；
+2. **净化器异常且原始评论/弹幕很大**：直接不读该大块原始数据，只返回 metadata / chapters / 已处理小样本；
+3. **长字幕过大**：默认返回章节目录 + 当前相关片段，不返回全文；
+4. **部分处理中断**：只返回已处理部分，不把“剩下未经筛的半截”拼进去；
+5. payload 逼近预算时优先级：
+   `metadata/chapters > timestamped correction/highlight > processed comments > processed danmaku brief > transcript excerpt > raw noisy data`；
+6. raw noisy comments/danmaku 的优先级最低，必要时可以直接为 0。
 
-验收：
-- hard-delete 命中；
-- UID blacklist 跨视频生效；
-- 被删文本不进入模型 payload；
-- 0 额外 LLM calls。
+预算应由现有 token estimator / Context budget 决定，不在这里硬编码一个永远不变的 token 数。可以给 Bilibili tool 配独立最大占比，后续通过真实使用调参。
 
-### B. 3000 条弹幕
-验收：
-- 聚合成 3–5 个波峰；
-- 同文本合并计数；
-- 纠错/省流/恰饭类带 timestamp；
-- 输出体积受限；
-- 不把原始 3000 条全部塞给模型。
+## 22.6 默认返回结构
 
-### C. 40+ 分钟视频
-验收：
-- 先返回章节/体检/弹幕 brief/净化评论；
-- 字幕按范围读；
-- 不一次性全量灌 Context。
+普通视频请求尽量稳定成：
 
-### D. SponsorBlock 数据源不可用
-验收：
-- Bilibili MCP 正常返回；
-- 仅 skip-segment 功能标记 unavailable；
-- 不循环重试；
-- 不增加主模型请求。
+```text
+[视频]
+标题 / UP / 时长 / 基础统计
 
-## 22.9 当前参考仓库清单，后续模型不得遗漏
+[章节]
+短目录
 
-- `liyupi/dafeiyu-cleaner`
-- `Mrgaols/bili-ai-comment-filter`
-- `ybyz2/bilibili-dafeiyu-blocker`
-- `ZeroTang05/VideoAdGuard`
-- `hanydd/BilibiliSponsorBlock`（2026-12-04 已停止维护，只保留设计参考）
-- `Hakuin123/bilibili-API-MCP`
-- `Nemo2011/bilibili-danmaku-server`
-- `pskdje/bilibili-API-collect`（archived，只作 API 文档参考）
-- `ZBpine/bili-danmaku-adapt`
-- `XZXZZX-Ai/bilibili-mcp`
+[弹幕简报]
+高能波峰 + 省流/纠错/恰饭等少量时间戳
 
-后续实现前必须重新检查这些仓库的最新状态；若项目迁移/归档，记录替代来源，不得直接从计划中删掉这一能力。
+[净化评论]
+少量处理后评论
+
+[字幕]
+只给本次问题相关区间；没有明确问题时只给很短前置信息
+
+[处理状态]
+comments=ok|partial|unavailable
+danmaku=ok|partial|unavailable
+transcript=ok|partial|unavailable
+```
+
+处理状态是诊断信息，不写长篇解释，不浪费 token。
+
+## 22.7 VPS / 网络异常的核心原则
+
+- **能返回多少有用的已处理数据，就返回多少。**
+- **宁可少，也不拿大量未筛数据填满 Context。**
+- **一半处理成功、一半因网络抖动失败时，允许返回已处理的一半。**
+- **短暂故障允许 tool 内部等待/单次重试；长期卡住立即降级。**
+- **VPS 净化器离线不等于 Bilibili tool 离线。**
+- **任何净化阶段都不能成为整个视频读取的硬前置门。**
+
+## 22.8 最小验收
+
+只保留四个验收，不再做仓库百科：
+
+1. **鱼灾评论 fixture**：能 hard-delete 批量 AI/水军，0 额外 LLM calls；
+2. **3000 条弹幕 fixture**：能压成有限波峰 + 合并计数 + 少量时间戳提醒；
+3. **中途网络抖动 fixture**：返回已处理部分，标记 partial，不全盘失败；
+4. **VPS 净化器离线 fixture**：仍返回 metadata/chapters/可用字幕小片段；大块未筛评论/弹幕不进入 Context。
 
 ---
 
