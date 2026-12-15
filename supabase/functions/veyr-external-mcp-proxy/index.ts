@@ -531,10 +531,23 @@ Deno.serve(async (request) => {
     server_slug?: unknown
     tool_name?: unknown
     arguments?: unknown
+    cooldowns?: unknown
   } | null
   const action = body?.action
   if (action !== 'list' && action !== 'probe' && action !== 'call' && action !== 'call_slug') {
     return jsonResponse({ error: '未知 action' }, 400, corsHeaders)
+  }
+
+  const clientCooldownByServer = new Map<string, number>()
+  if (action === 'list' && Array.isArray(body?.cooldowns)) {
+    const now = Date.now()
+    for (const candidate of body.cooldowns.slice(0, MAX_ENABLED_SERVERS)) {
+      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue
+      const item = candidate as { server_id?: unknown; retry_at?: unknown }
+      if (typeof item.server_id !== 'string' || typeof item.retry_at !== 'number' || !Number.isFinite(item.retry_at)) continue
+      const retryAt = Math.min(item.retry_at, now + REMOTE_CIRCUIT_COOLDOWN_MS)
+      if (retryAt > now) clientCooldownByServer.set(item.server_id, retryAt)
+    }
   }
 
   let serverQuery = admin
@@ -570,11 +583,13 @@ Deno.serve(async (request) => {
     return jsonResponse({ error: 'External MCP server 不存在' }, 404, corsHeaders)
   }
 
-  const serverIds = servers.map((server) => server.id)
-  const { data: credentialData, error: credentialError } = serverIds.length > 0
+  const credentialServerIds = servers
+    .filter((server) => action !== 'list' || !clientCooldownByServer.has(server.id))
+    .map((server) => server.id)
+  const { data: credentialData, error: credentialError } = credentialServerIds.length > 0
     ? await admin.rpc('veyr_external_mcp_credentials_for_edge', {
         p_user_id: userId,
-        p_server_ids: serverIds,
+        p_server_ids: credentialServerIds,
       })
     : { data: [] as CredentialRow[], error: null }
   if (credentialError) {
@@ -617,6 +632,18 @@ Deno.serve(async (request) => {
 
   const targets = action === 'probe' ? servers.slice(0, 1) : servers
   const results = await Promise.all(targets.map(async (server) => {
+    const hintedRetryAt = action === 'list' ? clientCooldownByServer.get(server.id) : undefined
+    if (hintedRetryAt && hintedRetryAt > Date.now()) {
+      return {
+        id: server.id,
+        name: server.name,
+        slug: server.slug,
+        status: 'offline_degraded',
+        tools: [],
+        error: 'External MCP 仍在 3 分钟静默熔断期；普通聊天本轮未重新连接。',
+        retry_at: hintedRetryAt,
+      }
+    }
     try {
       const result = await sendRemoteRequest({
         server,
