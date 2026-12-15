@@ -90,7 +90,7 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
     .from('veyr_chat_generations')
     .select('id,user_id,session_id,user_message_id,assistant_message_id,assistant_client_id,attempt,state,background_mode,worker_state,request_snapshot,partial_content,model,error_message,created_at,updated_at')
     .eq('user_id', userId)
-    .in('state', ['saving_user', 'user_saved', 'generating', 'interrupted', 'failed', 'completed'])
+    .in('state', ['saving_user', 'user_saved', 'generating', 'interrupted', 'failed', 'completed', 'stopped'])
     .order('updated_at', { ascending: false })
     .limit(20)
   if (error) throw error
