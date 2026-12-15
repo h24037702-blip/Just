@@ -536,7 +536,7 @@ Deno.serve(async (request) => {
     } finally {
       clearInterval(heartbeat)
       try {
-        sink?.close()
+        ;(sink as ReadableStreamDefaultController<Uint8Array> | null)?.close()
       } catch {
         // Client may already be gone; work is intentionally detached.
       }
