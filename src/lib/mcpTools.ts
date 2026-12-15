@@ -61,6 +61,10 @@ const IMAGE_GENERATION_TIMEOUT_MS = 120 * 1000
 
 // Travel is retired from the Veyr runtime. Keep dormant backend/data for
 // historical compatibility, but never expose these tools to model surfaces.
+const HIDDEN_MCP_TOOL_NAMES = new Set([
+  'library_reader_progress_mark',
+])
+
 const RETIRED_MCP_TOOL_NAMES = new Set([
   'list_trips',
   'read_trip',
@@ -276,7 +280,9 @@ const listServerTools = async (
   return rawTools
     .map(toOpenAiTool)
     .filter((tool): tool is McpToolDefinition =>
-      tool !== null && !RETIRED_MCP_TOOL_NAMES.has(tool.function.name),
+      tool !== null
+      && !RETIRED_MCP_TOOL_NAMES.has(tool.function.name)
+      && !HIDDEN_MCP_TOOL_NAMES.has(tool.function.name),
     )
 }
 
