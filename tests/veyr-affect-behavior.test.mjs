@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   buildVeyrAffectPrompt,
   initialVeyrAffectSnapshot,
+  isVeyrDesireContextActive,
   parseVeyrAffectReply,
   transitionVeyrAffect,
 } from '../src/lib/affectEngine.ts'
@@ -150,4 +151,58 @@ test('affect can shape stance while task truth and user correction stay authorit
   assert.match(prompt, /不改变当前任务、边界、身份或关系归属/u)
   assert.match(prompt, /好奇 \d+/u)
   assert.match(prompt, /主动 \d+/u)
+})
+
+
+test('ordinary technical turns hide the baseline desire number from the affect prompt', () => {
+  const state = initialVeyrAffectSnapshot(9_000)
+  const active = isVeyrDesireContextActive(
+    '把 GitHub PR 合并后进入 main，再继续检查 CI。',
+    ['上一轮也在讨论 TypeScript 和数据库。'],
+  )
+  const prompt = buildVeyrAffectPrompt(state, 9_001, null, active)
+
+  assert.equal(active, false)
+  assert.doesNotMatch(prompt, /欲望\s*35|欲望激活强度/u)
+  assert.equal(state.desire, 35)
+})
+
+test('adult context activates desire display without mutating the legacy baseline snapshot', () => {
+  const state = initialVeyrAffectSnapshot(10_000)
+  const active = isVeyrDesireContextActive('继续成人情色场景，角色勃起后怎么反应？')
+  const prompt = buildVeyrAffectPrompt(state, 10_001, null, active)
+
+  assert.equal(active, true)
+  assert.match(prompt, /欲望激活强度 50/u)
+  assert.match(prompt, /语境激活强度/u)
+  assert.equal(state.desire, 35)
+})
+
+test('desire context stays warm for only the bounded recent window, then disappears', () => {
+  const recentAdult = [
+    '成人情色场景里提到了阴茎。',
+    '回复一',
+    '普通话题一',
+    '回复二',
+    '普通话题二',
+    '回复三',
+  ]
+  assert.equal(isVeyrDesireContextActive('普通话题三', recentAdult), true)
+
+  const faded = [
+    '普通话题一',
+    '回复一',
+    '普通话题二',
+    '回复二',
+    '普通话题三',
+    '回复三',
+  ]
+  assert.equal(isVeyrDesireContextActive('继续 GitHub 施工', faded), false)
+})
+
+test('generic technical wording such as 进入 does not activate adult desire context', () => {
+  assert.equal(
+    isVeyrDesireContextActive('这个 commit 进入 main 后继续部署'),
+    false,
+  )
 })
