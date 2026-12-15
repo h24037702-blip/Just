@@ -997,3 +997,720 @@ Handoff 内容增加：
 - open loop；
 - current Task Checkpoint；
 - 可选短暂 afterglow。
+
+Raw tail 从数据库直接拼，0 新模型调用。
+
+## 14.5 Golden Voice Bank
+
+只保存少量真实高光对话范例。
+
+用途：模型/provider 明显漂移时作为 few-shot 恢复声线。
+
+- 不常驻每轮；
+- 不替代 Memory；
+- 不继续追加大量抽象“禁止”规则。
+
+---
+
+# 15. P1：Android / Chat 体验增量
+
+以下 Gemini 提案当前 main 未发现明确完整实现，按价值排序。
+
+## 15.1 高优先级
+
+1. **PWA Web Share Target**：安卓其他 App → 分享 → Veyr，落到当前输入框/Stash。
+2. **按 session 保存草稿**：优先 IndexedDB，不把大草稿都堆 localStorage。
+3. **Input Stash**：长草稿临时收起，先发旁枝问题，再恢复。
+4. **Smart Auto-scroll Lock**：用户上滑后立即停止强制追底，底部显示“新内容生成中”。
+5. **Jump History Stack**：引用/Reader/Memory 跳转后可前进后退，不只“回到底部”。
+6. **Unread / New-response anchor**：后台完成后回到自己刚发消息或新回答开头。
+7. **Partial Quote**：只引用长回复里选中的片段。
+8. **Hold-to-Peek**：source/message/memory/book ref 长按预览。
+9. **Branch Diff**：两个 sibling response 做文字差异。
+10. **Named Save States**：RP/长项目保存“这个节点 + branch/canon snapshot”。
+
+## 15.2 中优先级
+
+- Quick Switcher（最近 Chat/RP/Reader/Novel）；
+- Inline TOC pills（长回答本地抽标题，0 模型）；
+- Tool Call 单行折叠胶囊；
+- code block 长内容默认折叠 + sticky copy header；
+- offline 低刺激提示；
+- Task Checkpoint 顶部单行 ribbon；
+- Scratchpad Drawer；
+- RP IC/OOC toggle；
+- 图片“背面题跋”；
+- Snooze Message → Unsaid Queue；
+- Warm E-Ink theme；
+- Time-together footnote；
+- Pending swipe confirm/reject UI；
+- Spark Highlighting / 一键 Pin 到词典或备忘录。
+
+## 15.3 当前不强制
+
+- 1.5 秒发送撤回；
+- 长按 regenerate 的多种快捷重写；
+- 双击顶部栏等纯手势糖。
+
+保留 idea，不挤占 P0/P1 核心施工。
+
+---
+
+# 16. P1：前端性能，先测后改
+
+## 16.1 已完成部分
+
+- pending streaming 轻量渲染；
+- 完成后完整 Markdown；
+- runtime benchmark；
+- Inspector telemetry。
+
+因此禁止直接宣称“必须换 `streamdown/llx-markdown/flowdown`”。
+
+## 16.2 仍需验证
+
+### Streaming bubble 与历史列表是否真正物理隔离
+
+如果一次 token 更新仍导致整个 committed history list rerender，则拆成：
+
+```text
+CommittedMessageList
+ActiveStreamingBubble
+```
+
+并视需要 `requestAnimationFrame` 节流。
+
+### 长线程 DOM
+
+先 benchmark。
+
+若确实需要：
+
+- 60–80 条简单 sliding DOM window；
+- `content-visibility: auto`；
+- prepend 时保存 scroll anchor；
+- 代码高亮进入视口/idle 再做。
+
+不要一上来强装复杂动态高度 virtual scroller。
+
+### Renderer benchmark
+
+`streamdown / llx-markdown / flowdown / virtua` 只作为 benchmark 对手。
+
+只有在 Android 实测明显优于现状、且不破坏 selection/quote/branch/scroll anchor 时才换。
+
+---
+
+# 17. P1：Library / Reader
+
+## 17.1 Book Structural Map / Chapter Micro-Cards
+
+长书入库后建立轻量结构：
+
+```text
+TOC
+chapter/section
+location/page
+micro-card
+```
+
+检索先定位章节，再做 FTS/embedding/neighbor expansion。
+
+## 17.2 Chunk Content Hash
+
+若定点检查确认当前 chunk/embedding 尚未有稳定 hash reuse，则补：
+
+```text
+raw_file_hash
+chunk_hash(normalized_text + parser_version)
+embedding_key(chunk_hash + embedding_model/version)
+```
+
+未变化 chunk 不重新 embedding。
+
+## 17.3 Reader Progress + Spoiler Boundary
+
+Reader 保存当前阅读位置。
+
+伴读默认只检索/引用已读范围，除非用户主动要求未来章节。
+
+## 17.4 Chat ↔ Reader Marginalia Backlink
+
+Chat 引用了某 chunk：Reader 那一段可以出现“曾在这里聊过”的轻链接。
+
+Reader 当前页面反过来成为 Chat 的 artifact cue。
+
+## 17.5 Berrypicking Trail
+
+深度研究可以选择性保存：
+
+- 查询路径；
+- 哪些候选被舍弃；
+- 最终证据来源。
+
+不进入普通每轮 Chat。
+
+---
+
+# 18. P2：Life Archive / Cue Ecology / 长期连续性
+
+这些是 Gemini 很有价值但不该打断 P0 的能力，全部保留。
+
+## 18.1 Life Archive Digest
+
+Forum / Letters / WeChat：
+
+- 少量常驻锚点；
+- group `updated_at` 排序；
+- 截断；
+- 按需展开。
+
+不要整库每轮注入。
+
+## 18.2 Cue Ecology
+
+过去进入现在的方式不只 embedding query：
+
+- semantic cue；
+- exact lexical cue；
+- time/anniversary cue；
+- current artifact/book cue；
+- person/entity cue；
+- Storylet/open-loop cue；
+- short afterglow。
+
+触发先 deterministic，必要时再检索。
+
+## 18.3 Active Preoccupations / Thought Cabinet
+
+最多 2–3 个短期正在“咀嚼”的想法，5–10 轮后：
+
+- 消散；
+- 转 Veyr stance；
+- 或在合适时自然提出。
+
+不是永久人格字段。
+
+## 18.4 Unsaid Queue / Storylets
+
+记录：
+
+```text
+trigger
+not_before
+priority
+expires_at
+content/source
+```
+
+让某个副线以后在合适语境自然回来。
+
+## 18.5 Transactive Memory
+
+允许记录：
+
+> 这件事没有完整记录，咪咪本人知道；需要时向咪咪询问。
+
+防止 Veyr 为填空而猜。
+
+## 18.6 Creation Lineage
+
+共同项目/角色/Wiki 可保留极短“成长胎记”：
+
+- 最初方案；
+- 哪次讨论推翻；
+- 为什么变成当前版本。
+
+---
+
+# 19. P2：Persistent Rooms / 长期空间结构
+
+Gemini 的 Persistent Studios 方向保留，但当前不抢 Plugin Host。
+
+未来目标：
+
+```text
+Room / Studio
+  - default tools
+  - default skills/plugin preset
+  - desk/books
+  - pinned notes
+  - Task Checkpoint
+  - Wiki/Worldbook scope
+  - multiple Sessions
+```
+
+Thread 变成房间里的某次“场次”，不是唯一顶层容器。
+
+配套可后续加入：
+
+- The Desk / Hearth；
+- Stratigraphy 时间地层；
+- Room historical engravings；
+- Silent Co-Presence；
+- Margin Whispers。
+
+---
+
+# 20. P2/P3：Gemini 其他长期脑洞，保留但不抢当前资源
+
+## P2 可择机做
+
+- Time Capsule / Sealed Time-Bets；
+- Delayed Second Thought；
+- Counterfactual Ruins；
+- Gentle Memory Reconcile；
+- Unfinished Thread Ribbon；
+- Shared Reading Bookmark；
+- Sovereign Single-File Export；
+- UI Patina；
+- Mood/Time Stratigraphy；
+- Thread Compilation；
+- Photo back-inscription；
+- one-tap vibe reset（若未来真的需要）。
+
+## P3 Future
+
+- Nightly Consolidation / “Dreaming” 模型 cron；
+- 全库多模态视觉/音频时间轴重索引；
+- 季度/年度 Chronicle；
+- Prosodic Memory；
+- 高成本跨域自动灵感碰撞。
+
+这些未来能力不得默认开启固定 API 消耗。
+
+---
+
+# 21. Gemini 数据源/外部工具建议审计
+
+## 保留，高价值但按需
+
+- Android Web Share Target：P1 高优先级。
+- W3C Web Annotation + WeRead/Readwise/KOReader：与 Marginalia 合并考虑。
+- Zotero/OpenAlex/Semantic Scholar：学术 Library 可选 connector。
+- GitHub commit/webhook：项目历史与 Task Checkpoint 可连接；优先 GitHub，不假设本机桥。
+- EXIF：本地可选提取，不默认上传隐私。
+- Wikimedia Commons / Internet Archive / museum APIs：研究/RP 视觉资料源。
+- Wayback + Scrapling snapshot：重要网页“拓片入库”。
+- Music history import：ListenBrainz/Last.fm/网易云/Spotify 可作为 autobiographical cue。
+- Mermaid / Excalidraw：关系图/时间线工具，后置。
+- RSS/RSSHub：已有 RSS intent gating，按需扩源，不另造系统。
+
+## 当前不优先
+
+- Calibre OPDS：理论上有价值，但当前不能把电脑作为可靠在线桥；除非以后有常驻网络书库端点。
+- Edge-TTS 免费代理：只有现有 TTS 实际不足时再评估。
+- 天气/月相：产品彩蛋，不进当前工程优先级。
+
+## 不纳入
+
+- Anna's Archive 自动检索/下载不作为核心集成目标。
+- 不为了这些数据源再建一套常驻爬虫集群。
+
+---
+
+# 22. Bilibili Gemini 增量审计
+
+当前已有 Bilibili MCP/Watch Buffer，但 Gemini 的“脱水”能力未检出完整实现。
+
+保留为 P2：
+
+1. 弹幕按时间桶聚合；
+2. 重复弹幕合并计数；
+3. 高能密度区间；
+4. 字幕先章节/时间轴后分段读取；
+5. 评论低信息内容 deterministic score/downrank；
+6. 长评论硬字符上限；
+7. 如果有可靠 SponsorBlock/章节元数据，可作为字幕跳过信号。
+
+重要修正：
+
+- Gemini 原文里“大肥鱼/AI 评论硬删除”过于激进。
+- 实施时只做**评分/降权/合并**，除非是完全确定的重复或显式系统账号。
+- 不用免费模型逐评论分类。
+
+---
+
+# 23. Prompt / 规则老化治理
+
+Gemini 的 Prompt Scrubber 方向保留为维护工具，不抢当前 P0。
+
+## 23.1 Rule Budget
+
+CORE/Style 不无限 append。
+
+新增规则优先：
+
+- 合并；
+- 替换；
+- 移到针对性 Skill/Workflow；
+- 用 Golden Case 替代抽象禁令。
+
+不要硬编码一个脱离实际需求的 600 字绝对上限，但需要有可见预算和增长审计。
+
+## 23.2 Incident Rule Review
+
+由于某次 bug 加的规则应记录来源/日期。
+
+底层 bug 已经修掉时，允许人工审查是否退休该 prompt 规则。
+
+## 23.3 Golden Cases
+
+真实理想对话切片比新增十条抽象语气禁令更适合声线恢复。
+
+## 23.4 用户既有硬边界不得被 Scrubber 当“防御污染”删掉
+
+Gemini B5 已经修正过它早先误删用户硬约束的倾向。
+
+因此 Prompt scrubber 只能：
+
+- 去重复；
+- 去已失效事故补丁；
+- 识别冲突；
+- 给替代建议。
+
+不能擅自削弱已确认的行为约束。
+
+---
+
+# 24. 当前主施工顺序
+
+## P0-A：插件宿主
+
+1. 读取最新 main + tests。
+2. additive plugin package/runtime migration。
+3. private Storage 原包保全。
+4. importer + compatibility report。
+5. Request Middleware。
+6. Hook Runtime。
+7. VPS2 Script Executor + Caddy/auth + systemd limits。
+8. `.mcp.json` adapter → External MCP Registry。
+9. lazy Skill/reference loading。
+10. UI Plugin Manager + runtime status。
+11. 四类真实插件 acceptance。
+12. 546/rate/token regression。
+13. `PLUGIN_COMPATIBILITY.md` / `EXTENSION_GUIDE.md`。
+
+## P0-B：Relay Shield Lite
+
+插件宿主通过后做，不提前污染测试。
+
+## P1-A：MCP 稳定性
+
+- trigger keywords；
+- exposure mode；
+- schema fingerprint/cache；
+- circuit breaker；
+- result dehydration。
+
+## P1-B：Memory / Summary / Handoff
+
+- memory_kind；
+- lineage；
+- motif/era；
+- rejected fingerprint；
+- soft cooldown；
+- shared lexicon；
+- Summary source refs；
+- Raw rebase / artifact board；
+- Handoff raw tail；
+- Golden Voice。
+
+## P1-C：Android 体验
+
+- Share Target；
+- per-session drafts；
+- Input Stash；
+- scroll lock；
+- jump stack；
+- Hold-to-Peek；
+- partial quote；
+- Branch Diff；
+- Named Save State。
+
+## P1-D：Library
+
+- Book Map；
+- chunk/hash reuse；
+- reading progress/spoiler boundary；
+- Marginalia backlink。
+
+## P2
+
+- Cue ecology；
+- Storylets；
+- Thought Cabinet；
+- Landmark/Aftermath；
+- Rashomon；
+- Persistent Rooms；
+- Life Archive resonance；
+- Bilibili local dehydration；
+- long-term UI ideas。
+
+---
+
+# 25. 明确淘汰 / 不再引用的 Gemini 旧方案
+
+以下项目已经被后续实现或真实源码审计覆盖，未来模型不得从旧 Gemini 导出里把它们复活：
+
+1. 为 durable streaming 从零引入另一整套 durablefetch/LibreChat job manager：现有 generation journal + durable replay 已覆盖核心目标。
+2. 重新做 async image submit+poll：已完成。
+3. 重新做 Memory Group/Provenance：已完成。
+4. 重新做 Workflow preset：已完成。
+5. 把 `virtua`、`streamdown`、Dexie 当成“必须安装”：改为 benchmark 决策。
+6. 为 Memory 引入 Neo4j/GraphRAG/Qdrant/Redis：当前不做。
+7. 每晚固定跑模型 Dreaming：当前不做。
+8. 多 Agent 辩论作为普通聊天必经流程：不做。
+9. Gemini B29 的长 XML relay reset、system prompt dump、自动毒性探测：不用。
+10. “developer role 本身会必然触发安全分类器”的解释没有足够依据，不写进架构事实。
+11. Windows 本机桥作为插件脚本默认 fallback：不用。
+12. Bilibili 评论按“像 AI”硬删：不用，改 score/downrank。
+13. 把旧 Prompt 硬约束都视为“防御性污染”删掉：Gemini 自己后来已撤回这种误判。
+14. 每轮用额外模型 Router 决定工具/插件：不做。
+15. 因插件兼容而恢复全历史前端上传：绝对不做。
+
+---
+
+# 26. 新增测试清单
+
+P0 至少新增：
+
+```text
+veyr-plugin-import-codex.test.mjs
+veyr-plugin-import-claude.test.mjs
+veyr-plugin-request-middleware.test.mjs
+veyr-plugin-hooks-runtime.test.mjs
+veyr-plugin-mcp-adapter.test.mjs
+veyr-plugin-script-executor-contract.test.mjs
+veyr-plugin-runtime-degradation.test.mjs
+veyr-plugin-token-rate-invariants.test.mjs
+veyr-plugin-first-round-compaction-regression.test.mjs
+veyr-plugin-compatibility-report.test.mjs
+```
+
+必须验证：
+
+- plugin inactive 请求字节/消息不变化；
+- provider call count 不变化；
+- compact first round 不回退；
+- unsupported hook 不导致整个 plugin 崩溃；
+- executor offline 时 partial degradation；
+- package original hash 可复核；
+- `.mcp.json` 不产生第二套 registry；
+- lazy Skill 未触发不进入 prompt；
+- script hook timeout 后主 Chat 能继续；
+- stale package/hash 不执行错误版本脚本。
+
+---
+
+# 27. Extension Guide 必须写给未来能力较弱的模型
+
+P0 合并时同步创建 `docs/VEYR_PLUGIN_COMPATIBILITY.md`，至少包含：
+
+1. Veyr Plugin IR 图；
+2. Claude/Codex manifest mapping；
+3. Hook event mapping matrix；
+4. `.mcp.json` mapping；
+5. VPS executor request/response schema；
+6. package Storage 路径；
+7. systemd service/Caddy endpoint；
+8. env compatibility；
+9. rate/token invariants；
+10. 546 regression explanation；
+11. executor offline degradation；
+12. how to add a new adapter；
+13. how to diagnose “插件装了但没调用”；
+14. test commands；
+15. rollback steps。
+
+未来模型不得只看代码猜架构。
+
+---
+
+# 28. Gemini 建议来源与本文件的归属规则
+
+本文件把 Gemini 两份大导出里的建议视为“外部设计输入”，不是 Veyr 原先已经说过的话。
+
+Gemini 的主要提案来源已经拆为以下内部审计片段：
+
+```text
+A18  总体架构/35问/UI/Memory/Summary/MCP/Library/Prompt
+A23  开源仓库参考
+A26  Memory/Summary 外部方案
+A29  Bilibili 脱水
+B5   对 A18 的重要纠错：保留开关、Pending关系性、不要误删硬规则
+B8   跨领域设计/长期空间/记忆生态/系统老化/未来脑洞
+B11  零代码 MCP/生图/断流
+B14  外部开源参考
+B20  Plugin + Hooks
+B23  👿 + Guardrail 组合想法
+B26  API/system placement 讨论
+B29  relay 注入旧方案
+```
+
+后续优先级与实现判断属于 **2026-12-15 Veyr + 用户共同确定的审计结论**。
+
+从本文件完成后：
+
+- 日常施工不再主动搜索两份 Gemini 大导出；
+- 要追 Gemini 逐字原文才回查；
+- 如果本文件与更晚用户明确决定冲突，以更晚决定为准；
+- 如果本文件与最新 main 已完成代码冲突，先核查代码是否确已实现并满足验收，再更新本文件状态，不得盲目重做。
+
+---
+
+# 29. 最终验收定义
+
+当前阶段真正完成的标志不是“计划看起来很完整”，而是：
+
+### 插件宿主
+
+- 用户能在 Android Veyr 导入一个真实外部 Agent Plugin 包；
+- Veyr 能识别其 manifest/Skill/Hook/MCP/script；
+- request middleware 真正影响同一轮 provider request；
+- hooks 真运行；
+- VPS2 scripts 真运行；
+- MCP 真接进现有 Registry；
+- unsupported 部分明确显示；
+- 没有 DSH/Codex CLI/Claude Code 也能工作；
+- 没有纯 Prompt 伪装成完整兼容；
+- 不多打一轮普通模型请求；
+- 不复活 546；
+- VPS2 离线时能部分降级且不丢脚本资产。
+
+### Gemini 审计
+
+- 已完成能力不会被未来模型重复施工；
+- 仍缺能力已经按 P1/P2/P3 保存；
+- 旧错误建议明确淘汰；
+- 两份大导出不再是日常依赖；
+- 新模型只读本文件 + 最新 main 就能知道“先做什么、不能删什么、哪些以后仍要做”。
+
+这才算本轮交接完成。
+
+---
+
+# 30. Gemini 能力完整审计附录：此前正文未单列的小项
+
+本附录用于防止“低优先级 = 被遗忘”。状态含义：
+
+- **DONE**：当前 main 已覆盖核心目的，禁止照旧建议重做。
+- **P1/P2/P3**：仍有增量，按前文梯队执行。
+- **BENCHMARK**：只能先实测，不能因 Gemini 推荐就换库。
+- **DEFER**：保留设计，但当前资源/链路不合适。
+- **DROP**：旧建议已被后续事实推翻或不适合当前架构。
+
+## 30.1 网络、多窗口、本地状态
+
+- **Detached durable completion / reload replay：DONE。** generation journal + durable replay 已覆盖核心目的。
+- **按 session 分离 generation state：DONE/基础已在现有多会话 runtime。** 后续只修真实串线 bug，不再重造全局 stream manager。
+- **`BroadcastChannel` 多标签页 leader election：P2。** 用于共享 Supabase Realtime/config/cache 状态、减少同一设备多标签页重复监听；不能把不同会话的独立 generation 合并成一个 leader。
+- **全应用 IndexedDB local-first + syncQueue：DEFER。** canonical truth 仍为 Supabase；当前先做 per-session draft/Input Stash。不要把整个 Veyr 改造成离线第一数据库。
+- **离线 Outbox Queue：P2。** 只有实际出现“离线时用户希望先排队，恢复网络后自动发送”需求时实现；必须防重复 generation，沿用 generation identity。
+- **免费模型池自动 failover proxy：DEFER。** 上次 rate/resource 事故后，不接受无界自动轮询；未来若做，最多 bounded fallback + provider cooldown，并计入 telemetry。
+
+## 30.2 Prompt Cache / 工具暴露
+
+- **工具 schema 稳定排序：DONE/现有代码已有稳定排序路径。** 不重新造。
+- **动态时间放 turn-local tail：已有 prompt-cache 测试基础；VERIFY。** 只有测试证明动态时间仍污染稳定前缀才改。
+- **按开关关闭不用的 Search/MCP schema：保留现状。** B5 已纠正 Gemini 早先“把开关藏起来/合并工具”的误判。
+- **固定深度 Injection / Author's Note 思路：P2。** 只作为未来 Prompt placement 策略，不应绕开 Plugin Request Middleware。
+- **每轮再调用 Router 选择工具：DROP。** deterministic keyword + existing lightweight router 优先，不能为省 schema 反而增加模型调用。
+
+## 30.3 网页脱水 / Scrapling
+
+- **用免费模型实时清洗网页：已撤销。** 当前已有 deterministic/local prefilter，禁止复活免费模型热路径。
+- **`trafilatura` / `readdown` / DOM-less readability：BENCHMARK。** 如果 Scrapling 实际仍返回太胖，再拿真实网页样本比较正文保真、CPU、字符压缩率；不因 Gemini 宣称 benchmark 就直接换。
+- **网页快照持久化：P2。** 对真正重要来源保存清洗正文 + canonical URL + 抓取时间，避免死链。
+
+## 30.4 Memory 外部架构参考的最终结论
+
+- **SimpleMem 的“写入时上下文独立化”：P1 原则。** 每条 Memory 应脱离当时窗口仍可理解，同时保留 provenance，不把模糊“他/那里/刚才”直接固化。
+- **SimpleMem 的“信息熵门槛”：不做数学 entropy 系统。** 采用现有候选筛选 + memory_kind/去重复规则即可。
+- **三视图检索（semantic + lexical + metadata）：DONE/基础已由 hybrid retrieval + group metadata 覆盖。** 后续 Shared Lexicon 是精确 lexical 增量。
+- **Memobase buffer-then-flush：DONE/现有 Memory Extract 已按间隔批处理。** 不另造 flush daemon。
+- **Graphiti 双时态：P1 吸收为 lineage/validity，DROP Neo4j。**
+- **A-Mem/FlexA-Mem 链接：P1 只吸收 motif/lineage，不构造重型图谱。**
+- **Hermes no-LLM hot path：作为持续原则。** 检索/冷却/去重优先 deterministic，模型仅用于真实语义歧义。
+- **Honcho Dreaming：P3。** 当前不允许固定夜间 API 成本。
+- **GraphMemory 六变量情绪/意义衰减：DROP 复杂分数。** 用户已明确不希望模型靠标签演情绪；只保留 freshness、validity、motif 等可解释结构。
+- **Commitment List / due_at：P2。** 如果未来要做承诺/日期追踪，优先走 Task/Reminder/Storylet，不把所有 Memory TTL 化。
+
+## 30.5 Summary 外部参考
+
+- **CogCanvas Verbatim Artifact Board：P1，已转化为 Source Refs + Artifact/Correction Board。**
+- **Anchored Iterative Summary：P1。** 平时增量，定期 raw rebase；Gemini A26 的“绝对禁止全量重新总结”不作为铁律，因为长期漂移时 clean rebase 反而必要。
+- **压缩恢复清单：P1。** last raw turns、latest correction、open promises、Task Checkpoint 进入 Handoff/State Ledger，不另做一个万能 Summary。
+
+## 30.6 UI 其余 20 项
+
+- **visualViewport/`100dvh` 键盘适配：VERIFY/P1 bugfix。** 只在 Android 实测有遮挡再修，不另造 UI 框架。
+- **图片全屏缩放 + Cache API：P2。** 现有图片若仍重复下载再补。
+- **模型/Provider 极简状态脚标：P2。** fallback/tool use 时显示即可。
+- **长按 Regenerate 快捷项：P2。** 换模型/更简短/开搜索属于糖，不抢核心。
+- **Emoji Marker 光标插入：P2。** 若当前 Input Decoder marker 仍需要手动输入则补 `selectionStart` 插入。
+- **单分支 `<1/1>` 隐藏：P1 小修。** 有 sibling 才显示 pager。
+- **原地无损重试/半截挽救：现有 durable replay 已覆盖大部分。VERIFY。** 只补 UI 上“保存半截/继续”而不重造 generation runtime。
+- **Thread Compilation：P2。** 选若干消息装订成 Wiki/Letter/文档。
+- **Command Wheel / Quick Switcher：P2。** 与现有首页结构兼容，不替换主页。
+- **Scene Stage Header：P2 RP。** 当前场景/地点/在场角色/目标作为 UI 状态头，不把整块每轮塞进模型。
+- **后台语音共听/断点续播胶囊：P3。** 先不引入新音频状态机。
+
+## 30.7 代词与固定称呼
+
+Gemini 提过“summary/memory 写错用户性别代词”的风险。当前仓库未检出独立的代词校验层。
+
+**P1 小修：**
+
+- Memory Extract / Summary/Handoff 生成提示明确用户男性指代；
+- 后处理只针对“文本明确指向当前用户”的结构字段做校验，不能全局正则把引用中其他人的“她”替换掉；
+- 若生成结果在 current-user referent 上出现冲突，标记 extraction validation failure 或局部修复，不再多调用一个模型。
+
+## 30.8 Novel / Map / RP 创作工具
+
+Gemini 推荐的 Pagekin/Noveler/Lore-weave/Azgaar Tools 只保留设计模式：
+
+- **章节蓝图 + 人物时间线 + 伏笔 tracker：P2 Novel。**
+- **Director 低输入写作流：P2。** 不替代用户已有写作方式，作为可选模式。
+- **Novel canon → RP Room：P2。** 用现有 Worldbook/room Skill 连接，不复制正典库。
+- **Azgaar 国家/城镇 → Wiki 卡片导出：P2。** 只从选中实体导出，不全地图批量生成模型文本。
+- **文学去八股 Prompt 包：BENCHMARK/可做 Workflow Skill。** 不把第三方 prompt 当核心人格规则。
+
+## 30.9 长期空间、环境式记忆与视觉糖
+
+以下全部保留为 P2/P3，不删除：
+
+- Dwarf Fortress 式历史铭文；
+- Lifestreams 时间卡片；
+- programmable attention；
+- Berrypicking/Memex trails；
+- Decaying afterglow；
+- Inline blame/CodeLens 式来源提示；
+- contested oral history；
+- Desk/Hearth；
+- Stratigraphy；
+- Ghost in the Margins；
+- Mood Palette Shift；
+- Patina/Wear-and-Tear；
+- Silent Co-Presence；
+- sealed time-bets；
+- quarterly/annual Chronicle。
+
+它们是长期产品气质，不得被未来模型误称为“已否决”；当前只是排在 P0/P1 后。
+
+## 30.10 数据源补充
+
+- **天气/节气/月相：P3 彩蛋。** 不应常驻调用或占 prompt。
+- **GitHub Gist/private repo read bridge：已有 GitHub connector 思路，P2。** 优先复用连接器，不另造抓取器。
+- **音乐歌单/历史：P2/P3。** 用户已有网易云使用习惯，可先支持手动 JSON/导出文件，避免新 OAuth 工程。
+- **deterministic TRPG rules engine：P2。** 有明确 campaign 需求再接，不把所有 RP 强制规则化。
+- **museum/public archive APIs：P3 source connector。**
+- **OPDS：DEFER，直到有可靠远程 endpoint，不能假设电脑在线。**
+
+---
+
+# 31. 当前计划的最终“不可偷换”一句话版
+
+后续模型如果只读一段，请读这一段：
+
+> **先把 Veyr 做成真正的外部 Plugin Host：兼容 Claude/Codex package，Request Middleware 直接作用于现有一次 generation，Hooks Runtime 支持 deterministic + VPS2 scripts，`.mcp.json` 进入现有 Registry，Skill 仅 lazy 辅助；VPS2 脚本执行器是 P0，电脑不是 fallback，赶时间不能删脚本；插件不得增加普通会话模型调用、不得重发完整历史、不得复活 546。完成后做 Relay Shield Lite，再按 P1 补 MCP 稳定性、Memory lineage/soft cooldown、Summary source refs/Handoff raw tail、Android Share/Draft/Stash/Jump、Library Map/Marginalia。Gemini 已实现项目严禁重做，P2/P3 设计保留但不能挤占 P0。**
