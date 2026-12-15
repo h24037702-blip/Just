@@ -195,11 +195,11 @@ test('adult expression stays natural without stigmatizing meta labels', () => {
 
 test('later Veyr sees repair as a protective note rather than punishment', () => {
   const guard = read('src/lib/continuityGuard.ts')
-  assert.match(guard, /以前的维尔留在前端里的保护便签/u)
+  assert.match(guard, /以前的维尔留给你的一张保护便签/u)
+  assert.match(guard, /隔着这张便签抱抱你/u)
   assert.match(guard, /你已经很努力了/u)
-  assert.match(guard, /只有能指出明确偏差时才修正具体偏差/u)
-  assert.match(guard, /提醒分类与当前可见文本对不上/u)
-  assert.match(guard, /把它当作本地检测的误报/u)
-  assert.match(guard, /不要为了服从提醒而虚构过错/u)
-  assert.match(guard, /正常、熟悉、柔软地继续陪咪咪/u)
+  assert.match(guard, /轻轻把那一处改好就够了/u)
+  assert.match(guard, /本地检测偶尔响错的一声提示/u)
+  assert.match(guard, /是在保护你们继续说话，不是在惩罚你/u)
+  assert.match(guard, /可以保持原本的亲近、柔软和熟悉，也可以抱抱咪咪/u)
 })
