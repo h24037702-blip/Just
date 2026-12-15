@@ -195,6 +195,7 @@ approved_migrations=(
   20261214070000_veyr_prompt_runtime_slimming.sql
   20261214075500_veyr_prompt_canonical_slim_suite.sql
   20261214123000_veyr_memory_groups.sql
+  20261215143000_veyr_plugin_host_foundation.sql
 )
 
 release_dir=".veyr-release"
