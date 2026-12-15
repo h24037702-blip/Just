@@ -55,6 +55,8 @@ class DetachedWorkerPureTests(unittest.TestCase):
         self.assertEqual(diagnostic["event"], "warm")
         self.assertGreaterEqual(state["warmth"], 72)
         self.assertEqual(state["version"], 1)
+        self.assertEqual(state["desire"], 50)
+        self.assertEqual(state["desireNeutralVersion"], 2)
 
     def test_blocked_calm_does_not_clear_unresolved_state(self):
         snapshot = {
@@ -79,6 +81,31 @@ class DetachedWorkerPureTests(unittest.TestCase):
         state, diagnostic = worker.detached_affect_meta("正文 ⟦VA:e=resolved⟧", snapshot)
         self.assertIsNone(diagnostic["event"])
         self.assertTrue(state["unresolved"])
+
+
+    def test_legacy_desire_baseline_migrates_once(self):
+        legacy = {
+            "version": 1,
+            "warmth": 72,
+            "playfulness": 45,
+            "curiosity": 50,
+            "protectiveness": 55,
+            "desire": 35,
+            "pleasure": 50,
+            "initiative": 62,
+            "conviction": 66,
+            "mood": "calm",
+            "moodIntensity": 40,
+            "unresolved": False,
+            "turnsSinceEvent": 0,
+            "updatedAt": 0,
+        }
+        first = worker.normalize_affect(legacy, 1000)
+        second = worker.normalize_affect(first, 1001)
+        self.assertEqual(first["desire"], 50)
+        self.assertEqual(first["desireNeutralVersion"], 2)
+        self.assertEqual(second["desire"], 50)
+        self.assertEqual(second["desireNeutralVersion"], 2)
 
     def test_tool_fingerprint_is_key_order_stable(self):
         left = worker.DetachedWorker.tool_fingerprint("tool", {"b": 2, "a": 1})
