@@ -75,7 +75,25 @@ const RETIRED_MCP_TOOL_NAMES = new Set([
 let cachedTools: McpToolDefinition[] | null = null
 let cachedToolsExpiresAt = 0
 const toolRouteByName = new Map<string, McpToolRoute>()
+const externalMcpCooldownHints = new Map<string, { retryAt: number; error: string | null }>()
 
+const activeExternalMcpCooldownHints = () => {
+  const now = Date.now()
+  const active: Array<{ server_id: string; retry_at: number }> = []
+  for (const [serverId, hint] of externalMcpCooldownHints) {
+    if (hint.retryAt <= now) {
+      externalMcpCooldownHints.delete(serverId)
+      continue
+    }
+    active.push({ server_id: serverId, retry_at: hint.retryAt })
+  }
+  return active
+}
+
+export const clearExternalMcpCircuitHint = (serverId: string) => {
+  externalMcpCooldownHints.delete(serverId)
+  invalidateMcpToolsCache()
+}
 
 export const invalidateMcpToolsCache = () => {
   cachedTools = null
@@ -347,7 +365,11 @@ const requestExternalMcp = async (
 }
 
 const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
-  const payload = await requestExternalMcp(auth, { action: 'list' }, signal)
+  const cooldowns = activeExternalMcpCooldownHints()
+  const payload = await requestExternalMcp(auth, {
+    action: 'list',
+    ...(cooldowns.length > 0 ? { cooldowns } : {}),
+  }, signal)
   const servers = Array.isArray(payload.servers)
     ? payload.servers.filter((item): item is ExternalMcpServerResult => Boolean(
         item
@@ -364,6 +386,11 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
   )
 
   for (const server of servers) {
+    if (server.status === 'offline_degraded' && typeof server.retry_at === 'number') {
+      externalMcpCooldownHints.set(server.id, { retryAt: server.retry_at, error: server.error })
+    } else if (server.status === 'ok') {
+      externalMcpCooldownHints.delete(server.id)
+    }
     const serverToolNames: string[] = []
     const xhsLocked = isXhsSlug(server.slug) && !isXhsAutoReadArmed()
     const vpsXhsSuppressed = server.slug === 'xiaohongshu' && localXhsReady
