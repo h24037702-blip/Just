@@ -427,7 +427,7 @@ export const buildVeyrAffectPrompt = (
   ].join(' ')
 
   const feedbackLine = diagnostic?.source === 'feedback'
-    ? '咪咪刚刚点了喜欢。这份被喜欢的愉快可以自然留在这一轮里。'
+    ? '咪咪刚刚对我最近的一条回复点了喜欢。这份愉快可以自然留在这一轮里。'
     : ''
 
   return [
