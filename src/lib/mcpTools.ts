@@ -1,4 +1,4 @@
-import { recordMcpDiscovery, type McpServerDiagnostic } from './runtimeToolDiagnostics'
+import { getRuntimeToolDiagnostics, recordMcpDiscovery, type McpServerDiagnostic } from './runtimeToolDiagnostics'
 import { checkXhsRiskGate, isXhsAutoReadArmed, recordXhsCallStarted, recordXhsOutcome } from './xhsRiskGuard'
 import { FREE_GATEWAY_SLUG, freeGatewayOriginalToolName } from './freeGateway'
 
@@ -266,9 +266,10 @@ type ExternalMcpServerResult = {
   id: string
   name: string
   slug: string
-  status: 'ok' | 'error'
+  status: 'ok' | 'error' | 'offline_degraded'
   tools?: Array<Record<string, unknown>>
   error: string | null
+  retry_at?: number | null
 }
 
 const XHS_READ_ONLY_TOOLS = new Set([
@@ -389,13 +390,20 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
     diagnostics.push({
       key: `external:${server.slug}`,
       functionName: server.name,
-      status: server.status === 'error' ? 'error' : serverToolNames.length > 0 ? 'ok' : 'empty',
+      status: server.status === 'offline_degraded'
+        ? 'offline_degraded'
+        : server.status === 'error'
+          ? 'error'
+          : serverToolNames.length > 0
+            ? 'ok'
+            : 'empty',
       toolNames: serverToolNames,
       error: xhsLocked
         ? '小红书自动读取当前锁定，未向聊天暴露工具。'
         : vpsXhsSuppressed
           ? '本机浏览器小红书已在线，VPS 版作为备用暂不暴露。'
           : server.error,
+      retryAt: typeof server.retry_at === 'number' ? server.retry_at : null,
     })
   }
   return { tools, routes, diagnostics }
@@ -407,12 +415,13 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
  */
 export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise<McpToolDefinition[]> => {
   if (cachedTools && Date.now() < cachedToolsExpiresAt) {
+    const previousDiscovery = getRuntimeToolDiagnostics().mcpDiscovery
     recordMcpDiscovery({
       cacheHit: true,
-      partial: false,
+      partial: previousDiscovery?.partial ?? false,
       cacheExpiresAt: cachedToolsExpiresAt,
       toolNames: cachedTools.map((tool) => tool.function.name),
-      servers: [],
+      servers: previousDiscovery?.servers ?? [],
     })
     return cachedTools
   }
@@ -476,7 +485,9 @@ export const listMcpTools = async (auth: McpAuth, signal?: AbortSignal): Promise
       tools.push(tool)
     }
     for (const diagnostic of external.diagnostics) {
-      if (diagnostic.status === 'error' && diagnostic.error) failures.push(diagnostic.error)
+      if ((diagnostic.status === 'error' || diagnostic.status === 'offline_degraded') && diagnostic.error) {
+        failures.push(diagnostic.error)
+      }
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
