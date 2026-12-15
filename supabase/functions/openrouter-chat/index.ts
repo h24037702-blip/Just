@@ -46,6 +46,12 @@ import {
   loadPluginRuntimeContext,
   type PluginRuntimeContext,
 } from '../_shared/plugin-host-runtime.ts'
+import {
+  applyRelayShieldLiteMessages,
+  normalizeRelayShieldMode,
+  RELAY_SHIELD_LITE_HEADER,
+  type RelayShieldMode,
+} from '../_shared/relay-shield.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
 
@@ -302,6 +308,7 @@ type RuntimeProviderConfig = {
   enabledModelIds: string[]
   contextLengthByModel: Record<string, number>
   capabilitiesByModel: Record<string, Record<string, boolean>>
+  relayShieldMode: RelayShieldMode
   source: 'database' | 'openrouter-fallback'
 }
 
@@ -311,6 +318,7 @@ type ActiveProviderRow = {
   base_url: string | null
   secret_name: string | null
   api_key: string | null
+  relay_shield_mode: string | null
 }
 
 type ActiveEnabledModelRow = {
@@ -1505,6 +1513,7 @@ const buildRuntimeProviderFromRow = async (
     enabledModelIds,
     contextLengthByModel,
     capabilitiesByModel,
+    relayShieldMode: normalizeRelayShieldMode(data.relay_shield_mode),
     source: 'database',
   }
 }
@@ -1513,7 +1522,7 @@ const resolveProviderConfigById = async (userId: string, providerId: string): Pr
   const supabase = buildSupabaseServiceRoleClient()
   const { data, error } = await supabase
     .from('llm_providers')
-    .select('id,name,base_url,secret_name,api_key')
+    .select('id,name,base_url,secret_name,api_key,relay_shield_mode')
     .eq('user_id', userId)
     .eq('id', providerId)
     .maybeSingle<ActiveProviderRow>()
@@ -1526,7 +1535,7 @@ const resolveActiveProviderConfig = async (userId: string): Promise<RuntimeProvi
   const supabase = buildSupabaseServiceRoleClient()
   const { data, error } = await supabase
     .from('llm_providers')
-    .select('id,name,base_url,secret_name,api_key')
+    .select('id,name,base_url,secret_name,api_key,relay_shield_mode')
     .eq('user_id', userId)
     .eq('active', true)
     .order('priority', { ascending: true })
@@ -4883,6 +4892,7 @@ serve(async (req) => {
     enabledModelIds: [],
     contextLengthByModel: {},
     capabilitiesByModel: {},
+    relayShieldMode: 'off',
     source: 'openrouter-fallback',
   }
 
@@ -4968,6 +4978,11 @@ serve(async (req) => {
     const veyrBaseInspection = await applyVeyrBaseInjection(
       workflowAwareInspectionMessages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
     )
+    const relayShieldInspection = applyRelayShieldLiteMessages(
+      veyrBaseInspection.messages,
+      runtimeProvider.relayShieldMode,
+      resolvedPayload.module,
+    )
     const capabilities = runtimeProvider.capabilitiesByModel[resolvedModelId] ?? { text: true }
     const visionRequested = Array.isArray(payload.visionAssetIds) ? payload.visionAssetIds.length : 0
     const reasoningEnabled = reasoningRequested(payload.reasoning)
@@ -5009,11 +5024,18 @@ serve(async (req) => {
           : null,
       },
       veyrBase: veyrBaseInspection.diagnostic,
-      tokenEstimate: estimateTotalTokens(veyrBaseInspection.messages),
+      relayShield: {
+        mode: runtimeProvider.relayShieldMode,
+        applied: relayShieldInspection.applied,
+        scope: 'ordinary-chat',
+        overheadCharacters: relayShieldInspection.applied ? RELAY_SHIELD_LITE_HEADER.length : 0,
+        estimatedTokens: relayShieldInspection.applied ? estimateMessageTokens(RELAY_SHIELD_LITE_HEADER) : 0,
+      },
+      tokenEstimate: estimateTotalTokens(relayShieldInspection.messages),
       historyMessageCount: inspection.historyMessageCount,
       branchTipMessageId: inspection.branchTipMessageId,
       compression: inspection.compression,
-      messages: veyrBaseInspection.messages.map((message, index) => ({
+      messages: relayShieldInspection.messages.map((message, index) => ({
         index,
         role: message.role,
         content: chatMessageContentText(message.content),
@@ -5141,6 +5163,13 @@ serve(async (req) => {
       })
     }
   }
+
+  const relayShieldResult = applyRelayShieldLiteMessages(
+    messages,
+    runtimeProvider.relayShieldMode,
+    resolvedPayload.module,
+  )
+  messages = relayShieldResult.messages
 
   const buildProviderTraceHeaders = (protocol: ProviderProtocol): Record<string, string> => ({
     'x-veyr-provider': encodeURIComponent(runtimeProvider.provider),
