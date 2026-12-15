@@ -772,7 +772,13 @@ export const parsePluginPackageBytes = async (
     middleware,
     hooks,
     mcpServers,
-    skills: skills.map(({ content: _content, ...skill }) => skill),
+    skills: skills.map((skill) => ({
+      id: skill.id,
+      runtimeName: skill.runtimeName,
+      name: skill.name,
+      description: skill.description,
+      sourcePath: skill.sourcePath,
+    })),
     entryPaths: [...entries.keys()].sort(),
     estimates,
     executorRequired: hooks.some((hook) => hook.status === 'executor-required')
