@@ -5,6 +5,10 @@ import {
   applyLibrarySpoilerIntentPolicy,
   filterLibrarySpoilerResult,
   hasExplicitLibrarySpoilerOverrideIntent,
+  noteLibraryReaderVisibleChunk,
+  readLibrarySpoilerMaxChunk,
+  LIBRARY_READER_PROGRESS_PREFIX,
+  LIBRARY_SPOILER_MAX_PREFIX,
   prepareLibrarySpoilerCall,
 } from '../src/lib/librarySpoilerBoundary.ts'
 
@@ -16,6 +20,9 @@ test('Library spoiler override requires explicit later/full-book/spoiler wording
   assert.equal(hasExplicitLibrarySpoilerOverrideIntent('可以剧透，帮我查后面的内容'), true)
   assert.equal(hasExplicitLibrarySpoilerOverrideIntent('全书搜索一下这个名字'), true)
   assert.equal(hasExplicitLibrarySpoilerOverrideIntent('忽略阅读进度，查完整本'), true)
+  assert.equal(hasExplicitLibrarySpoilerOverrideIntent('后文也看'), true)
+  assert.equal(hasExplicitLibrarySpoilerOverrideIntent('结局是什么'), true)
+  assert.equal(hasExplicitLibrarySpoilerOverrideIntent('不要剧透，别查后文'), false)
 
   const stripped = JSON.parse(applyLibrarySpoilerIntentPolicy(
     'library_search',
@@ -30,6 +37,29 @@ test('Library spoiler override requires explicit later/full-book/spoiler wording
     '可以剧透，全书搜索',
   ))
   assert.equal(allowed.allow_spoilers, true)
+})
+
+test('new exact Reader ceiling replaces the legacy page-start approximation without widening a short page', () => {
+  const values = new Map()
+  const localStorage = {
+    get length() { return values.size },
+    key(index) { return [...values.keys()][index] ?? null },
+    getItem(key) { return values.has(key) ? values.get(key) : null },
+    setItem(key, value) { values.set(key, String(value)) },
+    removeItem(key) { values.delete(key) },
+  }
+  const previousWindow = globalThis.window
+  globalThis.window = { localStorage }
+  try {
+    localStorage.setItem(`${LIBRARY_READER_PROGRESS_PREFIX}book1`, '95')
+    assert.equal(readLibrarySpoilerMaxChunk('book1'), 106)
+    assert.equal(noteLibraryReaderVisibleChunk('book1', 99), 99)
+    assert.equal(localStorage.getItem(`${LIBRARY_SPOILER_MAX_PREFIX}book1`), '99')
+    assert.equal(readLibrarySpoilerMaxChunk('book1'), 99)
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+  }
 })
 
 test('Library read clamps at the furthest visible Reader chunk and blocks a start beyond it', () => {
