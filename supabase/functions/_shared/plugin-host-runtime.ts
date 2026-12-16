@@ -290,20 +290,31 @@ const insertPrefixMessage = (
   return [...messages.slice(0, index), message, ...messages.slice(index)]
 }
 
+const insertTurnMessage = (
+  messages: PluginRuntimeMessage[],
+  message: PluginRuntimeMessage,
+) => {
+  const index = [...messages].map((item) => item.role).lastIndexOf('user')
+  if (index < 0) return [...messages, message]
+  return [...messages.slice(0, index), message, ...messages.slice(index)]
+}
+
 export const applyPluginMessageMiddleware = (
   messages: PluginRuntimeMessage[],
   context: PluginRuntimeContext,
+  placement: 'prefix' | 'turn' = 'prefix',
 ): PluginRuntimeMessage[] => {
   let result = [...messages]
+  const insertMessage = placement === 'turn' ? insertTurnMessage : insertPrefixMessage
   for (const plugin of context.active) {
     for (const item of plugin.middleware.systemMessages) {
-      result = insertPrefixMessage(result, { role: 'system', content: item.content })
+      result = insertMessage(result, { role: 'system', content: item.content })
     }
     for (const item of plugin.middleware.developerMessages) {
-      result = insertPrefixMessage(result, { role: 'developer', content: item.content })
+      result = insertMessage(result, { role: 'developer', content: item.content })
     }
     if (plugin.middleware.responseExtractorHint) {
-      result = insertPrefixMessage(result, {
+      result = insertMessage(result, {
         role: 'developer',
         content: `[PLUGIN RESPONSE EXTRACTOR HINT]\n${plugin.middleware.responseExtractorHint}`,
       })
@@ -450,20 +461,22 @@ export const invokePluginHooks = async (
 export const applyPluginHookEffects = (
   messages: PluginRuntimeMessage[],
   effects: PluginHookEffect[],
+  placement: 'prefix' | 'turn' = 'prefix',
 ) => {
   let result = [...messages]
   let blocked = false
   let blockReason: string | null = null
+  const insertMessage = placement === 'turn' ? insertTurnMessage : insertPrefixMessage
   for (const effect of effects) {
     if (effect.replaceLatestUser !== null) {
       const index = [...result].map((item) => item.role).lastIndexOf('user')
       if (index >= 0) result[index] = { ...result[index], content: effect.replaceLatestUser }
     }
     if (effect.systemMessage) {
-      result = insertPrefixMessage(result, { role: 'system', content: effect.systemMessage })
+      result = insertMessage(result, { role: 'system', content: effect.systemMessage })
     }
     if (effect.developerMessage) {
-      result = insertPrefixMessage(result, { role: 'developer', content: effect.developerMessage })
+      result = insertMessage(result, { role: 'developer', content: effect.developerMessage })
     }
     if (effect.assistantPrefill && result[result.length - 1]?.role === 'user') {
       result.push({ role: 'assistant', content: effect.assistantPrefill })
