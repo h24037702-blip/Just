@@ -23,6 +23,9 @@ It records what is actually implemented so later work does not confuse schema, U
 - Text-only fallback remains available when embeddings are unavailable.
 - Neighbor expansion is a first-class RPC so isolated chunks are not the only context returned.
 - Library MCP exposes list/search/read/neighbors and is actually wired into ordinary Chat MCP aggregation.
+- Reader-visible progress now provides a client-side spoiler boundary for Library search/read/neighbors/exact-find before正文 reaches model context. The ceiling is the furthest chunk actually displayed in Reader; old cursor-only installs receive a one-page compatibility approximation until Reader is opened again.
+- Ordinary Chat only lifts that boundary when the user's current text explicitly asks for later/full-book material or permits spoilers. The model cannot self-authorize the override. Direct Reader navigation is trusted because opening the next page is itself the user's reading action.
+- If Reader progress is unavailable, retrieval keeps the previous unrestricted behavior so Library remains fail-soft. No model call, database table, cron, or extra retrieval service is added for the boundary.
 
 ### Vision and image providers
 - Chat sends opaque image asset IDs; signed URLs are created only at request time on the server.
