@@ -181,7 +181,6 @@ import {
 } from './lib/androidShareTarget'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { splitOptionalChatBoundaries } from './lib/chatBoundaryLayer'
-import { MINGXU_RELATIONSHIP_CONTEXT } from './lib/mingxuRelationship'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { fetchChatSummaryStatus } from './storage/chatSummary'
 import { fetchSessionCheckpoints } from './storage/sessionCheckpoints'
@@ -2575,9 +2574,6 @@ const App = () => {
             } catch (hookError) {
               console.warn('[plugin-host] SessionStart failed open', hookError)
             }
-          }
-          if (isVeyrModelId(effectiveModel)) {
-            systemPrompt = [systemPrompt, MINGXU_RELATIONSHIP_CONTEXT].filter(Boolean).join('\n\n')
           }
           let optionalBoundaryPrompt = ''
           if (resolvedProfileKey === 'app_chat') {
@@ -5008,9 +5004,6 @@ const App = () => {
         runtimePrompt?.profileKey === 'app_chat_minimal'
         || session?.conversationProfileKey === 'app_chat_minimal'
       const previewDraftText = inspectionOptions?.draftText ?? ''
-      if (isVeyrModelId(resolveSessionModel(sessionId))) {
-        systemPrompt = [systemPrompt, MINGXU_RELATIONSHIP_CONTEXT].filter(Boolean).join('\n\n')
-      }
       let inspectorBoundaryPrompt = ''
       if (!minimalConversationProfile) {
         const boundarySplit = splitOptionalChatBoundaries(
