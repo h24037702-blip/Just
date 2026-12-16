@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { callMcpTool, type McpAuth } from '../lib/mcpTools'
 import {
   LIBRARY_READER_PROGRESS_PREFIX,
+  hasExplicitLibrarySpoilerOverrideIntent,
   noteLibraryReaderVisibleChunk,
 } from '../lib/librarySpoilerBoundary'
 import { supabase } from '../supabase/client'
@@ -371,6 +372,7 @@ const LibraryReaderPage = () => {
         file_id: fileId,
         limit: 12,
         neighbors: 0,
+        allow_spoilers: hasExplicitLibrarySpoilerOverrideIntent(clean),
       }))
       if (!result.ok) throw new Error(result.text || '本文搜索失败')
       const parsed = asRecord(parseJson(result.text))
