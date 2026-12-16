@@ -1563,6 +1563,123 @@
 .composer-asset-chip button { border: 0; background: transparent; color: inherit; font-size: 1rem; line-height: 1; }
 .message-reference-assets { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
 
+.branch-diff-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1450;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(8, 10, 14, 0.62);
+  backdrop-filter: blur(8px);
+}
+
+.branch-diff-dialog {
+  width: min(980px, 100%);
+  max-height: min(88vh, 940px);
+  overflow: auto;
+  padding: 18px;
+  border-radius: 18px;
+}
+
+.branch-diff-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.branch-diff-header h3 { margin: 0 0 6px; font-size: 18px; }
+.branch-diff-header p,
+.branch-diff-empty {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  opacity: .76;
+}
+
+.branch-diff-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.branch-diff-picker label { display: grid; gap: 5px; min-width: 0; font-size: 12px; opacity: .86; }
+.branch-diff-picker input,
+.branch-diff-picker select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid rgba(128, 128, 128, .28);
+  border-radius: 11px;
+  background: rgba(255,255,255,.06);
+  color: inherit;
+  font: inherit;
+}
+
+.branch-diff-common {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(127,127,127,.08);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.branch-diff-common span { opacity: .78; overflow-wrap: anywhere; }
+
+.branch-diff-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.branch-diff-column {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.branch-diff-column h4 { margin: 0; font-size: 13px; }
+
+.branch-diff-message {
+  overflow: hidden;
+  border: 1px solid rgba(128,128,128,.22);
+  border-radius: 12px;
+  background: rgba(127,127,127,.06);
+}
+.branch-diff-message--user { background: rgba(168,139,98,.10); }
+.branch-diff-message header {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(128,128,128,.16);
+  font-size: 11px;
+  opacity: .8;
+}
+.branch-diff-message pre {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.55 inherit;
+}
+
+@media (max-width: 640px) {
+  .branch-diff-backdrop { padding: 8px; }
+  .branch-diff-dialog { max-height: 92vh; padding: 14px; }
+  .branch-diff-header { align-items: stretch; }
+  .branch-diff-picker,
+  .branch-diff-columns { grid-template-columns: 1fr; }
+}
+
 .context-inspector-backdrop {
   position: fixed;
   inset: 0;
