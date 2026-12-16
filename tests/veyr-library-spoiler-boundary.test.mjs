@@ -185,10 +185,18 @@ test('progress missing and explicit spoiler override both retain the old retriev
   const noProgress = prepareLibrarySpoilerCall('library_search', { query: 'x' }, progress({}))
   assert.equal(filterLibrarySpoilerResult('library_search', raw, noProgress, progress({})), raw)
 
+  const untrustedOverride = prepareLibrarySpoilerCall(
+    'library_search',
+    { query: 'x', allow_spoilers: true },
+    progress({ book1: 1 }),
+  )
+  assert.equal(untrustedOverride.allowSpoilers, false)
+
   const override = prepareLibrarySpoilerCall(
     'library_search',
     { query: 'x', allow_spoilers: true },
     progress({ book1: 1 }),
+    true,
   )
   assert.equal(override.allowSpoilers, true)
   assert.equal(filterLibrarySpoilerResult('library_search', raw, override, progress({ book1: 1 })), raw)
@@ -205,6 +213,7 @@ test('Chat, MCP schema and Reader are wired to the same spoiler boundary', () =>
   assert.match(mcp, /prepareLibrarySpoilerCall/u)
   assert.match(mcp, /filterLibrarySpoilerResult/u)
   assert.match(mcp, /augmentLibrarySpoilerToolSchema/u)
+  assert.match(mcp, /allowLibrarySpoilers/u)
   assert.match(reader, /noteLibraryReaderVisibleChunk/u)
   assert.match(reader, /allow_spoilers: true/u)
   assert.match(helper, /legacyStart === null/u)
