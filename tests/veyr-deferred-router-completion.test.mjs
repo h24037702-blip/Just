@@ -47,3 +47,13 @@ test('ordinary Chat requires one successful real tool from every source the rout
   assert.match(app, /pendingRoutedToolGroups = pendingRoutedToolGroups\.filter/u)
   assert.match(app, /每个来源都至少执行一个真实检索\/读取工具/u)
 })
+
+
+test('Bilibili executed failures may settle the External MCP router without weakening other router success gates', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const bilibiliFailSoftCompleted =/u)
+  assert.match(app, /call\.name\.startsWith\('ext_bilibili__'\)/u)
+  assert.match(app, /result\.text\.includes\('\[Bilibili fail-soft\]'\)/u)
+  assert.match(app, /\(result\.ok \|\| bilibiliFailSoftCompleted\)[\s\S]*?pendingRoutedToolGroups/u)
+  assert.doesNotMatch(app, /const bilibiliFailSoftCompleted =[\s\S]{0,220}ext_xiaohongshu__/u)
+})
