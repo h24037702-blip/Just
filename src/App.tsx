@@ -3476,6 +3476,24 @@ const App = () => {
           let routedToolExecutionRetries = 0
           const pendingRoutedToolNames = () =>
             new Set(pendingRoutedToolGroups.flatMap((group) => [...group]))
+          const queueRoutedToolGroups = (routerName: string, groups: Array<Set<string>>) => {
+            const existing = new Set(
+              pendingRoutedToolGroups.map((group) => [...group].sort().join('\u0000')),
+            )
+            for (const group of groups) {
+              if (group.size === 0) continue
+              const key = [...group].sort().join('\u0000')
+              if (existing.has(key)) continue
+              pendingRoutedToolGroups.push(group)
+              existing.add(key)
+            }
+            const routerNames = new Set(
+              (pendingRouterName ?? '').split('+').map((name) => name.trim()).filter(Boolean),
+            )
+            routerNames.add(routerName)
+            pendingRouterName = [...routerNames].join('+')
+            routedToolExecutionRetries = 0
+          }
           const currentRecommendationSearch = isCurrentRecommendationIntent(content)
           const seenWebSearchArguments = new Set<string>()
           const seenMemoryIds = new Set(previousTurnMemoryIds)
@@ -4102,6 +4120,90 @@ const App = () => {
                   result = await callMapAtlasTool(effectiveArgumentsText, sessionId)
                 } else if (call.name === MAP_ATLAS_WRITE_TOOL_NAME) {
                   result = await callMapLoreWriteTool(effectiveArgumentsText, sessionId)
+                } else if (call.name === DAILY_TOOL_ROUTER_NAME) {
+                  const request = parseDailyToolRouterArguments(effectiveArgumentsText)
+                  if (request.groups.length === 0) {
+                    result = {
+                      ok: false,
+                      text: 'daily_tool_router 需要至少一个有效 groups：dice、timeline、todo、memo、event。',
+                    }
+                  } else {
+                    const groupTools = request.groups.map((group) => ({
+                      group,
+                      tools: selectDailyToolGroups(availableDailyTools, [group]),
+                    }))
+                    const unavailable = groupTools.filter((entry) => entry.tools.length === 0)
+                    if (unavailable.length > 0) {
+                      result = {
+                        ok: false,
+                        text: `日用工具组 ${unavailable.map((entry) => entry.group).join(', ')} 当前不可用。`,
+                      }
+                    } else {
+                      const routedTools = selectDailyToolGroups(availableDailyTools, request.groups)
+                      const nextTools = new Map(
+                        (mcpTools ?? []).map((tool) => [tool.function.name, tool] as const),
+                      )
+                      for (const tool of routedTools) nextTools.set(tool.function.name, tool)
+                      mcpTools = Array.from(nextTools.values())
+                      queueRoutedToolGroups(
+                        DAILY_TOOL_ROUTER_NAME,
+                        groupTools.map((entry) => new Set(entry.tools.map((tool) => tool.function.name))),
+                      )
+                      result = {
+                        ok: true,
+                        text: JSON.stringify({
+                          groups: request.groups,
+                          reason: request.reason || null,
+                          available_next_internal_call: routedTools.map((tool) => tool.function.name),
+                          instruction: request.groups.length > 1
+                            ? '你主动选择了多个日用工具组；同一用户回合内每个组都至少执行一个真实工具，再继续回答。'
+                            : '同一用户回合的下一次内部调用必须使用新开放的真实日用工具；router 本身不算完成任务。',
+                        }),
+                      }
+                    }
+                  }
+                } else if (call.name === ARCHIVE_TOOL_ROUTER_NAME) {
+                  const request = parseArchiveToolRouterArguments(effectiveArgumentsText)
+                  if (request.groups.length === 0) {
+                    result = {
+                      ok: false,
+                      text: 'archive_tool_router 需要至少一个有效 groups：wiki、archive、stash。',
+                    }
+                  } else {
+                    const groupTools = request.groups.map((group) => ({
+                      group,
+                      tools: selectArchiveToolGroups(availableArchiveTools, [group]),
+                    }))
+                    const unavailable = groupTools.filter((entry) => entry.tools.length === 0)
+                    if (unavailable.length > 0) {
+                      result = {
+                        ok: false,
+                        text: `记档工具组 ${unavailable.map((entry) => entry.group).join(', ')} 当前不可用。`,
+                      }
+                    } else {
+                      const routedTools = selectArchiveToolGroups(availableArchiveTools, request.groups)
+                      const nextTools = new Map(
+                        (mcpTools ?? []).map((tool) => [tool.function.name, tool] as const),
+                      )
+                      for (const tool of routedTools) nextTools.set(tool.function.name, tool)
+                      mcpTools = Array.from(nextTools.values())
+                      queueRoutedToolGroups(
+                        ARCHIVE_TOOL_ROUTER_NAME,
+                        groupTools.map((entry) => new Set(entry.tools.map((tool) => tool.function.name))),
+                      )
+                      result = {
+                        ok: true,
+                        text: JSON.stringify({
+                          groups: request.groups,
+                          reason: request.reason || null,
+                          available_next_internal_call: routedTools.map((tool) => tool.function.name),
+                          instruction: request.groups.length > 1
+                            ? '你主动选择了多个记档工具组；同一用户回合内每个组都至少执行一个真实工具，再继续回答。'
+                            : '同一用户回合的下一次内部调用必须使用新开放的真实记档工具；router 本身不算完成任务。',
+                        }),
+                      }
+                    }
+                  }
                 } else if (call.name === EXTERNAL_MCP_ROUTER_TOOL_NAME) {
                   const request = parseExternalMcpRouterArguments(effectiveArgumentsText)
                   const serverTools = request.serverSlug
@@ -4118,9 +4220,10 @@ const App = () => {
                     )
                     for (const tool of serverTools) nextTools.set(tool.function.name, tool)
                     mcpTools = Array.from(nextTools.values())
-                    pendingRoutedToolGroups = [new Set(serverTools.map((tool) => tool.function.name))]
-                    pendingRouterName = EXTERNAL_MCP_ROUTER_TOOL_NAME
-                    routedToolExecutionRetries = 0
+                    queueRoutedToolGroups(
+                      EXTERNAL_MCP_ROUTER_TOOL_NAME,
+                      [new Set(serverTools.map((tool) => tool.function.name))],
+                    )
                     result = {
                       ok: true,
                       text: JSON.stringify({
@@ -4151,9 +4254,10 @@ const App = () => {
                       )
                       for (const tool of sourceTools) nextTools.set(tool.function.name, tool)
                       mcpTools = Array.from(nextTools.values())
-                      pendingRoutedToolGroups = [new Set(sourceTools.map((tool) => tool.function.name))]
-                      pendingRouterName = SPECIAL_SOURCE_ROUTER_TOOL_NAME
-                      routedToolExecutionRetries = 0
+                      queueRoutedToolGroups(
+                        SPECIAL_SOURCE_ROUTER_TOOL_NAME,
+                        [new Set(sourceTools.map((tool) => tool.function.name))],
+                      )
                       result = {
                         ok: true,
                         text: JSON.stringify({
@@ -4196,11 +4300,10 @@ const App = () => {
                           toolNames: group.tools.map((tool) => tool.function.name),
                         })
                       }
-                      pendingRoutedToolGroups = sourceGroups.map(
-                        (group) => new Set(group.tools.map((tool) => tool.function.name)),
+                      queueRoutedToolGroups(
+                        SEARCH_ROUTER_TOOL_NAME,
+                        sourceGroups.map((group) => new Set(group.tools.map((tool) => tool.function.name))),
                       )
-                      pendingRouterName = SEARCH_ROUTER_TOOL_NAME
-                      routedToolExecutionRetries = 0
                       result = {
                         ok: true,
                         text: JSON.stringify({
