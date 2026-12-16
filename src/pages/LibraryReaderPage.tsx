@@ -584,6 +584,9 @@ const LibraryReaderPage = () => {
             {fileSearchStatus === 'loading' ? '搜索中…' : '本文搜索'}
           </button>
         </div>
+        <p className="library-reader-search__hint">
+          防剧透：本文搜索和 Chat 陪读默认只返回已经读到的位置；明确写“全书搜索 / 可以剧透 / 后文也看”时才越过进度。
+        </p>
         {fileSearchError ? <p className="library-reader-search__error">{fileSearchError}</p> : null}
         {fileSearchStatus === 'ready' && !fileSearchError ? (
           <div className="library-reader-search__results">
