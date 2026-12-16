@@ -143,6 +143,7 @@ import {
   WORKFLOW_INSTRUCTIONS_UPDATED_EVENT,
 } from './storage/workflowInstructions'
 import { INLINE_UI_DIRECTIVE_PROMPT, parseAssistantInlineDirectives } from './lib/inlineUiDirectives'
+import { veyrStickerHistoryMarker } from './lib/veyrStickers'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift, shouldInjectVeyrBodyAnchor } from './lib/continuityGuard'
 import { buildVeyrCompactBodyAnchor } from './storage/veyrSelfProfile'
 import {
@@ -567,6 +568,7 @@ const ForumNewThreadPage = lazy(() => import('./pages/ForumNewThreadPage'))
 const ForumThreadPage = lazy(() => import('./pages/ForumThreadPage'))
 const ForumSettingsPage = lazy(() => import('./pages/ForumSettingsPage'))
 const LettersPage = lazy(() => import('./pages/LettersPage'))
+const ToVeyrLettersPage = lazy(() => import('./pages/ToVeyrLettersPage'))
 const LoungePage = lazy(() => import('./pages/LoungePage'))
 const LoungeRoomPage = lazy(() => import('./pages/LoungeRoomPage'))
 const AgentCouncilPage = lazy(() => import('./pages/AgentCouncilPage'))
@@ -617,6 +619,27 @@ const loadInitialDisplayMode = (): AppDisplayMode => {
   return storedMode === 'game' ? 'game' : 'phone'
 }
 
+const buildModelHistoryContent = (message: ChatMessage) => {
+  const chunks: string[] = [message.content]
+  const letter = message.meta?.veyrLetter
+  if (letter && message.role === 'user') {
+    chunks.push([
+      '[LETTER TO VEYR — user-authored source text]',
+      `title: ${letter.title || '无题'}`,
+      `written_at: ${letter.createdAt}`,
+      letter.body,
+      '[/LETTER TO VEYR]',
+    ].join('\n'))
+  }
+  const stickerIds = (message.meta?.inlineDirectives ?? [])
+    .filter((directive) => directive.type === 'sticker')
+    .map((directive) => directive.stickerId)
+  if (stickerIds.length > 0) {
+    chunks.push(stickerIds.map(veyrStickerHistoryMarker).join(' '))
+  }
+  return chunks.filter((chunk) => chunk.trim().length > 0).join('\n\n')
+}
+
 const buildOpenAiMessages = (
   sessionId: string,
   messages: ChatMessage[],
@@ -635,7 +658,7 @@ const buildOpenAiMessages = (
         message.content.trim().length > 0 &&
         !message.meta?.streaming,
     )
-    .map((message) => ({ role: message.role, content: message.content }))
+    .map((message) => ({ role: message.role, content: buildModelHistoryContent(message) }))
   const fixedLayers: WorkflowRequestMessage[] = []
   if (trimmedPrompt) {
     fixedLayers.push({ role: 'system', content: trimmedPrompt })
@@ -1802,6 +1825,7 @@ const App = () => {
           attachmentIds: turnInjectionOptions.attachmentIds ?? [],
           referenceAssetIds: turnInjectionOptions.referenceAssetIds ?? [],
           replyQuotes: turnReplyQuotes,
+          ...(turnInjectionOptions.veyrLetter ? { veyrLetter: turnInjectionOptions.veyrLetter } : {}),
           skillPolicy: turnSkillPolicy,
           generationConfig: turnGenerationConfig,
         },
@@ -6159,6 +6183,29 @@ const App = () => {
                 sessions={sessions}
                 onCreateSession={createSessionEntry}
                 onUnreadStateChange={() => {}}
+              />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/to-veyr"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <ToVeyrLettersPage
+                user={user}
+                onDeliverLetter={async (letter) => {
+                  let target = activeChatSessionId
+                    ? sessionsRef.current.find((session) => session.id === activeChatSessionId) ?? null
+                    : null
+                  if (!target) target = selectMostRecentSession(sessionsRef.current)
+                  if (!target) target = await createSessionEntry()
+                  await sendMessage(
+                    target.id,
+                    `✉️ 给维尔的一封信：${letter.title || '无题'}`,
+                    { veyrLetter: letter },
+                  )
+                  return target.id
+                }}
               />
             </RequireAuth>
           }
