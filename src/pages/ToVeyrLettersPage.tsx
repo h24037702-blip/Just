@@ -146,7 +146,9 @@ const ToVeyrLettersPage = ({ user, onDeliverLetter }: ToVeyrLettersPageProps) =>
       navigate(`/chat/${sessionId}`)
     } catch (error) {
       console.error('递信给维尔失败', error)
-      setNotice('递信没有完成，信还完整留在这里。')
+      setNotice(error instanceof Error
+        ? error.message
+        : '递信没有完成，信还完整留在这里。')
     } finally {
       setDelivering(false)
     }
