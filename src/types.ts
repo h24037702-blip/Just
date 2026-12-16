@@ -50,6 +50,15 @@ export type VeyrLetterSnapshot = {
   createdAt: string
 }
 
+export type VeyrLetterState = 'draft' | 'ready' | 'delivered'
+
+export type VeyrLetter = VeyrLetterSnapshot & {
+  userId: string
+  state: VeyrLetterState
+  updatedAt: string
+  deliveredAt: string | null
+}
+
 export type ChatInlineActionReceipt = {
   type: 'diary' | 'timeline'
   status: 'done' | 'error'
