@@ -163,6 +163,39 @@
 .watch-room-refresh:disabled { opacity: .55; }
 .watch-room-policy strong { color: #c8b79b; }
 .watch-room-policy p { margin: 6px 0 0; color: #aaa4ad; line-height: 1.55; }
+.watch-room-bili-clean { display: grid; gap: 12px; }
+.watch-room-bili-clean__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.watch-room-bili-sort {
+  display: grid;
+  gap: 5px;
+  min-width: 112px;
+  color: #aaa4ad;
+  font-size: 12px;
+}
+.watch-room-bili-sort select,
+.watch-room-bili-clean textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid rgba(168,139,98,.30);
+  border-radius: 12px;
+  background: #1c1b29;
+  color: #d4d0d3;
+  font: inherit;
+}
+.watch-room-bili-sort select { min-height: 38px; padding: 7px 10px; }
+.watch-room-bili-clean__grid {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 9px;
+}
+.watch-room-bili-clean__grid label { display: grid; gap: 6px; color: #b7b1b7; font-size: 12px; }
+.watch-room-bili-clean textarea { resize: vertical; min-height: 96px; padding: 9px 10px; line-height: 1.45; }
+.watch-room-bili-clean__note { font-size: 12px; }
 .watch-room-error {
   margin: 0;
   border: 1px solid #6f4a51;
@@ -202,6 +235,9 @@
   .watch-room-header { padding: 64px 16px 20px; }
   .watch-room-actions { grid-template-columns: 1fr; }
   .watch-room-sync__row { grid-template-columns: 1fr; }
+  .watch-room-bili-clean__head { flex-direction: column; }
+  .watch-room-bili-sort { width: 100%; }
+  .watch-room-bili-clean__grid { grid-template-columns: 1fr; }
   .watch-room-status small { width: 100%; margin-left: 0; }
   .watch-room-result__head { align-items: flex-start; flex-direction: column; }
 }
