@@ -5,6 +5,11 @@ import {
   applyBilibiliPreferencesToArguments,
   purifyBilibiliToolResult,
 } from './bilibiliPurification'
+import {
+  augmentLibrarySpoilerToolSchema,
+  filterLibrarySpoilerResult,
+  prepareLibrarySpoilerCall,
+} from './librarySpoilerBoundary'
 
 // Veyr MCP 客户端：聚合主兼容工具箱、机器资料库与可选 Web Search 工具箱。
 // 普通工具 schema 来自服务端 tools/list。Free Gate 是唯一固定-schema例外：它故意不参加通用远程探测，避免免费 Railway 实例被无关回合唤醒。
@@ -260,12 +265,13 @@ const toOpenAiTool = (tool: Record<string, unknown>): McpToolDefinition | null =
     tool.inputSchema && typeof tool.inputSchema === 'object'
       ? (tool.inputSchema as Record<string, unknown>)
       : { type: 'object', properties: {} }
+  const spoilerAware = augmentLibrarySpoilerToolSchema(name, description, inputSchema)
   return {
     type: 'function',
     function: {
       name,
-      ...(description ? { description } : {}),
-      parameters: inputSchema,
+      ...(spoilerAware.description ? { description: spoilerAware.description } : {}),
+      parameters: spoilerAware.parameters,
     },
   }
 }
@@ -627,9 +633,13 @@ export const callMcpTool = async (
   const freeGatewayOriginalName = freeGatewayOriginalToolName(name)
   const isXhsExternal = route?.kind === 'external' && isXhsSlug(route.slug)
   const isBilibiliExternal = route?.kind === 'external' && route.slug === 'bilibili'
+  const librarySpoiler = prepareLibrarySpoilerCall(name, parsedArguments)
+  if (librarySpoiler.blockedText) {
+    return { ok: true, text: librarySpoiler.blockedText }
+  }
   const effectiveArguments = isBilibiliExternal
-    ? applyBilibiliPreferencesToArguments(route.originalName, parsedArguments)
-    : parsedArguments
+    ? applyBilibiliPreferencesToArguments(route.originalName, librarySpoiler.arguments)
+    : librarySpoiler.arguments
   if (isXhsExternal) {
     const gate = checkXhsRiskGate(route.originalName)
     if (!gate.allowed) {
@@ -660,15 +670,18 @@ export const callMcpTool = async (
           'tools/call',
           {
             name,
-            arguments: parsedArguments,
+            arguments: effectiveArguments,
           },
           signal,
           timeoutMs,
         )
     const text = flattenToolResultContent(result.content)
+    const spoilerFilteredText = !result.isError
+      ? filterLibrarySpoilerResult(name, text, librarySpoiler)
+      : text
     const biliPurified = isBilibiliExternal && !result.isError
-      ? purifyBilibiliToolResult(route.originalName, text)
-      : { text, changed: false, warning: null }
+      ? purifyBilibiliToolResult(route.originalName, spoilerFilteredText)
+      : { text: spoilerFilteredText, changed: false, warning: null }
     const effectiveText = biliPurified.warning
       ? `${biliPurified.text}\n\n[Bilibili purification note] ${biliPurified.warning}`
       : biliPurified.text
