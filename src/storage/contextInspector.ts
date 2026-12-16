@@ -126,6 +126,7 @@ export type InspectChatContextRequest = {
   module?: string
   visionAssetIds?: string[]
   pinnedPrefixMessageCount?: number
+  turnContextMessages?: Array<{ role: 'system' | 'developer' | 'user'; content: string }>
   workflowTailReminder?: string
   reasoning?: boolean | { effort?: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' }
   veyrBase?: {
