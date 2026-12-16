@@ -210,6 +210,7 @@ approved_migrations=(
   20261216184500_veyr_memory_group_landmarks.sql
   20261216190000_veyr_letters_to_veyr.sql
   20261217043500_veyr_mingxu_dual_access.sql
+  20261217062000_veyr_mingxu_wiki_person_context.sql
 )
 
 release_dir=".veyr-release"
