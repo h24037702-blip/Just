@@ -515,3 +515,31 @@
   color: var(--text-main);
   font-weight: 700;
 }
+
+
+/* Group-local Landmark: metadata-only importance marker, no prompt text. */
+.memory-group-controls {
+  display: grid;
+  gap: 7px;
+}
+
+.memory-landmark {
+  justify-self: start;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-subtle);
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.memory-landmark--active {
+  border-color: var(--accent-soft, var(--border-subtle));
+  color: var(--text-primary);
+}
+
+.memory-landmark:disabled {
+  opacity: 0.55;
+}
