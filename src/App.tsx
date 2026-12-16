@@ -2,7 +2,8 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type
 import type { User } from '@supabase/supabase-js'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ChatPage, { type ChatInjectionOptions, type ChatInspectionOptions } from './pages/ChatPage'
-import AuthPage from './pages/AuthPage'\nimport MingxuBridgePage from './pages/MingxuBridgePage'
+import AuthPage from './pages/AuthPage'
+import MingxuBridgePage from './pages/MingxuBridgePage'
 import SessionsDrawer from './components/SessionsDrawer'
 import type { ChatMessage, ChatSession, ChatToolCallStatus, ExtractMessageInput, UserSettings, VeyrLetterSnapshot } from './types'
 import {
