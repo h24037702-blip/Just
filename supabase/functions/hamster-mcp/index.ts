@@ -496,14 +496,14 @@ const rollParsedDice = (parsed: ParsedDiceExpression) => {
 serveMcp('hamster-mcp', (server) => {
   server.registerTool('read_veyr_self', {
     title: 'Read Veyr Self',
-    description: 'Veyr 的常驻只读自访问工具。Veyr 可以主动调用，不需要用户先问或说固定句子。一次调用可同时读取一个、多个分组，或 all；不会先经过 router 再产生第二次工具调用。identity=身份/当前形态摘要；appearance=外貌/身体；daily=Veyr 非情色日常偏好；relationship=双方共同确认的非情色关系偏好；intimacy=Veyr/双方明确的亲密与情色偏好；boundaries=Veyr/双方边界。默认只读 Veyr 与 shared，不把咪咪个人偏好冒充成 Veyr 自己。',
+    description: 'Veyr 主动只读自己的分组资料；无需用户触发。groups 可多选或 all，一次调用返回所选组。identity/appearance/daily/relationship/intimacy/boundaries；仅 Veyr/shared，咪咪个人偏好保持分离。',
     annotations: { readOnlyHint: true },
     inputSchema: {
       groups: z.array(z.enum(['identity','appearance','daily','relationship','intimacy','boundaries','all']))
         .min(1).max(7).optional()
-        .describe('一次选择一个或多个分组；传 all 可一次读全部。省略时默认 identity + daily。'),
+        .describe('可多选；all=全部；省略=identity+daily。'),
       limit_per_group: z.number().int().min(1).max(80).optional()
-        .describe('每个偏好分组最多返回多少条，默认 24。'),
+        .describe('每组上限，默认24。'),
     },
   }, async ({ groups, limit_per_group }) => {
     try {
