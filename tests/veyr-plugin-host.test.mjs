@@ -128,6 +128,31 @@ test('representative Codex plugin becomes Veyr IR without loading Skill bodies i
   assert.equal(parsed.files.find((item) => item.path === 'assets/icon.svg')?.kind, 'asset')
 })
 
+test('GitHub archive root prefixes still resolve package-local hook scripts safely', async () => {
+  const archive = zipStore([
+    ['prompt-improver-pinned/.claude-plugin/plugin.json', JSON.stringify({
+      name: 'prompt-improver',
+      version: '0.6.3',
+    })],
+    ['prompt-improver-pinned/hooks/hooks.json', JSON.stringify({
+      hooks: {
+        UserPromptSubmit: [{
+          hooks: [{
+            type: 'command',
+            command: 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/engine.py" UserPromptSubmit',
+          }],
+        }],
+      },
+    })],
+    ['prompt-improver-pinned/scripts/engine.py', 'print("{}")'],
+  ])
+
+  const parsed = await parsePluginPackageBytes('prompt-improver.zip', archive)
+  const hook = parsed.runtimeConfig.hooks.find((item) => item.sourceEvent === 'UserPromptSubmit')
+  assert.equal(hook?.status, 'executor-required')
+  assert.equal(hook?.scriptPath, 'prompt-improver-pinned/scripts/engine.py')
+  assert.equal(parsed.runtimeConfig.executorRequired, true)
+})
 test('package parser rejects path traversal before extraction', async () => {
   const archive = zipStore([['../outside.txt', 'nope']])
   await assert.rejects(

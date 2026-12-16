@@ -53,6 +53,9 @@ jobs:
           --allow-env --allow-read=supabase/functions scripts/edge-import-smoke.mjs
       - name: Regression tests
         run: npm test
+      - name: Real Plugin Host acceptance
+        run: npm run plugin:acceptance:real
+        timeout-minutes: 2
       - name: Production build for Cloudflare
         run: npm run build -- --base=/
         env:
