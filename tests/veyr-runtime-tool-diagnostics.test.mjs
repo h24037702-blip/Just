@@ -69,6 +69,8 @@ test('Search and action tools remain separate in daily chat', () => {
   assert.match(app, /turnInjectionOptions\.specialSourceEnabled/u)
   assert.match(app, /selectedTools\.set\(SEARCH_ROUTER_TOOL_NAME, searchRouterTool\)/u)
   assert.match(app, /selectedTools\.set\(SPECIAL_SOURCE_ROUTER_TOOL_NAME, specialSourceRouterTool\)/u)
+  assert.match(app, /selectedTools\.set\(DAILY_TOOL_ROUTER_NAME, dailyToolRouter\)/u)
+  assert.match(app, /selectedTools\.set\(ARCHIVE_TOOL_ROUTER_NAME, archiveToolRouter\)/u)
   assert.match(app, /【本轮搜索】/u)
 
   assert.match(mcp, /key: 'knowledge', functionName: 'hamster-knowledge-mcp'/u)
