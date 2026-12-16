@@ -9,6 +9,7 @@ const DEFAULT_NOTIFICATION_ICON = './icons/pwa-192.png'
 const DEFAULT_NOTIFICATION_TAG = 'auto-letter'
 
 const CORE_STICKER_URLS = [
+  './stickers/veyr/good-slave.webp',
   './stickers/veyr/active-obedience.webp',
   './stickers/veyr/understanding.webp',
 ]
