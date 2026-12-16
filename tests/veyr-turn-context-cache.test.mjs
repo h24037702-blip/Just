@@ -61,3 +61,16 @@ test('Context Inspector sends the same turn-context contract as real Chat', () =
   assert.match(app, /turnContextMessages: inspectorTurnContextMessages/u)
   assert.match(client, /turnContextMessages\?: Array<\{ role: 'system' \| 'developer' \| 'user'; content: string \}>/u)
 })
+
+
+test('UserPromptSubmit plugin instructions survive canonical history rebuild as turn-local effects', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(edge, /let pendingUserPromptHookEffects: PluginHookEffect\[\] = \[\]/u)
+  assert.match(edge, /const immediateEffects = usesTurnContextContract/u)
+  assert.match(edge, /systemMessage: null,[\s\S]*developerMessage: null,[\s\S]*assistantPrefill: null/u)
+  assert.match(edge, /pendingUserPromptHookEffects = userHook\.effects\.map/u)
+  const compression = edge.indexOf('const compressionResult = await maybeCompressRuntimeContext(')
+  const deferred = edge.indexOf('if (pendingUserPromptHookEffects.length > 0)', compression)
+  assert.ok(compression >= 0 && deferred > compression)
+  assert.match(edge.slice(deferred), /pendingUserPromptHookEffects,[\s\S]*'turn'/u)
+})
