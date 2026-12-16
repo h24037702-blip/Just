@@ -4521,7 +4521,14 @@ const App = () => {
                 throw error
               }
               statusEntry.status = result.ok ? 'done' : 'error'
-              if (result.ok && pendingRoutedToolGroups.some((group) => group.has(call.name))) {
+              const bilibiliFailSoftCompleted =
+                !result.ok
+                && call.name.startsWith('ext_bilibili__')
+                && result.text.includes('[Bilibili fail-soft]')
+              if (
+                (result.ok || bilibiliFailSoftCompleted)
+                && pendingRoutedToolGroups.some((group) => group.has(call.name))
+              ) {
                 pendingRoutedToolGroups = pendingRoutedToolGroups.filter((group) => !group.has(call.name))
                 if (pendingRoutedToolGroups.length === 0) {
                   pendingRouterName = null
