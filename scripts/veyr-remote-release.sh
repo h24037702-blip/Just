@@ -209,6 +209,7 @@ approved_migrations=(
   20261216100000_veyr_memory_correction_lineage.sql
   20261216184500_veyr_memory_group_landmarks.sql
   20261216190000_veyr_letters_to_veyr.sql
+  20261217034000_veyr_mingxu_readonly_link.sql
 )
 
 release_dir=".veyr-release"
