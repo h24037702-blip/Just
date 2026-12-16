@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import {
+  buildExternalMcpRouterCatalog,
   createExternalMcpRouterTool,
   parseExternalMcpRouterArguments,
   selectExternalMcpServerTools,
@@ -59,11 +60,14 @@ test('external tools are namespaced and opened only after the tiny server router
     { type: 'function', function: { name: 'ext_music__find', description: '[External MCP: Music] Find', parameters: {} } },
     { type: 'function', function: { name: 'ext_veyr_gateway__gateway_search', description: '[External MCP: Veyr Source Gateway] Search', parameters: {} } },
   ]
-  const router = createExternalMcpRouterTool(tools)
-  assert.ok(router)
+  const router = createExternalMcpRouterTool()
+  const catalog = buildExternalMcpRouterCatalog(tools)
   assert.equal(router.function.name, 'external_mcp_router')
-  assert.deepEqual(router.function.parameters.properties.server_slug.enum, ['notes', 'music'])
-  assert.doesNotMatch(router.function.description ?? '', /veyr_gateway/u)
+  assert.equal(Object.hasOwn(router.function.parameters.properties.server_slug, 'enum'), false)
+  assert.doesNotMatch(router.function.description ?? '', /notes|music|veyr_gateway/u)
+  assert.match(catalog ?? '', /music \(Music\)/u)
+  assert.match(catalog ?? '', /notes \(Notes\)/u)
+  assert.doesNotMatch(catalog ?? '', /veyr_gateway/u)
   assert.deepEqual(parseExternalMcpRouterArguments('{"server_slug":"NOTES"}'), { serverSlug: 'notes', reason: '' })
   assert.deepEqual(
     selectExternalMcpServerTools(tools, 'notes').map((tool) => tool.function.name),
