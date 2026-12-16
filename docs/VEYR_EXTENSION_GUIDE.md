@@ -93,6 +93,17 @@ If the package database cannot be read, plugin runtime degrades to ordinary Veyr
 
 The host must never restore full pre-compaction history, bypass durable-generation idempotency, write secrets into public package metadata, or require a second Memory/Library/MCP/streaming subsystem.
 
+## Pinned real-plugin acceptance
+
+CI now exercises the importer against two public plugin archives pinned to immutable commit SHAs. This is intentionally separate from the synthetic parser fixtures:
+
+- `severity1/claude-code-prompt-improver@50aae187bb4f08b852f318234b654df3332726a4` (MIT): verifies a real GitHub archive root prefix, one lazy Skill, real `UserPromptSubmit` / `PreToolUse` commands pointing at `scripts/engine.py`, and explicit rejection of the unsupported `SubagentStart` event.
+- `wakatime/claude-code-wakatime@95eba979962ee195aef71eaffed3be812fb8c5f3` (BSD-3-Clause): verifies that the real extensionless `scripts/run` wrapper is preserved but not silently promoted into the executor allowlist, while unsupported `SubagentStop` remains visible in the compatibility report.
+
+The acceptance command is `npm run plugin:acceptance:real`. It downloads only those two pinned archives during CI, enforces a 12 MiB per-archive cap and a bounded fetch timeout, then parses the original ZIP bytes with the same browser importer code. It does not call a model, install the external plugins into the user's account, execute their scripts, or contact their runtime services.
+
+This test also protects GitHub/codeload ZIPs that contain a repository-root directory. Hook paths declared as `${CLAUDE_PLUGIN_ROOT}/scripts/...` are resolved relative to the plugin's own `hooks/hooks.json` root, so a real archive does not lose executable hook scripts merely because its entries are prefixed by `repo-commit/`.
+
 ## Extension acceptance checklist
 
 Before an extension is considered compatible:
