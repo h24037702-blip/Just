@@ -6028,7 +6028,6 @@ export type Database = {
           assignment_source: string
           created_at: string
           group_id: string | null
-          is_landmark: boolean
           memory_id: string
           updated_at: string
           user_id: string
@@ -6038,7 +6037,6 @@ export type Database = {
           assignment_source?: string
           created_at?: string
           group_id?: string | null
-          is_landmark?: boolean
           memory_id: string
           updated_at?: string
           user_id: string
@@ -6047,7 +6045,6 @@ export type Database = {
           assignment_source?: string
           created_at?: string
           group_id?: string | null
-          is_landmark?: boolean
           memory_id?: string
           updated_at?: string
           user_id?: string
