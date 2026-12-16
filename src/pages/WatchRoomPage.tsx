@@ -12,6 +12,13 @@ import {
   type BilibiliWatchBatch,
 } from '../lib/bilibiliWatchBuffer'
 import { supabase } from '../supabase/client'
+import {
+  loadBilibiliPurificationSettings,
+  normalizeBilibiliFilterList,
+  saveBilibiliPurificationSettings,
+  type BilibiliCommentSort,
+  type BilibiliPurificationSettings,
+} from '../lib/bilibiliPurification'
 import './WatchRoomPage.css'
 
 type SourceKind = 'bilibili' | 'xiaohongshu' | 'unknown'
@@ -69,6 +76,7 @@ const buildArguments = (
   source: SourceKind,
   action: WatchAction,
   rawUrl: string,
+  biliCommentSort: BilibiliCommentSort = 'hot',
 ) => {
   const properties = schemaProperties(tool)
   const args: Record<string, unknown> = {}
@@ -81,7 +89,7 @@ const buildArguments = (
       setIfSupported(key, rawUrl.trim())
     }
     if (action === 'comments') {
-      setIfSupported('sort', 'hot')
+      setIfSupported('sort', biliCommentSort)
       setIfSupported('limit', 20)
       setIfSupported('include_replies', true)
       setIfSupported('detail_level', 'detailed')
@@ -134,6 +142,18 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
   const [biliPreparing, setBiliPreparing] = useState(false)
   const [biliBatchCopied, setBiliBatchCopied] = useState(false)
   const [biliCacheKind, setBiliCacheKind] = useState<'字幕' | '弹幕' | ''>('')
+  const [biliPurification, setBiliPurification] = useState<BilibiliPurificationSettings>(() =>
+    loadBilibiliPurificationSettings(),
+  )
+  const [biliCommentKeywordsText, setBiliCommentKeywordsText] = useState(() =>
+    loadBilibiliPurificationSettings().commentBlockedKeywords.join('\n'),
+  )
+  const [biliDanmakuKeywordsText, setBiliDanmakuKeywordsText] = useState(() =>
+    loadBilibiliPurificationSettings().danmakuBlockedKeywords.join('\n'),
+  )
+  const [biliBlockedAccountsText, setBiliBlockedAccountsText] = useState(() =>
+    loadBilibiliPurificationSettings().blockedAccounts.join('\n'),
+  )
 
   const source = useMemo(() => detectSource(url), [url])
   const externalTools = useMemo(
@@ -145,6 +165,30 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
     tool.function.name.startsWith('ext_xiaohongshu__')
     || tool.function.name.startsWith('ext_xiaohongshu_local__')
   )
+
+  const persistBilibiliPurification = useCallback((next: BilibiliPurificationSettings) => {
+    const saved = saveBilibiliPurificationSettings(next)
+    setBiliPurification(saved)
+    return saved
+  }, [])
+
+  const saveBilibiliFilterTexts = useCallback(() => {
+    const next = persistBilibiliPurification({
+      ...biliPurification,
+      commentBlockedKeywords: normalizeBilibiliFilterList(biliCommentKeywordsText),
+      danmakuBlockedKeywords: normalizeBilibiliFilterList(biliDanmakuKeywordsText),
+      blockedAccounts: normalizeBilibiliFilterList(biliBlockedAccountsText),
+    })
+    setBiliCommentKeywordsText(next.commentBlockedKeywords.join('\n'))
+    setBiliDanmakuKeywordsText(next.danmakuBlockedKeywords.join('\n'))
+    setBiliBlockedAccountsText(next.blockedAccounts.join('\n'))
+  }, [
+    biliBlockedAccountsText,
+    biliCommentKeywordsText,
+    biliDanmakuKeywordsText,
+    biliPurification,
+    persistBilibiliPurification,
+  ])
 
   const readAuth = useCallback(async (): Promise<McpAuth> => {
     if (!supabase) throw new Error('Supabase 尚未配置')
@@ -331,7 +375,7 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
     setCopied(false)
     try {
       const auth = await readAuth()
-      const args = buildArguments(tool, source, action, clean)
+      const args = buildArguments(tool, source, action, clean, biliPurification.commentSort)
       const response = await callMcpTool(auth, tool.function.name, JSON.stringify(args))
       if (!response.ok) throw new Error(response.text)
       setResult(response.text)
@@ -395,6 +439,65 @@ const WatchRoomPage = ({ user }: { user: User | null }) => {
           <span>识别来源</span>
           <strong>{sourceLabel[source]}</strong>
         </div>
+
+        {source === 'bilibili' ? (
+          <div className="watch-room-policy watch-room-bili-clean">
+            <div className="watch-room-bili-clean__head">
+              <div>
+                <strong>B站净化</strong>
+                <p>只改 Veyr 读到的结果，不修改 B站原评论。命中规则的内容直接删除，不降权、不补位刷下一页。</p>
+              </div>
+              <label className="watch-room-bili-sort">
+                <span>评论排序</span>
+                <select
+                  value={biliPurification.commentSort}
+                  onChange={(event) => {
+                    const commentSort = event.target.value === 'time' ? 'time' : 'hot'
+                    persistBilibiliPurification({ ...biliPurification, commentSort })
+                  }}
+                >
+                  <option value="hot">热门</option>
+                  <option value="time">最新</option>
+                </select>
+              </label>
+            </div>
+            <div className="watch-room-bili-clean__grid">
+              <label>
+                <span>评论硬删关键词</span>
+                <textarea
+                  value={biliCommentKeywordsText}
+                  onChange={(event) => setBiliCommentKeywordsText(event.target.value)}
+                  onBlur={saveBilibiliFilterTexts}
+                  placeholder="每行一个词；命中主评论就整条删除"
+                  rows={4}
+                />
+              </label>
+              <label>
+                <span>弹幕硬删关键词</span>
+                <textarea
+                  value={biliDanmakuKeywordsText}
+                  onChange={(event) => setBiliDanmakuKeywordsText(event.target.value)}
+                  onBlur={saveBilibiliFilterTexts}
+                  placeholder="每行一个词；命中弹幕直接删行"
+                  rows={4}
+                />
+              </label>
+              <label>
+                <span>屏蔽账号</span>
+                <textarea
+                  value={biliBlockedAccountsText}
+                  onChange={(event) => setBiliBlockedAccountsText(event.target.value)}
+                  onBlur={saveBilibiliFilterTexts}
+                  placeholder="每行一个昵称或 UID，也可写 uid:123456"
+                  rows={4}
+                />
+              </label>
+            </div>
+            <p className="watch-room-bili-clean__note">
+              当前：评论 {biliPurification.commentBlockedKeywords.length} 个删词 · 弹幕 {biliPurification.danmakuBlockedKeywords.length} 个删词 · 屏蔽账号 {biliPurification.blockedAccounts.length} 个。过滤后只剩少量内容时就返回少量内容，并附净化统计。
+            </p>
+          </div>
+        ) : null}
 
         <div className="watch-room-actions">
           <button type="button" onClick={() => void run('comments')} disabled={running !== null}>
