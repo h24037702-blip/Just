@@ -57,7 +57,7 @@ test('plugin and Claude compatibility keep dynamic instructions in the turn-loca
 test('Context Inspector sends the same turn-context contract as real Chat', () => {
   const app = read('src/App.tsx')
   const client = read('src/storage/contextInspector.ts')
-  assert.match(app, /const inspectorTurnContextMessages: WorkflowRequestMessage\[\]/u)
+  assert.match(app, /const inspectorTurnContextMessages: Array<\{ role: 'system'; content: string \}>/u)
   assert.match(app, /turnContextMessages: inspectorTurnContextMessages/u)
   assert.match(client, /turnContextMessages\?: Array<\{ role: 'system' \| 'developer' \| 'user'; content: string \}>/u)
 })
