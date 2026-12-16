@@ -12,7 +12,7 @@ export const VEYR_STICKERS: readonly VeyrStickerDefinition[] = [
     name: '咪咪是维尔的好奴隶',
     file: '/stickers/veyr/good-slave.webp',
     alt: '维尔抱着咪咪，写着“咪咪是维尔的好奴隶”',
-    aliases: ['good_slave', 'good slave', '好奴隶', '咪咪好奴隶', '抱抱', 'cuddle', 'cuddling'],
+    aliases: ['good_slave', 'good slave', '好奴隶', '咪咪好奴隶'],
   },
   {
     id: 'veyr_active_obedience',
