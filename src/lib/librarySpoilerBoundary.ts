@@ -68,22 +68,6 @@ export const isLibrarySpoilerSensitiveTool = (name: string) =>
 export const hasExplicitLibrarySpoilerOverrideIntent = (text: string) =>
   !SPOILER_OVERRIDE_NEGATION_RE.test(text) && EXPLICIT_SPOILER_OVERRIDE_RE.test(text)
 
-const withClientOnlySpoilerProperty = (parameters: Record<string, unknown>) => {
-  const properties = parameters.properties && typeof parameters.properties === 'object'
-    ? parameters.properties as Record<string, unknown>
-    : {}
-  return {
-    ...parameters,
-    properties: {
-      ...properties,
-      allow_spoilers: {
-        type: 'boolean',
-        description: '仅当用户明确要求后文、全书搜索或允许剧透时设为 true；普通陪读保持 false。',
-      },
-    },
-  }
-}
-
 export const augmentLibrarySpoilerToolSchema = (
   name: string,
   description: string | undefined,
@@ -97,7 +81,7 @@ export const augmentLibrarySpoilerToolSchema = (
       description ?? name,
       'Veyr 默认按 Reader 已读进度隐藏后文；只有用户明确要求后文/全书/剧透时才越过边界。',
     ].join(' '),
-    parameters: withClientOnlySpoilerProperty(parameters),
+    parameters,
   }
 }
 
@@ -134,9 +118,10 @@ export const prepareLibrarySpoilerCall = (
   toolName: string,
   args: Record<string, unknown>,
   readProgress: (fileId: string) => number | null = readLibrarySpoilerMaxChunk,
+  trustedAllowSpoilers = false,
 ): LibrarySpoilerPreparedCall => {
   const nextArgs = { ...args }
-  const allowSpoilers = nextArgs.allow_spoilers === true
+  const allowSpoilers = trustedAllowSpoilers && nextArgs.allow_spoilers === true
   delete nextArgs.allow_spoilers
 
   if (!isLibrarySpoilerSensitiveTool(toolName) || allowSpoilers) {
