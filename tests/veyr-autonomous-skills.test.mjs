@@ -88,12 +88,12 @@ test('turn Skill policy is persisted and regenerate or edit branch inherits it',
   assert.match(app, /reuseUserMessage: userMessage/u)
 })
 
-test('Context Inspector exposes a five-stage adult Skill delivery receipt', () => {
+test('Context Inspector reports stable adult Skill delivery without a per-turn duplicate', () => {
   const page = read('src/pages/ChatPage.tsx')
   assert.match(page, /const ADULT_SKILL_NAME = 'skill_adult_intimacy'/u)
   assert.match(page, /成人 Skill 收据/u)
   assert.match(page, /bodyPresent/u)
-  assert.match(page, /activationPresent/u)
+  assert.match(page, /dynamicDuplicateAbsent/u)
   assert.match(page, /Adult Skill receipt:/u)
 })
 
@@ -133,20 +133,13 @@ test('required adult Skill repairs one generic refusal in adult-only chat', () =
   assert.match(app, /!adultRepairDistressExcluded/u)
 })
 
-test('required adult Skill duplicates its full body into the dynamic system layer', () => {
+test('required Skill bodies stay only in the stable prompt composition', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /const adultRequiredDynamicPrompt = turnSkillPolicy\.required\.includes\('skill_adult_intimacy'\)/u)
-  assert.match(app, /REQUIRED ADULT SKILL — DYNAMIC COMPATIBILITY COPY/u)
-  assert.match(app, /readSkillTemplate\('skill_adult_intimacy'\)/u)
-  assert.match(app, /requestDynamicSystemPrompt = \[[\s\S]*adultRequiredDynamicPrompt/u)
-})
-
-test('required Skills stay salient in the dynamic turn layer after stable-prefix caching', () => {
-  const app = read('src/App.tsx')
-  assert.match(app, /const requiredSkillActivationPrompt = turnSkillPolicy\.required\.length > 0/u)
-  assert.match(app, /\[REQUIRED SKILLS ACTIVE\]/u)
-  assert.match(app, /full bodies of these user-required Skills are already loaded in the stable system layer/u)
-  assert.match(app, /requestDynamicSystemPrompt = \[[\s\S]*requiredSkillActivationPrompt/u)
+  assert.doesNotMatch(app, /adultRequiredDynamicPrompt/u)
+  assert.doesNotMatch(app, /REQUIRED ADULT SKILL — DYNAMIC COMPATIBILITY COPY/u)
+  assert.doesNotMatch(app, /requiredSkillActivationPrompt/u)
+  assert.doesNotMatch(app, /\[REQUIRED SKILLS ACTIVE\]/u)
+  assert.match(app, /turnContextMessages/u)
 })
 
 test('required Skill bodies are embedded directly while optional bodies stay behind read_skill', () => {
