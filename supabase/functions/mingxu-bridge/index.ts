@@ -45,12 +45,13 @@ Deno.serve(async (req: Request) => {
     auth: { autoRefreshToken: false, persistSession: false },
   })
 
-  let { data: tokenRow, error: tokenError } = await admin
+  const { data: existingTokenRow, error: tokenError } = await admin
     .from('veyr_mingxu_bridge_tokens')
     .select('id,user_id')
     .eq('token_hash', tokenHash)
     .is('revoked_at', null)
     .maybeSingle()
+  let tokenRow = existingTokenRow
 
   if (tokenError) {
     console.error('[mingxu-bridge] token lookup failed', tokenError)
