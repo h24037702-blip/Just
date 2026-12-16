@@ -216,9 +216,8 @@ const LibraryReaderPage = () => {
           ? CHUNKS_PER_PAGE
           : Math.max(1, Math.min(CHUNKS_PER_PAGE, endChunk - start + 1)),
         // Direct Reader navigation is the act of reading forward itself.
-        // The client-only flag is stripped before the MCP request leaves Veyr.
         allow_spoilers: true,
-      }))
+      }), undefined, { allowLibrarySpoilers: true })
       if (!result.ok) throw new Error(result.text || '读取资料库失败')
       const parsed = parseJson(result.text)
       const row = asRecord(parsed)
@@ -367,13 +366,14 @@ const LibraryReaderPage = () => {
     setFileSearchError(null)
     try {
       const auth = await readAuth()
+      const explicitSpoilerSearch = hasExplicitLibrarySpoilerOverrideIntent(clean)
       const result = await callMcpTool(auth, 'library_search', JSON.stringify({
         query: clean,
         file_id: fileId,
         limit: 12,
         neighbors: 0,
-        allow_spoilers: hasExplicitLibrarySpoilerOverrideIntent(clean),
-      }))
+        allow_spoilers: explicitSpoilerSearch,
+      }), undefined, { allowLibrarySpoilers: explicitSpoilerSearch })
       if (!result.ok) throw new Error(result.text || '本文搜索失败')
       const parsed = asRecord(parseJson(result.text))
       const rows = Array.isArray(parsed.results) ? parsed.results : []
