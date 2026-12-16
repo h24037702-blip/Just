@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
+// Mingxu Wiki identity must remain turn-only so the stable prompt cache prefix stays byte-stable.
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
 const page = readFileSync(new URL('../src/pages/MingxuBridgePage.tsx', import.meta.url), 'utf8')
 const edge = readFileSync(new URL('../supabase/functions/mingxu-bridge/index.ts', import.meta.url), 'utf8')
