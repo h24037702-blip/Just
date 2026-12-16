@@ -9,7 +9,7 @@ const migration = readFileSync(new URL('../supabase/migrations/20261217034000_ve
 
 assert.match(app, /path="\/mingxu-bridge"/)
 assert.match(app, /element={<MingxuBridgePage user={user} \/>}/)
-assert.doesNotMatch(app, /path="\/mingxu-bridge"[\s\S]{0,180}<RequireAuth/)
+assert.match(app, /path="\\/mingxu-bridge"\\s*\\n\\s*element=\{<MingxuBridgePage user=\{user\} \\/>\}/)
 assert.match(page, /fetchRemoteSessions/)
 assert.match(page, /fetchRemoteMessagesPage/)
 assert.match(page, /生成明绪只读链接/)
