@@ -225,6 +225,16 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
     `Reasoning: ${result.reasoning.enabled ? `${result.reasoning.requestedEffort ?? 'auto'} -> ${result.reasoning.resolvedEffort ?? 'provider default'}` : 'off'}`,
     `Veyr Base: ${result.veyrBase?.enabled ? `${result.veyrBase.applied ? 'applied' : 'not applied'} · depth ${result.veyrBase.requestedDepth ?? '—'} -> ${result.veyrBase.resolvedDepth ?? '—'} · role ${result.veyrBase.preferredRole ?? '—'} -> ${result.veyrBase.resolvedRole ?? '—'}` : 'off'}`,
     `Profile: ${result.runtime?.profileKey ?? '—'}`,
+    ...(result.cacheBreakdown
+      ? [
+          `Stable prefix: ${result.cacheBreakdown.stablePrefixTokens} tokens`,
+          `Canonical history: ${result.cacheBreakdown.canonicalHistoryTokens} tokens`,
+          `Turn context: ${result.cacheBreakdown.turnContextTokens} tokens`,
+          `Reusable prefix: ${result.cacheBreakdown.reusablePrefixTokens} tokens (${(result.cacheBreakdown.reusablePrefixRatio * 100).toFixed(1)}%)`,
+          `First changed layer: ${result.cacheBreakdown.firstChangedLayer}`,
+          `Tool schema: ${result.cacheBreakdown.toolSchemaExact && result.cacheBreakdown.toolSchemaTokens !== null ? `${result.cacheBreakdown.toolSchemaTokens} tokens` : result.cacheBreakdown.toolSchemaNote ?? 'not exact in read-only preview'}`,
+        ]
+      : []),
     '',
   ]
   const affect = result.veyrState?.affect
@@ -2993,6 +3003,25 @@ const ChatPage = ({
                       <div><span>分支消息</span><strong>{contextInspectorResult.historyMessageCount}</strong></div>
                       <div><span>压缩</span><strong>{contextInspectorResult.compression.enabled ? contextInspectorResult.compression.source : '关闭'}</strong></div>
                     </div>
+                    {contextInspectorResult.cacheBreakdown ? (
+                      <div className="context-inspector-meta">
+                        <span>稳定前缀：{contextInspectorResult.cacheBreakdown.stablePrefixTokens.toLocaleString()} tok</span>
+                        <span>规范历史：{contextInspectorResult.cacheBreakdown.canonicalHistoryTokens.toLocaleString()} tok</span>
+                        <span>本轮动态层：{contextInspectorResult.cacheBreakdown.turnContextTokens.toLocaleString()} tok</span>
+                        <span>可复用共同前缀：{contextInspectorResult.cacheBreakdown.reusablePrefixTokens.toLocaleString()} tok · {(contextInspectorResult.cacheBreakdown.reusablePrefixRatio * 100).toFixed(1)}%</span>
+                        <span>首个变化层：{contextInspectorResult.cacheBreakdown.firstChangedLayer === 'stable-prefix'
+                          ? '稳定前缀（需检查）'
+                          : contextInspectorResult.cacheBreakdown.firstChangedLayer === 'turn-context'
+                            ? '本轮动态上下文'
+                            : contextInspectorResult.cacheBreakdown.firstChangedLayer === 'tail-context'
+                              ? '历史尾部之后'
+                              : '无变化'}</span>
+                        <span>共同前缀消息：{contextInspectorResult.cacheBreakdown.commonPrefixMessageCount} 条</span>
+                        <span>工具 schema：{contextInspectorResult.cacheBreakdown.toolSchemaExact && contextInspectorResult.cacheBreakdown.toolSchemaTokens !== null
+                          ? `${contextInspectorResult.cacheBreakdown.toolSchemaTokens.toLocaleString()} tok`
+                          : '只读快照不报伪精确值'}</span>
+                      </div>
+                    ) : null}
                     {!contextInspectorResult.exact ? (
                       <div className="context-inspector-notice">
                         下一次真实发送会触发重新摘要。Inspector 不调用摘要模型，所以这里展示的是重摘要前的源上下文，最终摘要文本会在真实发送时生成。
