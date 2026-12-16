@@ -40,7 +40,7 @@ export const listMemoryGroupAssignments = async (): Promise<MemoryGroupAssignmen
   const userId = await requireUserId()
   const { data, error } = await supabase
     .from('veyr_memory_group_assignments')
-    .select('memory_id,user_id,group_id,assignment_source,created_at,updated_at')
+    .select('memory_id,user_id,group_id,assignment_source,is_landmark,created_at,updated_at')
     .eq('user_id', userId)
   if (error) throw error
   return (data ?? []).map((row) => ({
@@ -48,6 +48,7 @@ export const listMemoryGroupAssignments = async (): Promise<MemoryGroupAssignmen
     userId: row.user_id,
     groupId: row.group_id,
     assignmentSource: row.assignment_source === 'manual' ? 'manual' : 'auto',
+    isLandmark: row.is_landmark,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }))
@@ -79,8 +80,36 @@ export const setMemoryGroupAssignment = async (
       memory_id: memoryId,
       group_id: groupId,
       assignment_source: 'manual',
+      is_landmark: false,
       updated_at: new Date().toISOString(),
     }, { onConflict: 'memory_id' })
+  if (error) throw error
+}
+
+
+export const setMemoryGroupLandmark = async (
+  memoryId: string,
+  isLandmark: boolean,
+): Promise<void> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const userId = await requireUserId()
+  const { data: assignment, error: assignmentError } = await supabase
+    .from('veyr_memory_group_assignments')
+    .select('memory_id,group_id')
+    .eq('user_id', userId)
+    .eq('memory_id', memoryId)
+    .maybeSingle()
+  if (assignmentError) throw assignmentError
+  if (!assignment?.group_id) throw new Error('只有已分组的 Memory 可以设为 Landmark')
+
+  const { error } = await supabase
+    .from('veyr_memory_group_assignments')
+    .update({
+      is_landmark: isLandmark,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('user_id', userId)
+    .eq('memory_id', memoryId)
   if (error) throw error
 }
 
