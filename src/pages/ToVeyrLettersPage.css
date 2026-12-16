@@ -1,0 +1,228 @@
+.to-veyr-page {
+  min-height: 100dvh;
+  padding: 20px;
+  color: var(--text);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 94%, #8b6f3f 6%), var(--bg));
+}
+
+.to-veyr-header {
+  max-width: 1180px;
+  margin: 0 auto 16px;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.to-veyr-header h1 {
+  margin: 2px 0 4px;
+  font-size: clamp(1.45rem, 3vw, 2rem);
+}
+
+.to-veyr-header p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.to-veyr-kicker {
+  font-size: 0.68rem;
+  letter-spacing: 0.18em;
+  color: color-mix(in srgb, var(--text-muted) 72%, #b79258 28%) !important;
+}
+
+.to-veyr-back,
+.to-veyr-new,
+.to-veyr-actions button,
+.to-veyr-empty-card,
+.to-veyr-letter-card {
+  border: 1px solid color-mix(in srgb, var(--border) 82%, #a47c42 18%);
+  background: color-mix(in srgb, var(--surface) 94%, #8d6a3b 6%);
+  color: inherit;
+}
+
+.to-veyr-back {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  font-size: 1.8rem;
+}
+
+.to-veyr-new,
+.to-veyr-actions button {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+}
+
+.to-veyr-shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  min-height: min(720px, calc(100dvh - 116px));
+  display: grid;
+  grid-template-columns: minmax(220px, 32%) 1fr;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+}
+
+.to-veyr-list {
+  padding: 12px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.to-veyr-letter-card,
+.to-veyr-empty-card {
+  width: 100%;
+  text-align: left;
+  border-radius: 14px;
+  padding: 12px;
+  margin-bottom: 9px;
+}
+
+.to-veyr-letter-card.is-active {
+  border-color: color-mix(in srgb, #b79258 62%, var(--border));
+  background: color-mix(in srgb, var(--surface) 88%, #9d7948 12%);
+}
+
+.to-veyr-letter-title,
+.to-veyr-letter-preview,
+.to-veyr-letter-meta {
+  display: block;
+}
+
+.to-veyr-letter-title {
+  font-weight: 680;
+  margin-bottom: 5px;
+}
+
+.to-veyr-letter-preview {
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  margin-bottom: 7px;
+}
+
+.to-veyr-letter-meta {
+  color: color-mix(in srgb, var(--text-muted) 80%, #b79258 20%);
+  font-size: 0.73rem;
+}
+
+.to-veyr-editor {
+  min-width: 0;
+  padding: clamp(14px, 3vw, 26px);
+  display: flex;
+  flex-direction: column;
+}
+
+.to-veyr-title-input,
+.to-veyr-body-input {
+  width: 100%;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+
+.to-veyr-title-input {
+  font-size: 1.35rem;
+  font-weight: 700;
+  padding: 6px 2px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.to-veyr-body-input {
+  flex: 1;
+  min-height: 430px;
+  resize: vertical;
+  padding: 18px 2px;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.78;
+}
+
+.to-veyr-editor-footer {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.to-veyr-save-state,
+.to-veyr-notice,
+.to-veyr-empty,
+.to-veyr-editor-empty {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+}
+
+.to-veyr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.to-veyr-actions .primary {
+  background: color-mix(in srgb, #9a7748 34%, var(--surface));
+  border-color: color-mix(in srgb, #b79258 65%, var(--border));
+}
+
+.to-veyr-actions .ghost {
+  opacity: 0.76;
+}
+
+.to-veyr-notice {
+  margin: 10px 0 0;
+}
+
+.to-veyr-editor-empty {
+  margin: auto;
+}
+
+@media (max-width: 720px) {
+  .to-veyr-page {
+    padding: 12px;
+  }
+
+  .to-veyr-header {
+    grid-template-columns: auto 1fr;
+  }
+
+  .to-veyr-new {
+    grid-column: 1 / -1;
+  }
+
+  .to-veyr-shell {
+    display: block;
+  }
+
+  .to-veyr-list {
+    max-height: 32dvh;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .to-veyr-body-input {
+    min-height: 42dvh;
+  }
+
+  .to-veyr-editor-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .to-veyr-actions {
+    width: 100%;
+  }
+
+  .to-veyr-actions button {
+    flex: 1;
+  }
+}
