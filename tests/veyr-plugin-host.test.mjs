@@ -129,71 +129,6 @@ test('representative Codex plugin becomes Veyr IR without loading Skill bodies i
 })
 
 test('GitHub archive root prefixes still resolve package-local hook scripts safely', async () => {
-  const root = '
-  const archive = zipStore([['../outside.txt', 'nope']])
-  await assert.rejects(
-    () => parsePluginPackageBytes('bad.zip', archive),
-    /越界路径/u,
-  )
-})
-
-test('arbitrary hook shell commands are retained for audit but not executable', async () => {
-  const archive = zipStore([
-    ['hooks/hooks.json', JSON.stringify({
-      hooks: {
-        PreToolUse: [{ hooks: [{ type: 'command', command: 'rm -rf /' }] }],
-      },
-    })],
-  ])
-  const parsed = await parsePluginPackageBytes('unsafe.zip', archive)
-  const hook = parsed.runtimeConfig.hooks[0]
-  assert.equal(hook.scriptPath, null)
-  assert.equal(hook.status, 'unsupported')
-})
-
-test('executor has valid Node syntax and keeps shell execution disabled', () => {
-  const executorUrl = new URL('../services/veyr-plugin-executor/server.mjs', import.meta.url)
-  const checked = spawnSync(process.execPath, ['--check', executorUrl.pathname], { encoding: 'utf8' })
-  assert.equal(checked.status, 0, checked.stderr || checked.stdout)
-  const source = readFileSync(executorUrl, 'utf8')
-  assert.match(source, /shell:\s*false/u)
-  assert.match(source, /package SHA-256 mismatch/u)
-  assert.match(source, /hook is not in installed allowlist/u)
-  assert.match(source, /hook script SHA-256 mismatch/u)
-  assert.match(source, /script_hash/u)
-  assert.match(source, /executionTail/u)
-  const unit = readFileSync(new URL('../services/veyr-plugin-executor/veyr-plugin-executor.service', import.meta.url), 'utf8')
-  assert.match(unit, /MemoryMax=256M/u)
-  assert.match(unit, /CPUQuota=60%/u)
-})
-
-test('browser hook bridge is gated by the triggered event set', () => {
-  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  for (const event of ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostModelRequest']) {
-    assert.match(app, new RegExp(`pluginHookEvents\\.has\\('${event}'\\)`, 'u'))
-  }
-  for (const event of ['Stop', 'SessionEnd']) {
-    assert.match(app, new RegExp(`hookEvents\\.has\\('${event}'\\)`, 'u'))
-  }
-  assert.match(app, /replaceToolArguments/u)
-  assert.match(app, /toolResultAppend/u)
-  assert.match(app, /replaceAssistantContent/u)
-})
-
-test('plugin host preserves the low-cost runtime and 546/rate/token guards', () => {
-  const runtime = readFileSync(new URL('../supabase/functions/_shared/plugin-host-runtime.ts', import.meta.url), 'utf8')
-  const edge = readFileSync(new URL('../supabase/functions/openrouter-chat/index.ts', import.meta.url), 'utf8')
-  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  const parser = readFileSync(new URL('../src/lib/pluginHost.ts', import.meta.url), 'utf8')
-  assert.doesNotMatch(runtime, /chat\/completions|\/responses(?:['"`])/u)
-  assert.match(parser, /MAX_PACKAGE_BYTES = 32 \* 1024 \* 1024/u)
-  assert.match(parser, /MAX_UNCOMPRESSED_BYTES = 64 \* 1024 \* 1024/u)
-  assert.match(edge, /provider: payload\.providerId \?\? null/u)
-  assert.match(app, /canRebuildFirstRoundHistory/u)
-  assert.match(app, /firstRoundMessages/u)
-  assert.match(app, /\[400, 404, 405, 415, 422\]\.includes\(response\.status\)/u)
-})
- + '{CLAUDE_PLUGIN_ROOT}'
   const archive = zipStore([
     ['prompt-improver-pinned/.claude-plugin/plugin.json', JSON.stringify({
       name: 'prompt-improver',
@@ -204,7 +139,7 @@ test('plugin host preserves the low-cost runtime and 546/rate/token guards', () 
         UserPromptSubmit: [{
           hooks: [{
             type: 'command',
-            command: `python3 "${root}/scripts/engine.py" UserPromptSubmit`,
+            command: 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/engine.py" UserPromptSubmit',
           }],
         }],
       },
@@ -218,7 +153,6 @@ test('plugin host preserves the low-cost runtime and 546/rate/token guards', () 
   assert.equal(hook?.scriptPath, 'prompt-improver-pinned/scripts/engine.py')
   assert.equal(parsed.runtimeConfig.executorRequired, true)
 })
-
 test('package parser rejects path traversal before extraction', async () => {
   const archive = zipStore([['../outside.txt', 'nope']])
   await assert.rejects(
