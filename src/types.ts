@@ -39,8 +39,16 @@ export type MessageReplyQuote = {
 export type ChatInlineDirective =
   | { type: 'feeling'; text: string; offset: number }
   | { type: 'speak'; text: string; offset: number }
+  | { type: 'sticker'; stickerId: string; offset: number }
   | { type: 'diary'; text: string; title?: string; mood?: string; offset: number }
   | { type: 'timeline'; text: string; date: string; offset: number }
+
+export type VeyrLetterSnapshot = {
+  id: string
+  title: string
+  body: string
+  createdAt: string
+}
 
 export type ChatInlineActionReceipt = {
   type: 'diary' | 'timeline'
@@ -76,6 +84,7 @@ export type ChatMessage = {
     imageJobIds?: string[]
     referenceAssetIds?: string[]
     replyQuotes?: MessageReplyQuote[]
+    veyrLetter?: VeyrLetterSnapshot
     contextExcluded?: boolean
     skillPolicy?: {
       required: string[]
