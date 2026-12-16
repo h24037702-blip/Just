@@ -35,7 +35,7 @@ test('letters to Veyr are isolated from Memory and only enter chat when explicit
   const app = read('src/App.tsx')
   const page = read('src/pages/ToVeyrLettersPage.tsx')
   const storage = read('src/storage/veyrLetters.ts')
-  const migration = read('supabase/migrations/20261216194500_veyr_private_letters.sql')
+  const migration = read('supabase/migrations/20261216190000_veyr_letters_to_veyr.sql')
 
   assert.match(page, /写给维尔/u)
   assert.match(page, /给维尔读/u)
