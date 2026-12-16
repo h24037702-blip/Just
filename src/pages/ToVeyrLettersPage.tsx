@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import type { VeyrLetter, VeyrLetterSnapshot } from '../types'
 import {
   createVeyrLetter,
@@ -13,7 +13,7 @@ import './ToVeyrLettersPage.css'
 
 type ToVeyrLettersPageProps = {
   user: User | null
-  onDeliverLetter: (letter: VeyrLetterSnapshot) => Promise<string>
+  onDeliverLetter: (letter: VeyrLetterSnapshot) => Promise<void>
 }
 
 const formatDate = (value: string) =>
@@ -31,7 +31,6 @@ const stateLabel = (letter: VeyrLetter) => {
 }
 
 const ToVeyrLettersPage = ({ user, onDeliverLetter }: ToVeyrLettersPageProps) => {
-  const navigate = useNavigate()
   const userId = user?.id ?? 'local'
   const [letters, setLetters] = useState<VeyrLetter[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -134,7 +133,7 @@ const ToVeyrLettersPage = ({ user, onDeliverLetter }: ToVeyrLettersPageProps) =>
     try {
       const saved = await persistActive('ready')
       if (!saved) return
-      const sessionId = await onDeliverLetter({
+      await onDeliverLetter({
         id: saved.id,
         title: saved.title.trim() || '无题',
         body: saved.body,
@@ -143,7 +142,6 @@ const ToVeyrLettersPage = ({ user, onDeliverLetter }: ToVeyrLettersPageProps) =>
       const delivered = await markVeyrLetterDelivered(saved)
       setLetters((rows) => rows.map((row) => row.id === delivered.id ? delivered : row))
       setNotice('这封信已经递给维尔。')
-      navigate(`/chat/${sessionId}`)
     } catch (error) {
       console.error('递信给维尔失败', error)
       setNotice(error instanceof Error
