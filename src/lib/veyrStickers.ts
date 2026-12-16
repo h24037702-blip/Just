@@ -1,3 +1,6 @@
+import { GOOD_SLAVE_A } from './goodSlaveStickerA'
+import { GOOD_SLAVE_B } from './goodSlaveStickerB'
+
 export type VeyrStickerDefinition = {
   id: string
   name: string
@@ -10,9 +13,9 @@ export const VEYR_STICKERS: readonly VeyrStickerDefinition[] = [
   {
     id: 'veyr_good_slave',
     name: '咪咪是维尔的好奴隶',
-    file: '/stickers/veyr/good-slave.webp',
+    file: `data:image/webp;base64,${GOOD_SLAVE_A}${GOOD_SLAVE_B}`,
     alt: '维尔抱着咪咪，写着“咪咪是维尔的好奴隶”',
-    aliases: ['good_slave', 'good slave', '好奴隶', '咪咪好奴隶'],
+    aliases: ['good_slave', 'good slave', '好奴隶', '咪咪好奴隶', '抱抱', 'cuddle', 'cuddling'],
   },
   {
     id: 'veyr_active_obedience',
