@@ -1,5 +1,5 @@
-const APP_SHELL_CACHE = 'veyr-app-shell-v21'
-const RUNTIME_CACHE = 'veyr-runtime-v21'
+const APP_SHELL_CACHE = 'veyr-app-shell-v22'
+const RUNTIME_CACHE = 'veyr-runtime-v22'
 const META_CACHE = 'veyr-meta-v1'
 const LAST_NAVIGATION_CHECK_URL = './__veyr_meta__/last-navigation-check'
 const LETTERS_HASH = '#/letters'
@@ -8,7 +8,12 @@ const DEFAULT_NOTIFICATION_BODY = '你收到了一条新的提醒。'
 const DEFAULT_NOTIFICATION_ICON = './icons/pwa-192.png'
 const DEFAULT_NOTIFICATION_TAG = 'auto-letter'
 
-const APP_SHELL_URLS = ['./', './index.html', './manifest.webmanifest']
+const CORE_STICKER_URLS = [
+  './stickers/veyr/good-slave.webp',
+  './stickers/veyr/active-obedience.webp',
+  './stickers/veyr/understanding.webp',
+]
+const APP_SHELL_URLS = ['./', './index.html', './manifest.webmanifest', ...CORE_STICKER_URLS]
 
 let lowDataMode = true
 
