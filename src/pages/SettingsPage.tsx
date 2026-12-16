@@ -2717,6 +2717,12 @@ const SettingsPage = ({
           <div className="settings-directory-block">
             <span className="settings-directory-title">基础与自动化</span>
             <div className="settings-directory-links">
+              <button
+                type="button"
+                onClick={() => document.getElementById('settings-account-access')?.scrollIntoView({ block: 'start', behavior: 'auto' })}
+              >
+                账户与密码
+              </button>
               <button type="button" onClick={() => openSettingsSection('display-mode')}>显示模式</button>
               <button type="button" onClick={() => openSettingsSection('auto-letter')}>自动来信</button>
             </div>
@@ -2750,6 +2756,23 @@ const SettingsPage = ({
         </nav>
 
         <div className="settings-group" role="list">
+          <section id="settings-account-access" className="settings-section" role="listitem">
+            <div className="section-title">
+              <span className="section-icon" aria-hidden="true">🔐</span>
+              <div>
+                <h2 className="ui-title">账户与密码</h2>
+                <p className="display-mode-subtitle">
+                  当前已经登录时也可以主动设置新密码，不需要先退出，也不需要记得旧密码。
+                </p>
+              </div>
+            </div>
+            <div className="settings-actions">
+              <button type="button" className="ghost" onClick={() => navigate('/auth?recovery=1')}>
+                设置新登录密码
+              </button>
+            </div>
+          </section>
+
           <section id={settingsSectionElementId('display-mode')} className="settings-section" role="listitem">
             <button
               type="button"

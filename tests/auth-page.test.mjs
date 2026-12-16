@@ -41,3 +41,12 @@ test('auth error helper remains available', () => {
   assert.match(authErrors, /signup_disabled/)
   assert.match(authErrors, /over_email_send_rate_limit/)
 })
+
+
+test('logged-in users can reach password change from Settings without signing out', () => {
+  const settingsPage = readFileSync(new URL('../src/pages/SettingsPage.tsx', import.meta.url), 'utf8')
+  assert.match(settingsPage, /账户与密码/)
+  assert.match(settingsPage, /设置新登录密码/)
+  assert.match(settingsPage, /navigate\('\/auth\?recovery=1'\)/)
+  assert.match(settingsPage, /不需要先退出，也不需要记得旧密码/)
+})
