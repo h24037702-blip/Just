@@ -177,6 +177,6 @@ test('Chat, MCP schema and Reader are wired to the same spoiler boundary', () =>
   assert.match(mcp, /augmentLibrarySpoilerToolSchema/u)
   assert.match(reader, /noteLibraryReaderVisibleChunk/u)
   assert.match(reader, /allow_spoilers: true/u)
-  assert.match(helper, /progress missing/u)
+  assert.match(helper, /legacyStart === null/u)
   assert.match(helper, /allow_spoilers/u)
 })
