@@ -94,7 +94,6 @@ const prefetchAppRoute = (route?: string) => {
     case '/maps': void import('./MapLabPage'); break;
     case '/veyr-self': void import('./VeyrSelfPage'); break;
     case '/to-veyr': void import('./ToVeyrLettersPage'); break;
-    case '/to-veyr': void import('./ToVeyrLettersPage'); break;
     case '/adult-play': void import('./AdultPlaygroundPage'); break;
     case '/guide': void import('./UserGuidePage'); break;
     default: break;
