@@ -56,6 +56,6 @@ test('chat wiring surfaces the Voss entry and exposes Voss tools during repair c
 
 test('Voss conflict exposure ships under a new PWA cache generation', () => {
   const worker = read('public/sw.js')
-  assert.match(worker, /veyr-app-shell-v21/u)
-  assert.match(worker, /veyr-runtime-v21/u)
+  assert.match(worker, /veyr-app-shell-v22/u)
+  assert.match(worker, /veyr-runtime-v22/u)
 })
