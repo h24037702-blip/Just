@@ -46,6 +46,7 @@ import {
   applyPluginRequestPatches,
   invokePluginHooks,
   loadPluginRuntimeContext,
+  type PluginHookEffect,
   type PluginRuntimeContext,
 } from '../_shared/plugin-host-runtime.ts'
 import {
@@ -4925,6 +4926,8 @@ serve(async (req) => {
     }
   }
 
+  const usesTurnContextContract = Array.isArray(payload.turnContextMessages)
+  let pendingUserPromptHookEffects: PluginHookEffect[] = []
   let pluginRuntimeContext: PluginRuntimeContext = { active: [], warnings: [] }
   let pluginRuntimeClient: ReturnType<typeof buildSupabaseServiceRoleClient> | null = null
   const pluginRuntimeEligible =
@@ -4950,8 +4953,24 @@ serve(async (req) => {
           },
         )
         pluginRuntimeContext.warnings.push(...userHook.warnings)
-        const applied = applyPluginHookEffects(payload.messages, userHook.effects)
+        const immediateEffects = usesTurnContextContract
+          ? userHook.effects.map((effect) => ({
+              ...effect,
+              systemMessage: null,
+              developerMessage: null,
+              assistantPrefill: null,
+            }))
+          : userHook.effects
+        const applied = applyPluginHookEffects(payload.messages, immediateEffects)
         payload.messages = applied.messages as OpenAiMessage[]
+        if (usesTurnContextContract) {
+          pendingUserPromptHookEffects = userHook.effects.map((effect) => ({
+            ...effect,
+            replaceLatestUser: null,
+            blocked: false,
+            blockReason: null,
+          }))
+        }
         if (applied.blocked) {
           return new Response(JSON.stringify({
             error: applied.blockReason ?? '插件 hook 阻止了本次生成',
@@ -5062,7 +5081,6 @@ serve(async (req) => {
     model: resolvedModelId,
     modelId: resolvedModelId,
   }
-  const usesTurnContextContract = Array.isArray(resolvedPayload.turnContextMessages)
   if (pluginRuntimeContext.active.length > 0 && !usesTurnContextContract) {
     messages = applyPluginMessageMiddleware(messages, pluginRuntimeContext) as OpenAiMessage[]
   }
@@ -5194,6 +5212,13 @@ serve(async (req) => {
       messages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId, 'turn')
       messages = await maybeInjectMemory(resolvedPayload, messages, userId, injectedMemoryIds, 'turn')
       messages = insertTurnContextMessages(messages, resolvedPayload.turnContextMessages)
+      if (pendingUserPromptHookEffects.length > 0) {
+        messages = applyPluginHookEffects(
+          messages,
+          pendingUserPromptHookEffects,
+          'turn',
+        ).messages as OpenAiMessage[]
+      }
       if (pluginRuntimeContext.active.length > 0) {
         messages = applyPluginMessageMiddleware(messages, pluginRuntimeContext, 'turn') as OpenAiMessage[]
       }
