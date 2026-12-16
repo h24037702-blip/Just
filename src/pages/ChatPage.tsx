@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { FormEvent, ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
-import type { ChatMessage, ChatSession, ChatTimelineItem, ExtractMessageInput, LetterEntry, MessageReplyQuote, RpSession } from '../types'
+import type { ChatMessage, ChatSession, ChatTimelineItem, ExtractMessageInput, LetterEntry, MessageReplyQuote, RpSession, VeyrLetterSnapshot } from '../types'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ChatAssetGallery from '../components/ChatAssetGallery'
@@ -27,6 +27,7 @@ import { reconcileChatTimeline, type ChatTimelineCache } from '../lib/stableChat
 import { fetchCostInspector, type CostInspectorRow } from '../storage/costInspector'
 import { appendReplyQuote, normalizeReplyQuotes } from '../lib/messageReplyQuotes'
 import { getRuntimeToolDiagnostics } from '../lib/runtimeToolDiagnostics'
+import { getVeyrSticker } from '../lib/veyrStickers'
 import {
   chatBranchTipLabel,
   diffChatBranches,
@@ -46,6 +47,7 @@ export type ChatInjectionOptions = {
   attachmentIds?: string[]
   referenceAssetIds?: string[]
   replyQuotes?: MessageReplyQuote[]
+  veyrLetter?: VeyrLetterSnapshot
 }
 
 export type ChatInspectionOptions = {
@@ -311,7 +313,7 @@ const InlineAssistantBody = ({
   ttsErrors: Record<string, string>
 }) => {
   const directives = [...(message.meta?.inlineDirectives ?? [])]
-    .filter((directive) => directive.type === 'feeling' || directive.type === 'speak')
+    .filter((directive) => directive.type === 'feeling' || directive.type === 'speak' || directive.type === 'sticker')
     .sort((a, b) => a.offset - b.offset)
   if (!directives.length) {
     return message.pending
@@ -335,6 +337,17 @@ const InlineAssistantBody = ({
           <MarkdownRenderer content={directive.text} />
         </aside>,
       )
+    } else if (directive.type === 'sticker') {
+      const sticker = getVeyrSticker(directive.stickerId)
+      if (sticker) {
+        const stickerPath = sticker.file.startsWith('/') ? sticker.file.slice(1) : sticker.file
+        const stickerSrc = `${import.meta.env.BASE_URL}${stickerPath}`
+        parts.push(
+          <figure key={`inline-sticker-${index}`} className="message-inline-sticker">
+            <img src={stickerSrc} alt={sticker.alt} loading="lazy" decoding="async" />
+          </figure>,
+        )
+      }
     } else {
       const voiceId = `${message.id}:inline-speak:${index}`
       const state = ttsStates[voiceId]

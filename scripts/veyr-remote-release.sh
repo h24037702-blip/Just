@@ -207,6 +207,8 @@ approved_migrations=(
   20261216043000_veyr_first_person_voice_rebalance.sql
   20261216070000_veyr_relay_shield_lite.sql
   20261216100000_veyr_memory_correction_lineage.sql
+  20261216184500_veyr_memory_group_landmarks.sql
+  20261216190000_veyr_letters_to_veyr.sql
 )
 
 release_dir=".veyr-release"
