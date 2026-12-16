@@ -14,9 +14,15 @@ const externalToolSlug = (name: string) => {
   return match?.[1] ?? ''
 }
 
-export const createExternalMcpRouterTool = (
+export type ExternalMcpRouterEntry = {
+  slug: string
+  label: string
+  hint: string | null
+}
+
+export const listExternalMcpRouterEntries = (
   tools: McpToolDefinition[],
-): McpToolDefinition | null => {
+): ExternalMcpRouterEntry[] => {
   const serverEntries = new Map<string, string>()
   for (const tool of tools) {
     const slug = externalToolSlug(tool.function.name)
@@ -24,27 +30,55 @@ export const createExternalMcpRouterTool = (
     const label = /^\[External MCP: ([^\]]+)\]/u.exec(tool.function.description ?? '')?.[1] ?? slug
     serverEntries.set(slug, label)
   }
-  if (serverEntries.size === 0) return null
-  return {
-    type: 'function',
-    function: {
-      name: EXTERNAL_MCP_ROUTER_TOOL_NAME,
-      description: `Open one enabled External MCP server for this turn. Available servers: ${[...serverEntries].map(([slug, label]) => {
-        const hint = EXTERNAL_MCP_ROUTER_HINTS[slug]
-        return `${slug} (${label})${hint ? `: ${hint}` : ''}`
-      }).join(', ')}. Call only when that server is relevant; its real tools become available on the next internal tool round within the same user turn.`,
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          server_slug: { type: 'string', enum: [...serverEntries.keys()] },
-          reason: { type: 'string', description: 'Brief reason this external server is needed.' },
-        },
-        required: ['server_slug'],
-      },
-    },
-  }
+  return [...serverEntries]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([slug, label]) => ({
+      slug,
+      label,
+      hint: EXTERNAL_MCP_ROUTER_HINTS[slug] ?? null,
+    }))
 }
+
+export const buildExternalMcpRouterCatalog = (
+  tools: McpToolDefinition[],
+): string | null => {
+  const entries = listExternalMcpRouterEntries(tools)
+  if (entries.length === 0) return null
+  return [
+    '[EXTERNAL MCP CATALOG]',
+    'Enabled External MCP servers for this user turn:',
+    ...entries.map((entry) =>
+      `- ${entry.slug} (${entry.label})${entry.hint ? `: ${entry.hint}` : ''}`),
+    'Use external_mcp_router with one server_slug from this catalog. The router only opens that server; a real server tool must run afterward.',
+    '[/EXTERNAL MCP CATALOG]',
+  ].join('\n')
+}
+
+// The router schema is deliberately invariant. Enabled server names live in a
+// turn-local catalog so changing External MCP configuration does not rewrite the
+// upstream tool schema and invalidate an otherwise reusable prompt prefix.
+export const createExternalMcpRouterTool = (): McpToolDefinition => ({
+  type: 'function',
+  function: {
+    name: EXTERNAL_MCP_ROUTER_TOOL_NAME,
+    description: 'Open one enabled External MCP server for this user turn. Choose server_slug from the turn-local External MCP catalog; the selected server real tools become available on the next internal tool round.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        server_slug: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 64,
+          pattern: '^[a-z0-9][a-z0-9_-]{0,63}$',
+          description: 'Enabled External MCP server slug from the turn-local catalog.',
+        },
+        reason: { type: 'string', maxLength: 160, description: 'Brief reason this external server is needed.' },
+      },
+      required: ['server_slug'],
+    },
+  },
+})
 
 export const parseExternalMcpRouterArguments = (argumentsText: string) => {
   try {
