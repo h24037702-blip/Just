@@ -5762,6 +5762,40 @@ export type Database = {
           },
         ]
       }
+      veyr_letters_to_veyr: {
+        Row: {
+          body: string
+          created_at: string
+          delivered_at: string | null
+          id: string
+          state: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          state?: string
+          title?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          state?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       veyr_library_chunk_embeddings: {
         Row: {
           chunk_id: string
@@ -6629,40 +6663,6 @@ export type Database = {
           min_chars?: number
           rotation_cursor?: number
           strategy?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
-      veyr_letters_to_veyr: {
-        Row: {
-          body: string
-          created_at: string
-          delivered_at: string | null
-          id: string
-          state: string
-          title: string
-          updated_at: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          body?: string
-          created_at?: string
-          delivered_at?: string | null
-          id?: string
-          state?: string
-          title?: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          body?: string
-          created_at?: string
-          delivered_at?: string | null
-          id?: string
-          state?: string
-          title?: string
           updated_at?: string
           user_id?: string
         }
