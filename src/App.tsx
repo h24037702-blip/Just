@@ -189,10 +189,16 @@ import {
 } from './storage/veyrBaseInheritance'
 import { noteWikiPersonAffectSalience, noteWikiPersonMentions, noteWikiRelationshipReviewOpened } from './storage/wikiSocialContext'
 import {
+  ARCHIVE_TOOL_ROUTER_NAME,
+  DAILY_TOOL_ROUTER_NAME,
   WEREAD_TOOL_NAMES,
+  createArchiveToolRouter,
+  createDailyToolRouter,
+  parseArchiveToolRouterArguments,
+  parseDailyToolRouterArguments,
   resolveIntentGatedToolNames,
-  selectArchiveToolNamesForText,
-  selectDailyToolNamesForText,
+  selectArchiveToolGroups,
+  selectDailyToolGroups,
 } from './lib/chatToolSelection'
 import {
   buildVeyrHomeCheckPrompt,
@@ -3068,6 +3074,8 @@ const App = () => {
           const readSkillTool = createReadSkillTool(skillCatalog)
           const searchRouterTool = createSearchRouterTool()
           const specialSourceRouterTool = createSpecialSourceRouterTool()
+          const dailyToolRouter = createDailyToolRouter()
+          const archiveToolRouter = createArchiveToolRouter()
           const mapAtlasTool = await shouldExposeMapAtlasTool(content, sessionId)
             .then((enabled) => enabled ? createMapAtlasTool() : null)
             .catch((error) => {
@@ -3082,6 +3090,8 @@ const App = () => {
             ...(readSkillTool ? [readSkillTool] : []),
             ...(searchMode === 'manual' && !directLibraryScope ? [searchRouterTool] : []),
             ...(turnInjectionOptions.specialSourceEnabled && !inferredSpecialSource ? [specialSourceRouterTool] : []),
+            ...(turnInjectionOptions.dailyToolsEnabled ? [dailyToolRouter] : []),
+            ...(turnInjectionOptions.archiveToolsEnabled ? [archiveToolRouter] : []),
             ...freeGatewayTools,
             ...(mapAtlasTool ? [mapAtlasTool] : []),
             ...(mapLoreWriteTool ? [mapLoreWriteTool] : []),
@@ -3089,6 +3099,8 @@ const App = () => {
           let availableSearchTools: McpToolDefinition[] = []
           let availableSpecialSourceTools: McpToolDefinition[] = []
           let availableExternalMcpTools: McpToolDefinition[] = []
+          let availableDailyTools: McpToolDefinition[] = []
+          let availableArchiveTools: McpToolDefinition[] = []
           let wikiRelationshipVoteTool: McpToolDefinition | null = null
           const openedWikiRelationshipIds = new Set<string>()
           const buildRequiredSkillFallbackMessage = async () => {
@@ -3172,6 +3184,8 @@ const App = () => {
               availableSearchTools = selectToolsByNames(eligibleTools, SEARCH_TOOL_NAMES)
               availableSpecialSourceTools = eligibleTools.filter((tool) => tool.function.name === 'academic_search' || tool.function.name.startsWith('ao3_'))
               availableExternalMcpTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
+              availableDailyTools = selectDailyToolGroups(eligibleTools, ['dice', 'timeline', 'todo', 'memo', 'event'])
+              availableArchiveTools = selectArchiveToolGroups(eligibleTools, ['wiki', 'archive', 'stash'])
               // External MCP is intent-gated even in full Veyr. WatchRoom and
               // dedicated surfaces discover their tools directly; ordinary chat only
               // pays the router-schema token cost when the turn actually asks for an
@@ -3196,14 +3210,14 @@ const App = () => {
               if (externalMcpRouterTool) {
                 selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, externalMcpRouterTool)
               }
+              if (turnInjectionOptions.dailyToolsEnabled) {
+                selectedTools.set(DAILY_TOOL_ROUTER_NAME, dailyToolRouter)
+              }
+              if (turnInjectionOptions.archiveToolsEnabled) {
+                selectedTools.set(ARCHIVE_TOOL_ROUTER_NAME, archiveToolRouter)
+              }
               for (const tool of freeGatewayTools) selectedTools.set(tool.function.name, tool)
               for (const tool of freeGatewayFallbackWebTools) selectedTools.set(tool.function.name, tool)
-              const dailyTools = turnInjectionOptions.dailyToolsEnabled
-                ? selectToolsByNames(eligibleTools, selectDailyToolNamesForText(content))
-                : []
-              const archiveTools = turnInjectionOptions.archiveToolsEnabled
-                ? selectToolsByNames(eligibleTools, selectArchiveToolNamesForText(content))
-                : []
               const directSearchSource = inferredSearchSource
               const searchTools: McpToolDefinition[] = manualLibraryWebSearch
                 ? selectSearchSourcesTools(availableSearchTools, ['library', 'web'])
@@ -3243,8 +3257,6 @@ const App = () => {
                 selectedTools.set(WIKI_RELATIONSHIP_REVIEW_TOOL_NAME, wikiRelationshipReviewTool)
               }
 
-              for (const tool of dailyTools) selectedTools.set(tool.function.name, tool)
-              for (const tool of archiveTools) selectedTools.set(tool.function.name, tool)
               for (const tool of searchTools) selectedTools.set(tool.function.name, tool)
               for (const tool of specialSourceTools) selectedTools.set(tool.function.name, tool)
               for (const tool of intentTools) selectedTools.set(tool.function.name, tool)
@@ -3261,8 +3273,8 @@ const App = () => {
                 searchReason,
                 searchRouterSources: [],
                 archiveRecallRequested,
-                dailyToolNames: dailyTools.map((tool) => tool.function.name),
-                archiveToolNames: archiveTools.map((tool) => tool.function.name),
+                dailyToolNames: turnInjectionOptions.dailyToolsEnabled ? [DAILY_TOOL_ROUTER_NAME] : [],
+                archiveToolNames: turnInjectionOptions.archiveToolsEnabled ? [ARCHIVE_TOOL_ROUTER_NAME] : [],
                 searchToolNames: [...searchTools, ...freeGatewayFallbackWebTools].map((tool) => tool.function.name),
                 intentGatedToolNames: intentTools.map((tool) => tool.function.name),
                 automaticToolNames: [
@@ -3271,6 +3283,8 @@ const App = () => {
                   ...(selectedTools.has(SPECIAL_SOURCE_ROUTER_TOOL_NAME) ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
                   ...specialSourceTools.map((tool) => tool.function.name),
                   ...(externalMcpRouterTool ? [EXTERNAL_MCP_ROUTER_TOOL_NAME] : []),
+                  ...(turnInjectionOptions.dailyToolsEnabled ? [DAILY_TOOL_ROUTER_NAME] : []),
+                  ...(turnInjectionOptions.archiveToolsEnabled ? [ARCHIVE_TOOL_ROUTER_NAME] : []),
                   ...freeGatewayTools.map((tool) => tool.function.name),
                   ...freeGatewayFallbackWebTools.map((tool) => tool.function.name),
                   ...(readSkillTool ? [READ_SKILL_TOOL_NAME] : []),
