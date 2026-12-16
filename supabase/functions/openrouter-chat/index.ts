@@ -92,6 +92,7 @@ type OpenRouterPayload = {
   visionAssetIds?: string[]
   visionDigestAssetIds?: string[]
   pinnedPrefixMessageCount?: number
+  turnContextMessages?: OpenAiMessage[]
   workflowTailReminder?: string
   generationId?: string
   generationAttempt?: number
@@ -236,10 +237,44 @@ const resolvePinnedContextMessages = (
 ) => {
   const pinnedCount = resolvePinnedPrefixMessageCount(payload, messages)
   const pinned = messages.slice(0, pinnedCount)
+  // New Chat requests carry turn-local instructions separately. Only the stable
+  // prefix participates in history reconstruction / upstream prompt caching.
+  if (Array.isArray(payload.turnContextMessages)) return pinned
+  // Legacy callers may still place request-only system/developer messages in
+  // messages; retain the previous behavior until every surface adopts the contract.
   const laterInstructionMessages = messages
     .slice(pinnedCount)
     .filter((message) => message.role === 'system' || message.role === 'developer')
   return [...pinned, ...laterInstructionMessages]
+}
+
+const normalizeTurnContextMessages = (value: unknown): OpenAiMessage[] => {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((message): message is OpenAiMessage =>
+      Boolean(message && typeof message === 'object' && !Array.isArray(message)
+        && ['system', 'developer', 'user'].includes((message as OpenAiMessage).role)))
+    .map((message) => ({
+      role: message.role,
+      content: chatMessageContentText(message.content).trim(),
+    }))
+    .filter((message) => Boolean(message.content))
+    .slice(-32)
+}
+
+const insertTurnContextMessages = (
+  messages: OpenAiMessage[],
+  turnContextMessages: unknown,
+): OpenAiMessage[] => {
+  const turnContext = normalizeTurnContextMessages(turnContextMessages)
+  if (turnContext.length === 0) return messages
+  const lastUserIndex = [...messages].map((message) => message.role).lastIndexOf('user')
+  if (lastUserIndex < 0) return [...messages, ...turnContext]
+  return [
+    ...messages.slice(0, lastUserIndex),
+    ...turnContext,
+    ...messages.slice(lastUserIndex),
+  ]
 }
 
 const appendWorkflowTailReminder = (
@@ -365,6 +400,32 @@ const normalizeProviderName = (providerName: string | null | undefined) =>
   providerName?.trim().toLowerCase() ?? ''
 
 const isClaudeModelId = (modelId: string) => modelId.toLowerCase().includes('claude')
+
+const normalizeMidChatInstructionRolesForProvider = (
+  messages: OpenAiMessage[],
+  pinnedPrefixMessageCount: number,
+  provider: RuntimeProviderConfig,
+  modelId: string,
+): OpenAiMessage[] => {
+  const providerName = normalizeProviderName(provider.provider)
+  const upstreamModelId = normalizeModelIdForProvider(modelId, provider.provider)
+  if (!isClaudeModelId(upstreamModelId) || providerName === 'openrouter') return messages
+
+  const stablePrefixCount = Math.min(
+    messages.length,
+    Math.max(0, Math.trunc(pinnedPrefixMessageCount)),
+  )
+  return messages.map((message, index) => {
+    if (index < stablePrefixCount || (message.role !== 'system' && message.role !== 'developer')) {
+      return message
+    }
+    const label = message.role === 'developer' ? 'DEVELOPER' : 'SYSTEM'
+    return {
+      role: 'user',
+      content: `[APPLICATION CONTEXT / ${label}]\n${chatMessageContentText(message.content)}`,
+    }
+  })
+}
 
 const isGpt5FamilyModelId = (modelId: string) => /^gpt-5(?:[.-]|$)/i.test(modelId)
 
@@ -4481,10 +4542,26 @@ const latestUserText = (messages: OpenAiMessage[]) => {
   return userMessage ? chatMessageContentText(userMessage.content) : ''
 }
 
+type RuntimeContextPlacement = 'prefix' | 'turn'
+
+const placeRuntimeContextMessage = (
+  payload: OpenRouterPayload,
+  messages: OpenAiMessage[],
+  message: OpenAiMessage,
+  placement: RuntimeContextPlacement,
+) => {
+  if (placement === 'turn') return insertTurnContextMessages(messages, [message])
+  const pinnedPrefixCount = resolvePinnedPrefixMessageCount(payload, messages)
+  return pinnedPrefixCount > 0
+    ? [...messages.slice(0, pinnedPrefixCount), message, ...messages.slice(pinnedPrefixCount)]
+    : injectMemoryBlock(messages, message)
+}
+
 const maybeInjectPreviousChatHandoff = async (
   payload: OpenRouterPayload,
   messages: OpenAiMessage[],
   userId: string,
+  placement: RuntimeContextPlacement = 'prefix',
 ): Promise<OpenAiMessage[]> => {
   const sessionId = payload.conversationId?.trim()
   if (resolveCompressionModule(payload) !== 'chat' || !sessionId) return messages
@@ -4515,10 +4592,7 @@ const maybeInjectPreviousChatHandoff = async (
       '[/PREVIOUS CHAT HANDOFF]',
     ].join('\n'),
   }
-  const pinnedPrefixCount = resolvePinnedPrefixMessageCount(payload, messages)
-  return pinnedPrefixCount > 0
-    ? [...messages.slice(0, pinnedPrefixCount), handoffMessage, ...messages.slice(pinnedPrefixCount)]
-    : [handoffMessage, ...messages]
+  return placeRuntimeContextMessage(payload, messages, handoffMessage, placement)
 }
 
 const maybeInjectMemory = async (
@@ -4526,6 +4600,7 @@ const maybeInjectMemory = async (
   messages: OpenAiMessage[],
   userId: string,
   injectedMemoryIds?: string[],
+  placement: RuntimeContextPlacement = 'prefix',
 ): Promise<OpenAiMessage[]> => {
   if (
     !shouldInjectSnackFeedMemory(payload)
@@ -4570,15 +4645,7 @@ const maybeInjectMemory = async (
       if (selected.length === 0) return messages
       injectedMemoryIds?.push(...selected.map((item) => item.memory_id))
       const memoryMessage = buildFocusedChatMemoryMessage(confirmed, pending)
-      const pinnedPrefixCount = resolvePinnedPrefixMessageCount(payload, messages)
-      if (pinnedPrefixCount > 0) {
-        return [
-          ...messages.slice(0, pinnedPrefixCount),
-          memoryMessage,
-          ...messages.slice(pinnedPrefixCount),
-        ]
-      }
-      return injectMemoryBlock(messages, memoryMessage)
+      return placeRuntimeContextMessage(payload, messages, memoryMessage, placement)
     }
 
     // Other surfaces keep their existing retrieval policy in this branch.
@@ -4610,15 +4677,7 @@ const maybeInjectMemory = async (
     const pending = uniqueWithinBudget(memory.pending, 600)
     if (confirmed.length === 0 && pending.length === 0) return messages
     const memoryMessage = buildMemoryMessage(confirmed, pending)
-    const pinnedPrefixCount = resolvePinnedPrefixMessageCount(payload, messages)
-    if (pinnedPrefixCount > 0) {
-      return [
-        ...messages.slice(0, pinnedPrefixCount),
-        memoryMessage,
-        ...messages.slice(pinnedPrefixCount),
-      ]
-    }
-    return injectMemoryBlock(messages, memoryMessage)
+    return placeRuntimeContextMessage(payload, messages, memoryMessage, placement)
   } catch (error) {
     console.warn('[openrouter-chat] memory retrieval failed; continuing without memory', {
       error: error instanceof Error ? error.message : String(error),
@@ -5003,35 +5062,54 @@ serve(async (req) => {
     model: resolvedModelId,
     modelId: resolvedModelId,
   }
-  if (pluginRuntimeContext.active.length > 0) {
+  const usesTurnContextContract = Array.isArray(resolvedPayload.turnContextMessages)
+  if (pluginRuntimeContext.active.length > 0 && !usesTurnContextContract) {
     messages = applyPluginMessageMiddleware(messages, pluginRuntimeContext) as OpenAiMessage[]
   }
 
   if (contextInspectorMode && userId && !internalLounge) {
-    const handoffAwareMessages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId)
-    const memoryAwareMessages = await maybeInjectMemory(
-      resolvedPayload,
-      handoffAwareMessages,
-      userId,
-    )
     const inspection = await inspectRuntimeContext(
       resolvedPayload,
-      memoryAwareMessages,
+      messages,
       req.url,
       authHeader,
       apiKeyHeader,
       runtimeProvider,
       userId,
     )
-    const workflowAwareInspectionMessages = appendWorkflowTailReminder(
-      inspection.messages,
+    let inspectionMessages = inspection.messages
+    inspectionMessages = await maybeInjectPreviousChatHandoff(
+      resolvedPayload, inspectionMessages, userId, 'turn',
+    )
+    inspectionMessages = await maybeInjectMemory(
+      resolvedPayload, inspectionMessages, userId, undefined, 'turn',
+    )
+    inspectionMessages = insertTurnContextMessages(
+      inspectionMessages,
+      resolvedPayload.turnContextMessages,
+    )
+    if (pluginRuntimeContext.active.length > 0 && usesTurnContextContract) {
+      inspectionMessages = applyPluginMessageMiddleware(
+        inspectionMessages,
+        pluginRuntimeContext,
+        'turn',
+      ) as OpenAiMessage[]
+    }
+    inspectionMessages = appendWorkflowTailReminder(
+      inspectionMessages,
       resolvedPayload.workflowTailReminder,
     )
     const veyrBaseInspection = await applyVeyrBaseInjection(
-      workflowAwareInspectionMessages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
+      inspectionMessages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
+    )
+    const providerSafeInspectionMessages = normalizeMidChatInstructionRolesForProvider(
+      veyrBaseInspection.messages,
+      resolvePinnedPrefixMessageCount(resolvedPayload, veyrBaseInspection.messages),
+      runtimeProvider,
+      resolvedModelId,
     )
     const relayShieldInspection = applyRelayShieldLiteMessages(
-      veyrBaseInspection.messages,
+      providerSafeInspectionMessages,
       runtimeProvider.relayShieldMode,
       resolvedPayload.module,
     )
@@ -5102,24 +5180,47 @@ serve(async (req) => {
   }
 
   if (userId && !internalLounge) {
-    messages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId)
-    messages = await maybeInjectMemory(resolvedPayload, messages, userId, injectedMemoryIds)
-    const compressionResult = await maybeCompressRuntimeContext(
-      resolvedPayload,
-      messages,
-      req.url,
-      authHeader,
-      apiKeyHeader,
-      runtimeProvider,
-      userId,
-    )
-    messages = appendWorkflowTailReminder(
-      compressionResult.messages,
-      resolvedPayload.workflowTailReminder,
-    )
-    compressionCacheWriteFailed = compressionResult.cacheWriteFailed
-    compressionCacheWriteSucceeded = compressionResult.cacheWriteSucceeded
-    compressionCacheWriteErrorMessage = compressionResult.cacheWriteErrorMessage
+    if (usesTurnContextContract) {
+      const compressionResult = await maybeCompressRuntimeContext(
+        resolvedPayload,
+        messages,
+        req.url,
+        authHeader,
+        apiKeyHeader,
+        runtimeProvider,
+        userId,
+      )
+      messages = compressionResult.messages
+      messages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId, 'turn')
+      messages = await maybeInjectMemory(resolvedPayload, messages, userId, injectedMemoryIds, 'turn')
+      messages = insertTurnContextMessages(messages, resolvedPayload.turnContextMessages)
+      if (pluginRuntimeContext.active.length > 0) {
+        messages = applyPluginMessageMiddleware(messages, pluginRuntimeContext, 'turn') as OpenAiMessage[]
+      }
+      messages = appendWorkflowTailReminder(messages, resolvedPayload.workflowTailReminder)
+      compressionCacheWriteFailed = compressionResult.cacheWriteFailed
+      compressionCacheWriteSucceeded = compressionResult.cacheWriteSucceeded
+      compressionCacheWriteErrorMessage = compressionResult.cacheWriteErrorMessage
+    } else {
+      messages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId)
+      messages = await maybeInjectMemory(resolvedPayload, messages, userId, injectedMemoryIds)
+      const compressionResult = await maybeCompressRuntimeContext(
+        resolvedPayload,
+        messages,
+        req.url,
+        authHeader,
+        apiKeyHeader,
+        runtimeProvider,
+        userId,
+      )
+      messages = appendWorkflowTailReminder(
+        compressionResult.messages,
+        resolvedPayload.workflowTailReminder,
+      )
+      compressionCacheWriteFailed = compressionResult.cacheWriteFailed
+      compressionCacheWriteSucceeded = compressionResult.cacheWriteSucceeded
+      compressionCacheWriteErrorMessage = compressionResult.cacheWriteErrorMessage
+    }
   }
 
   if (userId && !internalLounge && Array.isArray(resolvedPayload.visionDigestAssetIds) && resolvedPayload.visionDigestAssetIds.length > 0) {
@@ -5203,7 +5304,11 @@ serve(async (req) => {
       },
     )
     pluginRuntimeContext.warnings.push(...preModelHook.warnings)
-    const applied = applyPluginHookEffects(messages, preModelHook.effects)
+    const applied = applyPluginHookEffects(
+      messages,
+      preModelHook.effects,
+      usesTurnContextContract ? 'turn' : 'prefix',
+    )
     messages = applied.messages as OpenAiMessage[]
     if (applied.blocked) {
       return new Response(JSON.stringify({
@@ -5214,6 +5319,15 @@ serve(async (req) => {
         headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
       })
     }
+  }
+
+  if (usesTurnContextContract) {
+    messages = normalizeMidChatInstructionRolesForProvider(
+      messages,
+      resolvePinnedPrefixMessageCount(resolvedPayload, messages),
+      runtimeProvider,
+      resolvedModelId,
+    )
   }
 
   const relayShieldResult = applyRelayShieldLiteMessages(
