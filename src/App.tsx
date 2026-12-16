@@ -627,7 +627,7 @@ const buildModelHistoryContent = (message: ChatMessage) => {
   const letter = message.meta?.veyrLetter
   if (letter && message.role === 'user') {
     chunks.push([
-      '[LETTER TO VEYR — user-authored source text]',
+      '[LETTER TO VEYR — USER ORIGINAL]',
       `title: ${letter.title || '无题'}`,
       `written_at: ${letter.createdAt}`,
       letter.body,
