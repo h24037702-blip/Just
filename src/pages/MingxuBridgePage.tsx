@@ -67,8 +67,12 @@ const selectCurrentBranch = (
   return selected.length > 0 ? selected : messages
 }
 
+const isMingxuInstruction = (content: string) =>
+  /【维尔→阿绪\s*[·•]?\s*指令】/u.test(content)
+
 const isMingxuHighlight = (content: string) =>
-  /(?:\[给明绪\]|【给明绪】|给明绪[：:]|@明绪\b|明绪[，,]\s*(?:请|帮|看|记|查|接))/u.test(content)
+  isMingxuInstruction(content)
+  || /(?:\[给明绪\]|【给明绪】|\[给阿绪\]|【给阿绪】|给明绪[：:]|给阿绪[：:]|@明绪\b|@阿绪\b|(?:明绪|阿绪)[，,]\s*(?:请|帮|看|记|查|接|做|执行))/u.test(content)
 
 const formatTime = (value: string) => {
   const date = new Date(value)
@@ -305,11 +309,12 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
             <p>以下按当前会话分支的时间顺序展示最近记录。页面只读，不改动原聊天。</p>
           </div>
           {visibleMessages.map((message) => {
-            const highlighted = isMingxuHighlight(message.content)
+            const instruction = message.role === 'assistant' && isMingxuInstruction(message.content)
+            const highlighted = instruction || isMingxuHighlight(message.content)
             return (
               <article
                 key={message.id}
-                className={`mingxu-bridge__message mingxu-bridge__message--${message.role}${highlighted ? ' mingxu-bridge__message--handoff' : ''}`}
+                className={`mingxu-bridge__message mingxu-bridge__message--${message.role}${highlighted ? ' mingxu-bridge__message--handoff' : ''}${instruction ? ' mingxu-bridge__message--instruction' : ''}`}
                 data-role={message.role}
                 data-message-id={message.id}
                 data-for-mingxu={highlighted ? 'true' : 'false'}
@@ -317,7 +322,11 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
                 <div className="mingxu-bridge__message-meta">
                   <strong>{message.role === 'user' ? '咪咪' : '维尔'}</strong>
                   <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
-                  {highlighted ? <span className="mingxu-bridge__handoff">重点</span> : null}
+                  {instruction
+                    ? <span className="mingxu-bridge__handoff mingxu-bridge__instruction-badge">维尔给阿绪 · 指令</span>
+                    : highlighted
+                      ? <span className="mingxu-bridge__handoff">重点</span>
+                      : null}
                 </div>
                 <div className="mingxu-bridge__message-body">{message.content}</div>
               </article>
