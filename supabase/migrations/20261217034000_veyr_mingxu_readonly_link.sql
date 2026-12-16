@@ -32,6 +32,8 @@ create policy "mingxu bridge owner update"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
+grant select, insert, update on table public.veyr_mingxu_bridge_tokens to service_role;
+
 revoke all on table public.veyr_mingxu_bridge_tokens from anon;
 revoke insert, delete on table public.veyr_mingxu_bridge_tokens from authenticated;
 grant select, update on table public.veyr_mingxu_bridge_tokens to authenticated;
