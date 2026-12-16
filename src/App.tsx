@@ -4976,9 +4976,10 @@ const App = () => {
           && message.content.trim().length > 0
           && !message.meta?.streaming,
       ).length
-      const workflowPinnedPrefixMessageCount = workflowLayers?.activeInstructionIds.length
-        ? Math.max(0, messagesPayload.length - inspectorHistoryMessageCount)
-        : 0
+      const inspectorPinnedPrefixMessageCount = Math.max(
+        0,
+        messagesPayload.length - inspectorHistoryMessageCount,
+      )
       const persistedMessages = messagesRef.current
         .filter((message) => message.sessionId === sessionId && !message.pending)
         .sort(
@@ -5001,8 +5002,8 @@ const App = () => {
         branchTipMessageId,
         clientHistoryComplete: inspectionOptions?.historyComplete === true,
         module: 'chitchat',
-        ...(workflowPinnedPrefixMessageCount > 0
-          ? { pinnedPrefixMessageCount: workflowPinnedPrefixMessageCount }
+        ...(inspectorPinnedPrefixMessageCount > 0
+          ? { pinnedPrefixMessageCount: inspectorPinnedPrefixMessageCount }
           : {}),
         ...(workflowLayers?.tailReminder.trim()
           ? { workflowTailReminder: workflowLayers.tailReminder }
