@@ -272,6 +272,7 @@ export type MemoryGroupAssignment = {
   userId: string
   groupId: string | null
   assignmentSource: 'auto' | 'manual'
+  isLandmark: boolean
   createdAt: string
   updatedAt: string
 }

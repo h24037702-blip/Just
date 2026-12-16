@@ -20,6 +20,7 @@ import {
   renameMemoryGroup,
   runMemoryGroupMaintenance,
   setMemoryGroupAssignment,
+  setMemoryGroupLandmark,
   setMemoryGroupPinned,
 } from '../storage/memoryGroups'
 import { fetchChatSummaryStatus } from '../storage/chatSummary'
@@ -331,6 +332,9 @@ const MemoryVaultPage = ({
     }
   }
 
+  const groupAssignmentByMemoryId = new Map(
+    groupAssignments.map((assignment) => [assignment.memoryId, assignment] as const),
+  )
   const groupIdByMemoryId = new Map(
     groupAssignments.map((assignment) => [assignment.memoryId, assignment.groupId] as const),
   )
@@ -363,6 +367,24 @@ const MemoryVaultPage = ({
     }
   }
 
+
+  const handleToggleMemoryLandmark = async (memoryId: string) => {
+    if (!groupLayerAvailable || groupSavingMemoryId) return
+    const assignment = groupAssignmentByMemoryId.get(memoryId)
+    if (!assignment?.groupId) return
+    setGroupSavingMemoryId(memoryId)
+    try {
+      await setMemoryGroupLandmark(memoryId, !assignment.isLandmark)
+      setGroupAssignments(await listMemoryGroupAssignments())
+      setError(null)
+    } catch (groupError) {
+      console.warn('修改组内 Landmark 失败', groupError)
+      setError(groupError instanceof Error ? groupError.message : '修改组内 Landmark 失败')
+    } finally {
+      setGroupSavingMemoryId(null)
+    }
+  }
+
   const handleToggleMemoryGroupPinned = async (group: MemoryGroup) => {
     try {
       await setMemoryGroupPinned(group.id, !group.isPinned)
@@ -389,20 +411,35 @@ const MemoryVaultPage = ({
 
   const renderGroupPicker = (entry: MemoryEntry) => {
     if (!groupLayerAvailable) return null
+    const assignment = groupAssignmentByMemoryId.get(entry.id)
+    const groupId = assignment?.groupId ?? null
     return (
-      <label className="memory-group-picker">
-        <span>记忆组</span>
-        <select
-          value={groupIdByMemoryId.get(entry.id) ?? ''}
-          disabled={groupSavingMemoryId === entry.id}
-          onChange={(event) => void handleMoveMemoryGroup(entry.id, event.target.value)}
-        >
-          <option value="">未分组（手动固定）</option>
-          {memoryGroups.map((group) => (
-            <option key={group.id} value={group.id}>{group.title}</option>
-          ))}
-        </select>
-      </label>
+      <div className="memory-group-controls">
+        <label className="memory-group-picker">
+          <span>记忆组</span>
+          <select
+            value={groupId ?? ''}
+            disabled={groupSavingMemoryId === entry.id}
+            onChange={(event) => void handleMoveMemoryGroup(entry.id, event.target.value)}
+          >
+            <option value="">未分组（手动固定）</option>
+            {memoryGroups.map((group) => (
+              <option key={group.id} value={group.id}>{group.title}</option>
+            ))}
+          </select>
+        </label>
+        {groupId ? (
+          <button
+            type="button"
+            className={assignment?.isLandmark ? 'memory-landmark memory-landmark--active' : 'memory-landmark'}
+            disabled={groupSavingMemoryId === entry.id}
+            onClick={() => void handleToggleMemoryLandmark(entry.id)}
+            title="只提高这条 Memory 在当前组内的检索优先级；不增加常驻 Prompt 文本"
+          >
+            {assignment?.isLandmark ? '★ Landmark' : '☆ Landmark'}
+          </button>
+        ) : null}
+      </div>
     )
   }
 
