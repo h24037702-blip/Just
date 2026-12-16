@@ -24,6 +24,35 @@ test('Watch Room is a first-class Veyr surface and survives Home migration', () 
   assert.match(css, /min-height:\s*100dvh/u)
 })
 
+test('Bilibili purification is hard-delete, user-configurable, and shared by Chat and Watch Room', () => {
+  const page = read('src/pages/WatchRoomPage.tsx')
+  const css = read('src/pages/WatchRoomPage.css')
+  const mcp = read('src/lib/mcpTools.ts')
+  const routing = read('src/lib/externalMcpRouting.ts')
+  const purification = read('src/lib/bilibiliPurification.ts')
+
+  assert.match(page, /B站净化/u)
+  assert.match(page, /评论硬删关键词/u)
+  assert.match(page, /弹幕硬删关键词/u)
+  assert.match(page, /屏蔽账号/u)
+  assert.match(page, /<option value="hot">热门<\/option>/u)
+  assert.match(page, /<option value="time">最新<\/option>/u)
+  assert.match(page, /不降权、不补位刷下一页/u)
+  assert.match(css, /\.watch-room-bili-clean/u)
+
+  assert.match(mcp, /applyBilibiliPreferencesToArguments/u)
+  assert.match(mcp, /purifyBilibiliToolResult/u)
+  assert.match(mcp, /withBilibiliFailSoftNote/u)
+  assert.match(routing, /Bilibili.*hard-filter policy/iu)
+
+  assert.match(purification, /policy: 'hard-delete'/u)
+  assert.match(purification, /removedComments/u)
+  assert.match(purification, /removedReplies/u)
+  assert.match(purification, /removedDanmaku/u)
+  assert.match(purification, /不自动追加翻页/u)
+  assert.doesNotMatch(purification, /score|weight|降权/iu)
+})
+
 test('Bilibili continuous watch batches subtitles locally without polling the MCP', () => {
   const page = read('src/pages/WatchRoomPage.tsx')
   const buffer = read('src/lib/bilibiliWatchBuffer.ts')
