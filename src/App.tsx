@@ -5009,6 +5009,8 @@ const App = () => {
       const previewReadSkillTool = createReadSkillTool(previewSkillCatalog)
       const previewSearchRouterTool = createSearchRouterTool()
       const previewSpecialSourceRouterTool = createSpecialSourceRouterTool()
+      const previewDailyToolRouter = createDailyToolRouter()
+      const previewArchiveToolRouter = createArchiveToolRouter()
       const previewFreeGatewayIntent = detectFreeGatewayIntent(previewDraftText)
       const previewFreeGatewayTools = selectFreeGatewayTools(previewFreeGatewayIntent)
       const previewMapAtlasTool = await shouldExposeMapAtlasTool(previewDraftText)
@@ -5070,6 +5072,8 @@ const App = () => {
           ...(previewReadSkillTool ? [READ_SKILL_TOOL_NAME] : []),
           ...(previewSearchMode !== 'off' ? [SEARCH_ROUTER_TOOL_NAME] : []),
           ...(inspectionOptions?.specialSourceEnabled ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
+          ...(inspectionOptions?.dailyToolsEnabled ? [DAILY_TOOL_ROUTER_NAME] : []),
+          ...(inspectionOptions?.archiveToolsEnabled ? [ARCHIVE_TOOL_ROUTER_NAME] : []),
           ...previewFreeGatewayTools.map((tool) => tool.function.name),
           ...(previewMapAtlasTool ? [MAP_ATLAS_TOOL_NAME] : []),
         ]
@@ -5211,14 +5215,14 @@ const App = () => {
             if (previewExternalRouter) {
               selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, previewExternalRouter)
             }
+            if (inspectionOptions?.dailyToolsEnabled) {
+              selectedTools.set(DAILY_TOOL_ROUTER_NAME, previewDailyToolRouter)
+            }
+            if (inspectionOptions?.archiveToolsEnabled) {
+              selectedTools.set(ARCHIVE_TOOL_ROUTER_NAME, previewArchiveToolRouter)
+            }
             for (const tool of previewFreeGatewayTools) selectedTools.set(tool.function.name, tool)
             for (const tool of previewFreeGatewayFallbackWebTools) selectedTools.set(tool.function.name, tool)
-            const dailyTools = inspectionOptions?.dailyToolsEnabled
-              ? selectToolsByNames(eligibleTools, selectDailyToolNamesForText(previewDraftText))
-              : []
-            const archiveTools = inspectionOptions?.archiveToolsEnabled
-              ? selectToolsByNames(eligibleTools, selectArchiveToolNamesForText(previewDraftText))
-              : []
             const searchTools: McpToolDefinition[] = previewManualLibraryWebSearch
               ? selectSearchSourcesTools(eligibleTools, ['library', 'web'])
               : previewSearchMode !== 'off' && previewInferredSearchSource
@@ -5240,15 +5244,13 @@ const App = () => {
             for (const tool of eligibleTools) {
               if (alwaysOnNames.has(tool.function.name)) selectedTools.set(tool.function.name, tool)
             }
-            for (const tool of dailyTools) selectedTools.set(tool.function.name, tool)
-            for (const tool of archiveTools) selectedTools.set(tool.function.name, tool)
             for (const tool of searchTools) selectedTools.set(tool.function.name, tool)
             for (const tool of specialSourceTools) selectedTools.set(tool.function.name, tool)
             for (const tool of intentTools) selectedTools.set(tool.function.name, tool)
             for (const tool of archiveRecallTools) selectedTools.set(tool.function.name, tool)
             toolNames = Array.from(selectedTools.keys())
-            toolSelection.dailyToolNames = dailyTools.map((tool) => tool.function.name)
-            toolSelection.archiveToolNames = archiveTools.map((tool) => tool.function.name)
+            toolSelection.dailyToolNames = inspectionOptions?.dailyToolsEnabled ? [DAILY_TOOL_ROUTER_NAME] : []
+            toolSelection.archiveToolNames = inspectionOptions?.archiveToolsEnabled ? [ARCHIVE_TOOL_ROUTER_NAME] : []
             toolSelection.searchToolNames = [...searchTools, ...previewFreeGatewayFallbackWebTools].map((tool) => tool.function.name)
             toolSelection.specialSourceToolNames = specialSourceTools.map((tool) => tool.function.name)
             toolSelection.intentGatedToolNames = intentTools.map((tool) => tool.function.name)
