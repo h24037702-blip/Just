@@ -12,6 +12,20 @@ test('password login is used and OTP login is absent', () => {
   assert.doesNotMatch(authPage, /verifyOtp\s*\(/)
 })
 
+test('forgot-password email recovery is available', () => {
+  assert.match(authPage, /resetPasswordForEmail\(trimmedEmail/)
+  assert.match(authPage, /redirectTo/)
+  assert.match(authPage, /忘记密码？/)
+  assert.match(authPage, /recovery=1/)
+})
+
+test('password recovery can save a new password', () => {
+  assert.match(authPage, /PASSWORD_RECOVERY/)
+  assert.match(authPage, /updateUser\(\{[\s\S]*password:\s*newPassword/)
+  assert.match(authPage, /保存新密码/)
+  assert.match(authPage, /两次输入的新密码不一致/)
+})
+
 test('AuthPage user prop is optional, so either current App route shape compiles', () => {
   assert.match(authPage, /type AuthPageProps\s*=\s*\{[\s\S]*user\?:\s*User\s*\|\s*null/)
   assert.match(authPage, /const AuthPage\s*=\s*\(\{\s*user\s*=\s*null\s*\}:\s*AuthPageProps\)/)
