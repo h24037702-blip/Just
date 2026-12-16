@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
-import { createExternalMcpRouterTool } from '../src/lib/externalMcpRouting.ts'
+import { buildExternalMcpRouterCatalog, createExternalMcpRouterTool } from '../src/lib/externalMcpRouting.ts'
 
 const read = (path) => fs.readFileSync(path, 'utf8')
 
@@ -57,19 +57,19 @@ test('Bright Data default tool surface stays compact and read-oriented', () => {
 })
 
 test('External MCP router tells the model when Bright Data is useful without exposing all schemas up front', () => {
-  const router = createExternalMcpRouterTool([
-    {
-      type: 'function',
-      function: {
-        name: 'ext_brightdata__web_fetch',
-        description: '[External MCP: Bright Data MCP] Fetch a public page',
-        parameters: { type: 'object', properties: {} },
-      },
+  const tools = [{
+    type: 'function',
+    function: {
+      name: 'ext_brightdata__web_fetch',
+      description: '[External MCP: Bright Data MCP] Fetch a public page',
+      parameters: { type: 'object', properties: {} },
     },
-  ])
-  assert.ok(router)
+  }]
+  const router = createExternalMcpRouterTool()
+  const catalog = buildExternalMcpRouterCatalog(tools)
   assert.equal(router.function.name, 'external_mcp_router')
-  assert.match(router.function.description ?? '', /brightdata \(Bright Data MCP\)/u)
-  assert.match(router.function.description ?? '', /JS-heavy/u)
-  assert.match(router.function.description ?? '', /Scrapling failures/u)
+  assert.doesNotMatch(router.function.description ?? '', /brightdata|JS-heavy|Scrapling failures/u)
+  assert.match(catalog ?? '', /brightdata \(Bright Data MCP\)/u)
+  assert.match(catalog ?? '', /JS-heavy/u)
+  assert.match(catalog ?? '', /Scrapling failures/u)
 })
