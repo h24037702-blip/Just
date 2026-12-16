@@ -308,6 +308,29 @@ const extractScriptPath = (command: string) => {
   return match?.[1] ? normalizeEntryPath(match[1]) : null
 }
 
+const componentRoot = (sourcePath: string, componentSuffix: string) => {
+  const normalized = normalizeEntryPath(sourcePath)
+  return normalized.endsWith(componentSuffix)
+    ? normalized.slice(0, normalized.length - componentSuffix.length)
+    : ''
+}
+
+const resolvePackageRelativeEntry = (
+  entries: Map<string, Uint8Array>,
+  sourcePath: string,
+  relativePath: string,
+) => {
+  if (entries.has(relativePath)) return relativePath
+  const suffix = sourcePath.endsWith('hooks/hooks.json')
+    ? 'hooks/hooks.json'
+    : sourcePath.endsWith('hooks.json')
+      ? 'hooks.json'
+      : ''
+  if (!suffix) return null
+  const rooted = normalizeEntryPath(`${componentRoot(sourcePath, suffix)}${relativePath}`)
+  return entries.has(rooted) ? rooted : null
+}
+
 const collectHookLeaves = (
   source: unknown,
   prefix: string,
@@ -366,12 +389,14 @@ const buildHooks = (
       continue
     }
     leaves.forEach((leaf, index) => {
-      const scriptPath = leaf.command ? extractScriptPath(leaf.command) : null
-      const scriptExists = scriptPath ? entries.has(scriptPath) : false
-      const kind: PluginHook['kind'] = scriptPath ? 'script' : 'unknown'
+      const declaredScriptPath = leaf.command ? extractScriptPath(leaf.command) : null
+      const scriptPath = declaredScriptPath
+        ? resolvePackageRelativeEntry(entries, path, declaredScriptPath)
+        : null
+      const kind: PluginHook['kind'] = declaredScriptPath ? 'script' : 'unknown'
       const status: PluginCompatibilityStatus = mapped.status === 'unsupported'
         ? 'unsupported'
-        : scriptPath && scriptExists
+        : scriptPath
           ? 'executor-required'
           : leaf.command
             ? 'unsupported'
@@ -394,10 +419,12 @@ const buildHooks = (
         label: `Hook: ${sourceEvent}`,
         sourcePath: path,
         status,
-        detail: scriptPath && scriptExists
+        detail: scriptPath
           ? `${mapped.detail} 脚本 ${scriptPath} 由 VPS executor 按需运行。`
           : leaf.command
-            ? '命令型 hook 未能安全解析为插件包内脚本；保留配置但不执行任意 shell command。'
+            ? declaredScriptPath
+              ? `声明的插件脚本找不到：${declaredScriptPath}；保留配置但不执行任意 shell command。`
+              : '命令型 hook 未能安全解析为插件包内脚本；保留配置但不执行任意 shell command。'
             : mapped.detail,
       })
     })
