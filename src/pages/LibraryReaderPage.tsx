@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { callMcpTool, type McpAuth } from '../lib/mcpTools'
+import {
+  LIBRARY_READER_PROGRESS_PREFIX,
+  noteLibraryReaderVisibleChunk,
+} from '../lib/librarySpoilerBoundary'
 import { supabase } from '../supabase/client'
 import './LibraryReaderPage.css'
 
@@ -63,7 +67,7 @@ type TocPayload = {
 
 
 const CHUNKS_PER_PAGE = 12
-const READER_PROGRESS_PREFIX = 'veyr.library.reader.progress.v1:'
+const READER_PROGRESS_PREFIX = LIBRARY_READER_PROGRESS_PREFIX
 const READER_SEGMENT_SIZE_PREFIX = 'veyr.library.reader.segment-size.v1:'
 const READER_SECTION_NAMES_PREFIX = 'veyr.library.reader.section-names.v1:'
 
@@ -210,6 +214,9 @@ const LibraryReaderPage = () => {
         limit: endChunk === null
           ? CHUNKS_PER_PAGE
           : Math.max(1, Math.min(CHUNKS_PER_PAGE, endChunk - start + 1)),
+        // Direct Reader navigation is the act of reading forward itself.
+        // The client-only flag is stripped before the MCP request leaves Veyr.
+        allow_spoilers: true,
       }))
       if (!result.ok) throw new Error(result.text || '读取资料库失败')
       const parsed = parseJson(result.text)
@@ -220,6 +227,8 @@ const LibraryReaderPage = () => {
       setPayload({ file, chunks, next_chunk: next })
       setStartChunk(start)
       storeStartChunk(fileId, start)
+      const lastVisible = chunks.at(-1)?.chunk_index
+      if (typeof lastVisible === 'number') noteLibraryReaderVisibleChunk(fileId, lastVisible)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '读取资料库失败')
     } finally {
