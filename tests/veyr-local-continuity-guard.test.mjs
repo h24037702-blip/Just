@@ -22,7 +22,8 @@ test('ordinary Chat only injects the local continuity contract when a turn needs
   assert.match(app, /inspectorCarePrompt = buildVeyrCarePrompt\(previewDraftText, inspectorRecentUserTexts\)/u)
   assert.match(app, /inspectorTurnContract = buildVeyrTurnContract\(previewDraftText\)/u)
   assert.match(app, /inspectorDynamicSystemPrompt = \[inspectorBoundaryPrompt, inputDecoderPrompt, inspectorCarePrompt, inspectorTurnContract\]/u)
-  assert.match(app, /buildOpenAiMessages\([\s\S]*?systemPrompt,[\s\S]*?inspectorDynamicSystemPrompt/u)
+  assert.match(app, /const inspectorTurnContextMessages:[\s\S]*?inspectorDynamicSystemPrompt/u)
+  assert.match(app, /turnContextMessages: inspectorTurnContextMessages/u)
 })
 
 test('minimal Chat keeps Veyr judgement, intimacy, and density while staying compact', () => {

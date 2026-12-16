@@ -9,9 +9,14 @@ test('ordinary Chat first round does not resend persisted branch history to open
   assert.match(app, /const canRebuildFirstRoundHistory = Boolean\(savedUserMessageId\)/u)
   assert.match(
     app,
-    /const firstRoundMessages = canRebuildFirstRoundHistory[\s\S]*?runtimePinnedMessageRefs\.has\(message\)[\s\S]*?message\.role === 'system'[\s\S]*?message\.role === 'developer'[\s\S]*?index === latestUserMessageIndex/u,
+    /const firstRoundMessages = canRebuildFirstRoundHistory[\s\S]*?runtimePinnedMessageRefs\.has\(message\)[\s\S]*?index === latestUserMessageIndex/u,
+  )
+  assert.doesNotMatch(
+    app,
+    /const firstRoundMessages = canRebuildFirstRoundHistory[\s\S]*?message\.role === 'system'[\s\S]*?index === latestUserMessageIndex/u,
   )
   assert.match(app, /messages: firstRoundMessages/u)
+  assert.match(app, /turnContextMessages,/u)
 })
 
 test('tool follow-up rounds retain full local history and restore the full-prefix count', () => {

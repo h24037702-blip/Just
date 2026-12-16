@@ -203,7 +203,9 @@ const adultSkillReceipt = (result: ContextInspectorResult) => {
     catalogRequired: catalog.some((item) => item.name === ADULT_SKILL_NAME && item.required),
     promptLayerLoaded: promptLayers.some((layer) => layer.slot === 'skill' && layer.name === ADULT_SKILL_NAME),
     bodyPresent: systemMessages.some((message) => message.content.includes(`[${ADULT_SKILL_NAME} v`)),
-    activationPresent: systemMessages.some((message) => message.content.includes('[REQUIRED SKILLS ACTIVE]') && message.content.includes(ADULT_SKILL_NAME)),
+    dynamicDuplicateAbsent: !systemMessages.some((message) =>
+      message.content.includes('[REQUIRED SKILLS ACTIVE]')
+      || message.content.includes('[REQUIRED ADULT SKILL — DYNAMIC COMPATIBILITY COPY]')),
   }
 }
 
@@ -255,7 +257,7 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
       lines.push(`Optional Skills: ${result.runtime.skillPolicy.optionalNames.join(', ') || 'none'}`)
       const adultReceipt = adultSkillReceipt(result)
       lines.push(
-        `Adult Skill receipt: required=${adultReceipt.required ? 'yes' : 'no'} · catalog=${adultReceipt.catalogRequired ? 'yes' : 'no'} · layer=${adultReceipt.promptLayerLoaded ? 'yes' : 'no'} · body=${adultReceipt.bodyPresent ? 'yes' : 'no'} · activation=${adultReceipt.activationPresent ? 'yes' : 'no'}`,
+        `Adult Skill receipt: required=${adultReceipt.required ? 'yes' : 'no'} · catalog=${adultReceipt.catalogRequired ? 'yes' : 'no'} · layer=${adultReceipt.promptLayerLoaded ? 'yes' : 'no'} · body=${adultReceipt.bodyPresent ? 'yes' : 'no'} · dynamic-duplicate=${adultReceipt.dynamicDuplicateAbsent ? 'removed' : 'present'}`,
       )
     }
     if (result.runtime.toolSelection) {
@@ -3081,7 +3083,7 @@ const ChatPage = ({
                                     目录 {receipt.catalogRequired ? '✓' : '×'} ·
                                     Prompt层 {receipt.promptLayerLoaded ? '✓' : '×'} ·
                                     正文 {receipt.bodyPresent ? '✓' : '×'} ·
-                                    本轮激活 {receipt.activationPresent ? '✓' : '×'}
+                                    动态重复已移除 {receipt.dynamicDuplicateAbsent ? '✓' : '×'}
                                   </span>
                                 )
                               })()}
