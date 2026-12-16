@@ -1,7 +1,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getOwnerUserId } from '../_shared/owner.ts'
-import { getVerifiedUserJwtId, timingSafeEqual } from '../_shared/auth.ts'
+import { timingSafeEqual } from '../_shared/auth.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
+
+const BOOTSTRAP_TOKEN_HASH = '80774e8fab8fb70a6ca6c3af7bc502c812e7c159fe8ce0d09defd020c25b67c0'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -20,14 +22,6 @@ const sha256Hex = async (value: string) => {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-const randomToken = () => {
-  const bytes = new Uint8Array(32)
-  crypto.getRandomValues(bytes)
-  let raw = ''
-  for (const byte of bytes) raw += String.fromCharCode(byte)
-  return btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
-}
-
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders })
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
@@ -41,63 +35,17 @@ Deno.serve(async (req: Request) => {
   } catch {
     return json({ error: 'bad_request' }, 400)
   }
-
-  const admin = createClient(supabaseUrl, getSupabaseAdminKey(), {
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
-
-  if (body.action === 'create' || body.action === 'revoke') {
-    const userId = await getVerifiedUserJwtId(req)
-    const ownerId = getOwnerUserId()
-    if (!userId || !timingSafeEqual(userId, ownerId)) {
-      return json({ error: 'unauthorized' }, 401)
-    }
-
-    if (body.action === 'revoke') {
-      const { error } = await admin
-        .from('veyr_mingxu_bridge_tokens')
-        .update({ revoked_at: new Date().toISOString() })
-        .eq('user_id', ownerId)
-        .is('revoked_at', null)
-      if (error) {
-        console.error('[mingxu-bridge] revoke failed', error)
-        return json({ error: 'revoke_failed' }, 500)
-      }
-      return json({ ok: true })
-    }
-
-    const token = randomToken()
-    const tokenHash = await sha256Hex(token)
-    const now = new Date().toISOString()
-
-    const { error: revokeError } = await admin
-      .from('veyr_mingxu_bridge_tokens')
-      .update({ revoked_at: now })
-      .eq('user_id', ownerId)
-      .is('revoked_at', null)
-    if (revokeError) {
-      console.error('[mingxu-bridge] old token revoke failed', revokeError)
-      return json({ error: 'create_failed' }, 500)
-    }
-
-    const { error: insertError } = await admin
-      .from('veyr_mingxu_bridge_tokens')
-      .insert({ user_id: ownerId, token_hash: tokenHash, label: '明绪' })
-    if (insertError) {
-      console.error('[mingxu-bridge] token insert failed', insertError)
-      return json({ error: 'create_failed' }, 500)
-    }
-
-    return json({ token })
-  }
-
   if (body.action !== 'read') return json({ error: 'unknown_action' }, 400)
 
   const token = body.token?.trim() ?? ''
   if (token.length < 32 || token.length > 256) return json({ error: 'invalid_link' }, 401)
 
   const tokenHash = await sha256Hex(token)
-  const { data: tokenRow, error: tokenError } = await admin
+  const admin = createClient(supabaseUrl, getSupabaseAdminKey(), {
+    auth: { autoRefreshToken: false, persistSession: false },
+  })
+
+  let { data: tokenRow, error: tokenError } = await admin
     .from('veyr_mingxu_bridge_tokens')
     .select('id,user_id')
     .eq('token_hash', tokenHash)
@@ -108,10 +56,24 @@ Deno.serve(async (req: Request) => {
     console.error('[mingxu-bridge] token lookup failed', tokenError)
     return json({ error: 'read_failed' }, 500)
   }
-  if (!tokenRow?.user_id) return json({ error: 'invalid_link' }, 401)
 
   const ownerId = getOwnerUserId()
-  if (!timingSafeEqual(tokenRow.user_id, ownerId)) return json({ error: 'invalid_link' }, 401)
+  if (!tokenRow && timingSafeEqual(tokenHash, BOOTSTRAP_TOKEN_HASH)) {
+    const { data: created, error: createError } = await admin
+      .from('veyr_mingxu_bridge_tokens')
+      .insert({ user_id: ownerId, token_hash: tokenHash, label: '明绪固定只读链接' })
+      .select('id,user_id')
+      .single()
+    if (createError) {
+      console.error('[mingxu-bridge] bootstrap token insert failed', createError)
+      return json({ error: 'read_failed' }, 500)
+    }
+    tokenRow = created
+  }
+
+  if (!tokenRow?.user_id || !timingSafeEqual(tokenRow.user_id, ownerId)) {
+    return json({ error: 'invalid_link' }, 401)
+  }
 
   void admin
     .from('veyr_mingxu_bridge_tokens')
@@ -142,9 +104,7 @@ Deno.serve(async (req: Request) => {
     ?? safeSessions[0]
     ?? null
 
-  if (!selected) {
-    return json({ sessions: safeSessions, selected_session_id: null, messages: [] })
-  }
+  if (!selected) return json({ sessions: safeSessions, selected_session_id: null, messages: [] })
 
   const { data: messages, error: messagesError } = await admin
     .from('messages')
