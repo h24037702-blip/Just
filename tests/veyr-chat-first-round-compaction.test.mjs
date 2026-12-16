@@ -28,7 +28,8 @@ test('tool follow-up rounds retain full local history and restore the full-prefi
   )
 })
 
-test('toolless fallback keeps the compact first-round payload and extends its pinned prefix', () => {
-  assert.match(app, /fallbackBody\.messages = \[requiredSkillFallbackMessage, \.\.\.firstRoundMessages\]/u)
-  assert.match(app, /fallbackBody\.pinnedPrefixMessageCount = firstRoundPinnedPrefixMessageCount \+ 1/u)
+test('toolless fallback stays turn-local and does not extend the stable pinned prefix', () => {
+  assert.match(app, /fallbackBody\.turnContextMessages = \[[\s\S]*requiredSkillFallbackMessage/u)
+  assert.doesNotMatch(app, /fallbackBody\.messages = \[requiredSkillFallbackMessage/u)
+  assert.doesNotMatch(app, /fallbackBody\.pinnedPrefixMessageCount = firstRoundPinnedPrefixMessageCount \+ 1/u)
 })
