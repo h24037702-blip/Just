@@ -171,6 +171,12 @@ import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionV
 import { postprocessDetachedAssistant } from './lib/detachedChatPostprocess'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
 import { buildReplyQuotePrompt, normalizeReplyQuotes } from './lib/messageReplyQuotes'
+import {
+  consumeVeyrShareTargetUrl,
+  mergePendingChatDraft,
+  VEYR_PENDING_CHAT_DRAFT_KEY,
+  VEYR_PENDING_SHARE_ROUTE_KEY,
+} from './lib/androidShareTarget'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { splitOptionalChatBoundaries } from './lib/chatBoundaryLayer'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
@@ -719,6 +725,7 @@ const App = () => {
   const autoExtractStateRef = useRef<Record<string, { lastUserCount: number; lastExtractedAt: number }>>({})
   const automaticSearchStateRef = useRef<Record<string, { fingerprint: string; at: number }>>({})
   const homeCheckStateRef = useRef<Record<string, { messageCount: number; at: number }>>({})
+  const shareTargetHandledRef = useRef(false)
   const isStreaming = streamingSessionIds.size > 0
   const setSessionStreaming = useCallback((sessionId: string, active: boolean) => {
     setStreamingSessionIds((current) => {
@@ -736,6 +743,35 @@ const App = () => {
       return next
     })
   }, [])
+
+  useEffect(() => {
+    if (shareTargetHandledRef.current || typeof window === 'undefined') return
+    const shared = consumeVeyrShareTargetUrl(window.location.href)
+    if (!shared) return
+    shareTargetHandledRef.current = true
+
+    try {
+      const existingDraft = window.sessionStorage.getItem(VEYR_PENDING_CHAT_DRAFT_KEY)
+      const mergedDraft = mergePendingChatDraft(existingDraft, shared.draft)
+      if (mergedDraft) window.sessionStorage.setItem(VEYR_PENDING_CHAT_DRAFT_KEY, mergedDraft)
+      window.sessionStorage.setItem(VEYR_PENDING_SHARE_ROUTE_KEY, '1')
+    } catch (error) {
+      console.warn('系统分享内容暂存失败；仍继续打开 Chat', error)
+    }
+
+    window.history.replaceState(window.history.state, '', shared.cleanedUrl)
+  }, [])
+
+  useEffect(() => {
+    if (!authReady || !user || typeof window === 'undefined') return
+    try {
+      if (window.sessionStorage.getItem(VEYR_PENDING_SHARE_ROUTE_KEY) !== '1') return
+      window.sessionStorage.removeItem(VEYR_PENDING_SHARE_ROUTE_KEY)
+    } catch {
+      return
+    }
+    navigate('/chat', { replace: true })
+  }, [authReady, navigate, user])
   const fallbackSettings = useMemo(
     () => createDefaultSettings(user?.id ?? 'local'),
     [user?.id],
