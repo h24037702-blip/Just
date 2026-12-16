@@ -91,16 +91,16 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
     setSelectedSessionId(nextId)
     selectedSessionIdRef.current = nextId
     return nextId
-  }, [user.id])
+  }, [userId])
 
   const loadMessages = useCallback(async (sessionId: string | null) => {
     if (!sessionId) {
       setMessages([])
       return
     }
-    const page = await fetchRemoteMessagesPage(user.id, sessionId, { limit: FETCH_LIMIT })
+    const page = await fetchRemoteMessagesPage(userId, sessionId, { limit: FETCH_LIMIT })
     setMessages(page.messages)
-  }, [user.id])
+  }, [userId])
 
   const refresh = useCallback(async (quiet = false) => {
     try {
