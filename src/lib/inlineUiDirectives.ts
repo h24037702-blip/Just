@@ -1,8 +1,9 @@
 import type { ChatInlineDirective } from '../types'
+import { resolveVeyrSticker } from './veyrStickers'
 
 export const INLINE_UI_DIRECTIVE_PROMPT = [
   '[VEYR INLINE UI]',
-  'Optional lightweight directives, use sparingly: <veyr:feeling>...</veyr:feeling> <veyr:speak>...</veyr:speak>.',
+  'Optional lightweight directives, use sparingly: <veyr:feeling>...</veyr:feeling> <veyr:speak>...</veyr:speak>. A local sticker can be requested with <veyr:sticker key="short semantic cue" />; keep the key short and let the app resolve supported stickers.',
   'You can also write without a model tool round: <veyr:diary title="optional" mood="optional">Markdown diary body</veyr:diary> and <veyr:timeline date="YYYY-MM-DD">short timeline summary</veyr:timeline>.',
   'Diary/timeline directives are executed after the reply by the app; do not claim success yourself. Use real tools when you need to read, search, modify an existing item, or use the execution result for further reasoning.',
   'Never use directives inside code fences.',
@@ -14,7 +15,7 @@ type ParsedInlineUi = {
   directives: ChatInlineDirective[]
 }
 
-const BLOCK_PATTERN = /<veyr:(feeling|speak)>[\s\S]*?<\/veyr:\1>|<veyr:diary(?:\s+[^>]*)?>[\s\S]*?<\/veyr:diary>|<veyr:timeline(?:\s+[^>]*)?>[\s\S]*?<\/veyr:timeline>/giu
+const BLOCK_PATTERN = /<veyr:(feeling|speak)>[\s\S]*?<\/veyr:\1>|<veyr:sticker(?:\s+[^>]*)?\s*\/?>|<veyr:diary(?:\s+[^>]*)?>[\s\S]*?<\/veyr:diary>|<veyr:timeline(?:\s+[^>]*)?>[\s\S]*?<\/veyr:timeline>/giu
 
 const parsePlainSegment = (
   segment: string,
@@ -31,10 +32,14 @@ const parsePlainSegment = (
     const whole = match[0]
     const openTagEnd = whole.indexOf('>')
     const openTag = whole.slice(0, openTagEnd + 1)
-    const tagMatch = openTag.match(/^<veyr:(feeling|speak|diary|timeline)\b/iu)
-    const kind = tagMatch?.[1]?.toLowerCase() as 'feeling' | 'speak' | 'diary' | 'timeline' | undefined
+    const tagMatch = openTag.match(/^<veyr:(feeling|speak|sticker|diary|timeline)\b/iu)
+    const kind = tagMatch?.[1]?.toLowerCase() as 'feeling' | 'speak' | 'sticker' | 'diary' | 'timeline' | undefined
 
-    if (kind) {
+    if (kind === 'sticker') {
+      const key = openTag.match(/\bkey="([^"]*)"/iu)?.[1]?.trim() ?? ''
+      const sticker = key ? resolveVeyrSticker(key) : null
+      if (sticker) directives.push({ type: 'sticker', stickerId: sticker.id, offset })
+    } else if (kind) {
       const innerEnd = whole.toLowerCase().lastIndexOf(`</veyr:${kind}>`)
       const text = whole.slice(openTagEnd + 1, innerEnd).trim()
       if (text) {
