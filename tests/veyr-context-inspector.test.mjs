@@ -60,3 +60,22 @@ test('Context Inspector always pins the stable prompt even without a Workflow pr
   assert.match(app, /pinnedPrefixMessageCount: inspectorPinnedPrefixMessageCount/u)
   assert.doesNotMatch(app, /workflowPinnedPrefixMessageCount/u)
 })
+
+
+test('Context Inspector reports cache locality from the stable baseline to the final turn request', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  const client = read('src/storage/contextInspector.ts')
+  const page = read('src/pages/ChatPage.tsx')
+  assert.match(edge, /const baselineInspectionMessages = inspection\.messages/u)
+  assert.match(edge, /const stablePrefixTokens = estimateTotalTokens/u)
+  assert.match(edge, /const canonicalHistoryTokens = estimateTotalTokens/u)
+  assert.match(edge, /commonPrefixMessageCount/u)
+  assert.match(edge, /reusablePrefixRatio/u)
+  assert.match(edge, /firstChangedLayer/u)
+  assert.match(edge, /toolSchemaTokens: null/u)
+  assert.match(client, /cacheBreakdown\?:/u)
+  assert.match(page, /稳定前缀：/u)
+  assert.match(page, /本轮动态层：/u)
+  assert.match(page, /可复用共同前缀：/u)
+  assert.match(page, /只读快照不报伪精确值/u)
+})
