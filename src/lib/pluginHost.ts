@@ -408,7 +408,7 @@ const buildHooks = (
         sourceEvent,
         sourcePath: path,
         kind,
-        scriptPath: scriptExists ? scriptPath : null,
+        scriptPath,
         command: leaf.command,
         matcher: leaf.matcher,
         timeoutMs: ['UserPromptSubmit', 'PreModelRequest', 'PreToolUse'].includes(mapped.event) ? 2_000 : 5_000,
