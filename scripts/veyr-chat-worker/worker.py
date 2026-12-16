@@ -38,6 +38,7 @@ DEFAULT_LEASE_SECONDS = 240
 DEFAULT_MAX_ROUNDS = 6
 DEFAULT_MAX_TOOL_CALLS = 12
 MAX_TOOL_RESULT_CHARS = 100_000
+EXTERNAL_MCP_RESULT_MAX_CHARS = 2_400
 MAX_TAIL_CHARS = 350_000
 
 
@@ -240,6 +241,107 @@ def flatten_mcp_content(result: Any) -> tuple[bool, str]:
             + "\n[结果过长，后台 worker 已截断；请缩小查询范围。]"
         )
     return ok, text or ("(工具执行完成，无输出)" if ok else "工具执行失败")
+
+
+IMPORTANT_EXTERNAL_RESULT_KEYS = {
+    "source",
+    "sources",
+    "url",
+    "urls",
+    "uri",
+    "locator",
+    "locators",
+    "id",
+    "file_id",
+    "page",
+    "chunk",
+    "chunk_index",
+    "title",
+    "name",
+    "path",
+    "snippet",
+    "text",
+    "content",
+}
+
+
+def _collect_external_result_anchors(
+    value: Any,
+    *,
+    path: str = "",
+    output: list[str] | None = None,
+    limit: int = 14,
+) -> list[str]:
+    anchors = output if output is not None else []
+    if len(anchors) >= limit:
+        return anchors
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if len(anchors) >= limit:
+                break
+            key_text = str(key)
+            next_path = f"{path}.{key_text}" if path else key_text
+            if key_text.lower() in IMPORTANT_EXTERNAL_RESULT_KEYS and isinstance(
+                item, (str, int, float, bool)
+            ):
+                rendered = str(item).replace("\r", " ").replace("\n", " ").strip()
+                if rendered:
+                    anchors.append(f"{next_path}: {rendered[:260]}")
+            if isinstance(item, (dict, list)):
+                _collect_external_result_anchors(
+                    item, path=next_path, output=anchors, limit=limit
+                )
+    elif isinstance(value, list):
+        for index, item in enumerate(value[:8]):
+            if len(anchors) >= limit:
+                break
+            _collect_external_result_anchors(
+                item,
+                path=f"{path}[{index}]" if path else f"[{index}]",
+                output=anchors,
+                limit=limit,
+            )
+    return anchors
+
+
+def _head_tail_with_budget(text: str, max_chars: int) -> str:
+    if len(text) <= max_chars:
+        return text
+    marker = "\n\n…[中间原始 payload 已本地截断]…\n\n"
+    available = max(0, max_chars - len(marker))
+    head_chars = int(available * 0.72)
+    tail_chars = available - head_chars
+    return f"{text[:head_chars]}{marker}{text[-tail_chars:] if tail_chars else ''}"
+
+
+def dehydrate_external_mcp_result(
+    text: str,
+    max_chars: int = EXTERNAL_MCP_RESULT_MAX_CHARS,
+) -> str:
+    if len(text) <= max_chars:
+        return text
+
+    anchor_lines: list[str] = []
+    try:
+        parsed = json.loads(text)
+        anchor_lines = _collect_external_result_anchors(parsed)
+    except (TypeError, json.JSONDecodeError):
+        anchor_lines = []
+
+    header = (
+        "[后台 External MCP 本地脱水：保留来源/定位/命中字段和原始首尾；"
+        "不总结、不改写。]\n"
+    )
+    anchor_block = ""
+    if anchor_lines:
+        anchor_block = "[来源与定位]\n" + "\n".join(anchor_lines) + "\n\n"
+
+    prefix = header + anchor_block
+    if len(prefix) >= max_chars:
+        return _head_tail_with_budget(prefix, max_chars)
+
+    body = _head_tail_with_budget(text, max_chars - len(prefix))
+    return (prefix + body)[:max_chars]
 
 
 
@@ -992,6 +1094,10 @@ class DetachedWorker:
                     result = self.internal_mcp(job, route, args)
                 elif route.get("kind") in ("external", "external_slug"):
                     result = self.external_mcp(job, route, args)
+                    result = (
+                        result[0],
+                        dehydrate_external_mcp_result(result[1]),
+                    )
                 else:
                     result = (
                         False,
