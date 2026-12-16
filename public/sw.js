@@ -1,5 +1,5 @@
-const APP_SHELL_CACHE = 'veyr-app-shell-v20'
-const RUNTIME_CACHE = 'veyr-runtime-v20'
+const APP_SHELL_CACHE = 'veyr-app-shell-v21'
+const RUNTIME_CACHE = 'veyr-runtime-v21'
 const META_CACHE = 'veyr-meta-v1'
 const LAST_NAVIGATION_CHECK_URL = './__veyr_meta__/last-navigation-check'
 const LETTERS_HASH = '#/letters'
