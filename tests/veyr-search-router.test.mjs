@@ -157,7 +157,7 @@ test('Chat does not let deferred routers masquerade as completed work', () => {
   assert.match(app, /pendingRoutedToolGroups/u)
   assert.match(app, /DEFERRED ROUTER TOOL EXECUTION REQUIRED/u)
   assert.match(app, /roundTools = pendingRoutedToolGroups\.length > 0/u)
-  assert.match(app, /pendingRouterName = SEARCH_ROUTER_TOOL_NAME/u)
+  assert.match(app, /queueRoutedToolGroups\([\s\S]*?SEARCH_ROUTER_TOOL_NAME[\s\S]*?sourceGroups\.map/u)
   assert.match(app, /pendingRoutedToolGroups\.some\(\(group\) => group\.has\(call\.name\)\)/u)
   assert.match(app, /已阻止把路由结果冒充任务完成/u)
 })
