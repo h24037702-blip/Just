@@ -105,6 +105,7 @@ import {
 import { createMemorySearchTool, MEMORY_SEARCH_TOOL_NAME } from './lib/memorySearchTool'
 import { callMemorySearchTool } from './storage/memorySearch'
 import {
+  buildExternalMcpRouterCatalog,
   createExternalMcpRouterTool,
   EXTERNAL_MCP_ROUTER_TOOL_NAME,
   parseExternalMcpRouterArguments,
@@ -3190,9 +3191,15 @@ const App = () => {
               // dedicated surfaces discover their tools directly; ordinary chat only
               // pays the router-schema token cost when the turn actually asks for an
               // external MCP/browser/media/FG capability.
-              const externalMcpRouterTool = externalMcpRequested
-                ? createExternalMcpRouterTool(availableExternalMcpTools)
+              const externalMcpRouterTool = externalMcpRequested && availableExternalMcpTools.length > 0
+                ? createExternalMcpRouterTool()
                 : null
+              const externalMcpCatalog = externalMcpRouterTool
+                ? buildExternalMcpRouterCatalog(availableExternalMcpTools)
+                : null
+              if (externalMcpCatalog) {
+                turnContextMessages.push({ role: 'system', content: externalMcpCatalog })
+              }
 
               const freeGatewayFallbackWebTools = freeGatewayIntent
                 ? selectSearchSourceTools(availableSearchTools, 'web')
@@ -5209,8 +5216,8 @@ const App = () => {
               selectedTools.set(SPECIAL_SOURCE_ROUTER_TOOL_NAME, previewSpecialSourceRouterTool)
             }
             const previewExternalTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
-            const previewExternalRouter = previewExternalMcpRequested
-              ? createExternalMcpRouterTool(previewExternalTools)
+            const previewExternalRouter = previewExternalMcpRequested && previewExternalTools.length > 0
+              ? createExternalMcpRouterTool()
               : null
             if (previewExternalRouter) {
               selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, previewExternalRouter)
