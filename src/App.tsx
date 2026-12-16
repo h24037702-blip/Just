@@ -247,6 +247,10 @@ import {
   selectSpecialSourceTools,
 } from './lib/specialSourceRouting'
 import {
+  applyLibrarySpoilerIntentPolicy,
+  isLibrarySpoilerSensitiveTool,
+} from './lib/librarySpoilerBoundary'
+import {
   beginLibraryConversationTurn,
   isCustomLibrarySectionPhrase,
   isLibraryBookSequencePhrase,
@@ -3434,7 +3438,8 @@ const App = () => {
           const detachedHasUnsupportedTool = detachedToolNames.some(
             (name) =>
               DETACHED_CHAT_UNSUPPORTED_TOOL_NAMES.has(name)
-              || name.startsWith('ext_bilibili__'),
+              || name.startsWith('ext_bilibili__')
+              || isLibrarySpoilerSensitiveTool(name),
           )
           const detachedHasUnknownRoute = detachedToolNames.some(
             (name) => !detachedLocalToolNames.has(name) && !detachedToolRoutes[name],
@@ -4067,6 +4072,11 @@ const App = () => {
                 }
               }
               try {
+                effectiveArgumentsText = applyLibrarySpoilerIntentPolicy(
+                  call.name,
+                  effectiveArgumentsText,
+                  content,
+                )
                 if (pluginPreToolBlocked) {
                   // The hook produced a bounded local tool error; skip the real tool.
                 } else if (call.name === 'web_search') {
