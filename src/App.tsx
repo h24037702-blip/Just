@@ -3360,7 +3360,7 @@ const App = () => {
             const requiredSkillFallbackMessage = requiredSkillsEmbedded
               ? null
               : await buildRequiredSkillFallbackMessage()
-            if (requiredSkillFallbackMessage) messagesPayload.unshift(requiredSkillFallbackMessage)
+            if (requiredSkillFallbackMessage) turnContextMessages.push(requiredSkillFallbackMessage)
             recordChatToolSelection({
               model: effectiveModel,
               dailyToggle: Boolean(turnInjectionOptions.dailyToolsEnabled),
@@ -3571,8 +3571,13 @@ const App = () => {
               if (toolRounds === 0) {
                 const requiredSkillFallbackMessage = await buildRequiredSkillFallbackMessage()
                 if (requiredSkillFallbackMessage) {
-                  fallbackBody.messages = [requiredSkillFallbackMessage, ...firstRoundMessages]
-                  fallbackBody.pinnedPrefixMessageCount = firstRoundPinnedPrefixMessageCount + 1
+                  const existingTurnContext = Array.isArray(fallbackBody.turnContextMessages)
+                    ? fallbackBody.turnContextMessages
+                    : []
+                  fallbackBody.turnContextMessages = [
+                    ...existingTurnContext,
+                    requiredSkillFallbackMessage,
+                  ]
                 }
               }
               const fallbackResponse = await postChatRound(fallbackBody)

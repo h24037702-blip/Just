@@ -58,8 +58,9 @@ export const createReadSkillTool = (
         properties: {
           name: {
             type: 'string',
-            enum: names,
-            description: '要读取的 Skill 名称，必须来自当前 Skill 目录',
+            pattern: '^skill_[a-z0-9_]+$',
+            maxLength: 128,
+            description: '要读取的 Skill 名称，必须来自当前 Skill 目录；实际白名单由运行时校验。',
           },
         },
         required: ['name'],

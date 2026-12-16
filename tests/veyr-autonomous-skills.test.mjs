@@ -24,14 +24,15 @@ test('required and optional Skill policy is normalized and deduplicated', () => 
   )
 })
 
-test('read_skill is a real function tool constrained to the current catalog', () => {
+test('read_skill keeps a stable schema while runtime authorization enforces the current catalog', () => {
   const catalog = [
     { name: 'skill_required', description: 'required rules', version: 2, required: true },
     { name: 'skill_optional', description: 'optional rules', version: 1, required: false },
   ]
   const tool = createReadSkillTool(catalog)
   assert.equal(tool?.function.name, 'read_skill')
-  assert.deepEqual(tool?.function.parameters.properties.name.enum, ['skill_optional'])
+  assert.equal(tool?.function.parameters.properties.name.enum, undefined)
+  assert.equal(tool?.function.parameters.properties.name.pattern, '^skill_[a-z0-9_]+$')
   assert.equal(parseReadSkillName('{"name":"SKILL_OPTIONAL"}'), 'skill_optional')
   assert.equal(parseReadSkillName('{bad json'), '')
 })
@@ -70,7 +71,7 @@ test('Chat executes read_skill locally and keeps Skill bodies inside the current
   assert.match(app, /optionalSkillReads/u)
   assert.match(app, /content: template\.content/u)
   assert.match(app, /buildRequiredSkillFallbackMessage/u)
-  assert.match(app, /fallbackBody\.messages = \[requiredSkillFallbackMessage, \.\.\.firstRoundMessages\]/u)
+  assert.match(app, /fallbackBody\.turnContextMessages = \[[\s\S]*requiredSkillFallbackMessage/u)
   assert.match(app, /const loopMessages[^]*= \[\.\.\.messagesPayload\]/u)
   assert.doesNotMatch(app, /setSessionSkillPromptNames/u)
 })
@@ -151,5 +152,6 @@ test('required Skill bodies are embedded directly while optional bodies stay beh
   assert.match(dispatch, /const optionalCatalog = catalog\.filter\(\(item\) => !item\.required\)/u)
   assert.doesNotMatch(dispatch, /REQUIRED \(LOADED\)/u)
   assert.match(skillRuntime, /catalog\.filter\(\(item\) => !item\.required\)/u)
+  assert.doesNotMatch(skillRuntime, /enum: names/u)
   assert.match(skillRuntime, /必用 Skill 正文已直接加载/u)
 })
