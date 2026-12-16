@@ -144,7 +144,6 @@ import {
 } from './storage/workflowInstructions'
 import { INLINE_UI_DIRECTIVE_PROMPT, parseAssistantInlineDirectives } from './lib/inlineUiDirectives'
 import { veyrStickerHistoryMarker } from './lib/veyrStickers'
-import { veyrStickerHistoryMarker } from './lib/veyrStickers'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift, shouldInjectVeyrBodyAnchor } from './lib/continuityGuard'
 import { buildVeyrCompactBodyAnchor } from './storage/veyrSelfProfile'
 import {
@@ -589,7 +588,6 @@ const PromptLibraryPage = lazy(() => import('./pages/PromptLibraryPage'))
 const NovelPage = lazy(() => import('./pages/NovelPage'))
 const MapLabPage = lazy(() => import('./pages/MapLabPage'))
 const VeyrSelfPage = lazy(() => import('./pages/VeyrSelfPage'))
-const ToVeyrLettersPage = lazy(() => import('./pages/ToVeyrLettersPage'))
 const AdultPlaygroundPage = lazy(() => import('./pages/AdultPlaygroundPage'))
 const UserGuidePage = lazy(() => import('./pages/UserGuidePage'))
 const WatchRoomPage = lazy(() => import('./pages/WatchRoomPage'))
@@ -639,7 +637,7 @@ const buildModelHistoryContent = (message: ChatMessage) => {
   const stickerIds = (message.meta?.inlineDirectives ?? [])
     .filter((directive) => directive.type === 'sticker')
     .map((directive) => directive.stickerId)
-  if (stickerIds.length > 0) {
+  if (message.role === 'assistant' && stickerIds.length > 0) {
     chunks.push(stickerIds.map(veyrStickerHistoryMarker).join(' '))
   }
   return chunks.filter((chunk) => chunk.trim().length > 0).join('\n\n')
@@ -2002,6 +2000,7 @@ const App = () => {
                 attachmentIds: turnInjectionOptions.attachmentIds ?? [],
                 referenceAssetIds: turnInjectionOptions.referenceAssetIds ?? [],
                 replyQuotes: turnReplyQuotes,
+                ...(turnInjectionOptions.veyrLetter ? { veyrLetter: turnInjectionOptions.veyrLetter } : {}),
                 skillPolicy: turnSkillPolicy,
                 generationConfig: turnGenerationConfig,
               },
@@ -4754,7 +4753,7 @@ const App = () => {
             })
             finalizeAffect()
             finalizeResponsePatternState()
-            if ((assistantContent.trim().length > 0 || inlineDirectives.some((directive) => directive.type === 'sticker'))) {
+            if (assistantContent.trim().length > 0 || inlineDirectives.some((directive) => directive.type === 'sticker')) {
               const { message: assistantMessage, updatedAt } = await addRemoteMessage(
                 sessionId,
                 user.id,
@@ -6252,22 +6251,7 @@ const App = () => {
           path="/to-veyr"
           element={
             <RequireAuth ready={authReady} user={user}>
-              <ToVeyrLettersPage
-                user={user}
-                onDeliverLetter={async (letter) => {
-                  let target = activeChatSessionId
-                    ? sessionsRef.current.find((session) => session.id === activeChatSessionId) ?? null
-                    : null
-                  if (!target) target = selectMostRecentSession(sessionsRef.current)
-                  if (!target) target = await createSessionEntry()
-                  await sendMessage(
-                    target.id,
-                    `✉️ 给维尔的一封信：${letter.title || '无题'}`,
-                    { veyrLetter: letter },
-                  )
-                  return target.id
-                }}
-              />
+              <ToVeyrLettersPage user={user} onDeliverLetter={deliverLetterToVeyr} />
             </RequireAuth>
           }
         />
