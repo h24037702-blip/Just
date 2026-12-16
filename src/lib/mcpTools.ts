@@ -598,6 +598,10 @@ export type McpToolCallResult = {
   text: string
 }
 
+export type McpToolCallOptions = {
+  allowLibrarySpoilers?: boolean
+}
+
 const withBilibiliFailSoftNote = (text: string, enabled: boolean) =>
   enabled
     ? `${text}\n\n[Bilibili fail-soft] 保留本轮已经拿到的其他结果；同一个失败工具本轮不要连续自动重试。可以用已有的少量评论/字幕/弹幕继续回答，并明确说明缺口。`
@@ -613,6 +617,7 @@ export const callMcpTool = async (
   name: string,
   argumentsText: string,
   signal?: AbortSignal,
+  options?: McpToolCallOptions,
 ): Promise<McpToolCallResult> => {
   if (RETIRED_MCP_TOOL_NAMES.has(name)) {
     return { ok: false, text: '该旧版 Travel 工具已从 Veyr 运行时退休。' }
@@ -633,7 +638,12 @@ export const callMcpTool = async (
   const freeGatewayOriginalName = freeGatewayOriginalToolName(name)
   const isXhsExternal = route?.kind === 'external' && isXhsSlug(route.slug)
   const isBilibiliExternal = route?.kind === 'external' && route.slug === 'bilibili'
-  const librarySpoiler = prepareLibrarySpoilerCall(name, parsedArguments)
+  const librarySpoiler = prepareLibrarySpoilerCall(
+    name,
+    parsedArguments,
+    undefined,
+    options?.allowLibrarySpoilers === true,
+  )
   if (librarySpoiler.blockedText) {
     return { ok: true, text: librarySpoiler.blockedText }
   }
