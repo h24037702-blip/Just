@@ -10,7 +10,10 @@ const SPOILER_SENSITIVE_LIBRARY_TOOLS = new Set([
 ])
 
 const EXPLICIT_SPOILER_OVERRIDE_RE =
-  /(?:允许|可以|接受|不介意|随便).{0,8}(?:剧透|后文|后面的内容)|(?:剧透|结局|后续章节|后文|后面的内容).{0,8}(?:可以|也行|没关系|无所谓)|(?:全书|整本|全文).{0,8}(?:搜索|检索|查找|查|搜)|(?:搜索|检索|查找|查|搜).{0,8}(?:全书|整本|全文)|(?:越过|超过|忽略|不管).{0,8}(?:阅读进度|已读进度|当前进度)|(?:阅读进度|已读进度|当前进度).{0,8}(?:之后|以后|后面)/iu
+  /(?:允许|可以|接受|不介意|随便).{0,8}(?:剧透|后文|后面的内容)|(?:剧透|结局|后续章节|后文|后面的内容).{0,8}(?:可以|也行|也看|也查|也搜|没关系|无所谓)|(?:全书|整本|全文).{0,8}(?:搜索|检索|查找|查|搜)|(?:搜索|检索|查找|查|搜).{0,8}(?:全书|整本|全文)|(?:越过|超过|忽略|不管).{0,8}(?:阅读进度|已读进度|当前进度)|(?:阅读进度|已读进度|当前进度).{0,8}(?:之后|以后|后面)|(?:结局是什么|结局如何|结局怎样|最后发生什么)/iu
+
+const SPOILER_OVERRIDE_NEGATION_RE =
+  /(?:不要|别|禁止|避免|不想).{0,8}(?:剧透|后文|后面的内容|结局|越过.{0,4}(?:阅读进度|已读进度|当前进度))/iu
 
 const parseNonNegativeInteger = (value: unknown): number | null => {
   if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value
@@ -63,7 +66,7 @@ export const isLibrarySpoilerSensitiveTool = (name: string) =>
   SPOILER_SENSITIVE_LIBRARY_TOOLS.has(name)
 
 export const hasExplicitLibrarySpoilerOverrideIntent = (text: string) =>
-  EXPLICIT_SPOILER_OVERRIDE_RE.test(text)
+  !SPOILER_OVERRIDE_NEGATION_RE.test(text) && EXPLICIT_SPOILER_OVERRIDE_RE.test(text)
 
 const withClientOnlySpoilerProperty = (parameters: Record<string, unknown>) => {
   const properties = parameters.properties && typeof parameters.properties === 'object'
