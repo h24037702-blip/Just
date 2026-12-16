@@ -86,5 +86,40 @@ class DetachedWorkerPureTests(unittest.TestCase):
         self.assertEqual(left, right)
 
 
+    def test_external_mcp_dehydration_preserves_source_locator_and_hit_fields(self):
+        payload = {
+            "results": [
+                {
+                    "id": "hit-42",
+                    "title": "Target result",
+                    "url": "https://example.com/source/42",
+                    "locator": "section-9",
+                    "snippet": "target sentence near the locator",
+                    "content": "x" * 12000,
+                }
+            ],
+            "next_cursor": "cursor-2",
+        }
+        dehydrated = worker.dehydrate_external_mcp_result(
+            worker.json.dumps(payload, ensure_ascii=False)
+        )
+        self.assertLessEqual(
+            len(dehydrated), worker.EXTERNAL_MCP_RESULT_MAX_CHARS
+        )
+        self.assertIn("https://example.com/source/42", dehydrated)
+        self.assertIn("section-9", dehydrated)
+        self.assertIn("target sentence near the locator", dehydrated)
+        self.assertIn("不总结、不改写", dehydrated)
+
+    def test_external_mcp_dehydration_preserves_plain_text_head_and_tail(self):
+        source = "HEAD-" + ("a" * 6000) + "-TAIL"
+        dehydrated = worker.dehydrate_external_mcp_result(source)
+        self.assertLessEqual(
+            len(dehydrated), worker.EXTERNAL_MCP_RESULT_MAX_CHARS
+        )
+        self.assertIn("HEAD-", dehydrated)
+        self.assertIn("-TAIL", dehydrated)
+        self.assertIn("中间原始 payload 已本地截断", dehydrated)
+
 if __name__ == "__main__":
     unittest.main()
