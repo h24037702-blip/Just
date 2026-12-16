@@ -18,7 +18,8 @@
     "preview": "vite preview",
     "release:batch02:check": "node scripts/veyr-batch02-release-check.mjs",
     "release:remote:preflight": "bash scripts/veyr-remote-release.sh preflight",
-    "release:remote:apply": "bash scripts/veyr-remote-release.sh apply"
+    "release:remote:apply": "bash scripts/veyr-remote-release.sh apply",
+    "plugin:acceptance:real": "node --experimental-strip-types scripts/veyr-plugin-real-acceptance.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.4",
