@@ -3,7 +3,7 @@ import { getOwnerUserId } from '../_shared/owner.ts'
 import { timingSafeEqual } from '../_shared/auth.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase_secret.ts'
 
-const BOOTSTRAP_TOKEN_HASH = 'c13b1b3695c700dc8129257521cf02596525ec1d57c2304dda6b24de864451b8'
+const BOOTSTRAP_TOKEN_HASH = 'd5fc384bb7434ec700559e8f8956254c493a968dc65f9b659bf64648f8f4c714'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
