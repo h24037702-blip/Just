@@ -335,9 +335,6 @@ const MemoryVaultPage = ({
   const groupAssignmentByMemoryId = new Map(
     groupAssignments.map((assignment) => [assignment.memoryId, assignment] as const),
   )
-  const groupIdByMemoryId = new Map(
-    groupAssignments.map((assignment) => [assignment.memoryId, assignment.groupId] as const),
-  )
   const groupMemberCounts = new Map<string, number>()
   groupAssignments.forEach((assignment) => {
     if (!assignment.groupId) return
