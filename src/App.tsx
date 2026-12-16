@@ -181,7 +181,6 @@ import {
 } from './lib/androidShareTarget'
 import { loadInputDecoderConfig } from './storage/inputDecoder'
 import { splitOptionalChatBoundaries } from './lib/chatBoundaryLayer'
-import { MINGXU_RELATIONSHIP_CONTEXT } from './lib/mingxuRelationship'
 import { inspectChatContext, type ContextInspectorResult } from './storage/contextInspector'
 import { fetchChatSummaryStatus } from './storage/chatSummary'
 import { fetchSessionCheckpoints } from './storage/sessionCheckpoints'
@@ -197,7 +196,7 @@ import {
   VEYR_BASE_INHERITANCE_UPDATED_EVENT,
   type VeyrBaseInheritanceConfig,
 } from './storage/veyrBaseInheritance'
-import { noteWikiPersonAffectSalience, noteWikiPersonMentions, noteWikiRelationshipReviewOpened } from './storage/wikiSocialContext'
+import { noteWikiPersonAffectSalience, noteWikiPersonMentions, noteWikiRelationshipReviewOpened, resolveWikiPersonTurnContext } from './storage/wikiSocialContext'
 import {
   ARCHIVE_TOOL_ROUTER_NAME,
   DAILY_TOOL_ROUTER_NAME,
@@ -2576,9 +2575,6 @@ const App = () => {
               console.warn('[plugin-host] SessionStart failed open', hookError)
             }
           }
-          if (isVeyrModelId(effectiveModel)) {
-            systemPrompt = [systemPrompt, MINGXU_RELATIONSHIP_CONTEXT].filter(Boolean).join('\n\n')
-          }
           let optionalBoundaryPrompt = ''
           if (resolvedProfileKey === 'app_chat') {
             const boundarySplit = splitOptionalChatBoundaries(
@@ -2842,6 +2838,7 @@ const App = () => {
             return socialWikiReminder
           }
           const socialWikiReminder = await resolveSocialWikiReminder()
+          const wikiPersonTurnContext = await resolveWikiPersonTurnContext(content)
           const requestBranchMessages = selectCurrentBranchMessages(
             sessionsRef.current.find((session) => session.id === sessionId),
             messagesRef.current,
@@ -2989,6 +2986,12 @@ const App = () => {
                 '精选来源与普通 Web Search 分开：论文/研究证据优先 academic；同人作品、Fandom/角色/关系/Additional Tags 与作品正文优先 ao3。一次只选最相关的一类，不要顺手并行调用普通 Web Provider。',
                 'AO3 先用 ao3_tag / ao3_search 找准标签或作品，再按需 ao3_read 单篇；不要为了浏览而批量翻页或一次搬运长正文。router 只负责在同一用户回合里开放下一次内部调用的真实工具，本身不是证据。',
               ].join('\n'),
+            })
+          }
+          if (wikiPersonTurnContext) {
+            turnContextMessages.push({
+              role: 'system',
+              content: wikiPersonTurnContext,
             })
           }
           if (socialWikiReminder) {
@@ -5008,9 +5011,6 @@ const App = () => {
         runtimePrompt?.profileKey === 'app_chat_minimal'
         || session?.conversationProfileKey === 'app_chat_minimal'
       const previewDraftText = inspectionOptions?.draftText ?? ''
-      if (isVeyrModelId(resolveSessionModel(sessionId))) {
-        systemPrompt = [systemPrompt, MINGXU_RELATIONSHIP_CONTEXT].filter(Boolean).join('\n\n')
-      }
       let inspectorBoundaryPrompt = ''
       if (!minimalConversationProfile) {
         const boundarySplit = splitOptionalChatBoundaries(
@@ -5029,7 +5029,8 @@ const App = () => {
         .map((message) => message.content)
       const inspectorCarePrompt = buildVeyrCarePrompt(previewDraftText, inspectorRecentUserTexts)
       const inspectorTurnContract = buildVeyrTurnContract(previewDraftText)
-      const inspectorDynamicSystemPrompt = [inspectorBoundaryPrompt, inputDecoderPrompt, inspectorCarePrompt, inspectorTurnContract]
+      const inspectorWikiPersonContext = await resolveWikiPersonTurnContext(previewDraftText)
+      const inspectorDynamicSystemPrompt = [inspectorBoundaryPrompt, inputDecoderPrompt, inspectorCarePrompt, inspectorTurnContract, inspectorWikiPersonContext]
         .filter((item): item is string => Boolean(item?.trim()))
         .join('\n\n')
       const selectedBranchMessages = selectCurrentBranchMessages(session, messagesRef.current)
