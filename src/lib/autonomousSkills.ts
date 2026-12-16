@@ -58,8 +58,53 @@ export const createReadSkillTool = (
         properties: {
           name: {
             type: 'string',
-            enum: names,
-            description: '要读取的 Skill 名称，必须来自当前 Skill 目录',
+            pattern: '^skill_[a-z0-9_]+
+        },
+        required: ['name'],
+        additionalProperties: false,
+      },
+    },
+  }
+}
+
+export const parseReadSkillName = (argumentsText: string) => {
+  try {
+    const parsed = argumentsText.trim()
+      ? JSON.parse(argumentsText) as { name?: unknown }
+      : {}
+    return typeof parsed.name === 'string' ? parsed.name.trim().toLowerCase() : ''
+  } catch {
+    return ''
+  }
+}
+
+export const authorizeSkillRead = ({
+  name,
+  catalog,
+  optionalReads,
+}: {
+  name: string
+  catalog: SkillRuntimeCatalogItem[]
+  optionalReads: Set<string>
+}) => {
+  const item = catalog.find((candidate) => candidate.name === name)
+  if (!item) {
+    return { ok: false as const, error: '这个 Skill 不在当前会话的必用或可选白名单中。' }
+  }
+  if (item.required) {
+    return { ok: false as const, error: '这个必用 Skill 的正文已经直接加载到本轮 Prompt。' }
+  }
+  if (!optionalReads.has(item.name) && optionalReads.size >= OPTIONAL_SKILL_READ_LIMIT) {
+    return {
+      ok: false as const,
+      error: `本回合最多自主读取 ${OPTIONAL_SKILL_READ_LIMIT} 个可选 Skill；必用 Skill 不计入此上限。`,
+    }
+  }
+  return { ok: true as const, item }
+}
+,
+            maxLength: 128,
+            description: '要读取的 Skill 名称，必须来自当前 Skill 目录；实际白名单由运行时校验。',
           },
         },
         required: ['name'],
