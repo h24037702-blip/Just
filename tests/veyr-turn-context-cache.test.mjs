@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+
+test('ordinary Chat sends turn-varying injections outside the stable/history message list', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const turnContextMessages: WorkflowRequestMessage\[\] = \[\]/u)
+  assert.match(app, /turnContextMessages\.push\(\{[\s\S]*?requestDynamicSystemPromptWithTimeline/u)
+  assert.match(app, /turnContextMessages\.push\(libraryTurnSystem\)/u)
+  assert.match(app, /turnContextMessages\.push\(\{[\s\S]*?【本轮搜索】/u)
+  assert.match(app, /turnContextMessages\.push\(\{[\s\S]*?【Free Gate】/u)
+  assert.match(app, /turnContextMessages,/u)
+  assert.doesNotMatch(app, /adultRequiredDynamicPrompt/u)
+  assert.doesNotMatch(app, /requiredSkillActivationPrompt/u)
+})
+
+test('compact first round contains only stable runtime prefix plus the persisted current user', () => {
+  const app = read('src/App.tsx')
+  const start = app.indexOf('const firstRoundMessages = canRebuildFirstRoundHistory')
+  const end = app.indexOf('const firstRoundPinnedPrefixMessageCount', start)
+  const block = app.slice(start, end)
+  assert.match(block, /runtimePinnedMessageRefs\.has\(message\)/u)
+  assert.match(block, /index === latestUserMessageIndex/u)
+  assert.doesNotMatch(block, /message\.role === 'system'/u)
+  assert.doesNotMatch(block, /message\.role === 'developer'/u)
+})
+
+test('server reconstructs or compresses canonical history before adding per-turn context and memory', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(edge, /turnContextMessages\?: OpenAiMessage\[\]/u)
+  assert.match(edge, /if \(Array\.isArray\(payload\.turnContextMessages\)\) return pinned/u)
+  const contractStart = edge.indexOf('if (usesTurnContextContract) {')
+  const compression = edge.indexOf('const compressionResult = await maybeCompressRuntimeContext(', contractStart)
+  const handoff = edge.indexOf("maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId, 'turn')", contractStart)
+  const memory = edge.indexOf("maybeInjectMemory(resolvedPayload, messages, userId, injectedMemoryIds, 'turn')", contractStart)
+  const turnContext = edge.indexOf('insertTurnContextMessages(messages, resolvedPayload.turnContextMessages)', contractStart)
+  assert.ok(contractStart >= 0)
+  assert.ok(compression > contractStart)
+  assert.ok(handoff > compression)
+  assert.ok(memory > handoff)
+  assert.ok(turnContext > memory)
+})
+
+test('plugin and Claude compatibility keep dynamic instructions in the turn-local region', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  const plugin = read('supabase/functions/_shared/plugin-host-runtime.ts')
+  assert.match(edge, /applyPluginMessageMiddleware\(messages, pluginRuntimeContext, 'turn'\)/u)
+  assert.match(edge, /usesTurnContextContract \? 'turn' : 'prefix'/u)
+  assert.match(edge, /normalizeMidChatInstructionRolesForProvider/u)
+  assert.match(edge, /\[APPLICATION CONTEXT \/ \$\{label\}\]/u)
+  assert.match(plugin, /placement: 'prefix' \| 'turn' = 'prefix'/u)
+  assert.match(plugin, /const insertTurnMessage/u)
+})
+
+test('Context Inspector sends the same turn-context contract as real Chat', () => {
+  const app = read('src/App.tsx')
+  const client = read('src/storage/contextInspector.ts')
+  assert.match(app, /const inspectorTurnContextMessages: WorkflowRequestMessage\[\]/u)
+  assert.match(app, /turnContextMessages: inspectorTurnContextMessages/u)
+  assert.match(client, /turnContextMessages\?: Array<\{ role: 'system' \| 'developer' \| 'user'; content: string \}>/u)
+})
