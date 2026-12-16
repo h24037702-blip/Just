@@ -1,6 +1,10 @@
 import { getRuntimeToolDiagnostics, recordMcpDiscovery, type McpServerDiagnostic } from './runtimeToolDiagnostics'
 import { checkXhsRiskGate, isXhsAutoReadArmed, recordXhsCallStarted, recordXhsOutcome } from './xhsRiskGuard'
 import { FREE_GATEWAY_SLUG, freeGatewayOriginalToolName } from './freeGateway'
+import {
+  applyBilibiliPreferencesToArguments,
+  purifyBilibiliToolResult,
+} from './bilibiliPurification'
 
 // Veyr MCP 客户端：聚合主兼容工具箱、机器资料库与可选 Web Search 工具箱。
 // 普通工具 schema 来自服务端 tools/list。Free Gate 是唯一固定-schema例外：它故意不参加通用远程探测，避免免费 Railway 实例被无关回合唤醒。
@@ -588,6 +592,11 @@ export type McpToolCallResult = {
   text: string
 }
 
+const withBilibiliFailSoftNote = (text: string, enabled: boolean) =>
+  enabled
+    ? `${text}\n\n[Bilibili fail-soft] 保留本轮已经拿到的其他结果；同一个失败工具本轮不要连续自动重试。可以用已有的少量评论/字幕/弹幕继续回答，并明确说明缺口。`
+    : text
+
 /**
  * 执行单个工具调用。任何错误（参数解析失败、网络失败、超时、工具自身 isError）
  * 都以文本形式返回给模型，不抛出，保证工具循环不中断。
@@ -617,6 +626,10 @@ export const callMcpTool = async (
   const route = toolRouteByName.get(name)
   const freeGatewayOriginalName = freeGatewayOriginalToolName(name)
   const isXhsExternal = route?.kind === 'external' && isXhsSlug(route.slug)
+  const isBilibiliExternal = route?.kind === 'external' && route.slug === 'bilibili'
+  const effectiveArguments = isBilibiliExternal
+    ? applyBilibiliPreferencesToArguments(route.originalName, parsedArguments)
+    : parsedArguments
   if (isXhsExternal) {
     const gate = checkXhsRiskGate(route.originalName)
     if (!gate.allowed) {
@@ -632,14 +645,14 @@ export const callMcpTool = async (
           action: 'call_slug',
           server_slug: FREE_GATEWAY_SLUG,
           tool_name: freeGatewayOriginalName,
-          arguments: parsedArguments,
+          arguments: effectiveArguments,
         }, signal, EXTERNAL_TOOL_TIMEOUT_MS)).result as Record<string, unknown> ?? {})
       : route?.kind === 'external'
         ? ((await requestExternalMcp(auth, {
             action: 'call',
             server_id: route.serverId,
             tool_name: route.originalName,
-            arguments: parsedArguments,
+            arguments: effectiveArguments,
           }, signal, EXTERNAL_TOOL_TIMEOUT_MS)).result as Record<string, unknown> ?? {})
         : await sendJsonRpc(
           auth,
@@ -653,6 +666,12 @@ export const callMcpTool = async (
           timeoutMs,
         )
     const text = flattenToolResultContent(result.content)
+    const biliPurified = isBilibiliExternal && !result.isError
+      ? purifyBilibiliToolResult(route.originalName, text)
+      : { text, changed: false, warning: null }
+    const effectiveText = biliPurified.warning
+      ? `${biliPurified.text}\n\n[Bilibili purification note] ${biliPurified.warning}`
+      : biliPurified.text
     if (isXhsExternal) {
       const guard = recordXhsOutcome(text, Boolean(result.isError))
       if (!guard.allowed) {
@@ -660,9 +679,12 @@ export const callMcpTool = async (
       }
     }
     if (result.isError) {
-      return { ok: false, text: `工具执行报错: ${text || '未知错误'}` }
+      return {
+        ok: false,
+        text: withBilibiliFailSoftNote(`工具执行报错: ${text || '未知错误'}`, isBilibiliExternal),
+      }
     }
-    return { ok: true, text: text || '(工具执行完成，无输出)' }
+    return { ok: true, text: effectiveText || '(工具执行完成，无输出)' }
   } catch (error) {
     if (signal?.aborted) {
       throw error
@@ -684,11 +706,17 @@ export const callMcpTool = async (
       }
     }
     if (error instanceof DOMException && error.name === 'TimeoutError') {
-      return { ok: false, text: `工具调用超时（${name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS / 1000 : REQUEST_TIMEOUT_MS / 1000} 秒无响应）` }
+      return {
+        ok: false,
+        text: withBilibiliFailSoftNote(
+          `工具调用超时（${name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS / 1000 : REQUEST_TIMEOUT_MS / 1000} 秒无响应）`,
+          isBilibiliExternal,
+        ),
+      }
     }
     return {
       ok: false,
-      text: `工具调用失败: ${errorText}`,
+      text: withBilibiliFailSoftNote(`工具调用失败: ${errorText}`, isBilibiliExternal),
     }
   }
 }
