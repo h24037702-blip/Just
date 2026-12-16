@@ -3,6 +3,7 @@ import type { User } from '@supabase/supabase-js'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import ChatPage, { type ChatInjectionOptions, type ChatInspectionOptions } from './pages/ChatPage'
 import AuthPage from './pages/AuthPage'
+import MingxuBridgePage from './pages/MingxuBridgePage'
 import SessionsDrawer from './components/SessionsDrawer'
 import type { ChatMessage, ChatSession, ChatToolCallStatus, ExtractMessageInput, UserSettings, VeyrLetterSnapshot } from './types'
 import {
@@ -6126,6 +6127,14 @@ const App = () => {
       <Suspense fallback={<div className="route-loading glass-card">页面加载中…</div>}>
       <Routes>
         <Route path="/auth" element={<AuthPage user={user} />} />
+        <Route
+          path="/mingxu-bridge"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <MingxuBridgePage user={user} />
+            </RequireAuth>
+          }
+        />
         <Route
           path="/conversation-canary"
           element={
