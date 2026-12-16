@@ -4843,7 +4843,7 @@ const App = () => {
         workflowLayers,
         false,
       )
-      const inspectorTurnContextMessages: WorkflowRequestMessage[] = inspectorDynamicSystemPrompt.trim()
+      const inspectorTurnContextMessages: Array<{ role: 'system'; content: string }> = inspectorDynamicSystemPrompt.trim()
         ? [{ role: 'system', content: inspectorDynamicSystemPrompt }]
         : []
       const inspectorHistoryMessageCount = selectedBranchMessages.filter(
