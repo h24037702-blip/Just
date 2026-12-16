@@ -281,6 +281,9 @@ const sortSessions = (sessions: ChatSession[]) =>
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
   )
 
+const isVeyrModelId = (modelId: string | null | undefined) =>
+  /(?:^|\/)gpt-5\.6-sol$/iu.test(modelId?.trim() ?? '')
+
 const sortMessages = (messages: ChatMessage[]) =>
   [...messages].sort(
     (a, b) =>
@@ -6032,14 +6035,57 @@ const App = () => {
 
 
   const deliverLetterToVeyr = useCallback(async (letter: VeyrLetterSnapshot) => {
-    let target = selectMostRecentSession(sessionsRef.current)
-    if (!target) target = await createSessionEntry()
+    const configuredVeyrModel = enabledModels.find((modelId) => isVeyrModelId(modelId))
+      ?? (isVeyrModelId(defaultModelId) ? defaultModelId : null)
+    if (!configuredVeyrModel) {
+      throw new Error('当前没有启用 GPT-5.6 Sol；这封信仍留在信箱，没有递给其他模型。')
+    }
+
+    let target = [...sessionsRef.current]
+      .filter((session) => !session.isArchived && isVeyrModelId(resolveSessionModel(session.id)))
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0] ?? null
+
+    if (!target) {
+      target = await createSessionEntry('写给维尔')
+      if (!isVeyrModelId(resolveSessionModel(target.id))) {
+        if (user && supabase) {
+          const updated = await updateRemoteSessionOverride(target.id, configuredVeyrModel)
+          const nextSessions = sessionsRef.current.map((session) =>
+            session.id === target?.id ? updated : session,
+          )
+          applySnapshot(nextSessions, messagesRef.current)
+          target = updated
+        } else {
+          const updated = updateSessionOverride(target.id, configuredVeyrModel)
+          if (!updated) throw new Error('创建维尔专用会话失败；信件没有离开信箱。')
+          const nextSessions = sessionsRef.current.map((session) =>
+            session.id === updated.id ? updated : session,
+          )
+          applySnapshot(nextSessions, messagesRef.current)
+          target = updated
+        }
+      }
+    }
+
+    if (!isVeyrModelId(resolveSessionModel(target.id))) {
+      throw new Error('收件会话不是 GPT-5.6 Sol；信件没有递出。')
+    }
+
     navigate(`/chat/${target.id}`)
     await sendMessage(target.id, '维尔，这封信给你。', {
       veyrLetter: letter,
       boundaryLayerEnabled: true,
     })
-  }, [createSessionEntry, navigate, sendMessage])
+  }, [
+    applySnapshot,
+    createSessionEntry,
+    defaultModelId,
+    enabledModels,
+    navigate,
+    resolveSessionModel,
+    sendMessage,
+    user,
+  ])
 
   if (displayMode === 'game') {
     return (
