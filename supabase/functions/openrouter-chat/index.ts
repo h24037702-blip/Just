@@ -5216,6 +5216,7 @@ serve(async (req) => {
       },
       tokenEstimate: finalTokens,
       cacheBreakdown: {
+        scope: 'messages-only',
         stablePrefixTokens,
         canonicalHistoryTokens,
         turnContextTokens: Math.max(0, finalTokens - baselineTokens),
