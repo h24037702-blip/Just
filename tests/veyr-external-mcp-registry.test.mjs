@@ -146,8 +146,8 @@ test('changing an External MCP endpoint invalidates the old private credential u
 test('external_mcp_router cannot finalize before one real external tool succeeds', () => {
   const app = read('src/App.tsx')
   const routing = read('src/lib/externalMcpRouting.ts')
-  assert.match(app, /pendingRouterName = EXTERNAL_MCP_ROUTER_TOOL_NAME/u)
-  assert.match(app, /pendingRoutedToolGroups = \[new Set\(serverTools\.map/u)
+  assert.match(app, /queueRoutedToolGroups\([\s\S]*?EXTERNAL_MCP_ROUTER_TOOL_NAME[\s\S]*?new Set\(serverTools\.map/u)
+  assert.match(app, /pendingRoutedToolGroups = pendingRoutedToolGroups\.filter/u)
   assert.match(routing, /same user turn/u)
 })
 
