@@ -58,6 +58,6 @@ test('App stores shared content as a pending Chat draft and never auto-sends it'
 
 test('share-target manifest update advances the PWA cache generation', () => {
   const sw = read('public/sw.js')
-  assert.match(sw, /veyr-app-shell-v21/u)
-  assert.match(sw, /veyr-runtime-v21/u)
+  assert.match(sw, /veyr-app-shell-v22/u)
+  assert.match(sw, /veyr-runtime-v22/u)
 })

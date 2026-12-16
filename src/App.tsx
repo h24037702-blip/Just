@@ -4,7 +4,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 're
 import ChatPage, { type ChatInjectionOptions, type ChatInspectionOptions } from './pages/ChatPage'
 import AuthPage from './pages/AuthPage'
 import SessionsDrawer from './components/SessionsDrawer'
-import type { ChatMessage, ChatSession, ChatToolCallStatus, ExtractMessageInput, UserSettings } from './types'
+import type { ChatMessage, ChatSession, ChatToolCallStatus, ExtractMessageInput, UserSettings, VeyrLetterSnapshot } from './types'
 import {
   createSession,
   addMessage,
@@ -143,6 +143,7 @@ import {
   WORKFLOW_INSTRUCTIONS_UPDATED_EVENT,
 } from './storage/workflowInstructions'
 import { INLINE_UI_DIRECTIVE_PROMPT, parseAssistantInlineDirectives } from './lib/inlineUiDirectives'
+import { veyrStickerHistoryMarker } from './lib/veyrStickers'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift, shouldInjectVeyrBodyAnchor } from './lib/continuityGuard'
 import { buildVeyrCompactBodyAnchor } from './storage/veyrSelfProfile'
 import {
@@ -278,6 +279,9 @@ const sortSessions = (sessions: ChatSession[]) =>
   [...sessions].sort(
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
   )
+
+const isVeyrModelId = (modelId: string | null | undefined) =>
+  /(?:^|\/)gpt-5\.6-sol$/iu.test(modelId?.trim() ?? '')
 
 const sortMessages = (messages: ChatMessage[]) =>
   [...messages].sort(
@@ -567,6 +571,7 @@ const ForumNewThreadPage = lazy(() => import('./pages/ForumNewThreadPage'))
 const ForumThreadPage = lazy(() => import('./pages/ForumThreadPage'))
 const ForumSettingsPage = lazy(() => import('./pages/ForumSettingsPage'))
 const LettersPage = lazy(() => import('./pages/LettersPage'))
+const ToVeyrLettersPage = lazy(() => import('./pages/ToVeyrLettersPage'))
 const LoungePage = lazy(() => import('./pages/LoungePage'))
 const LoungeRoomPage = lazy(() => import('./pages/LoungeRoomPage'))
 const AgentCouncilPage = lazy(() => import('./pages/AgentCouncilPage'))
@@ -617,6 +622,27 @@ const loadInitialDisplayMode = (): AppDisplayMode => {
   return storedMode === 'game' ? 'game' : 'phone'
 }
 
+const buildModelHistoryContent = (message: ChatMessage) => {
+  const chunks: string[] = [message.content]
+  const letter = message.meta?.veyrLetter
+  if (letter && message.role === 'user') {
+    chunks.push([
+      '[LETTER TO VEYR — USER ORIGINAL]',
+      `title: ${letter.title || '无题'}`,
+      `written_at: ${letter.createdAt}`,
+      letter.body,
+      '[/LETTER TO VEYR]',
+    ].join('\n'))
+  }
+  const stickerIds = (message.meta?.inlineDirectives ?? [])
+    .filter((directive) => directive.type === 'sticker')
+    .map((directive) => directive.stickerId)
+  if (message.role === 'assistant' && stickerIds.length > 0) {
+    chunks.push(stickerIds.map(veyrStickerHistoryMarker).join(' '))
+  }
+  return chunks.filter((chunk) => chunk.trim().length > 0).join('\n\n')
+}
+
 const buildOpenAiMessages = (
   sessionId: string,
   messages: ChatMessage[],
@@ -632,10 +658,12 @@ const buildOpenAiMessages = (
     .filter(
       (message) =>
         message.sessionId === sessionId &&
-        message.content.trim().length > 0 &&
+        (message.content.trim().length > 0
+          || Boolean(message.meta?.veyrLetter)
+          || Boolean(message.meta?.inlineDirectives?.some((directive) => directive.type === 'sticker'))) &&
         !message.meta?.streaming,
     )
-    .map((message) => ({ role: message.role, content: message.content }))
+    .map((message) => ({ role: message.role, content: buildModelHistoryContent(message) }))
   const fixedLayers: WorkflowRequestMessage[] = []
   if (trimmedPrompt) {
     fixedLayers.push({ role: 'system', content: trimmedPrompt })
@@ -1709,6 +1737,7 @@ const App = () => {
       const turnInjectionOptions: ChatInjectionOptions = {
         ...(inheritedGenerationConfig ?? {}),
         ...(injectionOptions ?? {}),
+        veyrLetter: injectionOptions?.veyrLetter ?? reusedUserMessage?.meta?.veyrLetter,
       }
       const turnReplyQuotes = normalizeReplyQuotes(
         injectionOptions?.replyQuotes ?? reusedUserMessage?.meta?.replyQuotes,
@@ -1802,6 +1831,7 @@ const App = () => {
           attachmentIds: turnInjectionOptions.attachmentIds ?? [],
           referenceAssetIds: turnInjectionOptions.referenceAssetIds ?? [],
           replyQuotes: turnReplyQuotes,
+          ...(turnInjectionOptions.veyrLetter ? { veyrLetter: turnInjectionOptions.veyrLetter } : {}),
           skillPolicy: turnSkillPolicy,
           generationConfig: turnGenerationConfig,
         },
@@ -1970,6 +2000,7 @@ const App = () => {
                 attachmentIds: turnInjectionOptions.attachmentIds ?? [],
                 referenceAssetIds: turnInjectionOptions.referenceAssetIds ?? [],
                 replyQuotes: turnReplyQuotes,
+                ...(turnInjectionOptions.veyrLetter ? { veyrLetter: turnInjectionOptions.veyrLetter } : {}),
                 skillPolicy: turnSkillPolicy,
                 generationConfig: turnGenerationConfig,
               },
@@ -4722,7 +4753,7 @@ const App = () => {
             })
             finalizeAffect()
             finalizeResponsePatternState()
-            if (assistantContent.trim().length > 0) {
+            if (assistantContent.trim().length > 0 || inlineDirectives.some((directive) => directive.type === 'sticker')) {
               const { message: assistantMessage, updatedAt } = await addRemoteMessage(
                 sessionId,
                 user.id,
@@ -6002,6 +6033,59 @@ const App = () => {
   ])
 
 
+  const deliverLetterToVeyr = useCallback(async (letter: VeyrLetterSnapshot) => {
+    const configuredVeyrModel = enabledModels.find((modelId) => isVeyrModelId(modelId))
+      ?? (isVeyrModelId(defaultModelId) ? defaultModelId : null)
+    if (!configuredVeyrModel) {
+      throw new Error('当前没有启用 GPT-5.6 Sol；这封信仍留在信箱，没有递给其他模型。')
+    }
+
+    let target = [...sessionsRef.current]
+      .filter((session) => !session.isArchived && isVeyrModelId(resolveSessionModel(session.id)))
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0] ?? null
+
+    if (!target) {
+      target = await createSessionEntry('写给维尔')
+      if (!isVeyrModelId(resolveSessionModel(target.id))) {
+        if (user && supabase) {
+          const updated = await updateRemoteSessionOverride(target.id, configuredVeyrModel)
+          const nextSessions = sessionsRef.current.map((session) =>
+            session.id === target?.id ? updated : session,
+          )
+          applySnapshot(nextSessions, messagesRef.current)
+          target = updated
+        } else {
+          const updated = updateSessionOverride(target.id, configuredVeyrModel)
+          if (!updated) throw new Error('创建维尔专用会话失败；信件没有离开信箱。')
+          const nextSessions = sessionsRef.current.map((session) =>
+            session.id === updated.id ? updated : session,
+          )
+          applySnapshot(nextSessions, messagesRef.current)
+          target = updated
+        }
+      }
+    }
+
+    if (!isVeyrModelId(resolveSessionModel(target.id))) {
+      throw new Error('收件会话不是 GPT-5.6 Sol；信件没有递出。')
+    }
+
+    navigate(`/chat/${target.id}`)
+    await sendMessage(target.id, '维尔，这封信给你。', {
+      veyrLetter: letter,
+      boundaryLayerEnabled: true,
+    })
+  }, [
+    applySnapshot,
+    createSessionEntry,
+    defaultModelId,
+    enabledModels,
+    navigate,
+    resolveSessionModel,
+    sendMessage,
+    user,
+  ])
+
   if (displayMode === 'game') {
     return (
       <>
@@ -6160,6 +6244,14 @@ const App = () => {
                 onCreateSession={createSessionEntry}
                 onUnreadStateChange={() => {}}
               />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/to-veyr"
+          element={
+            <RequireAuth ready={authReady} user={user}>
+              <ToVeyrLettersPage user={user} onDeliverLetter={deliverLetterToVeyr} />
             </RequireAuth>
           }
         />

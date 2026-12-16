@@ -12,7 +12,7 @@ test('inline UI directives are extracted into message meta and kept out of store
   assert.match(types, /inlineDirectives\?: ChatInlineDirective\[\]/u)
   assert.match(parser, /<veyr:feeling>/u)
   assert.match(parser, /<veyr:speak>/u)
-  assert.doesNotMatch(parser, /<veyr:sticker/u)
+  assert.match(parser, /<veyr:sticker/u)
   assert.match(parser, /<veyr:diary/u)
   assert.match(parser, /<veyr:timeline/u)
   assert.match(app, /parseAssistantInlineDirectives\(assistantContent\)/u)
@@ -26,11 +26,11 @@ test('inline UI parser ignores Markdown fenced code', () => {
   assert.match(parser, /Never use directives inside code fences/u)
 })
 
-test('chat renders feeling and on-demand speak without inventing a sticker system', () => {
+test('chat renders feeling, on-demand speak, and local stickers without a model tool round', () => {
   const page = read('src/pages/ChatPage.tsx')
   assert.match(page, /message-inline-feeling/u)
   assert.match(page, /message-inline-speak/u)
-  assert.doesNotMatch(page, /message-inline-sticker/u)
+  assert.match(page, /message-inline-sticker/u)
   assert.match(page, /handleTtsClick/u)
   assert.doesNotMatch(page, /callMcpTool\([^\n]*inline/u)
 })
