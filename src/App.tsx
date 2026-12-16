@@ -6129,7 +6129,7 @@ const App = () => {
         <Route path="/auth" element={<AuthPage user={user} />} />
         <Route
           path="/mingxu-bridge"
-          element={<MingxuBridgePage user={user} />}
+          element={<MingxuBridgePage />}
         />
         <Route
           path="/conversation-canary"
