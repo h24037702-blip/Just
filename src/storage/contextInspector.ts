@@ -102,6 +102,7 @@ export type ContextInspectorResult = {
   }
   tokenEstimate: number
   cacheBreakdown?: {
+    scope: 'messages-only'
     stablePrefixTokens: number
     canonicalHistoryTokens: number
     turnContextTokens: number
