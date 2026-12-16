@@ -4,7 +4,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 're
 import ChatPage, { type ChatInjectionOptions, type ChatInspectionOptions } from './pages/ChatPage'
 import AuthPage from './pages/AuthPage'
 import SessionsDrawer from './components/SessionsDrawer'
-import type { ChatMessage, ChatSession, ChatToolCallStatus, ExtractMessageInput, UserSettings } from './types'
+import type { ChatMessage, ChatSession, ChatToolCallStatus, ExtractMessageInput, UserSettings, VeyrLetterSnapshot } from './types'
 import {
   createSession,
   addMessage,
@@ -143,6 +143,7 @@ import {
   WORKFLOW_INSTRUCTIONS_UPDATED_EVENT,
 } from './storage/workflowInstructions'
 import { INLINE_UI_DIRECTIVE_PROMPT, parseAssistantInlineDirectives } from './lib/inlineUiDirectives'
+import { veyrStickerHistoryMarker } from './lib/veyrStickers'
 import { veyrStickerHistoryMarker } from './lib/veyrStickers'
 import { buildVeyrRepairPrompt, buildVeyrTurnContract, detectVeyrContinuityDrift, shouldInjectVeyrBodyAnchor } from './lib/continuityGuard'
 import { buildVeyrCompactBodyAnchor } from './storage/veyrSelfProfile'
@@ -585,6 +586,7 @@ const PromptLibraryPage = lazy(() => import('./pages/PromptLibraryPage'))
 const NovelPage = lazy(() => import('./pages/NovelPage'))
 const MapLabPage = lazy(() => import('./pages/MapLabPage'))
 const VeyrSelfPage = lazy(() => import('./pages/VeyrSelfPage'))
+const ToVeyrLettersPage = lazy(() => import('./pages/ToVeyrLettersPage'))
 const AdultPlaygroundPage = lazy(() => import('./pages/AdultPlaygroundPage'))
 const UserGuidePage = lazy(() => import('./pages/UserGuidePage'))
 const WatchRoomPage = lazy(() => import('./pages/WatchRoomPage'))
@@ -655,7 +657,9 @@ const buildOpenAiMessages = (
     .filter(
       (message) =>
         message.sessionId === sessionId &&
-        message.content.trim().length > 0 &&
+        (message.content.trim().length > 0
+          || Boolean(message.meta?.veyrLetter)
+          || Boolean(message.meta?.inlineDirectives?.some((directive) => directive.type === 'sticker'))) &&
         !message.meta?.streaming,
     )
     .map((message) => ({ role: message.role, content: buildModelHistoryContent(message) }))
@@ -1732,6 +1736,7 @@ const App = () => {
       const turnInjectionOptions: ChatInjectionOptions = {
         ...(inheritedGenerationConfig ?? {}),
         ...(injectionOptions ?? {}),
+        veyrLetter: injectionOptions?.veyrLetter ?? reusedUserMessage?.meta?.veyrLetter,
       }
       const turnReplyQuotes = normalizeReplyQuotes(
         injectionOptions?.replyQuotes ?? reusedUserMessage?.meta?.replyQuotes,
@@ -4746,7 +4751,7 @@ const App = () => {
             })
             finalizeAffect()
             finalizeResponsePatternState()
-            if (assistantContent.trim().length > 0) {
+            if ((assistantContent.trim().length > 0 || inlineDirectives.some((directive) => directive.type === 'sticker'))) {
               const { message: assistantMessage, updatedAt } = await addRemoteMessage(
                 sessionId,
                 user.id,
@@ -6025,6 +6030,16 @@ const App = () => {
     user,
   ])
 
+
+  const deliverLetterToVeyr = useCallback(async (letter: VeyrLetterSnapshot) => {
+    let target = selectMostRecentSession(sessionsRef.current)
+    if (!target) target = await createSessionEntry()
+    navigate(`/chat/${target.id}`)
+    await sendMessage(target.id, '维尔，这封信给你。', {
+      veyrLetter: letter,
+      boundaryLayerEnabled: true,
+    })
+  }, [createSessionEntry, navigate, sendMessage])
 
   if (displayMode === 'game') {
     return (
