@@ -52,3 +52,11 @@ test('short complete Chat history can bypass a second database history reconstru
   const fullFetch = source.indexOf('const fullHistory = compressionModule')
   assert.ok(fastPath >= 0 && fastPath < fullFetch)
 })
+
+
+test('Context Inspector always pins the stable prompt even without a Workflow preset', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const inspectorPinnedPrefixMessageCount = Math\.max\([\s\S]*?messagesPayload\.length - inspectorHistoryMessageCount/u)
+  assert.match(app, /pinnedPrefixMessageCount: inspectorPinnedPrefixMessageCount/u)
+  assert.doesNotMatch(app, /workflowPinnedPrefixMessageCount/u)
+})
