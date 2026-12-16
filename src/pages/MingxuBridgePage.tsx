@@ -5,7 +5,7 @@ import { fetchRemoteMessagesPage, fetchRemoteSessions } from '../storage/supabas
 import './MingxuBridgePage.css'
 
 type MingxuBridgePageProps = {
-  user: User
+  user: User | null
 }
 
 const REFRESH_INTERVAL_MS = 20_000
@@ -55,6 +55,7 @@ const formatTime = (value: string) => {
 }
 
 const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
+  const userId = user?.id ?? null
   const [sessions, setSessions] = useState<ChatSession[]>([])
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -69,7 +70,11 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
   }, [selectedSessionId])
 
   const loadSessions = useCallback(async () => {
-    const remoteSessions = sortSessionsByRecent(await fetchRemoteSessions(user.id))
+    if (!userId) {
+      setSessions([])
+      return null
+    }
+    const remoteSessions = sortSessionsByRecent(await fetchRemoteSessions(userId))
     setSessions(remoteSessions)
 
     const current = selectedSessionIdRef.current
@@ -94,7 +99,7 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
   }, [userId])
 
   const loadMessages = useCallback(async (sessionId: string | null) => {
-    if (!sessionId) {
+    if (!userId || !sessionId) {
       setMessages([])
       return
     }
