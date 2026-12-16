@@ -340,7 +340,8 @@ const InlineAssistantBody = ({
     } else if (directive.type === 'sticker') {
       const sticker = getVeyrSticker(directive.stickerId)
       if (sticker) {
-        const stickerSrc = `${import.meta.env.BASE_URL}${sticker.file.replace(/^\\/+/, '')}`
+        const stickerPath = sticker.file.startsWith('/') ? sticker.file.slice(1) : sticker.file
+        const stickerSrc = `${import.meta.env.BASE_URL}${stickerPath}`
         parts.push(
           <figure key={`inline-sticker-${index}`} className="message-inline-sticker">
             <img src={stickerSrc} alt={sticker.alt} loading="lazy" decoding="async" />
