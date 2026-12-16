@@ -106,6 +106,26 @@ test('Veyr keeps keyword routing while grouped self-read is proactive and one-ca
   assert.doesNotMatch(groupedBlock, /subject.*user.*query/u)
 })
 
+test('grouped self reader keeps prompt-cache locality stable', () => {
+  const app = read('src/App.tsx')
+  const mcp = read('supabase/functions/hamster-mcp/index.ts')
+  const cache = read('supabase/functions/openrouter-chat/prompt-cache.ts')
+
+  // Full Veyr gets one fixed tool definition; selected groups are call arguments,
+  // not a dynamically rebuilt schema.
+  assert.match(app, /alwaysOnNames\.add\(VEYR_SELF_READ_TOOL_NAME\)/u)
+  assert.match(app, /mcpTools = Array\.from\(selectedTools\.values\(\)\)[\s\S]*?localeCompare/u)
+  const start = mcp.indexOf("server.registerTool('read_veyr_self'")
+  const end = mcp.indexOf("server.registerTool('read_veyr_self_profile'", start)
+  const block = mcp.slice(start, end)
+  assert.match(block, /z\.array\(z\.enum\(\['identity','appearance','daily','relationship','intimacy','boundaries','all'\]\)\)/u)
+  assert.doesNotMatch(block, /createTool|router|Date\(|Math\.random|currentText/u)
+
+  // Anthropic/OpenRouter caches the whole tools block at the last fixed tool.
+  assert.match(cache, /last tool caches the entire/u)
+  assert.match(cache, /cache_control = EPHEMERAL_CACHE_CONTROL/u)
+})
+
 test('Novel Explicit stays book-scoped and feeds the existing director workflow', () => {
   const helper = read('src/lib/novelExplicitAssist.ts')
   const page = read('src/pages/NovelPage.tsx')
