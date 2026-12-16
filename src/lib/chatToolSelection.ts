@@ -1,3 +1,5 @@
+import type { McpToolDefinition } from './mcpTools'
+
 export const DAILY_TOOL_NAMES = new Set([
   'roll_dice',
   'recent_timeline',
@@ -72,6 +74,114 @@ export const ARCHIVE_TOOL_GROUPS = {
     'stash_comment',
   ]),
 } as const
+
+
+export const DAILY_TOOL_ROUTER_NAME = 'daily_tool_router'
+export const ARCHIVE_TOOL_ROUTER_NAME = 'archive_tool_router'
+
+export type DailyToolGroup = keyof typeof DAILY_TOOL_GROUPS
+export type ArchiveToolGroup = keyof typeof ARCHIVE_TOOL_GROUPS
+
+const DAILY_TOOL_GROUP_KEYS: DailyToolGroup[] = ['dice', 'timeline', 'todo', 'memo', 'event']
+const ARCHIVE_TOOL_GROUP_KEYS: ArchiveToolGroup[] = ['wiki', 'archive', 'stash']
+
+const createToolGroupRouter = (
+  name: string,
+  description: string,
+  groups: readonly string[],
+  groupDescription: string,
+): McpToolDefinition => ({
+  type: 'function',
+  function: {
+    name,
+    description,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        groups: {
+          type: 'array',
+          minItems: 1,
+          maxItems: groups.length,
+          uniqueItems: true,
+          items: { type: 'string', enum: [...groups] },
+          description: groupDescription,
+        },
+        reason: {
+          type: 'string',
+          maxLength: 160,
+          description: '为什么本轮需要这些工具组；简短说明即可。',
+        },
+      },
+      required: ['groups'],
+    },
+  },
+})
+
+export const createDailyToolRouter = () => createToolGroupRouter(
+  DAILY_TOOL_ROUTER_NAME,
+  '开启本轮需要的日用工具组。可同时选择多个组；下一内部轮只展开所选组的真实工具。dice=骰子；timeline=时间轴；todo=待办；memo=备忘录；event=事件线程。',
+  DAILY_TOOL_GROUP_KEYS,
+  '需要展开的日用工具组，可一次选择多个。',
+)
+
+export const createArchiveToolRouter = () => createToolGroupRouter(
+  ARCHIVE_TOOL_ROUTER_NAME,
+  '开启本轮需要的记档工具组。可同时选择多个组；下一内部轮只展开所选组的真实工具。wiki=Wiki；archive=长期档案；stash=囤囤库。',
+  ARCHIVE_TOOL_GROUP_KEYS,
+  '需要展开的记档工具组，可一次选择多个。',
+)
+
+const parseToolGroupRouterArguments = <T extends string>(
+  argumentsText: string,
+  allowed: readonly T[],
+): { groups: T[]; reason: string } => {
+  try {
+    const parsed = argumentsText.trim()
+      ? JSON.parse(argumentsText) as { groups?: unknown; group?: unknown; reason?: unknown }
+      : {}
+    const raw = Array.isArray(parsed.groups)
+      ? parsed.groups
+      : typeof parsed.group === 'string'
+        ? [parsed.group]
+        : []
+    const allowedSet = new Set<string>(allowed)
+    const groups = [...new Set(raw)]
+      .filter((value): value is T => typeof value === 'string' && allowedSet.has(value))
+      .slice(0, allowed.length)
+    return {
+      groups,
+      reason: typeof parsed.reason === 'string' ? parsed.reason.trim().slice(0, 160) : '',
+    }
+  } catch {
+    return { groups: [], reason: '' }
+  }
+}
+
+export const parseDailyToolRouterArguments = (argumentsText: string) =>
+  parseToolGroupRouterArguments(argumentsText, DAILY_TOOL_GROUP_KEYS)
+
+export const parseArchiveToolRouterArguments = (argumentsText: string) =>
+  parseToolGroupRouterArguments(argumentsText, ARCHIVE_TOOL_GROUP_KEYS)
+
+const selectToolGroups = <T extends string>(
+  tools: McpToolDefinition[],
+  groups: readonly T[],
+  definitions: Record<T, ReadonlySet<string>>,
+) => {
+  const allowed = new Set(groups.flatMap((group) => [...definitions[group]]))
+  return tools.filter((tool) => allowed.has(tool.function.name))
+}
+
+export const selectDailyToolGroups = (
+  tools: McpToolDefinition[],
+  groups: DailyToolGroup[],
+) => selectToolGroups(tools, groups, DAILY_TOOL_GROUPS)
+
+export const selectArchiveToolGroups = (
+  tools: McpToolDefinition[],
+  groups: ArchiveToolGroup[],
+) => selectToolGroups(tools, groups, ARCHIVE_TOOL_GROUPS)
 
 const unionMatchedGroups = <K extends string>(
   text: string,
