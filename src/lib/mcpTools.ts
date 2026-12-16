@@ -592,6 +592,11 @@ export type McpToolCallResult = {
   text: string
 }
 
+const withBilibiliFailSoftNote = (text: string, enabled: boolean) =>
+  enabled
+    ? `${text}\n\n[Bilibili fail-soft] 保留本轮已经拿到的其他结果；同一个失败工具本轮不要连续自动重试。可以用已有的少量评论/字幕/弹幕继续回答，并明确说明缺口。`
+    : text
+
 /**
  * 执行单个工具调用。任何错误（参数解析失败、网络失败、超时、工具自身 isError）
  * 都以文本形式返回给模型，不抛出，保证工具循环不中断。
@@ -674,7 +679,10 @@ export const callMcpTool = async (
       }
     }
     if (result.isError) {
-      return { ok: false, text: `工具执行报错: ${text || '未知错误'}` }
+      return {
+        ok: false,
+        text: withBilibiliFailSoftNote(`工具执行报错: ${text || '未知错误'}`, isBilibiliExternal),
+      }
     }
     return { ok: true, text: effectiveText || '(工具执行完成，无输出)' }
   } catch (error) {
@@ -698,11 +706,17 @@ export const callMcpTool = async (
       }
     }
     if (error instanceof DOMException && error.name === 'TimeoutError') {
-      return { ok: false, text: `工具调用超时（${name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS / 1000 : REQUEST_TIMEOUT_MS / 1000} 秒无响应）` }
+      return {
+        ok: false,
+        text: withBilibiliFailSoftNote(
+          `工具调用超时（${name === 'generate_image' ? IMAGE_GENERATION_TIMEOUT_MS / 1000 : REQUEST_TIMEOUT_MS / 1000} 秒无响应）`,
+          isBilibiliExternal,
+        ),
+      }
     }
     return {
       ok: false,
-      text: `工具调用失败: ${errorText}`,
+      text: withBilibiliFailSoftNote(`工具调用失败: ${errorText}`, isBilibiliExternal),
     }
   }
 }
