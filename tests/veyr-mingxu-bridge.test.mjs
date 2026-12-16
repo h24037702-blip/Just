@@ -37,3 +37,7 @@ assert.match(personMigration, /'chat:auto-context'/)
 assert.match(openrouterChat, /Only the stable[\s\S]*prefix participates in history reconstruction \/ upstream prompt caching/)
 
 console.log('Mingxu access stays available without injecting relationship context into every Veyr turn.')
+
+
+assert.match(page, /【维尔→阿绪\\s*\[·•\]\?\\s*指令】/)
+assert.match(page, /维尔给阿绪 · 指令/)
