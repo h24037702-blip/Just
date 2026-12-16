@@ -47,8 +47,11 @@ export const noteLibraryReaderVisibleChunk = (fileId: string, lastVisibleChunk: 
   const next = parseNonNegativeInteger(lastVisibleChunk)
   if (!clean || next === null || typeof window === 'undefined') return null
   try {
-    const current = readLibrarySpoilerMaxChunk(clean)
-    const stored = Math.max(current ?? 0, next)
+    // Once the new exact ceiling exists, keep it monotonic. Do not compare against
+    // the legacy page-start approximation here, or a short final page could be
+    // widened past the last chunk the Reader actually displayed.
+    const current = readLocalStorageInteger(`${LIBRARY_SPOILER_MAX_PREFIX}${clean}`)
+    const stored = Math.max(current ?? next, next)
     window.localStorage.setItem(`${LIBRARY_SPOILER_MAX_PREFIX}${clean}`, String(stored))
     return stored
   } catch {
