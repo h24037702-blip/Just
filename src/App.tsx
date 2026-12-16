@@ -1689,12 +1689,6 @@ const App = () => {
         inheritedSkillPolicy?.required ?? currentSession?.skillPromptNames ?? [],
         inheritedSkillPolicy?.optional ?? currentSession?.optionalSkillPromptNames ?? [],
       )
-      const requiredSkillActivationPrompt = turnSkillPolicy.required.length > 0
-        ? [
-            '[REQUIRED SKILLS ACTIVE]',
-            `The full bodies of these user-required Skills are already loaded in the stable system layer for this turn: ${turnSkillPolicy.required.join(', ')}. Apply them directly to the current response.`,
-          ].join('\n')
-        : ''
       const currentSessionMessages = (branchOptions?.branchBaseMessages
         ?? selectCurrentBranchMessages(currentSession, messagesRef.current))
         .filter((message) => !message.pending)
@@ -2599,27 +2593,11 @@ const App = () => {
                 return ''
               })
             : ''
-          const adultRequiredDynamicPrompt = turnSkillPolicy.required.includes('skill_adult_intimacy')
-            ? await readSkillTemplate('skill_adult_intimacy')
-                .then((template) => template
-                  ? [
-                      '[REQUIRED ADULT SKILL — DYNAMIC COMPATIBILITY COPY]',
-                      'This Skill is explicitly REQUIRED for the current chat. Apply the full body below directly to this response.',
-                      `[skill_adult_intimacy v${template.version}]\n${template.content}`,
-                    ].join('\n\n')
-                  : '')
-                .catch((error) => {
-                  console.warn('成人必用 Skill 动态副本读取失败，保留稳定 system 中的原始必用正文', error)
-                  return ''
-                })
-            : ''
           // Keep the versioned Veyr prompt byte-stable as the first system layer.
           // Turn-varying injections live in a second system message so Claude/OpenRouter
           // prompt caching can reuse the stable prefix across ordinary turns.
           const requestDynamicSystemPrompt = [
             optionalBoundaryPrompt,
-            requiredSkillActivationPrompt,
-            adultRequiredDynamicPrompt,
             homeCheckPrompt,
             inputDecoderPrompt,
             veyrCarePrompt,
@@ -2640,6 +2618,13 @@ const App = () => {
                 .filter((item): item is string => Boolean(item?.trim()))
                 .join('\n\n')
             : requestDynamicSystemPrompt
+          const turnContextMessages: WorkflowRequestMessage[] = []
+          if (requestDynamicSystemPromptWithTimeline.trim()) {
+            turnContextMessages.push({
+              role: 'system',
+              content: requestDynamicSystemPromptWithTimeline,
+            })
+          }
           if (TIMELINE_MANUAL_DEBUG) {
             const parsedRange = manualTimelineResult.parsedRange
               ? `${manualTimelineResult.parsedRange.startDate} -> ${manualTimelineResult.parsedRange.endDate}`
@@ -2793,7 +2778,7 @@ const App = () => {
             requestBranchMessages,
             modelSystemPrompt,
             'daily-chat/openrouter-chat',
-            requestDynamicSystemPromptWithTimeline,
+            undefined,
             workflowLayers,
             true,
           )
@@ -2815,8 +2800,7 @@ const App = () => {
           )
           const replyQuotePrompt = buildReplyQuotePrompt(turnReplyQuotes)
           if (replyQuotePrompt) {
-            const lastUserIndex = messagesPayload.map((message) => message.role).lastIndexOf('user')
-            messagesPayload.splice(Math.max(0, lastUserIndex), 0, {
+            turnContextMessages.push({
               role: 'system',
               content: replyQuotePrompt,
             })
@@ -2886,11 +2870,9 @@ const App = () => {
                 role: 'system' as const,
                 content: ['【本轮资料库直达】', ...scopeLines].join('\n'),
               }
-              const firstUserIndex = messagesPayload.findIndex((message) => message.role === 'user')
-              const insertIndex = firstUserIndex >= 0 ? firstUserIndex : messagesPayload.length
-              messagesPayload.splice(insertIndex, 0, libraryTurnSystem)
+              turnContextMessages.push(libraryTurnSystem)
             } else {
-              messagesPayload.unshift({
+              turnContextMessages.push({
                 role: 'system',
                 content: [
                   '【本轮搜索】',
@@ -2907,7 +2889,7 @@ const App = () => {
             }
           }
           if (freeGatewayIntent) {
-            messagesPayload.unshift({
+            turnContextMessages.push({
               role: 'system',
               content: [
                 '【Free Gate】',
@@ -2920,7 +2902,7 @@ const App = () => {
             })
           }
           if (turnInjectionOptions.specialSourceEnabled) {
-            messagesPayload.unshift({
+            turnContextMessages.push({
               role: 'system',
               content: [
                 '【来源精选】',
@@ -2931,20 +2913,19 @@ const App = () => {
             })
           }
           if (socialWikiReminder) {
-            const lastUserIndex = messagesPayload.map((message) => message.role).lastIndexOf('user')
-            messagesPayload.splice(Math.max(0, lastUserIndex), 0, {
+            turnContextMessages.push({
               role: 'system',
               content: socialWikiReminder,
             })
           }
           if (archiveRecallRequested) {
-            messagesPayload.unshift({
+            turnContextMessages.push({
               role: 'system',
               content: 'The user explicitly asked you to inspect prior Veyr chat threads. Use the chat archive tools before answering. Prefer exact retrieved wording/context over guessing from memory.',
             })
           }
           if (wereadIntentRequested) {
-            messagesPayload.unshift({
+            turnContextMessages.push({
               role: 'system',
               content: [
                 '【微信读书】',
@@ -3005,8 +2986,7 @@ const App = () => {
                   visual_context: reusableVisualDigestAssetIds.includes(asset.id) ? 'reused_digest' : 'pixels_this_turn',
                 }))
               if (manifest.length > 0) {
-                const lastUserIndex = messagesPayload.map((message) => message.role).lastIndexOf('user')
-                messagesPayload.splice(Math.max(0, lastUserIndex), 0, {
+                turnContextMessages.push({
                   role: 'system',
                   content: `CURRENT TURN ASSETS (opaque IDs; do not invent IDs): ${JSON.stringify(manifest)}. recent_branch_image means the image is being carried forward from one of the previous ${VISION_CARRY_USER_TURNS} user turns on this branch. Image pixels are injected only when the selected model has runtime vision capability; otherwise do not claim visual inspection. If you call generate_image to edit/continue an image, pass the relevant image IDs in reference_asset_ids.`,
                 })
@@ -3023,8 +3003,6 @@ const App = () => {
             ? messagesPayload.filter(
                 (message, index) =>
                   runtimePinnedMessageRefs.has(message)
-                  || message.role === 'system'
-                  || message.role === 'developer'
                   || index === latestUserMessageIndex,
               )
             : messagesPayload
@@ -3048,6 +3026,7 @@ const App = () => {
             conversationId: sessionId,
             branchTipMessageId: savedUserMessageId ?? undefined,
             messages: firstRoundMessages,
+            turnContextMessages,
             ...(firstRoundPinnedPrefixMessageCount > 0
               ? { pinnedPrefixMessageCount: firstRoundPinnedPrefixMessageCount }
               : {}),
@@ -4860,10 +4839,13 @@ const App = () => {
         selectedBranchMessages,
         inspectorSystemPrompt,
         'daily-chat/context-inspector',
-        inspectorDynamicSystemPrompt,
+        undefined,
         workflowLayers,
         false,
       )
+      const inspectorTurnContextMessages: WorkflowRequestMessage[] = inspectorDynamicSystemPrompt.trim()
+        ? [{ role: 'system', content: inspectorDynamicSystemPrompt }]
+        : []
       const inspectorHistoryMessageCount = selectedBranchMessages.filter(
         (message) =>
           message.sessionId === sessionId
@@ -4889,6 +4871,7 @@ const App = () => {
       const effectiveModel = resolveSessionModel(sessionId)
       const inspection = await inspectChatContext({
         messages: messagesPayload,
+        turnContextMessages: inspectorTurnContextMessages,
         modelId: effectiveModel,
         conversationId: sessionId,
         branchTipMessageId,
