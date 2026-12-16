@@ -248,6 +248,7 @@ import {
 } from './lib/specialSourceRouting'
 import {
   applyLibrarySpoilerIntentPolicy,
+  hasExplicitLibrarySpoilerOverrideIntent,
   isLibrarySpoilerSensitiveTool,
 } from './lib/librarySpoilerBoundary'
 import {
@@ -4447,6 +4448,7 @@ const App = () => {
                     call.name,
                     effectiveArgumentsText,
                     activeController.signal,
+                    { allowLibrarySpoilers: hasExplicitLibrarySpoilerOverrideIntent(content) },
                   )
                 }
 
