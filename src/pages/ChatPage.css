@@ -2291,3 +2291,29 @@
 .chat-native-file-input:disabled {
   cursor: default;
 }
+
+
+/* Local Veyr stickers are UI-only message decorations. Their pixels never enter model context. */
+.message-inline-sticker {
+  margin: 10px 0 4px;
+  width: min(280px, 72vw);
+}
+
+.message-inline-sticker img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 18px;
+}
+
+@media (max-width: 520px) {
+  .message-inline-sticker {
+    width: min(238px, 68vw);
+  }
+
+  .message-inline-sticker img {
+    max-height: 280px;
+  }
+}
