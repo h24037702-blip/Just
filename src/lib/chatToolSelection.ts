@@ -250,7 +250,10 @@ export const LIBRARY_EDIT_TOOL_NAMES = new Set([
   'library_patch_file',
 ])
 
+export const VEYR_SELF_READ_TOOL_NAME = 'read_veyr_self'
+
 export const VEYR_SELF_TOOL_NAMES = new Set([
+  VEYR_SELF_READ_TOOL_NAME,
   'read_veyr_self_profile',
   'update_veyr_self_profile',
   'list_intimacy_preferences',
