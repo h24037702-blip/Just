@@ -115,6 +115,7 @@
 .library-reader-search__results button { display:grid; gap:4px; text-align:left; border:1px solid rgba(128,128,128,.18); border-radius:12px; padding:9px 10px; background:rgba(255,255,255,.05); color:inherit; }
 .library-reader-search__results button > span { font-size:11px; opacity:.58; }
 .library-reader-search__results button > p { margin:0; font-size:12px; line-height:1.45; max-height:3.1em; overflow:hidden; }
+.library-reader-search__hint { margin:0; font-size:12px; line-height:1.5; opacity:.66; }
 .library-reader-search__error { margin:0; font-size:12px; color:#9d2017; }
 @media (max-width:520px) { .library-reader-search__form { grid-template-columns:1fr; } }
 
