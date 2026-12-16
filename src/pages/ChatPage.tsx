@@ -13,7 +13,7 @@ import ReasoningPanel from '../components/ReasoningPanel'
 import FileArtifactDialog from '../components/FileArtifactDialog'
 import ReplyQuoteStack from '../components/ReplyQuoteStack'
 import { chatTranscriptMarkdown } from '../lib/fileArtifacts'
-import { fetchLettersByConversation, fetchRpSessions, updateRpSessionDashboard } from '../storage/supabaseSync'
+import { fetchLettersByConversation, fetchRemoteMessages, fetchRpSessions, updateRpSessionDashboard } from '../storage/supabaseSync'
 import { useTtsPlayback, type TtsPlaybackState } from '../hooks/useTtsPlayback'
 import type { ContextInspectorResult } from '../storage/contextInspector'
 import { ensureLiteraryForgeSkill, listSkillTemplates, listSkillTemplateVersions, publishSkillTemplate, retireSkillTemplate, type SkillTemplate, type SkillTemplateVersion } from '../storage/skills'
@@ -27,6 +27,11 @@ import { reconcileChatTimeline, type ChatTimelineCache } from '../lib/stableChat
 import { fetchCostInspector, type CostInspectorRow } from '../storage/costInspector'
 import { appendReplyQuote, normalizeReplyQuotes } from '../lib/messageReplyQuotes'
 import { getRuntimeToolDiagnostics } from '../lib/runtimeToolDiagnostics'
+import {
+  chatBranchTipLabel,
+  diffChatBranches,
+  listChatBranchTips,
+} from '../lib/chatBranchDiff'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -597,6 +602,11 @@ const ChatPage = ({
   const [branchDraft, setBranchDraft] = useState('')
   const [branchSubmitting, setBranchSubmitting] = useState(false)
   const [contextInspectorOpen, setContextInspectorOpen] = useState(false)
+  const [branchDiffOpen, setBranchDiffOpen] = useState(false)
+  const [branchDiffLoading, setBranchDiffLoading] = useState(false)
+  const [branchDiffError, setBranchDiffError] = useState<string | null>(null)
+  const [branchDiffMessages, setBranchDiffMessages] = useState<ChatMessage[]>([])
+  const [branchDiffOtherTipId, setBranchDiffOtherTipId] = useState('')
   const [contextInspectorLoading, setContextInspectorLoading] = useState(false)
   const [contextInspectorResult, setContextInspectorResult] = useState<ContextInspectorResult | null>(null)
   const [costInspectorRows, setCostInspectorRows] = useState<CostInspectorRow[]>([])
@@ -607,6 +617,26 @@ const ChatPage = ({
   const [chatSummarySaving, setChatSummarySaving] = useState(false)
   const [chatSummaryStatus, setChatSummaryStatus] = useState<ChatSummaryStatus | null>(null)
   const [chatSummaryText, setChatSummaryText] = useState('')
+  const currentBranchTipId = useMemo(
+    () => session.currentMessageId?.trim()
+      || [...messages].reverse().find((message) => !message.pending)?.id
+      || '',
+    [messages, session.currentMessageId],
+  )
+  const branchDiffTips = useMemo(
+    () => listChatBranchTips(branchDiffMessages),
+    [branchDiffMessages],
+  )
+  const branchDiffAlternateTips = useMemo(
+    () => branchDiffTips.filter((tip) => tip.id !== currentBranchTipId),
+    [branchDiffTips, currentBranchTipId],
+  )
+  const branchDiffResult = useMemo(
+    () => branchDiffOtherTipId
+      ? diffChatBranches(branchDiffMessages, currentBranchTipId, branchDiffOtherTipId)
+      : null,
+    [branchDiffMessages, branchDiffOtherTipId, currentBranchTipId],
+  )
   const [chatSummaryError, setChatSummaryError] = useState<string | null>(null)
   const [chatSummaryNote, setChatSummaryNote] = useState<string | null>(null)
   const [checkpointOpen, setCheckpointOpen] = useState(false)
@@ -659,6 +689,10 @@ const ChatPage = ({
 
   useEffect(() => {
     setReplyQuotes([])
+    setBranchDiffOpen(false)
+    setBranchDiffMessages([])
+    setBranchDiffOtherTipId('')
+    setBranchDiffError(null)
   }, [session.id])
 
   useEffect(() => {
@@ -1290,6 +1324,37 @@ const ChatPage = ({
     }
   }, [openInjectionMenu])
 
+  const handleOpenBranchDiff = async () => {
+    setOpenHeaderMenu(false)
+    setBranchDiffOpen(true)
+    setBranchDiffLoading(true)
+    setBranchDiffError(null)
+    try {
+      const rows = user
+        ? await fetchRemoteMessages(user.id, session.id)
+        : messages.filter((message) => message.sessionId === session.id)
+      const usable = rows.length > 0 ? rows : messages
+      setBranchDiffMessages(usable)
+      const tips = listChatBranchTips(usable)
+      const alternate = tips.filter((tip) => tip.id !== currentBranchTipId)
+      setBranchDiffOtherTipId((current) =>
+        current && alternate.some((tip) => tip.id === current)
+          ? current
+          : alternate.at(-1)?.id ?? '',
+      )
+    } catch (error) {
+      const localRows = messages.filter((message) => message.sessionId === session.id)
+      setBranchDiffMessages(localRows)
+      const tips = listChatBranchTips(localRows)
+      setBranchDiffOtherTipId(tips.find((tip) => tip.id !== currentBranchTipId)?.id ?? '')
+      setBranchDiffError(
+        `完整分支读取失败，先显示当前已加载消息：${error instanceof Error ? error.message : String(error)}`,
+      )
+    } finally {
+      setBranchDiffLoading(false)
+    }
+  }
+
   const handleOpenCheckpoints = async () => {
     setOpenHeaderMenu(false)
     setCheckpointOpen(true)
@@ -1843,6 +1908,12 @@ const ChatPage = ({
                   </button>
                   <button type="button" onClick={exportCurrentConversation}>
                     当前会话存成文件
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenBranchDiff()}
+                  >
+                    分支对比
                   </button>
                   <button
                     type="button"
@@ -2979,6 +3050,101 @@ const ChatPage = ({
       ) : null}
 
       <FileArtifactDialog open={fileArtifact !== null} initialName={fileArtifact?.name ?? 'Veyr-文件'} initialContent={fileArtifact?.content ?? ''} onClose={() => setFileArtifact(null)} />
+
+      {branchDiffOpen
+        ? createPortal(
+            <div className="branch-diff-backdrop" role="presentation" onClick={() => setBranchDiffOpen(false)}>
+              <section
+                className="branch-diff-dialog glass-card"
+                role="dialog"
+                aria-modal="true"
+                aria-label="分支对比"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="branch-diff-header">
+                  <div>
+                    <h3>分支对比</h3>
+                    <p>只读比较。A 是当前分支；选择另一个叶节点作为 B。不会切换分支、写数据库或调用模型。</p>
+                  </div>
+                  <button type="button" className="ghost" onClick={() => setBranchDiffOpen(false)}>关闭</button>
+                </div>
+                {branchDiffLoading ? <p className="tips">正在读取当前会话的完整分支树…</p> : null}
+                {branchDiffError ? <p className="context-inspector-error">{branchDiffError}</p> : null}
+                {!branchDiffLoading && branchDiffAlternateTips.length === 0 ? (
+                  <p className="branch-diff-empty">当前没有另一个可比较的分支叶节点。</p>
+                ) : null}
+                {branchDiffAlternateTips.length > 0 ? (
+                  <>
+                    <div className="branch-diff-picker">
+                      <label>
+                        <span>A · 当前分支</span>
+                        <input
+                          readOnly
+                          value={currentBranchTipId
+                            ? chatBranchTipLabel(
+                                branchDiffTips.find((tip) => tip.id === currentBranchTipId)
+                                  ?? {
+                                    id: currentBranchTipId,
+                                    createdAt: messages.at(-1)?.createdAt ?? '',
+                                    role: messages.at(-1)?.role ?? 'assistant',
+                                    preview: messages.at(-1)?.content.slice(0, 72) ?? currentBranchTipId,
+                                    depth: messages.length,
+                                  },
+                                Math.max(0, branchDiffTips.findIndex((tip) => tip.id === currentBranchTipId)),
+                              )
+                            : '当前分支 tip 不可用'}
+                        />
+                      </label>
+                      <label>
+                        <span>B · 对比分支</span>
+                        <select value={branchDiffOtherTipId} onChange={(event) => setBranchDiffOtherTipId(event.target.value)}>
+                          {branchDiffAlternateTips.map((tip) => (
+                            <option key={tip.id} value={tip.id}>
+                              {chatBranchTipLabel(tip, branchDiffTips.findIndex((item) => item.id === tip.id))}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    {branchDiffResult ? (
+                      <>
+                        <div className="branch-diff-common">
+                          <strong>共同祖先</strong>
+                          {branchDiffResult.commonAncestor ? (
+                            <span>
+                              {branchDiffResult.commonAncestor.role === 'user' ? '咪咪' : '维尔'} · {branchDiffResult.commonAncestor.content.replace(/\s+/gu, ' ').slice(0, 180)}
+                              {branchDiffResult.commonAncestor.content.length > 180 ? '…' : ''}
+                            </span>
+                          ) : <span>没有可识别的共同祖先</span>}
+                        </div>
+                        <div className="branch-diff-columns">
+                          {([
+                            ['A · 当前分支', branchDiffResult.leftOnly],
+                            ['B · 对比分支', branchDiffResult.rightOnly],
+                          ] as const).map(([label, branchMessages]) => (
+                            <section key={label} className="branch-diff-column">
+                              <h4>{label} · 分叉后 {branchMessages.length} 条</h4>
+                              {branchMessages.length === 0 ? <p className="tips">这一侧没有额外消息。</p> : branchMessages.map((message) => (
+                                <article key={message.id} className={`branch-diff-message branch-diff-message--${message.role}`}>
+                                  <header>
+                                    <strong>{message.role === 'user' ? '咪咪' : '维尔'}</strong>
+                                    <span>{formatTime(message.createdAt)}</span>
+                                  </header>
+                                  <pre>{message.content}</pre>
+                                </article>
+                              ))}
+                            </section>
+                          ))}
+                        </div>
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+              </section>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {contextInspectorOpen
         ? createPortal(
