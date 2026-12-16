@@ -22,7 +22,7 @@ test('Library Reader records the furthest displayed chunk through a model-hidden
 test('Library MCP defaults search, read and neighbors to the persisted reader boundary', () => {
   const edge = read('supabase/functions/veyr-library-mcp/index.ts')
 
-  assert.match(edge, /Reader progress 存在时,? library_search \/ library_read \/ library_neighbors 默认不得返回进度之后正文/u)
+  assert.match(edge, /Reader progress 存在时[，,]library_search \/ library_read \/ library_neighbors 默认不得返回进度之后正文/u)
   assert.match(edge, /只有用户明确要求后文、结局、未读部分或全书搜索时，才传 allow_beyond_progress=true/u)
   assert.match(edge, /allow_beyond_progress: z\.boolean\(\)\.optional\(\).*默认 false/u)
   assert.match(edge, /readProgressForFiles/u)
