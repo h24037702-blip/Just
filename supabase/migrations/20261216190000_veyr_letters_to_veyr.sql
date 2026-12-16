@@ -16,6 +16,9 @@ create index if not exists veyr_letters_to_veyr_user_updated_idx
 
 alter table public.veyr_letters_to_veyr enable row level security;
 
+revoke all on table public.veyr_letters_to_veyr from public, anon;
+grant select, insert, update, delete on table public.veyr_letters_to_veyr to authenticated, service_role;
+
 drop policy if exists "veyr_letters_to_veyr_select_own" on public.veyr_letters_to_veyr;
 create policy "veyr_letters_to_veyr_select_own"
   on public.veyr_letters_to_veyr for select
