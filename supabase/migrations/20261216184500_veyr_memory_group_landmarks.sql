@@ -172,7 +172,7 @@ begin
     and m.status = requested_status
     and (p_group_id is null or a.group_id = p_group_id)
   order by lexical_score desc,
-    case when p_group_id is not null then coalesce(a.is_landmark, false)::integer else 0 end desc,
+    case when p_group_id is not null and coalesce(a.is_landmark, false) then 1 else 0 end desc,
     m.updated_at desc,
     m.id
   limit lim;
