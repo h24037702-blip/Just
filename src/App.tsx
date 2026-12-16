@@ -3432,7 +3432,9 @@ const App = () => {
             READ_SKILL_TOOL_NAME,
           ])
           const detachedHasUnsupportedTool = detachedToolNames.some(
-            (name) => DETACHED_CHAT_UNSUPPORTED_TOOL_NAMES.has(name),
+            (name) =>
+              DETACHED_CHAT_UNSUPPORTED_TOOL_NAMES.has(name)
+              || name.startsWith('ext_bilibili__'),
           )
           const detachedHasUnknownRoute = detachedToolNames.some(
             (name) => !detachedLocalToolNames.has(name) && !detachedToolRoutes[name],
