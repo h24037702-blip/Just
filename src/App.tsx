@@ -105,6 +105,7 @@ import {
 import { createMemorySearchTool, MEMORY_SEARCH_TOOL_NAME } from './lib/memorySearchTool'
 import { callMemorySearchTool } from './storage/memorySearch'
 import {
+  buildExternalMcpRouterCatalog,
   createExternalMcpRouterTool,
   EXTERNAL_MCP_ROUTER_TOOL_NAME,
   parseExternalMcpRouterArguments,
@@ -189,10 +190,16 @@ import {
 } from './storage/veyrBaseInheritance'
 import { noteWikiPersonAffectSalience, noteWikiPersonMentions, noteWikiRelationshipReviewOpened } from './storage/wikiSocialContext'
 import {
+  ARCHIVE_TOOL_ROUTER_NAME,
+  DAILY_TOOL_ROUTER_NAME,
   WEREAD_TOOL_NAMES,
+  createArchiveToolRouter,
+  createDailyToolRouter,
+  parseArchiveToolRouterArguments,
+  parseDailyToolRouterArguments,
   resolveIntentGatedToolNames,
-  selectArchiveToolNamesForText,
-  selectDailyToolNamesForText,
+  selectArchiveToolGroups,
+  selectDailyToolGroups,
 } from './lib/chatToolSelection'
 import {
   buildVeyrHomeCheckPrompt,
@@ -3068,6 +3075,8 @@ const App = () => {
           const readSkillTool = createReadSkillTool(skillCatalog)
           const searchRouterTool = createSearchRouterTool()
           const specialSourceRouterTool = createSpecialSourceRouterTool()
+          const dailyToolRouter = createDailyToolRouter()
+          const archiveToolRouter = createArchiveToolRouter()
           const mapAtlasTool = await shouldExposeMapAtlasTool(content, sessionId)
             .then((enabled) => enabled ? createMapAtlasTool() : null)
             .catch((error) => {
@@ -3082,6 +3091,8 @@ const App = () => {
             ...(readSkillTool ? [readSkillTool] : []),
             ...(searchMode === 'manual' && !directLibraryScope ? [searchRouterTool] : []),
             ...(turnInjectionOptions.specialSourceEnabled && !inferredSpecialSource ? [specialSourceRouterTool] : []),
+            ...(turnInjectionOptions.dailyToolsEnabled ? [dailyToolRouter] : []),
+            ...(turnInjectionOptions.archiveToolsEnabled ? [archiveToolRouter] : []),
             ...freeGatewayTools,
             ...(mapAtlasTool ? [mapAtlasTool] : []),
             ...(mapLoreWriteTool ? [mapLoreWriteTool] : []),
@@ -3089,6 +3100,8 @@ const App = () => {
           let availableSearchTools: McpToolDefinition[] = []
           let availableSpecialSourceTools: McpToolDefinition[] = []
           let availableExternalMcpTools: McpToolDefinition[] = []
+          let availableDailyTools: McpToolDefinition[] = []
+          let availableArchiveTools: McpToolDefinition[] = []
           let wikiRelationshipVoteTool: McpToolDefinition | null = null
           const openedWikiRelationshipIds = new Set<string>()
           const buildRequiredSkillFallbackMessage = async () => {
@@ -3172,13 +3185,21 @@ const App = () => {
               availableSearchTools = selectToolsByNames(eligibleTools, SEARCH_TOOL_NAMES)
               availableSpecialSourceTools = eligibleTools.filter((tool) => tool.function.name === 'academic_search' || tool.function.name.startsWith('ao3_'))
               availableExternalMcpTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
+              availableDailyTools = selectDailyToolGroups(eligibleTools, ['dice', 'timeline', 'todo', 'memo', 'event'])
+              availableArchiveTools = selectArchiveToolGroups(eligibleTools, ['wiki', 'archive', 'stash'])
               // External MCP is intent-gated even in full Veyr. WatchRoom and
               // dedicated surfaces discover their tools directly; ordinary chat only
               // pays the router-schema token cost when the turn actually asks for an
               // external MCP/browser/media/FG capability.
-              const externalMcpRouterTool = externalMcpRequested
-                ? createExternalMcpRouterTool(availableExternalMcpTools)
+              const externalMcpRouterTool = externalMcpRequested && availableExternalMcpTools.length > 0
+                ? createExternalMcpRouterTool()
                 : null
+              const externalMcpCatalog = externalMcpRouterTool
+                ? buildExternalMcpRouterCatalog(availableExternalMcpTools)
+                : null
+              if (externalMcpCatalog) {
+                turnContextMessages.push({ role: 'system', content: externalMcpCatalog })
+              }
 
               const freeGatewayFallbackWebTools = freeGatewayIntent
                 ? selectSearchSourceTools(availableSearchTools, 'web')
@@ -3196,14 +3217,14 @@ const App = () => {
               if (externalMcpRouterTool) {
                 selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, externalMcpRouterTool)
               }
+              if (turnInjectionOptions.dailyToolsEnabled) {
+                selectedTools.set(DAILY_TOOL_ROUTER_NAME, dailyToolRouter)
+              }
+              if (turnInjectionOptions.archiveToolsEnabled) {
+                selectedTools.set(ARCHIVE_TOOL_ROUTER_NAME, archiveToolRouter)
+              }
               for (const tool of freeGatewayTools) selectedTools.set(tool.function.name, tool)
               for (const tool of freeGatewayFallbackWebTools) selectedTools.set(tool.function.name, tool)
-              const dailyTools = turnInjectionOptions.dailyToolsEnabled
-                ? selectToolsByNames(eligibleTools, selectDailyToolNamesForText(content))
-                : []
-              const archiveTools = turnInjectionOptions.archiveToolsEnabled
-                ? selectToolsByNames(eligibleTools, selectArchiveToolNamesForText(content))
-                : []
               const directSearchSource = inferredSearchSource
               const searchTools: McpToolDefinition[] = manualLibraryWebSearch
                 ? selectSearchSourcesTools(availableSearchTools, ['library', 'web'])
@@ -3243,8 +3264,6 @@ const App = () => {
                 selectedTools.set(WIKI_RELATIONSHIP_REVIEW_TOOL_NAME, wikiRelationshipReviewTool)
               }
 
-              for (const tool of dailyTools) selectedTools.set(tool.function.name, tool)
-              for (const tool of archiveTools) selectedTools.set(tool.function.name, tool)
               for (const tool of searchTools) selectedTools.set(tool.function.name, tool)
               for (const tool of specialSourceTools) selectedTools.set(tool.function.name, tool)
               for (const tool of intentTools) selectedTools.set(tool.function.name, tool)
@@ -3261,8 +3280,8 @@ const App = () => {
                 searchReason,
                 searchRouterSources: [],
                 archiveRecallRequested,
-                dailyToolNames: dailyTools.map((tool) => tool.function.name),
-                archiveToolNames: archiveTools.map((tool) => tool.function.name),
+                dailyToolNames: turnInjectionOptions.dailyToolsEnabled ? [DAILY_TOOL_ROUTER_NAME] : [],
+                archiveToolNames: turnInjectionOptions.archiveToolsEnabled ? [ARCHIVE_TOOL_ROUTER_NAME] : [],
                 searchToolNames: [...searchTools, ...freeGatewayFallbackWebTools].map((tool) => tool.function.name),
                 intentGatedToolNames: intentTools.map((tool) => tool.function.name),
                 automaticToolNames: [
@@ -3271,6 +3290,8 @@ const App = () => {
                   ...(selectedTools.has(SPECIAL_SOURCE_ROUTER_TOOL_NAME) ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
                   ...specialSourceTools.map((tool) => tool.function.name),
                   ...(externalMcpRouterTool ? [EXTERNAL_MCP_ROUTER_TOOL_NAME] : []),
+                  ...(turnInjectionOptions.dailyToolsEnabled ? [DAILY_TOOL_ROUTER_NAME] : []),
+                  ...(turnInjectionOptions.archiveToolsEnabled ? [ARCHIVE_TOOL_ROUTER_NAME] : []),
                   ...freeGatewayTools.map((tool) => tool.function.name),
                   ...freeGatewayFallbackWebTools.map((tool) => tool.function.name),
                   ...(readSkillTool ? [READ_SKILL_TOOL_NAME] : []),
@@ -3462,6 +3483,24 @@ const App = () => {
           let routedToolExecutionRetries = 0
           const pendingRoutedToolNames = () =>
             new Set(pendingRoutedToolGroups.flatMap((group) => [...group]))
+          const queueRoutedToolGroups = (routerName: string, groups: Array<Set<string>>) => {
+            const existing = new Set(
+              pendingRoutedToolGroups.map((group) => [...group].sort().join('\u0000')),
+            )
+            for (const group of groups) {
+              if (group.size === 0) continue
+              const key = [...group].sort().join('\u0000')
+              if (existing.has(key)) continue
+              pendingRoutedToolGroups.push(group)
+              existing.add(key)
+            }
+            const routerNames = new Set(
+              (pendingRouterName ?? '').split('+').map((name) => name.trim()).filter(Boolean),
+            )
+            routerNames.add(routerName)
+            pendingRouterName = [...routerNames].join('+')
+            routedToolExecutionRetries = 0
+          }
           const currentRecommendationSearch = isCurrentRecommendationIntent(content)
           const seenWebSearchArguments = new Set<string>()
           const seenMemoryIds = new Set(previousTurnMemoryIds)
@@ -4088,6 +4127,90 @@ const App = () => {
                   result = await callMapAtlasTool(effectiveArgumentsText, sessionId)
                 } else if (call.name === MAP_ATLAS_WRITE_TOOL_NAME) {
                   result = await callMapLoreWriteTool(effectiveArgumentsText, sessionId)
+                } else if (call.name === DAILY_TOOL_ROUTER_NAME) {
+                  const request = parseDailyToolRouterArguments(effectiveArgumentsText)
+                  if (request.groups.length === 0) {
+                    result = {
+                      ok: false,
+                      text: 'daily_tool_router 需要至少一个有效 groups：dice、timeline、todo、memo、event。',
+                    }
+                  } else {
+                    const groupTools = request.groups.map((group) => ({
+                      group,
+                      tools: selectDailyToolGroups(availableDailyTools, [group]),
+                    }))
+                    const unavailable = groupTools.filter((entry) => entry.tools.length === 0)
+                    if (unavailable.length > 0) {
+                      result = {
+                        ok: false,
+                        text: `日用工具组 ${unavailable.map((entry) => entry.group).join(', ')} 当前不可用。`,
+                      }
+                    } else {
+                      const routedTools = selectDailyToolGroups(availableDailyTools, request.groups)
+                      const nextTools = new Map(
+                        (mcpTools ?? []).map((tool) => [tool.function.name, tool] as const),
+                      )
+                      for (const tool of routedTools) nextTools.set(tool.function.name, tool)
+                      mcpTools = Array.from(nextTools.values())
+                      queueRoutedToolGroups(
+                        DAILY_TOOL_ROUTER_NAME,
+                        groupTools.map((entry) => new Set(entry.tools.map((tool) => tool.function.name))),
+                      )
+                      result = {
+                        ok: true,
+                        text: JSON.stringify({
+                          groups: request.groups,
+                          reason: request.reason || null,
+                          available_next_internal_call: routedTools.map((tool) => tool.function.name),
+                          instruction: request.groups.length > 1
+                            ? '你主动选择了多个日用工具组；同一用户回合内每个组都至少执行一个真实工具，再继续回答。'
+                            : '同一用户回合的下一次内部调用必须使用新开放的真实日用工具；router 本身不算完成任务。',
+                        }),
+                      }
+                    }
+                  }
+                } else if (call.name === ARCHIVE_TOOL_ROUTER_NAME) {
+                  const request = parseArchiveToolRouterArguments(effectiveArgumentsText)
+                  if (request.groups.length === 0) {
+                    result = {
+                      ok: false,
+                      text: 'archive_tool_router 需要至少一个有效 groups：wiki、archive、stash。',
+                    }
+                  } else {
+                    const groupTools = request.groups.map((group) => ({
+                      group,
+                      tools: selectArchiveToolGroups(availableArchiveTools, [group]),
+                    }))
+                    const unavailable = groupTools.filter((entry) => entry.tools.length === 0)
+                    if (unavailable.length > 0) {
+                      result = {
+                        ok: false,
+                        text: `记档工具组 ${unavailable.map((entry) => entry.group).join(', ')} 当前不可用。`,
+                      }
+                    } else {
+                      const routedTools = selectArchiveToolGroups(availableArchiveTools, request.groups)
+                      const nextTools = new Map(
+                        (mcpTools ?? []).map((tool) => [tool.function.name, tool] as const),
+                      )
+                      for (const tool of routedTools) nextTools.set(tool.function.name, tool)
+                      mcpTools = Array.from(nextTools.values())
+                      queueRoutedToolGroups(
+                        ARCHIVE_TOOL_ROUTER_NAME,
+                        groupTools.map((entry) => new Set(entry.tools.map((tool) => tool.function.name))),
+                      )
+                      result = {
+                        ok: true,
+                        text: JSON.stringify({
+                          groups: request.groups,
+                          reason: request.reason || null,
+                          available_next_internal_call: routedTools.map((tool) => tool.function.name),
+                          instruction: request.groups.length > 1
+                            ? '你主动选择了多个记档工具组；同一用户回合内每个组都至少执行一个真实工具，再继续回答。'
+                            : '同一用户回合的下一次内部调用必须使用新开放的真实记档工具；router 本身不算完成任务。',
+                        }),
+                      }
+                    }
+                  }
                 } else if (call.name === EXTERNAL_MCP_ROUTER_TOOL_NAME) {
                   const request = parseExternalMcpRouterArguments(effectiveArgumentsText)
                   const serverTools = request.serverSlug
@@ -4104,9 +4227,10 @@ const App = () => {
                     )
                     for (const tool of serverTools) nextTools.set(tool.function.name, tool)
                     mcpTools = Array.from(nextTools.values())
-                    pendingRoutedToolGroups = [new Set(serverTools.map((tool) => tool.function.name))]
-                    pendingRouterName = EXTERNAL_MCP_ROUTER_TOOL_NAME
-                    routedToolExecutionRetries = 0
+                    queueRoutedToolGroups(
+                      EXTERNAL_MCP_ROUTER_TOOL_NAME,
+                      [new Set(serverTools.map((tool) => tool.function.name))],
+                    )
                     result = {
                       ok: true,
                       text: JSON.stringify({
@@ -4137,9 +4261,10 @@ const App = () => {
                       )
                       for (const tool of sourceTools) nextTools.set(tool.function.name, tool)
                       mcpTools = Array.from(nextTools.values())
-                      pendingRoutedToolGroups = [new Set(sourceTools.map((tool) => tool.function.name))]
-                      pendingRouterName = SPECIAL_SOURCE_ROUTER_TOOL_NAME
-                      routedToolExecutionRetries = 0
+                      queueRoutedToolGroups(
+                        SPECIAL_SOURCE_ROUTER_TOOL_NAME,
+                        [new Set(sourceTools.map((tool) => tool.function.name))],
+                      )
                       result = {
                         ok: true,
                         text: JSON.stringify({
@@ -4182,11 +4307,10 @@ const App = () => {
                           toolNames: group.tools.map((tool) => tool.function.name),
                         })
                       }
-                      pendingRoutedToolGroups = sourceGroups.map(
-                        (group) => new Set(group.tools.map((tool) => tool.function.name)),
+                      queueRoutedToolGroups(
+                        SEARCH_ROUTER_TOOL_NAME,
+                        sourceGroups.map((group) => new Set(group.tools.map((tool) => tool.function.name))),
                       )
-                      pendingRouterName = SEARCH_ROUTER_TOOL_NAME
-                      routedToolExecutionRetries = 0
                       result = {
                         ok: true,
                         text: JSON.stringify({
@@ -4852,9 +4976,10 @@ const App = () => {
           && message.content.trim().length > 0
           && !message.meta?.streaming,
       ).length
-      const workflowPinnedPrefixMessageCount = workflowLayers?.activeInstructionIds.length
-        ? Math.max(0, messagesPayload.length - inspectorHistoryMessageCount)
-        : 0
+      const inspectorPinnedPrefixMessageCount = Math.max(
+        0,
+        messagesPayload.length - inspectorHistoryMessageCount,
+      )
       const persistedMessages = messagesRef.current
         .filter((message) => message.sessionId === sessionId && !message.pending)
         .sort(
@@ -4877,8 +5002,8 @@ const App = () => {
         branchTipMessageId,
         clientHistoryComplete: inspectionOptions?.historyComplete === true,
         module: 'chitchat',
-        ...(workflowPinnedPrefixMessageCount > 0
-          ? { pinnedPrefixMessageCount: workflowPinnedPrefixMessageCount }
+        ...(inspectorPinnedPrefixMessageCount > 0
+          ? { pinnedPrefixMessageCount: inspectorPinnedPrefixMessageCount }
           : {}),
         ...(workflowLayers?.tailReminder.trim()
           ? { workflowTailReminder: workflowLayers.tailReminder }
@@ -4892,6 +5017,8 @@ const App = () => {
       const previewReadSkillTool = createReadSkillTool(previewSkillCatalog)
       const previewSearchRouterTool = createSearchRouterTool()
       const previewSpecialSourceRouterTool = createSpecialSourceRouterTool()
+      const previewDailyToolRouter = createDailyToolRouter()
+      const previewArchiveToolRouter = createArchiveToolRouter()
       const previewFreeGatewayIntent = detectFreeGatewayIntent(previewDraftText)
       const previewFreeGatewayTools = selectFreeGatewayTools(previewFreeGatewayIntent)
       const previewMapAtlasTool = await shouldExposeMapAtlasTool(previewDraftText)
@@ -4953,6 +5080,8 @@ const App = () => {
           ...(previewReadSkillTool ? [READ_SKILL_TOOL_NAME] : []),
           ...(previewSearchMode !== 'off' ? [SEARCH_ROUTER_TOOL_NAME] : []),
           ...(inspectionOptions?.specialSourceEnabled ? [SPECIAL_SOURCE_ROUTER_TOOL_NAME] : []),
+          ...(inspectionOptions?.dailyToolsEnabled ? [DAILY_TOOL_ROUTER_NAME] : []),
+          ...(inspectionOptions?.archiveToolsEnabled ? [ARCHIVE_TOOL_ROUTER_NAME] : []),
           ...previewFreeGatewayTools.map((tool) => tool.function.name),
           ...(previewMapAtlasTool ? [MAP_ATLAS_TOOL_NAME] : []),
         ]
@@ -5088,20 +5217,20 @@ const App = () => {
               selectedTools.set(SPECIAL_SOURCE_ROUTER_TOOL_NAME, previewSpecialSourceRouterTool)
             }
             const previewExternalTools = eligibleTools.filter((tool) => tool.function.name.startsWith('ext_'))
-            const previewExternalRouter = previewExternalMcpRequested
-              ? createExternalMcpRouterTool(previewExternalTools)
+            const previewExternalRouter = previewExternalMcpRequested && previewExternalTools.length > 0
+              ? createExternalMcpRouterTool()
               : null
             if (previewExternalRouter) {
               selectedTools.set(EXTERNAL_MCP_ROUTER_TOOL_NAME, previewExternalRouter)
             }
+            if (inspectionOptions?.dailyToolsEnabled) {
+              selectedTools.set(DAILY_TOOL_ROUTER_NAME, previewDailyToolRouter)
+            }
+            if (inspectionOptions?.archiveToolsEnabled) {
+              selectedTools.set(ARCHIVE_TOOL_ROUTER_NAME, previewArchiveToolRouter)
+            }
             for (const tool of previewFreeGatewayTools) selectedTools.set(tool.function.name, tool)
             for (const tool of previewFreeGatewayFallbackWebTools) selectedTools.set(tool.function.name, tool)
-            const dailyTools = inspectionOptions?.dailyToolsEnabled
-              ? selectToolsByNames(eligibleTools, selectDailyToolNamesForText(previewDraftText))
-              : []
-            const archiveTools = inspectionOptions?.archiveToolsEnabled
-              ? selectToolsByNames(eligibleTools, selectArchiveToolNamesForText(previewDraftText))
-              : []
             const searchTools: McpToolDefinition[] = previewManualLibraryWebSearch
               ? selectSearchSourcesTools(eligibleTools, ['library', 'web'])
               : previewSearchMode !== 'off' && previewInferredSearchSource
@@ -5123,15 +5252,13 @@ const App = () => {
             for (const tool of eligibleTools) {
               if (alwaysOnNames.has(tool.function.name)) selectedTools.set(tool.function.name, tool)
             }
-            for (const tool of dailyTools) selectedTools.set(tool.function.name, tool)
-            for (const tool of archiveTools) selectedTools.set(tool.function.name, tool)
             for (const tool of searchTools) selectedTools.set(tool.function.name, tool)
             for (const tool of specialSourceTools) selectedTools.set(tool.function.name, tool)
             for (const tool of intentTools) selectedTools.set(tool.function.name, tool)
             for (const tool of archiveRecallTools) selectedTools.set(tool.function.name, tool)
             toolNames = Array.from(selectedTools.keys())
-            toolSelection.dailyToolNames = dailyTools.map((tool) => tool.function.name)
-            toolSelection.archiveToolNames = archiveTools.map((tool) => tool.function.name)
+            toolSelection.dailyToolNames = inspectionOptions?.dailyToolsEnabled ? [DAILY_TOOL_ROUTER_NAME] : []
+            toolSelection.archiveToolNames = inspectionOptions?.archiveToolsEnabled ? [ARCHIVE_TOOL_ROUTER_NAME] : []
             toolSelection.searchToolNames = [...searchTools, ...previewFreeGatewayFallbackWebTools].map((tool) => tool.function.name)
             toolSelection.specialSourceToolNames = specialSourceTools.map((tool) => tool.function.name)
             toolSelection.intentGatedToolNames = intentTools.map((tool) => tool.function.name)

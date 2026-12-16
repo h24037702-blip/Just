@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
+  createArchiveToolRouter,
+  createDailyToolRouter,
+  parseArchiveToolRouterArguments,
+  parseDailyToolRouterArguments,
   resolveIntentGatedToolNames,
   selectArchiveToolNamesForText,
   selectDailyToolNamesForText,
@@ -64,6 +68,24 @@ test('manual daily and archive groups narrow obvious turns without losing ambigu
   ])
   assert.ok(selectDailyToolNamesForText('帮咪处理一下').size > 10)
   assert.ok(selectArchiveToolNamesForText('帮咪整理一下').size > 10)
+})
+
+test('daily and archive button routers have fixed compact schemas and support multiple groups', () => {
+  const daily = createDailyToolRouter()
+  const archive = createArchiveToolRouter()
+  assert.equal(daily.function.name, 'daily_tool_router')
+  assert.equal(archive.function.name, 'archive_tool_router')
+  assert.deepEqual(
+    parseDailyToolRouterArguments('{"groups":["timeline","memo","todo"]}').groups,
+    ['timeline', 'memo', 'todo'],
+  )
+  assert.deepEqual(
+    parseArchiveToolRouterArguments('{"groups":["wiki","stash"]}').groups,
+    ['wiki', 'stash'],
+  )
+  assert.deepEqual(parseDailyToolRouterArguments('{"groups":["unknown"]}').groups, [])
+  assert.match(JSON.stringify(daily.function.parameters), /dice/)
+  assert.match(JSON.stringify(archive.function.parameters), /archive/)
 })
 
 test('special tools use narrow message intent gates', () => {

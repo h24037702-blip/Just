@@ -101,6 +101,20 @@ export type ContextInspectorResult = {
     }
   }
   tokenEstimate: number
+  cacheBreakdown?: {
+    scope: 'messages-only'
+    stablePrefixTokens: number
+    canonicalHistoryTokens: number
+    turnContextTokens: number
+    reusablePrefixTokens: number
+    reusablePrefixRatio: number
+    stablePrefixMessageCount: number
+    commonPrefixMessageCount: number
+    firstChangedLayer: 'stable-prefix' | 'turn-context' | 'tail-context' | 'none'
+    toolSchemaTokens: number | null
+    toolSchemaExact: boolean
+    toolSchemaNote: string | null
+  }
   historyMessageCount: number
   branchTipMessageId: string | null
   compression: {

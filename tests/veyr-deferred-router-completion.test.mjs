@@ -22,11 +22,17 @@ test('Novel sourced assist requires at least one successful real retrieval resul
   assert.match(novel, /available_same_user_turn_internal_call/u)
 })
 
-test('ordinary Chat applies one completion gate to search, selected sources, and External MCP routers', () => {
+test('ordinary Chat applies one merged completion gate to all deferred routers', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /pendingRouterName = SEARCH_ROUTER_TOOL_NAME/u)
-  assert.match(app, /pendingRouterName = SPECIAL_SOURCE_ROUTER_TOOL_NAME/u)
-  assert.match(app, /pendingRouterName = EXTERNAL_MCP_ROUTER_TOOL_NAME/u)
+  for (const router of [
+    'SEARCH_ROUTER_TOOL_NAME',
+    'SPECIAL_SOURCE_ROUTER_TOOL_NAME',
+    'EXTERNAL_MCP_ROUTER_TOOL_NAME',
+    'DAILY_TOOL_ROUTER_NAME',
+    'ARCHIVE_TOOL_ROUTER_NAME',
+  ]) {
+    assert.match(app, new RegExp(`queueRoutedToolGroups\\(\\s*${router}`, 'u'))
+  }
   assert.match(app, /DEFERRED ROUTER TOOL EXECUTION REQUIRED/u)
   assert.match(app, /pendingRoutedToolGroups\.some\(\(group\) => group\.has\(call\.name\)\)/u)
 })
@@ -37,7 +43,7 @@ test('ordinary Chat requires one successful real tool from every source the rout
   const routing = read('src/lib/searchRouting.ts')
   assert.match(routing, /maxItems: 2/u)
   assert.match(app, /sourceGroups = request\.sources\.map/u)
-  assert.match(app, /pendingRoutedToolGroups = sourceGroups\.map/u)
+  assert.match(app, /queueRoutedToolGroups\([\s\S]*?SEARCH_ROUTER_TOOL_NAME[\s\S]*?sourceGroups\.map/u)
   assert.match(app, /pendingRoutedToolGroups = pendingRoutedToolGroups\.filter/u)
   assert.match(app, /每个来源都至少执行一个真实检索\/读取工具/u)
 })

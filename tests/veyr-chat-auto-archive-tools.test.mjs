@@ -11,13 +11,14 @@ test('explicit cross-thread recall phrases auto-enable only archive tools', () =
   assert.match(app, /selectToolsByNames\(eligibleTools, CHAT_ARCHIVE_TOOL_NAMES\)/)
 })
 
-test('manual daily and archive toggles expose only their static allowlists while unified search stays separate', () => {
+test('manual daily and archive toggles expose stable routers while real schemas stay deferred', () => {
   assert.match(app, /const eligibleTools = scopeLibraryToolsToFiles\([\s\S]*?listedTools\.filter/)
-  assert.match(app, /tool\.function\.name !== IMAGE_GENERATION_TOOL_NAME \|\| imageToolEnabled/)
-  assert.match(app, /turnInjectionOptions\.dailyToolsEnabled/)
-  assert.match(app, /turnInjectionOptions\.archiveToolsEnabled/)
-  assert.match(app, /selectToolsByNames\(eligibleTools, selectDailyToolNamesForText\(content\)\)/)
-  assert.match(app, /selectToolsByNames\(eligibleTools, selectArchiveToolNamesForText\(content\)\)/)
+  assert.match(app, /turnInjectionOptions\.dailyToolsEnabled[\s\S]*?DAILY_TOOL_ROUTER_NAME/u)
+  assert.match(app, /turnInjectionOptions\.archiveToolsEnabled[\s\S]*?ARCHIVE_TOOL_ROUTER_NAME/u)
+  assert.match(app, /selectedTools\.set\(DAILY_TOOL_ROUTER_NAME, dailyToolRouter\)/u)
+  assert.match(app, /selectedTools\.set\(ARCHIVE_TOOL_ROUTER_NAME, archiveToolRouter\)/u)
+  assert.doesNotMatch(app, /selectToolsByNames\(eligibleTools, selectDailyToolNamesForText\(content\)\)/u)
+  assert.doesNotMatch(app, /selectToolsByNames\(eligibleTools, selectArchiveToolNamesForText\(content\)\)/u)
   assert.match(app, /mcpTools = Array\.from\(selectedTools\.values\(\)\)/)
   assert.doesNotMatch(app, /mcpTools = eligibleTools/)
 })

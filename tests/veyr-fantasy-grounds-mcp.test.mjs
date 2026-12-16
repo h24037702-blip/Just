@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
-import { createExternalMcpRouterTool } from '../src/lib/externalMcpRouting.ts'
+import { buildExternalMcpRouterCatalog, createExternalMcpRouterTool } from '../src/lib/externalMcpRouting.ts'
 
 const read = (path) => fs.readFileSync(path, 'utf8')
 
@@ -63,19 +63,19 @@ test('Cloudflare Worker exposes a Durable Object backed Fantasy Grounds relay', 
 })
 
 test('External MCP router identifies Fantasy Grounds as Veyr player-seat tooling', () => {
-  const tool = createExternalMcpRouterTool([
-    {
-      type: 'function',
-      function: {
-        name: 'ext_fantasygrounds__fg_status',
-        description: '[External MCP: Fantasy Grounds MCP] Read current FG status',
-        parameters: { type: 'object', properties: {} },
-      },
+  const tools = [{
+    type: 'function',
+    function: {
+      name: 'ext_fantasygrounds__fg_status',
+      description: '[External MCP: Fantasy Grounds MCP] Read current FG status',
+      parameters: { type: 'object', properties: {} },
     },
-  ])
-  assert.ok(tool)
-  assert.match(tool.function.description ?? '', /fantasygrounds \(Fantasy Grounds MCP\)/u)
-  assert.match(tool.function.description ?? '', /Veyr-owned player character/u)
+  }]
+  const tool = createExternalMcpRouterTool()
+  const catalog = buildExternalMcpRouterCatalog(tools)
+  assert.doesNotMatch(tool.function.description ?? '', /fantasygrounds|Veyr-owned player character/u)
+  assert.match(catalog ?? '', /fantasygrounds \(Fantasy Grounds MCP\)/u)
+  assert.match(catalog ?? '', /Veyr-owned player character/u)
 })
 
 test('Kraken Fantasy Grounds path stays available without Forge or agent login', () => {
