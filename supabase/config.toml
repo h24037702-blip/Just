@@ -120,3 +120,6 @@ verify_jwt = false
 
 [functions.veyr-image-callback]
 verify_jwt = false
+
+[functions.mingxu-bridge]
+verify_jwt = false
