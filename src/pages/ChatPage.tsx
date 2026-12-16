@@ -230,7 +230,7 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
           `Stable prefix: ${result.cacheBreakdown.stablePrefixTokens} tokens`,
           `Canonical history: ${result.cacheBreakdown.canonicalHistoryTokens} tokens`,
           `Turn context: ${result.cacheBreakdown.turnContextTokens} tokens`,
-          `Reusable prefix: ${result.cacheBreakdown.reusablePrefixTokens} tokens (${(result.cacheBreakdown.reusablePrefixRatio * 100).toFixed(1)}%)`,
+          `Reusable message prefix: ${result.cacheBreakdown.reusablePrefixTokens} tokens (${(result.cacheBreakdown.reusablePrefixRatio * 100).toFixed(1)}% of message tokens)`,
           `First changed layer: ${result.cacheBreakdown.firstChangedLayer}`,
           `Tool schema: ${result.cacheBreakdown.toolSchemaExact && result.cacheBreakdown.toolSchemaTokens !== null ? `${result.cacheBreakdown.toolSchemaTokens} tokens` : result.cacheBreakdown.toolSchemaNote ?? 'not exact in read-only preview'}`,
         ]
@@ -3008,7 +3008,7 @@ const ChatPage = ({
                         <span>稳定前缀：{contextInspectorResult.cacheBreakdown.stablePrefixTokens.toLocaleString()} tok</span>
                         <span>规范历史：{contextInspectorResult.cacheBreakdown.canonicalHistoryTokens.toLocaleString()} tok</span>
                         <span>本轮动态层：{contextInspectorResult.cacheBreakdown.turnContextTokens.toLocaleString()} tok</span>
-                        <span>可复用共同前缀：{contextInspectorResult.cacheBreakdown.reusablePrefixTokens.toLocaleString()} tok · {(contextInspectorResult.cacheBreakdown.reusablePrefixRatio * 100).toFixed(1)}%</span>
+                        <span>消息共同前缀：{contextInspectorResult.cacheBreakdown.reusablePrefixTokens.toLocaleString()} tok · 占消息 token {(contextInspectorResult.cacheBreakdown.reusablePrefixRatio * 100).toFixed(1)}%</span>
                         <span>首个变化层：{contextInspectorResult.cacheBreakdown.firstChangedLayer === 'stable-prefix'
                           ? '稳定前缀（需检查）'
                           : contextInspectorResult.cacheBreakdown.firstChangedLayer === 'turn-context'
