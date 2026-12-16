@@ -63,3 +63,11 @@ test('tool compatibility fallback never retries quota or auth failures', () => {
   assert.match(worker, /status in \(400, 404, 405, 415, 422\)/u)
   assert.doesNotMatch(worker, /400 <= status < 500/u)
 })
+
+
+test('Bilibili External MCP reads stay foreground so local purification cannot be bypassed', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /detachedHasUnsupportedTool = detachedToolNames\.some/u)
+  assert.match(app, /name\.startsWith\('ext_bilibili__'\)/u)
+  assert.match(app, /&& !detachedHasUnsupportedTool/u)
+})
