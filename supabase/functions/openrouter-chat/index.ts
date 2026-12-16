@@ -5131,6 +5131,41 @@ serve(async (req) => {
       runtimeProvider.relayShieldMode,
       resolvedPayload.module,
     )
+    const finalInspectionMessages = relayShieldInspection.messages
+    const baselineInspectionMessages = inspection.messages
+    const stablePrefixMessageCount = resolvePinnedPrefixMessageCount(
+      resolvedPayload,
+      baselineInspectionMessages,
+    )
+    const stablePrefixTokens = estimateTotalTokens(
+      baselineInspectionMessages.slice(0, stablePrefixMessageCount),
+    )
+    const canonicalHistoryTokens = estimateTotalTokens(
+      baselineInspectionMessages.slice(stablePrefixMessageCount),
+    )
+    const baselineTokens = estimateTotalTokens(baselineInspectionMessages)
+    const finalTokens = estimateTotalTokens(finalInspectionMessages)
+    let commonPrefixMessageCount = 0
+    while (
+      commonPrefixMessageCount < baselineInspectionMessages.length
+      && commonPrefixMessageCount < finalInspectionMessages.length
+      && baselineInspectionMessages[commonPrefixMessageCount]?.role === finalInspectionMessages[commonPrefixMessageCount]?.role
+      && chatMessageContentText(baselineInspectionMessages[commonPrefixMessageCount]?.content ?? '')
+        === chatMessageContentText(finalInspectionMessages[commonPrefixMessageCount]?.content ?? '')
+    ) {
+      commonPrefixMessageCount += 1
+    }
+    const reusablePrefixTokens = estimateTotalTokens(
+      finalInspectionMessages.slice(0, commonPrefixMessageCount),
+    )
+    const firstChangedLayer =
+      commonPrefixMessageCount < stablePrefixMessageCount
+        ? 'stable-prefix'
+        : commonPrefixMessageCount < baselineInspectionMessages.length
+          ? 'turn-context'
+          : finalInspectionMessages.length > baselineInspectionMessages.length
+            ? 'tail-context'
+            : 'none'
     const capabilities = runtimeProvider.capabilitiesByModel[resolvedModelId] ?? { text: true }
     const visionRequested = Array.isArray(payload.visionAssetIds) ? payload.visionAssetIds.length : 0
     const reasoningEnabled = reasoningRequested(payload.reasoning)
@@ -5179,7 +5214,20 @@ serve(async (req) => {
         overheadCharacters: relayShieldInspection.applied ? RELAY_SHIELD_LITE_HEADER.length : 0,
         estimatedTokens: relayShieldInspection.applied ? estimateMessageTokens(RELAY_SHIELD_LITE_HEADER) : 0,
       },
-      tokenEstimate: estimateTotalTokens(relayShieldInspection.messages),
+      tokenEstimate: finalTokens,
+      cacheBreakdown: {
+        stablePrefixTokens,
+        canonicalHistoryTokens,
+        turnContextTokens: Math.max(0, finalTokens - baselineTokens),
+        reusablePrefixTokens,
+        reusablePrefixRatio: finalTokens > 0 ? reusablePrefixTokens / finalTokens : 1,
+        stablePrefixMessageCount,
+        commonPrefixMessageCount,
+        firstChangedLayer,
+        toolSchemaTokens: null,
+        toolSchemaExact: false,
+        toolSchemaNote: '服务端只读消息预览不接收最终客户端工具 schema；工具列表会在客户端检查器中单独展示。',
+      },
       historyMessageCount: inspection.historyMessageCount,
       branchTipMessageId: inspection.branchTipMessageId,
       compression: inspection.compression,
