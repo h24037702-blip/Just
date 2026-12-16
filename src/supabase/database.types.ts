@@ -6631,6 +6631,40 @@ export type Database = {
         }
         Relationships: []
       }
+      veyr_letters_to_veyr: {
+        Row: {
+          body: string
+          created_at: string
+          delivered_at: string | null
+          id: string
+          state: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          state?: string
+          title?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          state?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       veyr_self_profile_versions: {
         Row: {
           change_note: string
