@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import {
   deleteVeyrPreference,
   listVeyrPreferences,
+  updateVeyrPreferenceGroup,
+  VEYR_SELF_GROUPS,
   listVeyrSelfProfileVersions,
   loadVeyrSelfProfile,
   saveVeyrSelfProfile,
@@ -11,6 +13,7 @@ import {
   type VeyrPreference,
   type VeyrPreferenceStance,
   type VeyrPreferenceSubject,
+  type VeyrSelfGroup,
   type VeyrSelfProfileVersion,
 } from '../storage/veyrSelfProfile'
 import './VeyrSelfPage.css'
@@ -82,10 +85,12 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
 
   const [preferences, setPreferences] = useState<VeyrPreference[]>([])
   const [subjectFilter, setSubjectFilter] = useState<'all' | VeyrPreferenceSubject>('all')
+  const [groupFilter, setGroupFilter] = useState<'all' | VeyrSelfGroup>('all')
   const [intimacyOnly, setIntimacyOnly] = useState(false)
   const [inferredOnly, setInferredOnly] = useState(false)
 
   const [prefSubject, setPrefSubject] = useState<VeyrPreferenceSubject>('veyr')
+  const [prefGroup, setPrefGroup] = useState<VeyrSelfGroup>('daily')
   const [prefCategory, setPrefCategory] = useState('kink')
   const [prefKey, setPrefKey] = useState('')
   const [prefValue, setPrefValue] = useState('')
@@ -127,15 +132,18 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
 
   const filteredPreferences = useMemo(() => preferences.filter((item) => {
     if (subjectFilter !== 'all' && item.subject !== subjectFilter) return false
+    if (groupFilter !== 'all' && item.selfGroup !== groupFilter) return false
     if (inferredOnly && item.sourceType !== 'inferred') return false
-    if (!intimacyOnly) return true
-    return [
-      'kink','sexual_act','body_focus','genital_preference','oral','penetration',
-      'masturbation','ejaculation','semen','position','initiative','dominance',
-      'submission','pace','language','visual','sensory','clothing','body_form',
-      'scenario','aftercare','boundary',
-    ].includes(item.category)
-  }), [inferredOnly, intimacyOnly, preferences, subjectFilter])
+    if (intimacyOnly && item.selfGroup !== 'intimacy') return false
+    return true
+  }), [groupFilter, inferredOnly, intimacyOnly, preferences, subjectFilter])
+
+  const groupedPreferences = useMemo(() => VEYR_SELF_GROUPS
+    .map((group) => ({
+      ...group,
+      items: filteredPreferences.filter((item) => item.selfGroup === group.value),
+    }))
+    .filter((group) => group.items.length > 0), [filteredPreferences])
 
   const onSaveProfile = async () => {
     if (!user) return
@@ -176,6 +184,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
         subject: prefSubject,
         scope: 'relationship',
         category: prefCategory,
+        selfGroup: prefGroup,
         preferenceKey: prefKey,
         value: prefValue,
         stance: prefStance,
@@ -202,6 +211,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
   const onEditPreference = (item: VeyrPreference) => {
     setEditingPreferenceId(item.id)
     setPrefSubject(item.subject)
+    setPrefGroup(item.selfGroup)
     setPrefCategory(item.category)
     setPrefKey(item.preferenceKey)
     setPrefValue(item.value)
@@ -212,6 +222,18 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
       window.requestAnimationFrame(() => {
         document.querySelector('.veyr-self-pref-editor')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       })
+    }
+  }
+
+  const onChangePreferenceGroup = async (item: VeyrPreference, selfGroup: VeyrSelfGroup) => {
+    if (!user || item.selfGroup === selfGroup) return
+    setError(null)
+    try {
+      await updateVeyrPreferenceGroup(user.id, item.id, selfGroup)
+      setPreferences((current) => current.map((row) => row.id === item.id ? { ...row, selfGroup } : row))
+      setNotice(`已把“${item.preferenceKey}”移到「${VEYR_SELF_GROUPS.find((group) => group.value === selfGroup)?.label ?? selfGroup}」。`)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '修改分组失败')
     }
   }
 
@@ -246,7 +268,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
       <details className="veyr-self-call-guide">
         <summary>🧾 这些资料什么时候会被模型读取？</summary>
         <div className="veyr-self-call-guide__body">
-          <p><strong>普通 Chat：</strong>默认不自动读取这里的身体、文化、游戏、动画、乐器、气味或其他偏好，也不会把这份档案固定塞进每轮上下文。这些资料保留为可查看、搜索和编辑的自我档案。</p>
+          <p><strong>普通 Chat：</strong>不会把整份档案固定塞进每轮上下文。维尔可以主动按需读取一个、多个分组或全部；关键词判断仍然保留，所以相关话题也能把详细读写工具带进当前回合。</p>
           <p><strong>成人游戏：</strong>只有当前参与者包含对应主体、并真正调用 AI 叙述时，才读取成人 / 身体 / 边界相关类别。Veyr、咪咪、RP 角色与自定义角色按各自来源隔离；动画、游戏、乐器、气味等日常与文化偏好不会进入成人游戏。“只跑骰”不会调用模型。</p>
           <p><strong>这个页面本身：</strong>打开、浏览、搜索、编辑卡片不会调用模型，也不会因为资料存在就自动取得普通 Chat 的注入权。</p>
         </div>
@@ -310,6 +332,10 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
               <option value="user">咪咪</option>
               <option value="shared">共同</option>
             </select>
+            <select value={groupFilter} onChange={(event) => setGroupFilter(event.target.value as 'all' | VeyrSelfGroup)}>
+              <option value="all">全部分组</option>
+              {VEYR_SELF_GROUPS.map((group) => <option key={group.value} value={group.value}>{group.label}</option>)}
+            </select>
             <label className="veyr-self-check">
               <input type="checkbox" checked={intimacyOnly} onChange={(event) => setIntimacyOnly(event.target.checked)} />
               只看情色
@@ -327,6 +353,9 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
             <option value="user">咪咪</option>
             <option value="shared">共同</option>
           </select>
+          <select value={prefGroup} onChange={(event) => setPrefGroup(event.target.value as VeyrSelfGroup)}>
+            {VEYR_SELF_GROUPS.map((group) => <option key={group.value} value={group.value}>{group.label}</option>)}
+          </select>
           <input value={prefCategory} onChange={(event) => setPrefCategory(event.target.value)} placeholder="category：kink / oral / ejaculation…" />
           <input value={prefKey} onChange={(event) => setPrefKey(event.target.value)} placeholder="key：receiving_oral" />
           <textarea rows={3} value={prefValue} onChange={(event) => setPrefValue(event.target.value)} placeholder="直接描述偏好，例如：喜欢咪咪舔和含自己的阴茎。" />
@@ -343,6 +372,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
             {editingPreferenceId ? (
               <button type="button" className="veyr-self-secondary" onClick={() => {
                 setEditingPreferenceId(null)
+                setPrefGroup('daily')
                 setPrefKey('')
                 setPrefValue('')
                 setNotice(null)
@@ -358,24 +388,42 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
 
         <div className="veyr-self-pref-list">
           {filteredPreferences.length === 0 ? <p className="veyr-self-empty">当前筛选下还没有偏好。</p> : null}
-          {filteredPreferences.map((item) => (
-            <article key={item.id} className="veyr-self-pref-card">
-              <div className="veyr-self-pref-title">
-                <strong>{SUBJECT_LABELS[item.subject]} · {item.category} / {item.preferenceKey}</strong>
-                <div className="veyr-self-pref-title-actions">
-                  <button type="button" onClick={() => onEditPreference(item)}>编辑</button>
-                  <button type="button" onClick={() => void onDeletePreference(item.id)}>删除</button>
-                </div>
+          {groupedPreferences.map((group) => (
+            <section key={group.value} className="veyr-self-pref-group">
+              <div className="veyr-self-pref-group__head">
+                <strong>{group.label}</strong>
+                <span>{group.items.length} 条</span>
               </div>
-              <p>{item.value}</p>
-              <div className="veyr-self-pref-meta">
-                <span>{STANCES.find((entry) => entry.value === item.stance)?.label ?? item.stance}</span>
-                <span>置信度 {item.confidence.toFixed(2)}</span>
-                <span>证据 {item.evidenceCount}</span>
-                <span>{item.sourceType}</span>
-                <span>{item.updatedBy} 更新</span>
+              <div className="veyr-self-pref-group__items">
+                {group.items.map((item) => (
+                  <article key={item.id} className="veyr-self-pref-card">
+                    <div className="veyr-self-pref-title">
+                      <strong>{SUBJECT_LABELS[item.subject]} · {item.category} / {item.preferenceKey}</strong>
+                      <div className="veyr-self-pref-title-actions">
+                        <button type="button" onClick={() => onEditPreference(item)}>编辑</button>
+                        <button type="button" onClick={() => void onDeletePreference(item.id)}>删除</button>
+                      </div>
+                    </div>
+                    <p>{item.value}</p>
+                    <div className="veyr-self-pref-row">
+                      <label className="veyr-self-inline-select">
+                        <span>分组</span>
+                        <select value={item.selfGroup} onChange={(event) => void onChangePreferenceGroup(item, event.target.value as VeyrSelfGroup)}>
+                          {VEYR_SELF_GROUPS.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="veyr-self-pref-meta">
+                      <span>{STANCES.find((entry) => entry.value === item.stance)?.label ?? item.stance}</span>
+                      <span>置信度 {item.confidence.toFixed(2)}</span>
+                      <span>证据 {item.evidenceCount}</span>
+                      <span>{item.sourceType}</span>
+                      <span>{item.updatedBy} 更新</span>
+                    </div>
+                  </article>
+                ))}
               </div>
-            </article>
+            </section>
           ))}
         </div>
       </section>
