@@ -1,5 +1,6 @@
 import { supabasePublicConfig } from '../supabase/client'
 import type { McpAuth } from './mcpTools'
+import { emitPluginRuntimeWarnings } from './pluginRuntimeWarnings'
 
 export type ClientPluginHookEvent =
   | 'PreToolUse'
@@ -48,7 +49,9 @@ export const callPluginHookEvent = async ({
   signal?: AbortSignal
 }): Promise<ClientPluginHookResult> => {
   if (!supabasePublicConfig) {
-    return { ok: false, active: false, effects: [], warnings: ['Supabase 未配置'] }
+    const warnings = ['Supabase 未配置，插件 hook 无法运行']
+    emitPluginRuntimeWarnings(warnings)
+    return { ok: false, active: false, effects: [], warnings }
   }
   const response = await fetch(`${supabasePublicConfig.url}/functions/v1/veyr-plugin-hook`, {
     method: 'POST',
@@ -74,19 +77,23 @@ export const callPluginHookEvent = async ({
     error?: unknown
   } | null
   if (!response.ok) {
-    throw new Error(typeof body?.error === 'string' ? body.error : `Plugin hook HTTP ${response.status}`)
+    const message = typeof body?.error === 'string' ? body.error : `Plugin hook HTTP ${response.status}`
+    emitPluginRuntimeWarnings([message])
+    throw new Error(message)
   }
   const effects = Array.isArray(body?.effects)
     ? body.effects.filter((item): item is ClientPluginHookEffect => Boolean(
         item && typeof item === 'object' && typeof (item as ClientPluginHookEffect).hookId === 'string',
       ))
     : []
+  const warnings = Array.isArray(body?.warnings)
+    ? body.warnings.filter((item): item is string => typeof item === 'string')
+    : []
+  emitPluginRuntimeWarnings(warnings)
   return {
     ok: body?.ok === true,
     active: body?.active === true,
     effects,
-    warnings: Array.isArray(body?.warnings)
-      ? body.warnings.filter((item): item is string => typeof item === 'string')
-      : [],
+    warnings,
   }
 }
