@@ -494,6 +494,121 @@ const rollParsedDice = (parsed: ParsedDiceExpression) => {
 }
 
 serveMcp('hamster-mcp', (server) => {
+  server.registerTool('read_veyr_self', {
+    title: 'Read Veyr Self',
+    description: 'Veyr 主动只读自己的分组资料；无需用户触发。groups 可多选或 all，一次调用返回所选组。identity/appearance/daily/relationship/intimacy/boundaries；仅 Veyr/shared，咪咪个人偏好保持分离。',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      groups: z.array(z.enum(['identity','appearance','daily','relationship','intimacy','boundaries','all']))
+        .min(1).max(7).optional()
+        .describe('可多选；all=全部；省略=identity+daily。'),
+      limit_per_group: z.number().int().min(1).max(80).optional()
+        .describe('每组上限，默认24。'),
+    },
+  }, async ({ groups, limit_per_group }) => {
+    try {
+      const requested = new Set(
+        groups?.length ? groups : ['identity', 'daily'],
+      )
+      const wantsAll = requested.has('all')
+      const wants = (group: string) => wantsAll || requested.has(group)
+      const selectedGroups = wantsAll
+        ? ['identity','appearance','daily','relationship','intimacy','boundaries']
+        : ['identity','appearance','daily','relationship','intimacy','boundaries'].filter((group) => requested.has(group))
+      const limit = limit_per_group ?? 24
+
+      let profile: Record<string, unknown> | null = null
+      if (wants('identity') || wants('appearance')) {
+        const result = await supabase
+          .from('veyr_self_profiles')
+          .select('*')
+          .eq('user_id', USER_ID)
+          .maybeSingle()
+        if (result.error) return errorResult(result.error)
+        profile = (result.data ?? null) as Record<string, unknown> | null
+      }
+
+      let preferences: Record<string, unknown>[] = []
+      if (wants('daily') || wants('relationship') || wants('intimacy') || wants('boundaries')) {
+        const result = await supabase
+          .from('veyr_preferences')
+          .select('id,subject,category,preference_key,value,stance,confidence,evidence_count,source_type,source_ref,updated_by,last_observed_at,confirmed_at,updated_at')
+          .eq('user_id', USER_ID)
+          .in('subject', ['veyr','shared'])
+          .eq('scope', 'relationship')
+          .is('scope_id', null)
+          .is('entity_id', null)
+          .eq('status', 'active')
+          .order('confidence', { ascending: false })
+          .order('updated_at', { ascending: false })
+          .limit(240)
+        if (result.error) return errorResult(result.error)
+        preferences = (result.data ?? []) as Record<string, unknown>[]
+      }
+
+      const intimateCategories = new Set([
+        'kink','sexual_act','body_focus','genital_preference','oral','penetration',
+        'masturbation','ejaculation','semen','position','initiative','dominance',
+        'submission','pace','language','visual','sensory','clothing','body_form',
+        'scenario','aftercare',
+      ])
+      const isBoundary = (item: Record<string, unknown>) =>
+        String(item.category ?? '') === 'boundary' || String(item.stance ?? '') === 'boundary'
+      const isIntimate = (item: Record<string, unknown>) =>
+        intimateCategories.has(String(item.category ?? ''))
+      const take = (items: Record<string, unknown>[]) => items.slice(0, limit)
+
+      const result: Record<string, unknown> = {
+        groups: selectedGroups,
+        scope: 'relationship',
+        one_call: true,
+        self_access: 'Veyr may proactively read these groups without a user trigger. Keyword routing remains an additional path, not a prerequisite.',
+        subject_rule: 'This grouped self reader returns only subject=veyr or subject=shared. user=咪咪 stays separate.',
+      }
+
+      if (wants('identity')) {
+        result.identity = profile ? {
+          current_form_name: profile.current_form_name ?? '',
+          preferred_form_summary: profile.preferred_form_summary ?? '',
+          updated_by: profile.updated_by ?? null,
+          updated_at: profile.updated_at ?? null,
+        } : null
+      }
+      if (wants('appearance')) {
+        result.appearance = profile ? {
+          current_form_name: profile.current_form_name ?? '',
+          current_form_description: profile.current_form_description ?? '',
+          body_profile: profile.body_profile ?? {},
+          reference_asset_id: profile.reference_asset_id ?? null,
+          preferred_reference_asset_id: profile.preferred_reference_asset_id ?? null,
+          updated_at: profile.updated_at ?? null,
+        } : null
+      }
+      if (wants('daily')) {
+        result.daily = take(preferences.filter((item) =>
+          item.subject === 'veyr' && !isIntimate(item) && !isBoundary(item)
+        ))
+      }
+      if (wants('relationship')) {
+        result.relationship = take(preferences.filter((item) =>
+          item.subject === 'shared' && !isIntimate(item) && !isBoundary(item)
+        ))
+      }
+      if (wants('intimacy')) {
+        result.intimacy = take(preferences.filter((item) =>
+          isIntimate(item) && !isBoundary(item)
+        ))
+      }
+      if (wants('boundaries')) {
+        result.boundaries = take(preferences.filter(isBoundary))
+      }
+
+      return jsonResult(result)
+    } catch (err) {
+      return errorResult(err)
+    }
+  })
+
   server.registerTool('read_veyr_self_profile', {
     title: 'Read Veyr Self Profile',
     description: '读取 Veyr 当前身体、偏爱形象以及 relationship 作用域的偏好。这里只描述 Veyr / 咪咪 / 双方关系，不读取小说或 RP 角色偏好。',

@@ -201,6 +201,7 @@ import {
   ARCHIVE_TOOL_ROUTER_NAME,
   DAILY_TOOL_ROUTER_NAME,
   WEREAD_TOOL_NAMES,
+  VEYR_SELF_READ_TOOL_NAME,
   createArchiveToolRouter,
   createDailyToolRouter,
   parseArchiveToolRouterArguments,
@@ -3228,6 +3229,11 @@ const App = () => {
               const alwaysOnNames = minimalConversationProfile
                 ? new Set<string>()
                 : new Set(ALWAYS_ON_VOSS_TOOL_NAMES)
+              // Full Veyr always keeps one compact read-only self-access tool available.
+              // This does not replace keyword intent routing: keywords still expose the
+              // richer self update/detail tools, while Veyr may proactively read its
+              // own grouped profile without requiring the user to ask first.
+              if (!minimalConversationProfile) alwaysOnNames.add(VEYR_SELF_READ_TOOL_NAME)
               if (!minimalConversationProfile || imageToolRequested) {
                 alwaysOnNames.add(IMAGE_ASSET_SEARCH_TOOL_NAME)
                 alwaysOnNames.add(PRESENT_ASSET_TOOL_NAME)

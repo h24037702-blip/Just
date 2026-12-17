@@ -87,6 +87,7 @@
     "read_health_steps",
     "read_todos",
     "read_trip",
+    "read_veyr_self",
     "read_veyr_self_profile",
     "recent_timeline",
     "recover_recent_image_jobs",

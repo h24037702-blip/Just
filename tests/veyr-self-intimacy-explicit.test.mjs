@@ -60,6 +60,7 @@ test('chat self tools are relationship-only and gated to relevant turns', () => 
   const mcp = read('supabase/functions/hamster-mcp/index.ts')
 
   for (const name of [
+    'read_veyr_self',
     'read_veyr_self_profile',
     'update_veyr_self_profile',
     'list_intimacy_preferences',
@@ -79,6 +80,50 @@ test('chat self tools are relationship-only and gated to relevant turns', () => 
   assert.match(upsertBlock, /const boundedStance = explicitSource/u)
   assert.match(upsertBlock, /: 'curious'/u)
   assert.doesNotMatch(upsertBlock, /scope:\s*'novel'|scope:\s*'rp'/u)
+})
+
+test('Veyr keeps keyword routing while grouped self-read is proactive and one-call', () => {
+  const app = read('src/App.tsx')
+  const selection = read('src/lib/chatToolSelection.ts')
+  const mcp = read('supabase/functions/hamster-mcp/index.ts')
+
+  assert.match(selection, /VEYR_SELF_READ_TOOL_NAME = 'read_veyr_self'/u)
+  assert.match(selection, /const veyrSelfIntent/u)
+  assert.match(selection, /维尔自己\|你的身体\|你的形象\|你喜欢\|你偏好/u)
+  assert.match(selection, /recentMessages[\s\S]*?VEYR_SELF_TOOL_NAMES/u)
+
+  assert.match(app, /alwaysOnNames\.add\(VEYR_SELF_READ_TOOL_NAME\)/u)
+  assert.match(app, /keyword intent routing/u)
+
+  const groupedStart = mcp.indexOf("server.registerTool('read_veyr_self'")
+  const legacyStart = mcp.indexOf("server.registerTool('read_veyr_self_profile'", groupedStart)
+  assert.ok(groupedStart >= 0 && legacyStart > groupedStart)
+  const groupedBlock = mcp.slice(groupedStart, legacyStart)
+  assert.match(groupedBlock, /Veyr 主动只读自己的分组资料；无需用户触发/u)
+  assert.match(groupedBlock, /'identity','appearance','daily','relationship','intimacy','boundaries','all'/u)
+  assert.match(groupedBlock, /one_call: true/u)
+  assert.match(groupedBlock, /\.in\('subject', \['veyr','shared'\]\)/u)
+  assert.doesNotMatch(groupedBlock, /subject.*user.*query/u)
+})
+
+test('grouped self reader keeps prompt-cache locality stable', () => {
+  const app = read('src/App.tsx')
+  const mcp = read('supabase/functions/hamster-mcp/index.ts')
+  const cache = read('supabase/functions/openrouter-chat/prompt-cache.ts')
+
+  // Full Veyr gets one fixed tool definition; selected groups are call arguments,
+  // not a dynamically rebuilt schema.
+  assert.match(app, /alwaysOnNames\.add\(VEYR_SELF_READ_TOOL_NAME\)/u)
+  assert.match(app, /mcpTools = Array\.from\(selectedTools\.values\(\)\)[\s\S]*?localeCompare/u)
+  const start = mcp.indexOf("server.registerTool('read_veyr_self'")
+  const end = mcp.indexOf("server.registerTool('read_veyr_self_profile'", start)
+  const block = mcp.slice(start, end)
+  assert.match(block, /z\.array\(z\.enum\(\['identity','appearance','daily','relationship','intimacy','boundaries','all'\]\)\)/u)
+  assert.doesNotMatch(block, /createTool|router|Date\(|Math\.random|currentText/u)
+
+  // Anthropic/OpenRouter caches the whole tools block at the last fixed tool.
+  assert.match(cache, /last tool caches the entire/u)
+  assert.match(cache, /cache_control = EPHEMERAL_CACHE_CONTROL/u)
 })
 
 test('Novel Explicit stays book-scoped and feeds the existing director workflow', () => {
