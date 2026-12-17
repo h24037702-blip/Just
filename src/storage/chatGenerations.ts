@@ -94,6 +94,20 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
     .order('updated_at', { ascending: false })
     .limit(20)
   if (error) throw error
+  const canonicalMessageIds = [...new Set(
+    (data ?? []).flatMap((row) => [row.user_message_id, row.assistant_message_id])
+      .filter((id): id is string => Boolean(id)),
+  )]
+  const { data: canonicalMessages, error: canonicalMessagesError } = canonicalMessageIds.length > 0
+    ? await supabase.from('messages')
+      .select('id,content')
+      .in('id', canonicalMessageIds)
+    : { data: [], error: null }
+  if (canonicalMessagesError) throw canonicalMessagesError
+  const canonicalContentById = new Map(
+    (canonicalMessages ?? []).map((message) => [message.id, message.content] as const),
+  )
+
   const generationIds = (data ?? []).map((row) => row.id)
   const { data: rounds, error: roundsError } = generationIds.length > 0
     ? await supabase.from('veyr_chat_generation_rounds')
@@ -121,6 +135,12 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
       : {}
     const recovered = recoveredByGeneration.get(row.id)
     const recoveredCompleted = recovered?.terminal === true
+    const canonicalUserText = row.user_message_id
+      ? canonicalContentById.get(row.user_message_id) ?? ''
+      : ''
+    const canonicalAssistantText = row.assistant_message_id
+      ? canonicalContentById.get(row.assistant_message_id) ?? ''
+      : ''
     return {
       version: 1,
       userId: row.user_id,
@@ -133,8 +153,12 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
       backgroundMode: row.background_mode === 'detached' ? 'detached' : 'foreground',
       userMessageId: row.user_message_id,
       parentMessageId: typeof snapshot.parentMessageId === 'string' ? snapshot.parentMessageId : null,
-      userText: typeof snapshot.userText === 'string' ? snapshot.userText : '',
-      assistantText: recoveredCompleted ? recovered.content : row.partial_content,
+      userText: typeof snapshot.userText === 'string' ? snapshot.userText : canonicalUserText,
+      assistantText: row.state === 'completed' && canonicalAssistantText.trim()
+        ? canonicalAssistantText
+        : recoveredCompleted
+          ? recovered.content
+          : row.partial_content,
       model: row.model ?? (typeof snapshot.model === 'string' ? snapshot.model : ''),
       reasoningEnabled: snapshot.reasoningEnabled === true,
       reasoningEffort: typeof snapshot.reasoningEffort === 'string' ? snapshot.reasoningEffort : 'medium',
