@@ -20,6 +20,14 @@ test('inline UI directives are extracted into message meta and kept out of store
   assert.match(app, /meta\.inlineDirectives = inlineDirectives/u)
 })
 
+
+test('sticker prompt invites proactive natural use without forcing one every reply', () => {
+  const parser = read('src/lib/inlineUiDirectives.ts')
+  assert.match(parser, /proactively without waiting for the user to ask/u)
+  assert.match(parser, /Do not force a sticker into every reply/u)
+  assert.doesNotMatch(parser, /Optional lightweight directives, use sparingly/u)
+})
+
 test('inline UI parser ignores Markdown fenced code', () => {
   const parser = read('src/lib/inlineUiDirectives.ts')
   assert.match(parser, /fencePattern/u)
