@@ -4,8 +4,8 @@
 -- the already-integrated claim/lease/retry runtime.
 --
 -- Policy:
---   * completed/stopped generations immediately drop request/runner snapshots;
---   * failed terminal generations keep recovery/debug payloads for 24 hours;
+--   * completed/stopped generations immediately drop worker-only runner state;
+--   * request snapshots (including completed/failed/stopped) live for a 24-hour recovery window;
 --   * provider-round bodies and tool receipts live for at most 24 hours after terminal state;
 --   * terminal generation ledgers live for 7 days, then disappear (messages remain canonical);
 --   * abandoned non-terminal generations older than 7 days are also removed when no worker owns them.
@@ -22,9 +22,10 @@ set search_path = ''
 as $function$
 begin
   if new.state in ('completed', 'stopped') then
-    -- The canonical user/assistant messages are already stored elsewhere. These
-    -- payloads only exist to execute/recover the generation itself.
-    new.request_snapshot := '{}'::jsonb;
+    -- The worker-only runner tail and hidden reasoning are no longer needed once
+    -- the generation is terminal. Keep request_snapshot for the 24-hour recovery
+    -- window because the returning client still uses userText/model settings for
+    -- deterministic detached post-processing.
     new.runner_snapshot := '{}'::jsonb;
     new.partial_reasoning := '';
   end if;
