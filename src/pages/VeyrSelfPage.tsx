@@ -90,8 +90,8 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
   const [inferredOnly, setInferredOnly] = useState(false)
 
   const [prefSubject, setPrefSubject] = useState<VeyrPreferenceSubject>('veyr')
-  const [prefGroup, setPrefGroup] = useState<VeyrSelfGroup>('daily')
-  const [prefCategory, setPrefCategory] = useState('kink')
+  const [prefGroup, setPrefGroup] = useState<VeyrSelfGroup>('unclassified')
+  const [prefCategory, setPrefCategory] = useState('')
   const [prefKey, setPrefKey] = useState('')
   const [prefValue, setPrefValue] = useState('')
   const [prefStance, setPrefStance] = useState<VeyrPreferenceStance>('curious')
@@ -356,7 +356,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
           <select value={prefGroup} onChange={(event) => setPrefGroup(event.target.value as VeyrSelfGroup)}>
             {VEYR_SELF_GROUPS.map((group) => <option key={group.value} value={group.value}>{group.label}</option>)}
           </select>
-          <input value={prefCategory} onChange={(event) => setPrefCategory(event.target.value)} placeholder="category：kink / oral / ejaculation…" />
+          <input value={prefCategory} onChange={(event) => setPrefCategory(event.target.value)} placeholder="细分类 category：music / book / design / kink…" />
           <input value={prefKey} onChange={(event) => setPrefKey(event.target.value)} placeholder="key：receiving_oral" />
           <textarea rows={3} value={prefValue} onChange={(event) => setPrefValue(event.target.value)} placeholder="直接描述偏好，例如：喜欢咪咪舔和含自己的阴茎。" />
           <div className="veyr-self-grid">
@@ -372,7 +372,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
             {editingPreferenceId ? (
               <button type="button" className="veyr-self-secondary" onClick={() => {
                 setEditingPreferenceId(null)
-                setPrefGroup('daily')
+                setPrefGroup('unclassified')
                 setPrefKey('')
                 setPrefValue('')
                 setNotice(null)
@@ -380,7 +380,7 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
                 取消编辑
               </button>
             ) : null}
-            <button type="button" className="veyr-self-primary" disabled={savingPreference || !prefKey.trim() || !prefValue.trim()} onClick={() => void onAddPreference()}>
+            <button type="button" className="veyr-self-primary" disabled={savingPreference || !prefCategory.trim() || !prefKey.trim() || !prefValue.trim()} onClick={() => void onAddPreference()}>
               {savingPreference ? '保存中…' : editingPreferenceId ? '保存修改' : '保存偏好'}
             </button>
           </div>
