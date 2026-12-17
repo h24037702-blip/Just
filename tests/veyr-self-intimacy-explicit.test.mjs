@@ -99,7 +99,7 @@ test('Veyr keeps keyword routing while grouped self-read is proactive and one-ca
   const legacyStart = mcp.indexOf("server.registerTool('read_veyr_self_profile'", groupedStart)
   assert.ok(groupedStart >= 0 && legacyStart > groupedStart)
   const groupedBlock = mcp.slice(groupedStart, legacyStart)
-  assert.match(groupedBlock, /Veyr 可以主动调用/u)
+  assert.match(groupedBlock, /Veyr 主动只读自己的分组资料；无需用户触发/u)
   assert.match(groupedBlock, /'identity','appearance','daily','relationship','intimacy','boundaries','all'/u)
   assert.match(groupedBlock, /one_call: true/u)
   assert.match(groupedBlock, /\.in\('subject', \['veyr','shared'\]\)/u)
