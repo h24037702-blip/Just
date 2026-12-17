@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { User } from '@supabase/supabase-js'
 import { Link } from 'react-router-dom'
+import MapVeyrPanel from '../components/MapVeyrPanel'
 import {
   bindMapWorldToSession,
   getActiveMapWorldId,
@@ -45,7 +47,7 @@ const sortRecentSessions = () =>
       - new Date(left.updatedAt ?? left.createdAt).getTime(),
     )
 
-const MapLabPage = () => {
+const MapLabPage = ({ user }: { user: User | null }) => {
   const [worlds, setWorlds] = useState<MapWorldSummary[]>([])
   const [activeWorldId, setActiveWorldIdState] = useState<string | null>(getActiveMapWorldId())
   const [mode, setModeState] = useState<MapEyeMode>(getMapEyeMode())
@@ -247,6 +249,8 @@ const MapLabPage = () => {
         <p>Azgaar 地图留在浏览器本地。这里管理地图、Chat 绑定、世界正典和各剧情线状态；真正聊天仍使用原来的完整 Veyr Chat。</p>
         <nav className="map-lab-jump" aria-label="地图工作台区域">
           <a href="#map-snapshot">地图快照</a>
+          <a href="#map-veyr">维尔诞生</a>
+          <a href="#map-worker">后台预读</a>
           <a href="#map-binding">Chat 绑定</a>
           <a href="#map-eye">地图眼睛</a>
           <a href="#map-lore">设定档案</a>
@@ -338,6 +342,8 @@ const MapLabPage = () => {
           <p className="map-lab-empty">还没有地图。手机浏览器也可以直接导入 Azgaar 导出的 JSON。</p>
         )}
       </section>
+
+      <MapVeyrPanel user={user} activeWorld={activeWorld} />
 
       <section className="map-lab-panel" id="map-binding">
         <h2>Chat 绑定</h2>
