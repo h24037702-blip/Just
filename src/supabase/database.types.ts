@@ -6518,6 +6518,7 @@ export type Database = {
           preference_key?: string
           scope?: string
           scope_id?: string | null
+          self_group?: string | null
           source_ref?: string | null
           source_type?: string
           stance?: string
