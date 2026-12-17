@@ -265,3 +265,19 @@ test('plugin host preserves the low-cost runtime and 546/rate/token guards', () 
   assert.match(app, /firstRoundMessages/u)
   assert.match(app, /\[400, 404, 405, 415, 422\]\.includes\(response\.status\)/u)
 })
+
+
+test('plugin runtime warnings are user-visible instead of console-only', () => {
+  const client = readFileSync(new URL('../src/lib/pluginHookClient.ts', import.meta.url), 'utf8')
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  const edge = readFileSync(new URL('../supabase/functions/openrouter-chat/index.ts', import.meta.url), 'utf8')
+  const banner = readFileSync(new URL('../src/components/PluginRuntimeWarningBanner.tsx', import.meta.url), 'utf8')
+
+  assert.match(client, /emitPluginRuntimeWarnings\(warnings\)/u)
+  assert.match(app, /x-veyr-plugin-warnings/u)
+  assert.match(app, /<PluginRuntimeWarningBanner \\/>/u)
+  assert.match(edge, /x-veyr-plugin-warnings/u)
+  assert.match(edge, /buildPluginRuntimeWarningHeaders/u)
+  assert.match(banner, /插件需要处理/u)
+  assert.match(banner, /10_000/u)
+})
