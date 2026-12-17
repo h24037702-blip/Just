@@ -20,6 +20,7 @@ test('completed generation payloads keep a 24 hour recovery window', () => {
   assert.match(migration, /request_snapshot = '\{\}'::jsonb/u)
   assert.match(migration, /payload_compacted_at = now\(\)/u)
   assert.match(migration, /assistant_message_id = m\.id/u)
+  assert.match(migration, /and g\.assistant_message_id is not null/u)
 })
 
 test('failed and stopped generations keep a longer seven day debug window', () => {
