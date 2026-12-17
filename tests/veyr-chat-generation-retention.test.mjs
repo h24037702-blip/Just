@@ -8,9 +8,10 @@ test('chat generation execution payloads are temporary while canonical messages 
   const sql = read('supabase/migrations/20261218054500_veyr_chat_generation_retention.sql')
 
   assert.match(sql, /private\.veyr_slim_terminal_chat_generation/u)
-  assert.match(sql, /new\.request_snapshot := '\{\}'::jsonb/u)
+  assert.doesNotMatch(sql, /new\.request_snapshot := '\{\}'::jsonb/u)
   assert.match(sql, /new\.runner_snapshot := '\{\}'::jsonb/u)
   assert.match(sql, /new\.partial_reasoning := ''/u)
+  assert.match(sql, /update public\.veyr_chat_generations g[\s\S]*?request_snapshot = '\{\}'::jsonb/u)
 
   assert.match(sql, /private\.veyr_cleanup_chat_generation_payloads/u)
   assert.match(sql, /interval '24 hours'/u)
