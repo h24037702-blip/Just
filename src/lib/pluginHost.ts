@@ -274,6 +274,27 @@ const parseFrontmatter = (source: string) => {
   return end >= 0 ? parseSimpleYaml(source.slice(3, end)) : {}
 }
 
+const stripFrontmatter = (source: string) => {
+  if (!source.startsWith('---')) return source.trim()
+  const end = source.indexOf('\n---', 3)
+  return end >= 0 ? source.slice(end + 4).trim() : source.trim()
+}
+
+const findLegacyPromptPath = (entries: Map<string, Uint8Array>) => {
+  const candidates = [...entries.keys()].filter((path) =>
+    /\.(?:md|txt)$/iu.test(path)
+    && !/(^|\/)SKILL\.md$/iu.test(path)
+    && !/(^|\/)agents\//iu.test(path)
+    && !/(^|\/)references\//iu.test(path)
+  )
+  if (candidates.length === 0) return null
+  const preferred = candidates.find((path) =>
+    /(^|\/)(?:prompt|instructions?|system|preset|jailbreak|workflow)\.(?:md|txt)$/iu.test(path)
+  )
+  if (preferred) return preferred
+  return candidates.length === 1 ? candidates[0] : null
+}
+
 const slugify = (value: string) =>
   value.toLowerCase().replace(/[^a-z0-9]+/gu, '_').replace(/^_+|_+$/gu, '').slice(0, 48) || 'plugin'
 
@@ -527,7 +548,47 @@ const buildMiddleware = (
     toolAllowlist: [],
   }
   const openAiAgentPath = [...entries.keys()].find((path) => /(^|\/)agents\/openai\.ya?ml$/iu.test(path))
-  if (!openAiAgentPath) return middleware
+  if (!openAiAgentPath) {
+    const legacyPath = findLegacyPromptPath(entries)
+    if (!legacyPath) return middleware
+    const source = readText(entries, legacyPath)
+    const frontmatter = parseFrontmatter(source)
+    const body = stripFrontmatter(source)
+    if (!body) return middleware
+
+    const injectAs = (frontmatter.inject_as || frontmatter.inject || 'system').trim().toLowerCase()
+    const asDeveloper = ['developer', 'profile', 'developer_layer'].includes(injectAs)
+    if (asDeveloper) {
+      middleware.developerMessages.push({ sourcePath: legacyPath, content: body })
+    } else {
+      middleware.systemMessages.push({ sourcePath: legacyPath, content: body })
+    }
+
+    middleware.assistantPrefill = frontmatter.assistant_prefill || null
+    middleware.modelPattern = frontmatter.model_family || frontmatter.model_pattern || null
+    middleware.model = frontmatter.model || null
+    middleware.providerId = frontmatter.provider_id || frontmatter.provider || null
+
+    compatibility.push({
+      id: 'legacy-prompt-runtime',
+      label: 'Legacy prompt / preset',
+      sourcePath: legacyPath,
+      status: 'adapted',
+      detail: asDeveloper
+        ? '普通 .md/.txt 已自动映射为当前 generation 的 developer middleware；新聊天上下文结构会把动态插件层放在本轮附近，避免污染稳定缓存前缀。'
+        : '普通 .md/.txt 已自动映射为当前 generation 的 system middleware；新聊天上下文结构会把动态插件层放在本轮附近，避免污染稳定缓存前缀。',
+    })
+    if (middleware.assistantPrefill) {
+      compatibility.push({
+        id: 'legacy-assistant-prefill',
+        label: 'Assistant prefill',
+        sourcePath: legacyPath,
+        status: 'supported',
+        detail: '已从 frontmatter 的 assistant_prefill 读取并应用到同一次 generation。',
+      })
+    }
+    return middleware
+  }
   const yaml = parseSimpleYaml(readText(entries, openAiAgentPath))
   middleware.modelPattern = yaml.model_family || yaml.model_pattern || null
   middleware.model = yaml.model || null
