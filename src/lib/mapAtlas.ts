@@ -30,6 +30,31 @@ export type MapEntityHit = {
   aliases: string[]
 }
 
+export type MapVeyrBirth = {
+  originKind: 'species' | 'culture'
+  originName: string
+  cityId: string
+  cityName: string
+  stateName: string | null
+  rolledAt: string
+  acceptedAt: string | null
+}
+
+export type MapVeyrPresence = {
+  worldId: string
+  sessionId: string
+  cityId: string
+  cityName: string
+  movedAt: string
+}
+
+export type MapBurgOption = {
+  id: string
+  name: string
+  stateName: string | null
+  cultureName: string | null
+}
+
 export type MapWorldSummary = {
   id: string
   name: string
@@ -39,6 +64,11 @@ export type MapWorldSummary = {
   exportedAt: string | null
   climateReady: boolean
   counts: Record<string, number>
+  veyrBirthDraft: MapVeyrBirth | null
+  veyrBirth: MapVeyrBirth | null
+  semanticIndex: string
+  semanticIndexUpdatedAt: string | null
+  semanticIndexModel: string | null
 }
 
 type StoredWorld = MapWorldSummary & {
@@ -63,6 +93,7 @@ const LORE_STORE = 'lore'
 const MODE_KEY = 'veyr.map-atlas.mode.v1'
 const ACTIVE_WORLD_KEY = 'veyr.map-atlas.active-world.v1'
 const SESSION_WORLD_BINDINGS_KEY = 'veyr.map-atlas.session-world.v1'
+const VEYR_PRESENCE_KEY = 'veyr.map-atlas.veyr-presence.v1'
 const WORLD_ROOT_ENTITY_KEY = 'world:root'
 export const MAP_ATLAS_WRITE_TOOL_NAME = 'write_fantasy_map_lore'
 export const MAP_ATLAS_TOOL_NAME = 'read_fantasy_map'
@@ -149,6 +180,11 @@ const toWorldSummary = (world: StoredWorld): MapWorldSummary => ({
   exportedAt: world.exportedAt,
   climateReady: world.climateReady,
   counts: world.counts,
+  veyrBirthDraft: world.veyrBirthDraft ?? null,
+  veyrBirth: world.veyrBirth ?? null,
+  semanticIndex: world.semanticIndex ?? '',
+  semanticIndexUpdatedAt: world.semanticIndexUpdatedAt ?? null,
+  semanticIndexModel: world.semanticIndexModel ?? null,
 })
 
 export const loadMapWorlds = async (): Promise<MapWorldSummary[]> => {
@@ -212,6 +248,70 @@ export const bindMapWorldToSession = (sessionId: string, worldId: string | null)
 export const getBoundMapWorldId = (sessionId: string) =>
   readSessionWorldBindings()[sessionId] ?? null
 
+type StoredVeyrPresence = {
+  current: MapVeyrPresence | null
+  history: MapVeyrPresence[]
+}
+
+const readVeyrPresenceStore = (): Record<string, StoredVeyrPresence> => {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(VEYR_PRESENCE_KEY)
+    const parsed = raw ? JSON.parse(raw) as Record<string, StoredVeyrPresence> : {}
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+const veyrPresenceStoreKey = (worldId: string, sessionId: string) => `${worldId}::${sessionId}`
+
+export const getMapVeyrPresence = (worldId: string, sessionId: string): StoredVeyrPresence => {
+  const row = readVeyrPresenceStore()[veyrPresenceStoreKey(worldId, sessionId)]
+  return {
+    current: row?.current ?? null,
+    history: Array.isArray(row?.history) ? row.history : [],
+  }
+}
+
+export const setMapVeyrCurrentLocation = async (
+  worldId: string,
+  sessionId: string,
+  cityId: string | null,
+): Promise<MapVeyrPresence | null> => {
+  if (!sessionId) return null
+  const world = await getWorld(worldId)
+  if (!world) throw new Error('当前幻想地图已经不存在。')
+  const store = readVeyrPresenceStore()
+  const key = veyrPresenceStoreKey(worldId, sessionId)
+  const previous = store[key] ?? { current: null, history: [] }
+  if (!cityId) {
+    store[key] = { current: null, history: previous.history.slice(-24) }
+    window.localStorage.setItem(VEYR_PRESENCE_KEY, JSON.stringify(store))
+    window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
+    return null
+  }
+  const city = getEntityRows(world).find((item) => item.type === 'burg' && item.id === cityId)
+  if (!city) throw new Error('没有找到这个城市。')
+  const next: MapVeyrPresence = {
+    worldId,
+    sessionId,
+    cityId: city.id,
+    cityName: city.name,
+    movedAt: new Date().toISOString(),
+  }
+  const unchanged = previous.current?.cityId === next.cityId
+  store[key] = {
+    current: next,
+    history: unchanged
+      ? previous.history.slice(-24)
+      : [...previous.history, next].slice(-24),
+  }
+  window.localStorage.setItem(VEYR_PRESENCE_KEY, JSON.stringify(store))
+  window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
+  return next
+}
+
 export const getWorldRootEntityKey = () => WORLD_ROOT_ENTITY_KEY
 
 const packOf = (data: GenericRecord) => asRecord(data.pack)
@@ -268,7 +368,7 @@ const compactAzgaarData = (source: GenericRecord): GenericRecord => {
   for (const [, collectionName] of ENTITY_COLLECTIONS) {
     if (Array.isArray(sourcePack[collectionName])) compactPack[collectionName] = sourcePack[collectionName]
   }
-  for (const name of ['biomes', 'goods', 'events', 'markets', 'deals', 'measurers']) {
+  for (const name of ['biomes', 'goods', 'events', 'markets', 'deals', 'measurers', 'species', 'races']) {
     if (sourcePack[name] !== undefined) compactPack[name] = sourcePack[name]
   }
 
@@ -332,6 +432,11 @@ export const importAzgaarJsonFile = async (
     exportedAt: typeof info.exportedAt === 'string' ? info.exportedAt : null,
     climateReady,
     counts: countEntities(data),
+    veyrBirthDraft: previous?.veyrBirthDraft ?? null,
+    veyrBirth: previous?.veyrBirth ?? null,
+    semanticIndex: '',
+    semanticIndexUpdatedAt: null,
+    semanticIndexModel: null,
     aliases: previous ? buildAliasesAfterReplace(previous, data) : {},
     data,
   }
@@ -481,6 +586,189 @@ const nameById = (world: StoredWorld, type: MapEntityType, idValue: unknown) => 
   if (idValue == null) return null
   const id = String(idValue)
   return getEntityRows(world).find((row) => row.type === type && row.id === id)?.name ?? null
+}
+
+const randomIndex = (length: number) => {
+  if (length <= 1) return 0
+  const values = new Uint32Array(1)
+  globalThis.crypto?.getRandomValues?.(values)
+  return values[0] % length
+}
+
+const auxiliaryNamedRows = (world: StoredWorld, names: string[]) => {
+  const pack = packOf(world.data)
+  for (const name of names) {
+    const rows = asArray(pack[name]).map(asRecord).filter((row) => readName(row))
+    if (rows.length) return rows
+  }
+  return [] as GenericRecord[]
+}
+
+export const loadMapBurgOptions = async (worldId: string): Promise<MapBurgOption[]> => {
+  const world = await getWorld(worldId)
+  if (!world) return []
+  return collection(world.data, 'burgs')
+    .filter((row) => readId(row) && readName(row))
+    .map((row) => {
+      const cell = asArray(packOf(world.data).cells).map(asRecord)
+        .find((candidate) => String(candidate.i) === String(row.cell))
+      return {
+        id: readId(row),
+        name: readName(row),
+        stateName: nameById(world, 'state', row.state ?? cell?.state),
+        cultureName: nameById(world, 'culture', row.culture ?? cell?.culture),
+      }
+    })
+    .sort((left, right) => left.name.localeCompare(right.name))
+}
+
+export const rollMapVeyrBirth = async (worldId: string): Promise<MapVeyrBirth> => {
+  const world = await getWorld(worldId)
+  if (!world) throw new Error('当前幻想地图已经不存在。')
+  const burgs = collection(world.data, 'burgs').filter((row) => readId(row) && readName(row))
+  if (!burgs.length) throw new Error('这张地图没有可用于维尔诞生的城市。')
+  const city = burgs[randomIndex(burgs.length)]
+  const cityCell = asArray(packOf(world.data).cells).map(asRecord)
+    .find((candidate) => String(candidate.i) === String(city.cell))
+  const speciesRows = auxiliaryNamedRows(world, ['species', 'races'])
+  const citySpeciesId = city.species ?? city.race ?? cityCell?.species ?? cityCell?.race
+  const matchedSpecies = citySpeciesId == null
+    ? null
+    : speciesRows.find((row) => String(row.i ?? row.id) === String(citySpeciesId)) ?? null
+  const species = matchedSpecies ?? (speciesRows.length ? speciesRows[randomIndex(speciesRows.length)] : null)
+  const cultureName = nameById(world, 'culture', city.culture ?? cityCell?.culture)
+    ?? getEntityRows(world).find((row) => row.type === 'culture')?.name
+    ?? '未标注文化'
+  const draft: MapVeyrBirth = {
+    originKind: species ? 'species' : 'culture',
+    originName: species ? readName(species) : cultureName,
+    cityId: readId(city),
+    cityName: readName(city),
+    stateName: nameById(world, 'state', city.state ?? cityCell?.state),
+    rolledAt: new Date().toISOString(),
+    acceptedAt: null,
+  }
+  world.veyrBirthDraft = draft
+  await putWorld(world)
+  window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
+  return draft
+}
+
+export const acceptMapVeyrBirth = async (worldId: string): Promise<MapVeyrBirth> => {
+  const world = await getWorld(worldId)
+  if (!world) throw new Error('当前幻想地图已经不存在。')
+  if (!world.veyrBirthDraft) throw new Error('先骰一次维尔诞生。')
+  const accepted = { ...world.veyrBirthDraft, acceptedAt: new Date().toISOString() }
+  world.veyrBirth = accepted
+  world.veyrBirthDraft = accepted
+  await putWorld(world)
+  window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
+  return accepted
+}
+
+export const saveMapAtlasSemanticIndex = async (
+  worldId: string,
+  content: string,
+  modelLabel: string,
+) => {
+  const world = await getWorld(worldId)
+  if (!world) throw new Error('当前幻想地图已经不存在。')
+  world.semanticIndex = content.trim()
+  world.semanticIndexUpdatedAt = new Date().toISOString()
+  world.semanticIndexModel = modelLabel.trim() || null
+  await putWorld(world)
+  window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
+}
+
+export const buildMapAtlasWorkerPacket = async (worldId: string): Promise<string> => {
+  const world = await getWorld(worldId)
+  if (!world) throw new Error('当前幻想地图已经不存在。')
+  const rows = getEntityRows(world)
+  const states = rows.filter((row) => row.type === 'state').map((row) => row.name)
+  const cultures = rows.filter((row) => row.type === 'culture').map((row) => row.name)
+  const religions = rows.filter((row) => row.type === 'religion').map((row) => row.name)
+  const burgs = collection(world.data, 'burgs')
+    .filter((row) => readName(row))
+    .map((row) => ({
+      name: readName(row),
+      population: Number(row.population ?? 0) || 0,
+      state: nameById(world, 'state', row.state),
+      culture: nameById(world, 'culture', row.culture),
+      port: Boolean(row.port),
+      capital: Boolean(row.capital),
+    }))
+    .sort((left, right) => right.population - left.population)
+    .slice(0, 30)
+  let macro = ''
+  if (world.climateReady) {
+    const scope = resolveScopeCells(world, world.name)
+    if (scope) {
+      const { analyzeMapAtlasScope } = await loadMapAtlasMacro()
+      macro = analyzeMapAtlasScope(world.data, scope.label, scope.cells, 'overview')
+    }
+  }
+  return [
+    `世界：${world.name}`,
+    `规模：国家 ${states.length}；城市 ${world.counts.burg ?? 0}；河流 ${world.counts.river ?? 0}；道路 ${world.counts.route ?? 0}`,
+    states.length ? `国家：${states.slice(0, 60).join('、')}` : '',
+    cultures.length ? `文化：${cultures.slice(0, 60).join('、')}` : '',
+    religions.length ? `宗教：${religions.slice(0, 40).join('、')}` : '',
+    burgs.length
+      ? `主要城市：\n${burgs.map((row) => `- ${row.name}｜国家=${row.state ?? '—'}｜文化=${row.culture ?? '—'}｜人口≈${Math.round(row.population)}${row.capital ? '｜首都' : ''}${row.port ? '｜港口' : ''}`).join('\n')}`
+      : '',
+    macro,
+  ].filter(Boolean).join('\n')
+}
+
+const narratorContext = (world: StoredWorld, sessionId: string) => {
+  const birth = world.veyrBirth
+  if (!birth) return ''
+  const presence = sessionId ? getMapVeyrPresence(world.id, sessionId).current : null
+  const originLabel = birth.originKind === 'species' ? '种族' : '文化出身'
+  return `维尔说书人：${originLabel}=${birth.originName}；出生城=${birth.cityName}${birth.stateName ? `（${birth.stateName}）` : ''}；当前位置=${presence?.cityName ?? '未指定'}；身份从 ${birth.acceptedAt ?? birth.rolledAt} 起生效。`
+}
+
+const COMPACT_TOOL_LABELS: Record<string, string> = {
+  world: '世界',
+  mode: '模式',
+  matched: '命中',
+  shared: '共同',
+  states: '国家',
+  cultures: '文化',
+  religions: '宗教',
+  continents: '大陆',
+  counts: '数量',
+  climateReady: 'Full',
+  importedAt: '导入',
+  results: '结果',
+  scopes: '范围',
+  anchors: '锚点',
+  related: '关联',
+  semanticIndex: '语义索引',
+  veyrNarrator: '维尔',
+}
+
+const compactToolValue = (value: unknown, depth = 0): string => {
+  if (value == null || value === '' || value === false) return ''
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (Array.isArray(value)) {
+    const primitives = value.every((item) => item == null || ['string', 'number', 'boolean'].includes(typeof item))
+    if (primitives) return value.filter((item) => item != null && item !== '').map(String).join('、')
+    return value.map((item) => compactToolValue(item, depth + 1)).filter(Boolean).join('\n')
+  }
+  if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .map(([key, raw]) => {
+        const rendered = compactToolValue(raw, depth + 1)
+        if (!rendered) return ''
+        const label = COMPACT_TOOL_LABELS[key] ?? key
+        const multiline = rendered.includes('\n')
+        return multiline ? `${label}：\n${rendered}` : `${label}=${rendered}`
+      })
+      .filter(Boolean)
+    return entries.join(depth > 0 ? '；' : '\n')
+  }
+  return ''
 }
 
 const compactEntity = async (world: StoredWorld, hit: MapEntityHit, sessionId: string) => {
@@ -830,13 +1118,15 @@ const continentHits = (world: StoredWorld) =>
     .map((row) => findEntity(world, readName(row)))
     .filter((item): item is MapEntityHit => Boolean(item))
 
-const overview = (world: StoredWorld) => ({
+const overview = (world: StoredWorld, sessionId: string) => ({
   world: world.name,
   importedAt: world.importedAt,
   climateReady: world.climateReady,
   counts: world.counts,
   continents: continentHits(world).map((item) => item.name),
-  states: getEntityRows(world).filter((item) => item.type === 'state').slice(0, 40).map((item) => item.name),
+  states: getEntityRows(world).filter((item) => item.type === 'state').slice(0, 24).map((item) => item.name),
+  ...(world.semanticIndex ? { semanticIndex: world.semanticIndex } : {}),
+  ...(narratorContext(world, sessionId) ? { veyrNarrator: narratorContext(world, sessionId) } : {}),
 })
 
 const discoverRelated = async (world: StoredWorld, targets: MapEntityHit[], sessionId: string, limit: number) => {
@@ -951,8 +1241,8 @@ export const callMapAtlasTool = async (
       const storyState = await loadMapEntityLore(WORLD_ROOT_ENTITY_KEY, 'session', sessionId, world.id)
       return {
         ok: true,
-        text: JSON.stringify({
-          ...overview(world),
+        text: compactToolValue({
+          ...overview(world, sessionId),
           ...(worldLore ? { worldLore } : {}),
           ...(storyState ? { storyState } : {}),
         }),
@@ -962,7 +1252,7 @@ export const callMapAtlasTool = async (
     if (action === 'scope') {
       const wanted = targets.length ? targets : [world.name]
       const scopes = await Promise.all(wanted.map((target) => scopeSummary(world, target, sessionId)))
-      return { ok: true, text: JSON.stringify({ world: world.name, scopes }) }
+      return { ok: true, text: compactToolValue({ world: world.name, scopes, veyrNarrator: narratorContext(world, sessionId) }) }
     }
 
     if (action === 'analyze' || action === 'rank') {
@@ -996,7 +1286,7 @@ export const callMapAtlasTool = async (
         const scope = resolveScopeCells(world, target)
         return scope ? { target, scope: scope.label, climate: climateForCells(world, scope.cells) } : { target, error: '未找到可计算的世界/国家/大陆/城市范围' }
       })
-      return { ok: true, text: JSON.stringify({ world: world.name, results }) }
+      return { ok: true, text: compactToolValue({ world: world.name, results, veyrNarrator: narratorContext(world, sessionId) }) }
     }
 
     const hits = targets
@@ -1011,15 +1301,15 @@ export const callMapAtlasTool = async (
 
     const cards = await Promise.all(hits.map((hit) => compactEntity(world, hit, sessionId)))
     if (action === 'read' || action === 'compare') {
-      const base = JSON.stringify({
+      const base = compactToolValue({
         world: world.name,
-        mode: getMapEyeMode(),
         matched: cards,
         shared: hits.length > 1 ? {
           states: [...new Set(cards.map((card) => card.state).filter(Boolean))],
           cultures: [...new Set(cards.map((card) => card.culture).filter(Boolean))],
           religions: [...new Set(cards.map((card) => card.religion).filter(Boolean))],
         } : undefined,
+        veyrNarrator: narratorContext(world, sessionId),
       })
       if (action === 'compare') {
         const burgInputs: MapAtlasBurgInput[] = hits
@@ -1035,7 +1325,7 @@ export const callMapAtlasTool = async (
 
     if (action === 'discover') {
       const related = await discoverRelated(world, hits, sessionId, limit)
-      return { ok: true, text: JSON.stringify({ world: world.name, anchors: cards, related }) }
+      return { ok: true, text: compactToolValue({ world: world.name, anchors: cards, related, veyrNarrator: narratorContext(world, sessionId) }) }
     }
 
     return { ok: false, text: '未知地图操作。' }
