@@ -3464,7 +3464,21 @@ const App = () => {
             })
           }
 
-          const detachedToolNames = (mcpTools ?? []).map((tool) => tool.function.name)
+          // Full Veyr keeps several image tools available proactively in foreground chat.
+          // Those schemas must not make every ordinary text turn ineligible for cloud
+          // handoff. Strip only the passive image-only schemas when this turn did not
+          // actually ask for image work; explicit image requests still stay foreground.
+          const detachedPassiveUnsupportedToolNames = new Set([
+            IMAGE_GENERATION_TOOL_NAME,
+            IMAGE_JOB_RECOVERY_TOOL_NAME,
+            IMAGE_ASSET_SEARCH_TOOL_NAME,
+            PRESENT_ASSET_TOOL_NAME,
+          ])
+          const detachedTools = (mcpTools ?? []).filter((tool) => {
+            const name = tool.function.name
+            return !(detachedPassiveUnsupportedToolNames.has(name) && !imageToolRequested)
+          })
+          const detachedToolNames = detachedTools.map((tool) => tool.function.name)
           const detachedToolRoutes = snapshotMcpToolRoutes([
             ...detachedToolNames,
             // Inline diary/timeline actions are not exposed as normal model tools,
@@ -3494,7 +3508,7 @@ const App = () => {
           if (detachedEligible && await isDetachedChatWorkerAvailable()) {
             const detachedRequestBody: Record<string, unknown> = {
               ...requestBody,
-              ...(mcpTools && mcpTools.length > 0 ? { tools: mcpTools } : {}),
+              ...(detachedTools.length > 0 ? { tools: detachedTools } : {}),
               stream: false,
             }
             const detachedEnqueued = await enqueueDetachedChatGeneration(generationId, {
