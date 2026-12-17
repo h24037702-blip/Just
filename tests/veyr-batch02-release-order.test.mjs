@@ -144,6 +144,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261217091500_veyr_self_groups.sql',
   '20261218054500_veyr_chat_generation_retention.sql',
   '20261218061000_veyr_chat_generation_retention_hardening.sql',
+  '20261218063500_veyr_chat_generation_canonical_recovery.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
