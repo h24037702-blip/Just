@@ -2,6 +2,70 @@ import { supabase } from '../supabase/client'
 
 export type VeyrPreferenceSubject = 'user' | 'veyr' | 'shared'
 export type VeyrPreferenceScope = 'relationship' | 'novel' | 'rp'
+export type VeyrSelfGroup =
+  | 'identity'
+  | 'appearance'
+  | 'daily'
+  | 'culture'
+  | 'aesthetic'
+  | 'creative'
+  | 'relationship'
+  | 'intimacy'
+  | 'boundaries'
+  | 'unclassified'
+
+export const VEYR_SELF_GROUPS: Array<{ value: VeyrSelfGroup; label: string }> = [
+  { value: 'identity', label: '身份与自我' },
+  { value: 'appearance', label: '外貌与身体' },
+  { value: 'daily', label: '日常偏好' },
+  { value: 'culture', label: '文化与娱乐' },
+  { value: 'aesthetic', label: '审美与象征' },
+  { value: 'creative', label: '创作与角色' },
+  { value: 'relationship', label: '关系与相处' },
+  { value: 'intimacy', label: '成人亲密' },
+  { value: 'boundaries', label: '边界' },
+  { value: 'unclassified', label: '待整理' },
+]
+
+const VEYR_SELF_GROUP_VALUES = new Set<VeyrSelfGroup>(VEYR_SELF_GROUPS.map((item) => item.value))
+const GROUP_CATEGORIES: Record<Exclude<VeyrSelfGroup, 'unclassified'>, ReadonlySet<string>> = {
+  identity: new Set(['epistemic','humor']),
+  appearance: new Set(['design','body_form']),
+  daily: new Set([
+    'paper','font','pen','cup','tea','fragrance','scent','soundscape','season','weekday','hour',
+    'transport','city_type','furniture','clothing_material','food','non_alcoholic_drink','collection',
+    'favorite_sound','disliked_sound','lamp','notebook','punctuation','weather',
+  ]),
+  culture: new Set([
+    'reading','music','book','poetry','animation','game','instrument','film','board_chess','board_game',
+    'fictional_world','myth_figure','tarot',
+  ]),
+  aesthetic: new Set([
+    'aesthetic','architecture','architecture_style','flower','tree','plant','painter','photography','heraldry',
+    'metal','gem_cut','map_style','symbol_color','symbol_mineral','symbol_celestial','symbol_sky','symbol_object','symbol_word',
+  ]),
+  creative: new Set(['creation','game_character','trpg_character','video_game_character','skill_to_learn']),
+  relationship: new Set(['relationship','conversation']),
+  intimacy: new Set([
+    'kink','sexual_act','body_focus','genital_preference','oral','penetration','masturbation','ejaculation',
+    'semen','position','initiative','dominance','submission','pace','language','visual','sensory','clothing','scenario','aftercare',
+  ]),
+  boundaries: new Set(['boundary']),
+}
+
+export const inferVeyrSelfGroup = (category: string): VeyrSelfGroup => {
+  const normalized = category.trim().toLowerCase()
+  for (const group of VEYR_SELF_GROUPS) {
+    if (group.value === 'unclassified') continue
+    if (GROUP_CATEGORIES[group.value].has(normalized)) return group.value
+  }
+  return 'unclassified'
+}
+
+const normalizeVeyrSelfGroup = (value: unknown, category: string): VeyrSelfGroup => {
+  const normalized = String(value ?? '') as VeyrSelfGroup
+  return VEYR_SELF_GROUP_VALUES.has(normalized) ? normalized : inferVeyrSelfGroup(category)
+}
 export type VeyrPreferenceStance = 'favorite' | 'like' | 'curious' | 'neutral' | 'dislike' | 'boundary'
 export type VeyrPreferenceSource =
   | 'user_explicit'
@@ -41,6 +105,7 @@ export type VeyrPreference = {
   scopeId: string | null
   entityId: string | null
   category: string
+  selfGroup: VeyrSelfGroup
   preferenceKey: string
   value: string
   stance: VeyrPreferenceStance
@@ -62,6 +127,7 @@ export type VeyrPreferenceInput = {
   scopeId?: string | null
   entityId?: string | null
   category: string
+  selfGroup?: VeyrSelfGroup
   preferenceKey: string
   value: string
   stance?: VeyrPreferenceStance
@@ -142,6 +208,7 @@ const mapPreference = (row: Record<string, unknown>): VeyrPreference => ({
   scopeId: typeof row.scope_id === 'string' ? row.scope_id : null,
   entityId: typeof row.entity_id === 'string' ? row.entity_id : null,
   category: String(row.category ?? ''),
+  selfGroup: normalizeVeyrSelfGroup(row.self_group, String(row.category ?? '')),
   preferenceKey: String(row.preference_key ?? ''),
   value: String(row.value ?? ''),
   stance: ['favorite','like','curious','neutral','dislike','boundary'].includes(String(row.stance))
@@ -255,6 +322,7 @@ export const listVeyrPreferences = async (
     scopeId?: string | null
     entityId?: string | null
     status?: 'active' | 'archived'
+    selfGroup?: VeyrSelfGroup
     limit?: number
   } = {},
 ): Promise<VeyrPreference[]> => {
@@ -269,6 +337,7 @@ export const listVeyrPreferences = async (
   else if (typeof filters.scopeId === 'string') query = query.eq('scope_id', filters.scopeId)
   if (filters.entityId === null) query = query.is('entity_id', null)
   else if (typeof filters.entityId === 'string') query = query.eq('entity_id', filters.entityId)
+  if (filters.selfGroup) query = query.eq('self_group', filters.selfGroup)
   const { data, error } = await query
     .order('confidence', { ascending: false })
     .order('updated_at', { ascending: false })
@@ -332,6 +401,7 @@ export const upsertVeyrPreference = async (
     scope_id: scopeId,
     entity_id: entityId,
     category,
+    self_group: scope === 'relationship' ? (input.selfGroup ?? normalizeVeyrSelfGroup(row?.self_group, category)) : null,
     preference_key: preferenceKey,
     value,
     stance: input.stance ?? (row?.stance as VeyrPreferenceStance | undefined) ?? 'curious',
@@ -366,6 +436,20 @@ export const upsertVeyrPreference = async (
   })
   if (evidenceError) throw evidenceError
   return mapPreference(saved)
+}
+
+export const updateVeyrPreferenceGroup = async (
+  userId: string,
+  preferenceId: string,
+  selfGroup: VeyrSelfGroup,
+): Promise<void> => {
+  const { error } = await db()
+    .from('veyr_preferences')
+    .update({ self_group: selfGroup, updated_by: 'user', updated_at: new Date().toISOString() })
+    .eq('user_id', userId)
+    .eq('id', preferenceId)
+    .eq('scope', 'relationship')
+  if (error) throw error
 }
 
 export const deleteVeyrPreference = async (userId: string, preferenceId: string) => {
@@ -438,7 +522,7 @@ export const shouldUseIntimateContext = (
 }
 
 const preferenceLine = (item: VeyrPreference) =>
-  `- [${item.subject}] ${item.category}/${item.preferenceKey}: ${item.value} | stance=${item.stance} | confidence=${item.confidence.toFixed(2)} | evidence=${item.evidenceCount} | source=${item.sourceType}`
+  `- [${item.subject}] ${item.selfGroup} · ${item.category}/${item.preferenceKey}: ${item.value} | stance=${item.stance} | confidence=${item.confidence.toFixed(2)} | evidence=${item.evidenceCount} | source=${item.sourceType}`
 
 export const buildVeyrSelfContext = async (
   userId: string,
@@ -451,7 +535,7 @@ export const buildVeyrSelfContext = async (
   if (!profile && preferences.length === 0 && !options.intimate) return ''
 
   const visiblePreferences = preferences
-    .filter((item) => options.intimate || !INTIMATE_CATEGORIES.has(item.category))
+    .filter((item) => options.intimate || item.selfGroup !== 'intimacy')
     .sort((a, b) => b.confidence - a.confidence || b.evidenceCount - a.evidenceCount)
     .slice(0, options.intimate ? 24 : 10)
 
