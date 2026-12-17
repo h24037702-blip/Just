@@ -1,5 +1,5 @@
--- Compact durable chat-generation payloads after their recovery window.
--- Canonical chat messages remain untouched. The generation ledger stays small and useful.
+-- Compact temporary chat-generation payloads after their recovery window.
+-- Canonical chat messages remain untouched. The small generation ledger is retained.
 
 alter table public.veyr_chat_generations
   add column if not exists payload_compacted_at timestamptz;
@@ -9,238 +9,72 @@ create index if not exists idx_veyr_chat_generations_payload_retention
   where state in ('completed','failed','stopped')
     and payload_compacted_at is null;
 
-create or replace function public.veyr_worker_finalize_chat_reply(
-  p_generation_id uuid,
-  p_claim_token uuid,
-  p_content text,
-  p_meta jsonb default '{}'::jsonb
-)
-returns table (
-  message_id uuid,
-  session_id uuid,
-  advanced_current_tip boolean
-)
+-- Keep cleanup independent from worker/finalize RPC implementations. Any detached
+-- generation that reaches a terminal worker state sheds resumable-only state.
+create or replace function private.veyr_trim_terminal_generation_runtime()
+returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $function$
-declare
-  g public.veyr_chat_generations%rowtype;
-  m public.messages%rowtype;
-  v_client_id uuid;
-  v_branch_position integer := 0;
-  v_advanced boolean := false;
 begin
-  if btrim(coalesce(p_content, '')) = '' then
-    raise exception 'assistant content is empty' using errcode = '22023';
+  if new.background_mode = 'detached'
+     and new.worker_state in ('completed','failed','cancelled') then
+    new.runner_snapshot := '{}'::jsonb;
+    new.partial_reasoning := '';
   end if;
-
-  select *
-  into g
-  from public.veyr_chat_generations
-  where id = p_generation_id
-    and worker_state = 'running'
-    and worker_claim_token = p_claim_token
-  for update;
-
-  if not found then
-    raise exception 'worker claim is stale or missing' using errcode = 'P0002';
-  end if;
-
-  if g.stop_requested then
-    update public.veyr_chat_generations
-    set
-      worker_state = 'cancelled',
-      state = case when state = 'completed' then state else 'stopped' end,
-      runner_snapshot = '{}'::jsonb,
-      partial_reasoning = '',
-      worker_id = null,
-      worker_claim_token = null,
-      worker_lease_expires_at = null,
-      updated_at = now()
-    where id = g.id;
-    return;
-  end if;
-
-  if g.user_message_id is null then
-    raise exception 'generation has no persisted user message' using errcode = '22023';
-  end if;
-
-  begin
-    v_client_id := g.assistant_client_id::uuid;
-  exception when invalid_text_representation then
-    raise exception 'assistant client id is not a uuid' using errcode = '22023';
-  end;
-
-  perform 1
-  from public.sessions s
-  where s.id = g.session_id and s.user_id = g.user_id
-  for update;
-
-  select *
-  into m
-  from public.messages existing
-  where existing.user_id = g.user_id
-    and existing.session_id = g.session_id
-    and existing.client_id = v_client_id
-  limit 1;
-
-  if found then
-    update public.messages
-    set
-      content = p_content,
-      meta = coalesce(p_meta, '{}'::jsonb)
-    where id = m.id
-    returning * into m;
-  else
-    select coalesce(max(existing.branch_position), -1) + 1
-    into v_branch_position
-    from public.messages existing
-    where existing.user_id = g.user_id
-      and existing.session_id = g.session_id
-      and existing.parent_message_id = g.user_message_id;
-
-    insert into public.messages (
-      session_id,
-      user_id,
-      role,
-      content,
-      client_id,
-      client_created_at,
-      meta,
-      parent_message_id,
-      branch_position
-    ) values (
-      g.session_id,
-      g.user_id,
-      'assistant',
-      p_content,
-      v_client_id,
-      now(),
-      coalesce(p_meta, '{}'::jsonb),
-      g.user_message_id,
-      v_branch_position
-    )
-    returning * into m;
-  end if;
-
-  update public.sessions s
-  set
-    current_message_id = case
-      when s.current_message_id = g.user_message_id then m.id
-      else s.current_message_id
-    end,
-    updated_at = now()
-  where s.id = g.session_id
-    and s.user_id = g.user_id
-  returning (current_message_id = m.id) into v_advanced;
-
-  update public.veyr_chat_generations
-  set
-    assistant_message_id = m.id,
-    partial_content = p_content,
-    partial_reasoning = '',
-    runner_snapshot = '{}'::jsonb,
-    state = 'completed',
-    worker_state = 'completed',
-    provider_completed_at = coalesce(provider_completed_at, now()),
-    worker_id = null,
-    worker_claim_token = null,
-    worker_lease_expires_at = null,
-    worker_last_error = null,
-    updated_at = now()
-  where id = g.id;
-
-  -- Tool receipts only protect a live/retryable generation from duplicate side effects.
-  -- Once the canonical assistant message is committed, keeping them adds no recovery value.
-  delete from public.veyr_chat_worker_tool_executions
-  where generation_id = g.id;
-
-  return query select m.id, g.session_id, v_advanced;
+  return new;
 end
 $function$;
 
-revoke all on function public.veyr_worker_finalize_chat_reply(uuid, uuid, text, jsonb)
+revoke all on function private.veyr_trim_terminal_generation_runtime()
   from public, anon, authenticated;
-grant execute on function public.veyr_worker_finalize_chat_reply(uuid, uuid, text, jsonb)
+grant execute on function private.veyr_trim_terminal_generation_runtime()
   to service_role;
 
-create or replace function public.veyr_finish_chat_generation_worker(
-  p_generation_id uuid,
-  p_claim_token uuid,
-  p_outcome text,
-  p_error text default null,
-  p_retry_after_seconds integer default 0
-)
-returns boolean
+drop trigger if exists veyr_trim_terminal_generation_runtime
+  on public.veyr_chat_generations;
+create trigger veyr_trim_terminal_generation_runtime
+before insert or update on public.veyr_chat_generations
+for each row
+execute function private.veyr_trim_terminal_generation_runtime();
+
+-- Tool receipts are only needed while a detached generation can still resume.
+-- Once a canonical assistant message exists for a completed generation, they
+-- no longer protect against duplicate side effects.
+create or replace function private.veyr_drop_completed_generation_tool_receipts()
+returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $function$
-declare
-  v_updated integer := 0;
-  v_worker_state text;
-  v_generation_state text;
 begin
-  v_worker_state := case p_outcome
-    when 'completed' then 'completed'
-    when 'cancelled' then 'cancelled'
-    when 'retry' then 'retry'
-    else 'failed'
-  end;
-
-  v_generation_state := case p_outcome
-    when 'completed' then 'completed'
-    when 'cancelled' then 'stopped'
-    when 'retry' then 'generating'
-    else 'failed'
-  end;
-
-  update public.veyr_chat_generations
-  set
-    worker_state = v_worker_state,
-    state = v_generation_state,
-    runner_snapshot = case
-      when v_worker_state = 'retry' then runner_snapshot
-      else '{}'::jsonb
-    end,
-    partial_reasoning = case
-      when v_worker_state = 'retry' then partial_reasoning
-      else ''
-    end,
-    worker_id = null,
-    worker_claim_token = null,
-    worker_lease_expires_at = null,
-    worker_next_attempt_at = case
-      when v_worker_state = 'retry'
-        then now() + make_interval(secs => greatest(1, least(coalesce(p_retry_after_seconds, 5), 3600)))
-      else null
-    end,
-    worker_last_error = case when p_error is null then null else left(p_error, 2000) end,
-    error_message = case
-      when v_worker_state in ('failed','cancelled') and p_error is not null then left(p_error, 2000)
-      when v_worker_state in ('completed','retry') then null
-      else error_message
-    end,
-    provider_completed_at = case
-      when v_generation_state in ('completed','failed','stopped')
-        then coalesce(provider_completed_at, now())
-      else provider_completed_at
-    end,
-    updated_at = now()
-  where id = p_generation_id
-    and worker_state = 'running'
-    and worker_claim_token = p_claim_token;
-
-  get diagnostics v_updated = row_count;
-  return v_updated = 1;
+  if new.background_mode = 'detached'
+     and new.state = 'completed'
+     and new.assistant_message_id is not null
+     and (
+       tg_op = 'INSERT'
+       or old.state is distinct from new.state
+       or old.assistant_message_id is distinct from new.assistant_message_id
+     ) then
+    delete from public.veyr_chat_worker_tool_executions
+    where generation_id = new.id;
+  end if;
+  return new;
 end
 $function$;
 
-revoke all on function public.veyr_finish_chat_generation_worker(uuid, uuid, text, text, integer)
+revoke all on function private.veyr_drop_completed_generation_tool_receipts()
   from public, anon, authenticated;
-grant execute on function public.veyr_finish_chat_generation_worker(uuid, uuid, text, text, integer)
+grant execute on function private.veyr_drop_completed_generation_tool_receipts()
   to service_role;
+
+drop trigger if exists veyr_drop_completed_generation_tool_receipts
+  on public.veyr_chat_generations;
+create trigger veyr_drop_completed_generation_tool_receipts
+after insert or update on public.veyr_chat_generations
+for each row
+execute function private.veyr_drop_completed_generation_tool_receipts();
 
 create or replace function public.veyr_cleanup_chat_generation_payloads()
 returns jsonb
@@ -255,8 +89,8 @@ declare
   v_rounds integer := 0;
   v_receipts integer := 0;
 begin
-  -- Older foreground generations may have a canonical assistant message but no
-  -- assistant_message_id on the ledger. Link it before dropping duplicate text.
+  -- Older foreground generations may already have a canonical assistant message
+  -- but lack the ledger link. Link by the stable client id before compaction.
   update public.veyr_chat_generations g
   set assistant_message_id = m.id
   from public.messages m
@@ -268,13 +102,13 @@ begin
     and m.client_id::text = g.assistant_client_id;
   get diagnostics v_linked = row_count;
 
-  -- Completed replies already live canonically in messages. Keep a 24-hour
-  -- recovery window, then remove duplicate request/provider payloads.
+  -- Completed replies already live canonically in messages. Preserve a 24-hour
+  -- recovery window, then remove duplicate request and partial payloads.
   update public.veyr_chat_generations g
   set
     request_snapshot = '{}'::jsonb,
     runner_snapshot = '{}'::jsonb,
-    partial_content = case when g.assistant_message_id is not null then '' else g.partial_content end,
+    partial_content = '',
     partial_reasoning = '',
     payload_compacted_at = now()
   where g.state = 'completed'
@@ -302,7 +136,7 @@ begin
     response_headers = '{}'::jsonb
   from public.veyr_chat_generations g
   where r.generation_id = g.id
-    and r.response_body is not null
+    and (r.response_body is not null or r.response_headers <> '{}'::jsonb)
     and (
       (g.state = 'completed'
         and g.assistant_message_id is not null
@@ -346,6 +180,7 @@ comment on function public.veyr_cleanup_chat_generation_payloads() is
 
 create extension if not exists pg_cron;
 
+-- Named cron.schedule is an upsert: reapplying the migration keeps one job.
 select cron.schedule(
   'veyr-chat-generation-payload-retention',
   '23 */6 * * *',
