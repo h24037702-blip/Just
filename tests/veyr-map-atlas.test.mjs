@@ -110,3 +110,43 @@ test('Lore archive is indexed locally rather than uploaded to Supabase', () => {
   assert.match(atlas, /index\('worldId'\)/u)
   assert.doesNotMatch(atlas, /from\(['"]map_lore/u)
 })
+
+
+test('Map Atlas Veyr narrator birth is explicit, world-scoped, and location is session-scoped', () => {
+  const atlas = read('src/lib/mapAtlas.ts')
+  const panel = read('src/components/MapVeyrPanel.tsx')
+  assert.match(atlas, /export const rollMapVeyrBirth/u)
+  assert.match(atlas, /export const acceptMapVeyrBirth/u)
+  assert.match(atlas, /veyrBirthDraft/u)
+  assert.match(atlas, /veyrBirth/u)
+  assert.match(atlas, /VEYR_PRESENCE_KEY/u)
+  assert.match(atlas, /setMapVeyrCurrentLocation/u)
+  assert.match(atlas, /history:.*slice\(-24\)/su)
+  assert.match(panel, /不骰就没有/u)
+  assert.match(panel, /给维尔/u)
+  assert.match(panel, /不倒改旧聊天/u)
+  assert.match(panel, /当前位置未指定/u)
+})
+
+test('Map Atlas free worker prefers SiliconFlow and stores a reusable semantic index', () => {
+  const atlas = read('src/lib/mapAtlas.ts')
+  const panel = read('src/components/MapVeyrPanel.tsx')
+  assert.match(panel, /硅基\|silicon\\s\*flow\|siliconflow/u)
+  assert.match(panel, /providerId: selectedWorkerModel\.providerId/u)
+  assert.match(panel, /module: 'map-atlas-worker'/u)
+  assert.match(panel, /max_tokens: 1800/u)
+  assert.match(panel, /后台模型不读取整段聊天/u)
+  assert.match(atlas, /buildMapAtlasWorkerPacket/u)
+  assert.match(atlas, /saveMapAtlasSemanticIndex/u)
+  assert.match(atlas, /semanticIndex/u)
+  assert.match(atlas, /semanticIndex: ''/u)
+})
+
+test('Map tool responses use compact text while internal Azgaar data remains structured and local', () => {
+  const atlas = read('src/lib/mapAtlas.ts')
+  assert.match(atlas, /const compactToolValue/u)
+  assert.match(atlas, /text: compactToolValue/u)
+  assert.match(atlas, /const DB_NAME = 'veyr-map-atlas'/u)
+  assert.match(atlas, /data: GenericRecord/u)
+  assert.match(atlas, /const compactAzgaarData/u)
+})
