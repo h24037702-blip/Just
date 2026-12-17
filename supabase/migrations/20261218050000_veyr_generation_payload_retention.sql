@@ -51,14 +51,15 @@ as $function$
 begin
   if new.background_mode = 'detached'
      and new.state = 'completed'
-     and new.assistant_message_id is not null
-     and (
-       tg_op = 'INSERT'
-       or old.state is distinct from new.state
-       or old.assistant_message_id is distinct from new.assistant_message_id
-     ) then
-    delete from public.veyr_chat_worker_tool_executions
-    where generation_id = new.id;
+     and new.assistant_message_id is not null then
+    if tg_op = 'INSERT' then
+      delete from public.veyr_chat_worker_tool_executions
+      where generation_id = new.id;
+    elsif old.state is distinct from new.state
+       or old.assistant_message_id is distinct from new.assistant_message_id then
+      delete from public.veyr_chat_worker_tool_executions
+      where generation_id = new.id;
+    end if;
   end if;
   return new;
 end
