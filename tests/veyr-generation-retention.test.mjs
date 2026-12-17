@@ -8,10 +8,11 @@ const migration = readFileSync(
 )
 
 test('terminal detached generations drop resumable worker payload immediately', () => {
-  assert.match(migration, /runner_snapshot = '\{\}'::jsonb/u)
-  assert.match(migration, /partial_reasoning = ''/u)
+  assert.match(migration, /veyr_trim_terminal_generation_runtime/u)
+  assert.match(migration, /new\.runner_snapshot := '\{\}'::jsonb/u)
+  assert.match(migration, /new\.partial_reasoning := ''/u)
+  assert.match(migration, /veyr_drop_completed_generation_tool_receipts/u)
   assert.match(migration, /delete from public\.veyr_chat_worker_tool_executions/u)
-  assert.match(migration, /Once the canonical assistant message is committed/u)
 })
 
 test('completed generation payloads keep a 24 hour recovery window', () => {
