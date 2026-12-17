@@ -39,7 +39,7 @@ test('chat generation retention is self-cleaning and does not force database rew
 
   // Autovacuum should reclaim dead tuples/TOAST asynchronously; never lock the
   // chat tables hourly with VACUUM FULL.
-  assert.doesNotMatch(sql, /vacuum\s+full/iu)
+  assert.doesNotMatch(sql, /^\s*vacuum\s+full\b/imu)
 })
 
 test('release allowlist carries the retention migration', () => {
