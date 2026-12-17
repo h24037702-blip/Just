@@ -263,6 +263,54 @@
   line-height: 1.55;
 }
 
+
+.map-lab-veyr-card,
+.map-lab-veyr-draft,
+.map-lab-presence,
+.map-lab-semantic-index {
+  border: 1px solid rgba(168,139,98,.22);
+  border-radius: 16px;
+  background: #292936;
+  padding: 13px 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.map-lab-veyr-card span,
+.map-lab-veyr-draft span,
+.map-lab-veyr-draft small,
+.map-lab-presence__head span,
+.map-lab-semantic-index > div span {
+  color: #99929a;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.map-lab-presence {
+  margin-top: 4px;
+}
+
+.map-lab-presence__head,
+.map-lab-semantic-index > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.map-lab-semantic-index pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 320px;
+  overflow: auto;
+  color: #c7c0c7;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+
 @media (max-width: 620px) {
   .map-lab-header {
     padding: 64px 16px 20px;
