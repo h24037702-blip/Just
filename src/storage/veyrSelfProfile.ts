@@ -139,31 +139,6 @@ export type VeyrPreferenceInput = {
   evidenceNote?: string
 }
 
-const INTIMATE_CATEGORIES = new Set([
-  'kink',
-  'sexual_act',
-  'body_focus',
-  'genital_preference',
-  'oral',
-  'penetration',
-  'masturbation',
-  'ejaculation',
-  'semen',
-  'position',
-  'initiative',
-  'dominance',
-  'submission',
-  'pace',
-  'language',
-  'visual',
-  'sensory',
-  'clothing',
-  'body_form',
-  'scenario',
-  'aftercare',
-  'boundary',
-])
-
 const db = () => {
   if (!supabase) throw new Error('Supabase 客户端未配置')
   // Additive tables can lead generated types until the production migration is applied.
