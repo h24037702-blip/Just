@@ -35,3 +35,29 @@ test('retention runs as a bounded hourly Supabase Cron maintenance job', () => {
   assert.match(sql, /'23 \* \* \* \*'/u)
   assert.match(sql, /select private\.veyr_prune_chat_generation_transients\(\);/u)
 })
+
+
+test('retention hardening restores compacted completed generations from canonical messages', () => {
+  const storage = read('src/storage/chatGenerations.ts')
+  assert.match(storage, /canonicalMessageIds/u)
+  assert.match(storage, /canonicalContentById/u)
+  assert.match(storage, /canonicalUserText/u)
+  assert.match(storage, /canonicalAssistantText/u)
+  assert.match(storage, /row\.state === 'completed' && canonicalAssistantText\.trim\(\)/u)
+})
+
+test('retention hardening drops resumable-only terminal state immediately', () => {
+  const sql = read('supabase/migrations/20261218061500_veyr_chat_generation_retention_hardening.sql')
+  assert.match(sql, /veyr_trim_terminal_generation_runtime/u)
+  assert.match(sql, /new\.runner_snapshot := '\{\}'::jsonb/u)
+  assert.match(sql, /new\.partial_reasoning := ''/u)
+  assert.match(sql, /veyr_drop_completed_generation_tool_receipts/u)
+})
+
+test('stopped generations use the longer failed recovery window and completed rows link canonical replies', () => {
+  const sql = read('supabase/migrations/20261218061500_veyr_chat_generation_retention_hardening.sql')
+  assert.match(sql, /g\.state in \('failed','interrupted','stopped'\)/u)
+  assert.match(sql, /g\.state = 'completed'/u)
+  assert.match(sql, /set assistant_message_id = m\.id/u)
+  assert.match(sql, /idx_veyr_chat_generations_retention_terminal/u)
+})
