@@ -196,7 +196,7 @@ const isAllowedOrigin = (origin: string | null) => {
 const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Allow-Origin': origin ?? '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-veyr-worker-generation-id, x-veyr-worker-claim-token',
-  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids',
+  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids,x-veyr-plugin-warnings',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Max-Age': '86400',
 })
@@ -5420,6 +5420,14 @@ serve(async (req) => {
       : {}),
   })
 
+  const buildPluginRuntimeWarningHeaders = (): Record<string, string> => {
+    const warnings = [...new Set(pluginRuntimeContext.warnings.map((item) => item.trim()).filter(Boolean))]
+    if (warnings.length === 0) return {}
+    return {
+      'x-veyr-plugin-warnings': encodeURIComponent(JSON.stringify(warnings.slice(0, 8))),
+    }
+  }
+
   const buildRpCompressionDebugHeaders = (): Record<string, string> => {
     if (!debugEnabled || compressionModule !== 'rp') {
       return {}
@@ -5534,6 +5542,7 @@ serve(async (req) => {
         headers: {
           ...buildCorsHeaders(origin),
           ...buildRpCompressionDebugHeaders(),
+          ...buildPluginRuntimeWarningHeaders(),
           ...traceHeaders,
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
@@ -5618,6 +5627,7 @@ serve(async (req) => {
           headers: {
             ...buildCorsHeaders(origin),
             ...buildRpCompressionDebugHeaders(),
+            ...buildPluginRuntimeWarningHeaders(),
             ...buildProviderTraceHeaders(providerResult.protocol),
             'Content-Type': 'application/json',
           },
@@ -5645,6 +5655,7 @@ serve(async (req) => {
       headers: {
         ...buildCorsHeaders(origin),
         ...buildRpCompressionDebugHeaders(),
+        ...buildPluginRuntimeWarningHeaders(),
         ...buildProviderTraceHeaders(providerResult.protocol),
         'Content-Type': 'application/json',
       },
