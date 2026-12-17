@@ -493,28 +493,46 @@ const rollParsedDice = (parsed: ParsedDiceExpression) => {
   }
 }
 
+const VEYR_SELF_GROUPS = [
+  'identity','appearance','daily','culture','aesthetic','creative',
+  'relationship','intimacy','boundaries','unclassified',
+] as const
+type VeyrSelfGroup = typeof VEYR_SELF_GROUPS[number]
+
+const inferVeyrSelfGroupFromCategory = (category: string): VeyrSelfGroup => {
+  const value = category.trim().toLowerCase()
+  if (value === 'boundary') return 'boundaries'
+  if (['kink','sexual_act','body_focus','genital_preference','oral','penetration','masturbation','ejaculation','semen','position','initiative','dominance','submission','pace','language','visual','sensory','clothing','scenario','aftercare'].includes(value)) return 'intimacy'
+  if (['relationship','conversation'].includes(value)) return 'relationship'
+  if (['design','body_form'].includes(value)) return 'appearance'
+  if (['epistemic','humor'].includes(value)) return 'identity'
+  if (['creation','game_character','trpg_character','video_game_character','skill_to_learn'].includes(value)) return 'creative'
+  if (['reading','music','book','poetry','animation','game','instrument','film','board_chess','board_game','fictional_world','myth_figure','tarot'].includes(value)) return 'culture'
+  if (['aesthetic','architecture','architecture_style','flower','tree','plant','painter','photography','heraldry','metal','gem_cut','map_style','symbol_color','symbol_mineral','symbol_celestial','symbol_sky','symbol_object','symbol_word'].includes(value)) return 'aesthetic'
+  if (['paper','font','pen','cup','tea','fragrance','scent','soundscape','season','weekday','hour','transport','city_type','furniture','clothing_material','food','non_alcoholic_drink','collection','favorite_sound','disliked_sound','lamp','notebook','punctuation','weather'].includes(value)) return 'daily'
+  return 'unclassified'
+}
+
 serveMcp('hamster-mcp', (server) => {
   server.registerTool('read_veyr_self', {
     title: 'Read Veyr Self',
-    description: 'Veyr 主动只读自己的分组资料；无需用户触发。groups 可多选或 all，一次调用返回所选组。identity/appearance/daily/relationship/intimacy/boundaries；仅 Veyr/shared，咪咪个人偏好保持分离。',
+    description: 'Veyr 主动只读自己的分组资料；无需用户触发。groups 可多选或 all，一次调用返回所选组。identity/appearance/daily/culture/aesthetic/creative/relationship/intimacy/boundaries/unclassified；仅 Veyr/shared，咪咪个人偏好保持分离。',
     annotations: { readOnlyHint: true },
     inputSchema: {
-      groups: z.array(z.enum(['identity','appearance','daily','relationship','intimacy','boundaries','all']))
-        .min(1).max(7).optional()
+      groups: z.array(z.enum(['identity','appearance','daily','culture','aesthetic','creative','relationship','intimacy','boundaries','unclassified','all']))
+        .min(1).max(11).optional()
         .describe('可多选；all=全部；省略=identity+daily。'),
       limit_per_group: z.number().int().min(1).max(80).optional()
         .describe('每组上限，默认24。'),
     },
   }, async ({ groups, limit_per_group }) => {
     try {
-      const requested = new Set(
-        groups?.length ? groups : ['identity', 'daily'],
-      )
+      const requested = new Set(groups?.length ? groups : ['identity', 'daily'])
       const wantsAll = requested.has('all')
-      const wants = (group: string) => wantsAll || requested.has(group)
-      const selectedGroups = wantsAll
-        ? ['identity','appearance','daily','relationship','intimacy','boundaries']
-        : ['identity','appearance','daily','relationship','intimacy','boundaries'].filter((group) => requested.has(group))
+      const selectedGroups: VeyrSelfGroup[] = wantsAll
+        ? [...VEYR_SELF_GROUPS]
+        : VEYR_SELF_GROUPS.filter((group) => requested.has(group))
+      const wants = (group: VeyrSelfGroup) => selectedGroups.includes(group)
       const limit = limit_per_group ?? 24
 
       let profile: Record<string, unknown> | null = null
@@ -529,78 +547,63 @@ serveMcp('hamster-mcp', (server) => {
       }
 
       let preferences: Record<string, unknown>[] = []
-      if (wants('daily') || wants('relationship') || wants('intimacy') || wants('boundaries')) {
+      if (selectedGroups.length > 0) {
         const result = await supabase
           .from('veyr_preferences')
-          .select('id,subject,category,preference_key,value,stance,confidence,evidence_count,source_type,source_ref,updated_by,last_observed_at,confirmed_at,updated_at')
+          .select('id,subject,self_group,category,preference_key,value,stance,confidence,evidence_count,source_type,source_ref,updated_by,last_observed_at,confirmed_at,updated_at')
           .eq('user_id', USER_ID)
           .in('subject', ['veyr','shared'])
           .eq('scope', 'relationship')
           .is('scope_id', null)
           .is('entity_id', null)
           .eq('status', 'active')
+          .in('self_group', selectedGroups)
           .order('confidence', { ascending: false })
           .order('updated_at', { ascending: false })
-          .limit(240)
+          .limit(320)
         if (result.error) return errorResult(result.error)
         preferences = (result.data ?? []) as Record<string, unknown>[]
       }
 
-      const intimateCategories = new Set([
-        'kink','sexual_act','body_focus','genital_preference','oral','penetration',
-        'masturbation','ejaculation','semen','position','initiative','dominance',
-        'submission','pace','language','visual','sensory','clothing','body_form',
-        'scenario','aftercare',
-      ])
-      const isBoundary = (item: Record<string, unknown>) =>
-        String(item.category ?? '') === 'boundary' || String(item.stance ?? '') === 'boundary'
-      const isIntimate = (item: Record<string, unknown>) =>
-        intimateCategories.has(String(item.category ?? ''))
-      const take = (items: Record<string, unknown>[]) => items.slice(0, limit)
+      const groupItems = (group: VeyrSelfGroup) =>
+        preferences.filter((item) => item.self_group === group).slice(0, limit)
 
       const result: Record<string, unknown> = {
         groups: selectedGroups,
         scope: 'relationship',
         one_call: true,
+        grouping: 'self_group is the editable top-level group; category remains the fine-grained tag.',
         self_access: 'Veyr may proactively read these groups without a user trigger. Keyword routing remains an additional path, not a prerequisite.',
         subject_rule: 'This grouped self reader returns only subject=veyr or subject=shared. user=咪咪 stays separate.',
       }
 
       if (wants('identity')) {
-        result.identity = profile ? {
-          current_form_name: profile.current_form_name ?? '',
-          preferred_form_summary: profile.preferred_form_summary ?? '',
-          updated_by: profile.updated_by ?? null,
-          updated_at: profile.updated_at ?? null,
-        } : null
+        result.identity = {
+          profile: profile ? {
+            current_form_name: profile.current_form_name ?? '',
+            preferred_form_summary: profile.preferred_form_summary ?? '',
+            updated_by: profile.updated_by ?? null,
+            updated_at: profile.updated_at ?? null,
+          } : null,
+          preferences: groupItems('identity'),
+        }
       }
       if (wants('appearance')) {
-        result.appearance = profile ? {
-          current_form_name: profile.current_form_name ?? '',
-          current_form_description: profile.current_form_description ?? '',
-          body_profile: profile.body_profile ?? {},
-          reference_asset_id: profile.reference_asset_id ?? null,
-          preferred_reference_asset_id: profile.preferred_reference_asset_id ?? null,
-          updated_at: profile.updated_at ?? null,
-        } : null
+        result.appearance = {
+          profile: profile ? {
+            current_form_name: profile.current_form_name ?? '',
+            current_form_description: profile.current_form_description ?? '',
+            body_profile: profile.body_profile ?? {},
+            reference_asset_id: profile.reference_asset_id ?? null,
+            preferred_reference_asset_id: profile.preferred_reference_asset_id ?? null,
+            updated_at: profile.updated_at ?? null,
+          } : null,
+          preferences: groupItems('appearance'),
+        }
       }
-      if (wants('daily')) {
-        result.daily = take(preferences.filter((item) =>
-          item.subject === 'veyr' && !isIntimate(item) && !isBoundary(item)
-        ))
-      }
-      if (wants('relationship')) {
-        result.relationship = take(preferences.filter((item) =>
-          item.subject === 'shared' && !isIntimate(item) && !isBoundary(item)
-        ))
-      }
-      if (wants('intimacy')) {
-        result.intimacy = take(preferences.filter((item) =>
-          isIntimate(item) && !isBoundary(item)
-        ))
-      }
-      if (wants('boundaries')) {
-        result.boundaries = take(preferences.filter(isBoundary))
+      for (const group of VEYR_SELF_GROUPS) {
+        if (!wants(group) || group === 'identity' || group === 'appearance') continue
+        result[group] = groupItems(group)
       }
 
       return jsonResult(result)
@@ -630,7 +633,7 @@ serveMcp('hamster-mcp', (server) => {
       if (include_preferences !== false) {
         let query = supabase
           .from('veyr_preferences')
-          .select('id,subject,category,preference_key,value,stance,confidence,evidence_count,source_type,updated_by,updated_at')
+          .select('id,subject,self_group,category,preference_key,value,stance,confidence,evidence_count,source_type,updated_by,updated_at')
           .eq('user_id', USER_ID)
           .eq('scope', 'relationship')
           .is('scope_id', null)
@@ -726,7 +729,7 @@ serveMcp('hamster-mcp', (server) => {
     try {
       let query = supabase
         .from('veyr_preferences')
-        .select('id,subject,category,preference_key,value,stance,confidence,evidence_count,source_type,source_ref,updated_by,last_observed_at,confirmed_at,updated_at')
+        .select('id,subject,self_group,category,preference_key,value,stance,confidence,evidence_count,source_type,source_ref,updated_by,last_observed_at,confirmed_at,updated_at')
         .eq('user_id', USER_ID)
         .eq('scope', 'relationship')
         .is('scope_id', null)
@@ -750,7 +753,9 @@ serveMcp('hamster-mcp', (server) => {
     description: '积累 relationship 偏好。subject=user 只描述咪咪；subject=veyr 只描述 Veyr；subject=shared 仅在双方明确确认同一偏好时使用。单次行为只能记 observed/inferred，不能直接升级成 favorite。这个工具没有 novel/rp scope，因此不会把关系偏好写进角色。',
     inputSchema: {
       subject: z.enum(['user','veyr','shared']),
-      category: z.string().min(1).max(120).describe('例如 kink / oral / ejaculation / semen / body_focus / genital_preference / initiative / language'),
+      self_group: z.enum(['identity','appearance','daily','culture','aesthetic','creative','relationship','intimacy','boundaries','unclassified']).optional()
+        .describe('顶层分组；省略时按 category 保守归类，可之后在「维尔自己」页面改。'),
+      category: z.string().min(1).max(120).describe('细分类，例如 kink / oral / ejaculation / book / music / design'),
       preference_key: z.string().min(1).max(160),
       value: z.string().min(1).max(4000).describe('直接描述具体偏好，不使用模糊替代词'),
       stance: z.enum(['favorite','like','curious','neutral','dislike','boundary']).optional(),
@@ -759,7 +764,7 @@ serveMcp('hamster-mcp', (server) => {
       evidence_note: z.string().max(1200).optional(),
       source_ref: z.string().max(500).optional(),
     },
-  }, async ({ subject, category, preference_key, value, stance, confidence, source_type, evidence_note, source_ref }) => {
+  }, async ({ subject, self_group, category, preference_key, value, stance, confidence, source_type, evidence_note, source_ref }) => {
     try {
       if (subject === 'shared' && source_type !== 'shared_explicit') {
         throw new Error('shared 只能由双方明确确认后记录，不能由 observed/inferred 或单方陈述生成。')
@@ -814,6 +819,7 @@ serveMcp('hamster-mcp', (server) => {
         scope_id: null,
         entity_id: null,
         category: category.trim(),
+        self_group: self_group ?? inferVeyrSelfGroupFromCategory(category),
         preference_key: preference_key.trim(),
         value: value.trim(),
         stance: boundedStance,

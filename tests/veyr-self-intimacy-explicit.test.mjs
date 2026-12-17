@@ -40,6 +40,9 @@ test('Veyr self management page exposes direct body and preference controls', ()
   assert.match(page, /只看自动推测/u)
   assert.match(page, /偏爱形象参考图 asset id/u)
   assert.match(page, /onEditPreference/u)
+  assert.match(page, /全部分组/u)
+  assert.match(page, /onChangePreferenceGroup/u)
+  assert.match(page, /VEYR_SELF_GROUPS/u)
   assert.match(home, /id: "veyr-self", defaultEmoji: "🪞", label: "维尔自己", route: "\/veyr-self"/u)
   assert.match(app, /path="\/veyr-self"/u)
   assert.doesNotMatch(app, /buildVeyrSelfContext|shouldUseIntimateContext/u)
@@ -100,7 +103,9 @@ test('Veyr keeps keyword routing while grouped self-read is proactive and one-ca
   assert.ok(groupedStart >= 0 && legacyStart > groupedStart)
   const groupedBlock = mcp.slice(groupedStart, legacyStart)
   assert.match(groupedBlock, /Veyr 主动只读自己的分组资料；无需用户触发/u)
-  assert.match(groupedBlock, /'identity','appearance','daily','relationship','intimacy','boundaries','all'/u)
+  assert.match(groupedBlock, /'identity','appearance','daily','culture','aesthetic','creative','relationship','intimacy','boundaries','unclassified','all'/u)
+  assert.match(groupedBlock, /self_group/u)
+  assert.match(groupedBlock, /grouping: 'self_group is the editable top-level group/u)
   assert.match(groupedBlock, /one_call: true/u)
   assert.match(groupedBlock, /\.in\('subject', \['veyr','shared'\]\)/u)
   assert.doesNotMatch(groupedBlock, /subject.*user.*query/u)
@@ -118,12 +123,42 @@ test('grouped self reader keeps prompt-cache locality stable', () => {
   const start = mcp.indexOf("server.registerTool('read_veyr_self'")
   const end = mcp.indexOf("server.registerTool('read_veyr_self_profile'", start)
   const block = mcp.slice(start, end)
-  assert.match(block, /z\.array\(z\.enum\(\['identity','appearance','daily','relationship','intimacy','boundaries','all'\]\)\)/u)
+  assert.match(block, /z\.array\(z\.enum\(\['identity','appearance','daily','culture','aesthetic','creative','relationship','intimacy','boundaries','unclassified','all'\]\)\)/u)
   assert.doesNotMatch(block, /createTool|router|Date\(|Math\.random|currentText/u)
 
   // Anthropic/OpenRouter caches the whole tools block at the last fixed tool.
   assert.match(cache, /last tool caches the entire/u)
   assert.match(cache, /cache_control = EPHEMERAL_CACHE_CONTROL/u)
+})
+
+test('Veyr Self groups are durable, backfilled, editable, and separate from category', () => {
+  const migration = read('supabase/migrations/20261217091500_veyr_self_groups.sql')
+  const storage = read('src/storage/veyrSelfProfile.ts')
+  const page = read('src/pages/VeyrSelfPage.tsx')
+  const types = read('src/supabase/database.types.ts')
+  const release = read('scripts/veyr-remote-release.sh')
+
+  assert.match(migration, /add column if not exists self_group text/u)
+  assert.match(migration, /else 'unclassified'/u)
+  assert.match(migration, /category in \(\s*'reading','music','book','poetry','animation','game'/u)
+  assert.match(migration, /category in \(\s*'aesthetic','architecture','architecture_style'/u)
+  assert.match(migration, /scope in \('novel','rp'\)[\s\S]*self_group is null/u)
+  assert.match(migration, /idx_veyr_preferences_self_group/u)
+
+  assert.match(storage, /export type VeyrSelfGroup/u)
+  assert.match(storage, /culture.*文化与娱乐/u)
+  assert.match(storage, /unclassified.*待整理/u)
+  assert.match(storage, /selfGroup: normalizeVeyrSelfGroup/u)
+  assert.match(storage, /updateVeyrPreferenceGroup/u)
+  assert.match(storage, /self_group: scope === 'relationship'/u)
+
+  assert.match(page, /groupedPreferences/u)
+  assert.match(page, /分组/u)
+  assert.match(page, /item\.selfGroup/u)
+  assert.match(page, /修改分组失败/u)
+
+  assert.match(types, /self_group: string \| null/u)
+  assert.match(release, /20261217091500_veyr_self_groups\.sql/u)
 })
 
 test('Novel Explicit stays book-scoped and feeds the existing director workflow', () => {
@@ -149,4 +184,5 @@ test('Novel Explicit stays book-scoped and feeds the existing director workflow'
 test('release list contains the additive Veyr self migration', () => {
   const release = read('scripts/veyr-remote-release.sh')
   assert.match(release, /20261203010000_veyr_self_profile_preferences\.sql/u)
+  assert.match(release, /20261217091500_veyr_self_groups\.sql/u)
 })
