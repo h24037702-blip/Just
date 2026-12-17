@@ -5,7 +5,7 @@ alter table public.veyr_chat_generations
   add column if not exists payload_compacted_at timestamptz;
 
 create index if not exists idx_veyr_chat_generations_payload_retention
-  on public.veyr_chat_generations(provider_completed_at, updated_at)
+  on public.veyr_chat_generations((coalesce(provider_completed_at, updated_at)))
   where state in ('completed','failed','stopped')
     and payload_compacted_at is null;
 
