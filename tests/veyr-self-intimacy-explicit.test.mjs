@@ -140,7 +140,7 @@ test('Veyr Self groups are durable, backfilled, editable, and separate from cate
 
   assert.match(migration, /add column if not exists self_group text/u)
   assert.match(migration, /else 'unclassified'/u)
-  assert.match(migration, /category in \(\s*'music','book','poetry','animation','game'/u)
+  assert.match(migration, /category in \(\s*'reading','music','book','poetry','animation','game'/u)
   assert.match(migration, /category in \(\s*'aesthetic','architecture','architecture_style'/u)
   assert.match(migration, /scope in \('novel','rp'\)[\s\S]*self_group is null/u)
   assert.match(migration, /idx_veyr_preferences_self_group/u)
