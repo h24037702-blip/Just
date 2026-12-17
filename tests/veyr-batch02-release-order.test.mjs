@@ -142,6 +142,7 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261217043500_veyr_mingxu_dual_access.sql',
   '20261217062000_veyr_mingxu_wiki_person_context.sql',
   '20261217091500_veyr_self_groups.sql',
+  '20261218054500_veyr_chat_generation_retention.sql',
 ]
 
 test('Edge CI holds deployment whenever a Veyr migration changed', () => {
