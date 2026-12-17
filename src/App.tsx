@@ -6357,7 +6357,7 @@ const App = () => {
           path="/maps"
           element={
             <RequireAuth ready={authReady} user={user}>
-              <MapLabPage />
+              <MapLabPage user={user} />
             </RequireAuth>
           }
         />
