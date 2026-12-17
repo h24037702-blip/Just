@@ -128,6 +128,54 @@ test('representative Codex plugin becomes Veyr IR without loading Skill bodies i
   assert.equal(parsed.files.find((item) => item.path === 'assets/icon.svg')?.kind, 'asset')
 })
 
+
+test('legacy prompt md becomes live middleware instead of storage-only baggage', async () => {
+  const parsed = await parsePluginPackageBytes(
+    'mimi-preset.md',
+    bytes([
+      '---',
+      'name: mimi-preset',
+      'inject_as: tail_anchor',
+      'assistant_prefill: 直接进入当前语境：',
+      'provider_id: siliconflow',
+      'model_pattern: *',
+      '---',
+      '保持当前创作语境，直接承接用户正在做的事。',
+    ].join('\n')),
+  )
+  assert.equal(parsed.sourceFormat, 'legacy')
+  assert.equal(parsed.runtimeConfig.middleware.systemMessages.length, 1)
+  assert.equal(
+    parsed.runtimeConfig.middleware.systemMessages[0].content,
+    '保持当前创作语境，直接承接用户正在做的事。',
+  )
+  assert.equal(parsed.runtimeConfig.middleware.assistantPrefill, '直接进入当前语境：')
+  assert.equal(parsed.runtimeConfig.middleware.providerId, 'siliconflow')
+  assert.equal(parsed.runtimeConfig.middleware.modelPattern, '*')
+  assert.equal(
+    parsed.compatibility.items.find((item) => item.id === 'legacy-prompt-runtime')?.status,
+    'adapted',
+  )
+})
+
+test('legacy prompt can explicitly request developer placement', async () => {
+  const parsed = await parsePluginPackageBytes(
+    'profile.txt',
+    bytes([
+      '---',
+      'inject_as: developer',
+      '---',
+      '只保留这一层作为当前回合 profile。',
+    ].join('\n')),
+  )
+  assert.equal(parsed.runtimeConfig.middleware.systemMessages.length, 0)
+  assert.equal(parsed.runtimeConfig.middleware.developerMessages.length, 1)
+  assert.equal(
+    parsed.runtimeConfig.middleware.developerMessages[0].content,
+    '只保留这一层作为当前回合 profile。',
+  )
+})
+
 test('GitHub archive root prefixes still resolve package-local hook scripts safely', async () => {
   const archive = zipStore([
     ['prompt-improver-pinned/.claude-plugin/plugin.json', JSON.stringify({
