@@ -278,6 +278,7 @@ begin
     partial_reasoning = '',
     payload_compacted_at = now()
   where g.state = 'completed'
+    and g.assistant_message_id is not null
     and g.payload_compacted_at is null
     and coalesce(g.provider_completed_at, g.updated_at) < now() - interval '24 hours';
   get diagnostics v_completed = row_count;
@@ -304,6 +305,7 @@ begin
     and r.response_body is not null
     and (
       (g.state = 'completed'
+        and g.assistant_message_id is not null
         and coalesce(g.provider_completed_at, g.updated_at) < now() - interval '24 hours')
       or
       (g.state in ('failed','stopped')
@@ -316,6 +318,7 @@ begin
   where e.generation_id = g.id
     and (
       (g.state = 'completed'
+        and g.assistant_message_id is not null
         and coalesce(g.provider_completed_at, g.updated_at) < now() - interval '24 hours')
       or
       (g.state in ('failed','stopped')
