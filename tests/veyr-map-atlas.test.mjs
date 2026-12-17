@@ -139,7 +139,7 @@ test('Map Atlas free worker prefers SiliconFlow and stores a reusable semantic i
   assert.match(atlas, /buildMapAtlasWorkerPacket/u)
   assert.match(atlas, /saveMapAtlasSemanticIndex/u)
   assert.match(atlas, /semanticIndex/u)
-  assert.match(atlas, /地图更新后清空/u.test?.toString ? /semanticIndex: ''/u : /semanticIndex: ''/u)
+  assert.match(atlas, /semanticIndex: ''/u)
 })
 
 test('Map tool responses use compact text while internal Azgaar data remains structured and local', () => {
