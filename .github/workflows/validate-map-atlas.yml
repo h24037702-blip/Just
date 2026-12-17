@@ -5,7 +5,9 @@ on:
     paths:
       - "src/lib/mapAtlas.ts"
       - "src/lib/mapAtlasMacro.ts"
+      - "src/components/MapVeyrPanel.tsx"
       - "src/pages/MapLabPage.tsx"
+      - "src/App.tsx"
       - "src/pages/MapLabPage.css"
       - "tests/veyr-map-atlas*.test.mjs"
       - "package.json"
