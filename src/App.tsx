@@ -1163,7 +1163,15 @@ const App = () => {
     const index = current.findIndex(
       (message) => message.id === next.id || message.clientId === next.clientId,
     )
-    if (index < 0) return
+    if (index < 0) {
+      // A thread refresh must never make an in-flight assistant delta disappear.
+      // Reinsert the durable/streaming node by client id instead of silently
+      // swallowing every later chunk after Android/PWA navigation.
+      const recovered = sortMessages([...current, next])
+      messagesRef.current = recovered
+      setMessages(recovered)
+      return
+    }
     const previous = current[index]
     const merged: ChatMessage = {
       ...previous,
@@ -1235,15 +1243,15 @@ const App = () => {
       // Refreshing metadata or the newest page must not collapse an expanded
       // conversation back to the newest 50 rows. Preserve the loaded window
       // for this session and merge the fresh page into it.
-      const otherPending = messagesRef.current.filter(
-        (message) => message.sessionId !== sessionId && message.pending,
+      const otherSessionMessages = messagesRef.current.filter(
+        (message) => message.sessionId !== sessionId,
       )
       const nextSessionMessages = mergeMessages(loadedForSession, page.messages)
       setHasOlderMessagesBySession((current) => ({
         ...current,
         [sessionId]: page.hasMore || (current[sessionId] ?? false),
       }))
-      applySnapshot(sessionsRef.current, [...otherPending, ...nextSessionMessages])
+      applySnapshot(sessionsRef.current, [...otherSessionMessages, ...nextSessionMessages])
     } catch (error) {
       console.warn('无法加载 Supabase 会话消息数据', error)
     } finally {
@@ -1270,12 +1278,12 @@ const App = () => {
           ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 50)
           : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 50 })
       const currentSessionMessages = messagesRef.current.filter((message) => message.sessionId === sessionId)
-      const otherPending = messagesRef.current.filter(
-        (message) => message.sessionId !== sessionId && message.pending,
+      const otherSessionMessages = messagesRef.current.filter(
+        (message) => message.sessionId !== sessionId,
       )
       const nextSessionMessages = mergeMessages(page.messages, currentSessionMessages)
       setHasOlderMessagesBySession((current) => ({ ...current, [sessionId]: page.hasMore }))
-      applySnapshot(sessionsRef.current, [...otherPending, ...nextSessionMessages])
+      applySnapshot(sessionsRef.current, [...otherSessionMessages, ...nextSessionMessages])
     } catch (error) {
       console.warn('无法加载更早的会话消息', error)
     } finally {

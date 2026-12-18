@@ -28,3 +28,12 @@ test('visible detached chat polls durable state only while a detached generation
   assert.match(app, /4000/u)
   assert.match(app, /window\.clearInterval\(interval\)/u)
 })
+
+
+test('thread refresh preserves all loaded messages and streaming can restore a missing placeholder', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const otherSessionMessages = messagesRef\.current\.filter\([\s\S]*?message\.sessionId !== sessionId/u)
+  assert.doesNotMatch(app, /message\.sessionId !== sessionId && message\.pending/u)
+  assert.match(app, /const recovered = sortMessages\(\[\.\.\.current, next\]\)/u)
+  assert.match(app, /messagesRef\.current = recovered[\s\S]*?setMessages\(recovered\)/u)
+})

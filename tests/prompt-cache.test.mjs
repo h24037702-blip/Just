@@ -31,8 +31,8 @@ const conversation = () => [
   { role: 'user', content: '（运行时附注，不是用户的发言）当前上海时间：2026-10-08 18:02:01（Asia/Shanghai）' },
 ]
 
-test('history breakpoint lands on the user turn before the newest reply', () => {
-  assert.equal(findHistoryBreakpointIndex(conversation()), 3)
+test('history breakpoint lands on the newest completed assistant reply', () => {
+  assert.equal(findHistoryBreakpointIndex(conversation()), 4)
   assert.equal(findHistoryBreakpointIndex([{ role: 'system', content: 's' }, { role: 'user', content: 'u' }]), -1)
   assert.equal(findHistoryBreakpointIndex([]), -1)
 })
@@ -43,9 +43,9 @@ test('Claude payload gets system and history breakpoints without mutating histor
   applyAnthropicPromptCaching(payload)
 
   assert.deepEqual(payload.messages[0].content, cached('人设'))
-  assert.deepEqual(payload.messages[3].content, cached('[2026-10-08 18:01:00] 第二句'))
-  assert.equal(messages[3].content, '[2026-10-08 18:01:00] 第二句')
-  for (const index of [1, 2, 4, 5, 6]) {
+  assert.deepEqual(payload.messages[4].content, cached('[2026-10-08 18:01:05] 回二'))
+  assert.equal(messages[4].content, '[2026-10-08 18:01:05] 回二')
+  for (const index of [1, 2, 3, 5, 6]) {
     assert.equal(typeof payload.messages[index].content, 'string')
   }
 
@@ -69,10 +69,10 @@ test('next turn reuses the previous turn prefix byte for byte', () => {
   applyAnthropicPromptCaching(turnTwo)
   // Everything up to turn one's breakpoint is identical text in turn two.
   const text = (message) => (Array.isArray(message.content) ? message.content[0].text : message.content)
-  for (let index = 0; index <= 3; index += 1) {
+  for (let index = 0; index <= 4; index += 1) {
     assert.equal(text(turnTwo.messages[index]), text(turnOne.messages[index]))
   }
-  assert.deepEqual(turnTwo.messages[5].content, cached('[2026-10-08 18:02:00] 第三句'))
+  assert.deepEqual(turnTwo.messages[6].content, cached('[2026-10-08 18:02:06] 回三'))
 })
 
 test('top-level system (Anthropic-native hoist) is still wrapped', () => {
