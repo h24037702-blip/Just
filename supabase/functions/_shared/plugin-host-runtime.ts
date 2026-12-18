@@ -148,9 +148,10 @@ const parseMiddleware = (config: Record<string, unknown>): RuntimeMiddleware => 
     ? source.orderedMessages.flatMap((item) => {
         const row = asRecord(item)
         const content = typeof row.content === 'string' ? row.content.trim() : ''
-        const role = row.role === 'system' || row.role === 'developer' || row.role === 'user'
-          ? row.role
-          : null
+        const role: RuntimeMiddleware['orderedMessages'][number]['role'] | null =
+          row.role === 'system' || row.role === 'developer' || row.role === 'user'
+            ? row.role
+            : null
         if (!content || !role) return []
         return [{
           sourcePath: typeof row.sourcePath === 'string' ? row.sourcePath : '',
