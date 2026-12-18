@@ -68,7 +68,7 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
     try {
       const plugin = await installPluginPackage(userId, file)
       await reload()
-      setMessage(`已安装「${plugin.displayName}」。原包已保存；默认停用，检查兼容报告后再启用。`)
+      setMessage(`已导入/重新解析「${plugin.displayName}」。默认保持停用，先看兼容报告再启用。`)
     } catch (error) {
       setStatus('error')
       setMessage(await describeError(error, '插件安装失败'))
@@ -128,7 +128,7 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
     <div className="plugin-host-settings-panel">
       <div className="section-title nested-prompt-title">
         <h2 className="ui-title">Agent Plugin Host</h2>
-        <p>导入 Codex / Claude 风格插件包。Veyr 保存原包，再把 Manifest、Middleware、Hooks、MCP、Skills 和 scripts 拆成可独立降级的组件。</p>
+        <p>导入 Codex / Claude 插件包、普通提示词和 SillyTavern preset。Veyr 保存原包，再把可兼容部分拆成 Middleware、Hooks、MCP、Skills 等运行组件。</p>
       </div>
 
       <div className="plugin-host-summary">
@@ -153,7 +153,7 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
         >
           {status === 'installing' ? '正在解析并保存…' : '导入插件包'}
         </button>
-        <p className="field-hint">ZIP 可直接从手机导入，不要求先解压。安装阶段只做本地解析、哈希与数据库/Storage 写入，不调用模型。</p>
+        <p className="field-hint">ZIP 可直接从手机导入，不要求先解压。同一个 ZIP 再导入会重新解析并刷新兼容结果，不重复保存原包；解析阶段不调用模型。</p>
       </div>
 
       {plugins.length === 0 && status !== 'loading' ? (
@@ -240,6 +240,13 @@ const PluginCard = ({
           <span>Skill × {plugin.runtimeConfig.skills?.length ?? 0}</span>
           <span>MCP × {plugin.runtimeConfig.mcpServers?.length ?? 0}</span>
           <span>Hook × {plugin.runtimeConfig.hooks?.length ?? 0}</span>
+          <span>
+            Prompt × {
+              (plugin.runtimeConfig.middleware?.orderedMessages?.length ?? 0)
+              + (plugin.runtimeConfig.middleware?.systemMessages?.length ?? 0)
+              + (plugin.runtimeConfig.middleware?.developerMessages?.length ?? 0)
+            }
+          </span>
           <span>{plugin.runtimeConfig.executorRequired ? '含脚本组件' : '纯前端/运行时组件'}</span>
           <span>常驻提示≈ {plugin.runtimeConfig.estimates?.estimatedMiddlewareTokens ?? 0} tok</span>
           <span>Lazy Skill≈ {plugin.runtimeConfig.estimates?.estimatedLazySkillTokens ?? 0} tok</span>
