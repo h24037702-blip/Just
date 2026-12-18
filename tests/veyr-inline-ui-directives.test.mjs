@@ -76,3 +76,12 @@ test('network interruptions stay explicit and never trigger an automatic resend'
   assert.match(page, /addEventListener\('offline'/u)
   assert.match(page, /网络已断开/u)
 })
+
+
+test('streaming assistant output parses inline stickers instead of exposing raw key tags', () => {
+  const chat = read('src/pages/ChatPage.tsx')
+  const stickers = read('src/lib/veyrStickers.ts')
+  assert.match(chat, /message\.pending\s*\?\s*parseAssistantInlineDirectives\(message\.content\)/u)
+  assert.match(chat, /displayContent = liveParsed\?\.visibleText \?\? message\.content/u)
+  assert.match(stickers, /normalized\.includes\(alias\) \|\| alias\.includes\(normalized\)/u)
+})

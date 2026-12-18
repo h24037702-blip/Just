@@ -28,6 +28,7 @@ import { fetchCostInspector, type CostInspectorRow } from '../storage/costInspec
 import { appendReplyQuote, normalizeReplyQuotes } from '../lib/messageReplyQuotes'
 import { getRuntimeToolDiagnostics } from '../lib/runtimeToolDiagnostics'
 import { getVeyrSticker } from '../lib/veyrStickers'
+import { parseAssistantInlineDirectives } from '../lib/inlineUiDirectives'
 import {
   chatBranchTipLabel,
   diffChatBranches,
@@ -312,20 +313,26 @@ const InlineAssistantBody = ({
   ttsStates: Record<string, TtsPlaybackState>
   ttsErrors: Record<string, string>
 }) => {
-  const directives = [...(message.meta?.inlineDirectives ?? [])]
+  const liveParsed = message.pending
+    ? parseAssistantInlineDirectives(message.content)
+    : null
+  const displayContent = liveParsed?.visibleText ?? message.content
+  const directives = [
+    ...(liveParsed?.directives ?? message.meta?.inlineDirectives ?? []),
+  ]
     .filter((directive) => directive.type === 'feeling' || directive.type === 'speak' || directive.type === 'sticker')
     .sort((a, b) => a.offset - b.offset)
   if (!directives.length) {
     return message.pending
-      ? <div className="assistant-streaming-plain">{message.content}</div>
-      : <MarkdownRenderer content={message.content} />
+      ? <div className="assistant-streaming-plain">{displayContent}</div>
+      : <MarkdownRenderer content={displayContent} />
   }
 
   const parts: ReactNode[] = []
   let cursor = 0
   directives.forEach((directive, index) => {
-    const offset = Math.max(cursor, Math.min(message.content.length, directive.offset))
-    const text = message.content.slice(cursor, offset)
+    const offset = Math.max(cursor, Math.min(displayContent.length, directive.offset))
+    const text = displayContent.slice(cursor, offset)
     if (text) {
       parts.push(<MarkdownRenderer key={`inline-text-${index}`} content={text} />)
     }
@@ -371,7 +378,7 @@ const InlineAssistantBody = ({
     cursor = offset
   })
 
-  const tail = message.content.slice(cursor)
+  const tail = displayContent.slice(cursor)
   if (tail) parts.push(<MarkdownRenderer key="inline-text-tail" content={tail} />)
   return <>{parts}</>
 }
