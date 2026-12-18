@@ -3,6 +3,7 @@ import {
   deletePluginPackage,
   installPluginPackage,
   listPluginPackages,
+  reparsePluginPackage,
   setPluginEnabled,
   updatePluginActivation,
   type PluginPackageRecord,
@@ -90,6 +91,19 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
     }
   }
 
+  const reparse = async (plugin: PluginPackageRecord) => {
+    setStatus('saving')
+    setMessage(null)
+    try {
+      const refreshed = await reparsePluginPackage(plugin)
+      await reload()
+      setMessage(`已重新解析「${refreshed.displayName}」；兼容报告和运行组件已刷新。`)
+    } catch (error) {
+      setStatus('error')
+      setMessage(await describeError(error, '重新解析插件失败'))
+    }
+  }
+
   const saveActivation = async (
     plugin: PluginPackageRecord,
     mode: 'always' | 'keywords',
@@ -167,6 +181,7 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
             plugin={plugin}
             busy={status === 'saving'}
             onToggle={() => void toggle(plugin)}
+            onReparse={() => void reparse(plugin)}
             onSaveActivation={(mode, keywords) => void saveActivation(plugin, mode, keywords)}
             onRemove={() => void remove(plugin)}
           />
@@ -182,12 +197,14 @@ const PluginCard = ({
   plugin,
   busy,
   onToggle,
+  onReparse,
   onSaveActivation,
   onRemove,
 }: {
   plugin: PluginPackageRecord
   busy: boolean
   onToggle: () => void
+  onReparse: () => void
   onSaveActivation: (mode: 'always' | 'keywords', keywords: string) => void
   onRemove: () => void
 }) => {
@@ -214,6 +231,7 @@ const PluginCard = ({
           <button type="button" className={plugin.enabled ? 'ghost' : 'primary'} disabled={busy} onClick={onToggle}>
             {plugin.enabled ? '停用' : '启用'}
           </button>
+          <button type="button" className="ghost" disabled={busy} onClick={onReparse}>重新解析</button>
           <button type="button" className="ghost danger" disabled={busy} onClick={onRemove}>删除</button>
         </div>
 
