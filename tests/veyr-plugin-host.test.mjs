@@ -396,3 +396,12 @@ test('plugin host preserves the low-cost runtime and 546/rate/token guards', () 
   assert.match(app, /firstRoundMessages/u)
   assert.match(app, /\[400, 404, 405, 415, 422\]\.includes\(response\.status\)/u)
 })
+
+
+test('installed plugin runtime automatically reparses after parser revisions', () => {
+  const storage = readFileSync(new URL('../src/storage/pluginPackages.ts', import.meta.url), 'utf8')
+  assert.match(storage, /PLUGIN_PARSER_REVISION/u)
+  assert.match(storage, /runtimeConfig\.parserRevision/u)
+  assert.match(storage, /refreshStoredPluginRuntime/u)
+  assert.match(storage, /automatic parser upgrade failed open/u)
+})
