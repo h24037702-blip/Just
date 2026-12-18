@@ -143,7 +143,8 @@ export const installPluginPackage = async (
     .maybeSingle()
   if (existing.error) throw existing.error
   if (existing.data) {
-    const current = (await listPluginPackages()).find((row) => row.id === existing.data.id)
+    const existingId = existing.data.id
+    const current = (await listPluginPackages()).find((row) => row.id === existingId)
     if (!current) throw new Error('找到已安装插件，但读取旧运行配置失败。')
     const refreshedRuntimeConfig: PluginPackageRecord['runtimeConfig'] = {
       ...ir.runtimeConfig,
