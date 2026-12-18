@@ -6,6 +6,7 @@ import {
   saveExternalMcpServer,
 } from './externalMcpServers'
 import {
+  PLUGIN_PARSER_REVISION,
   parsePluginPackageBytes,
   parsePluginPackageFile,
   type PluginPackageIR,
@@ -86,7 +87,7 @@ const runtimeRecord = (value: unknown): Record<string, unknown> =>
     ? value as Record<string, unknown>
     : {}
 
-export const listPluginPackages = async (): Promise<PluginPackageRecord[]> => {
+const listPluginPackagesRaw = async (): Promise<PluginPackageRecord[]> => {
   if (!supabase) return []
   const { data: packages, error } = await supabase
     .from('veyr_plugin_packages')
@@ -102,6 +103,66 @@ export const listPluginPackages = async (): Promise<PluginPackageRecord[]> => {
   if (configError) throw configError
   const configById = new Map((configs ?? []).map((item) => [item.plugin_id, item]))
   return packages.map((row) => normalizePackageRow(row, configById.get(row.id)))
+}
+
+const refreshStoredPluginRuntime = async (plugin: PluginPackageRecord): Promise<void> => {
+  if (!supabase) return
+  const download = await supabase.storage.from(PLUGIN_PACKAGE_BUCKET).download(plugin.storagePath)
+  if (download.error) throw download.error
+  const bytes = new Uint8Array(await download.data.arrayBuffer())
+  const filename = plugin.storagePath.split('/').at(-1) || `${plugin.name}.zip`
+  const ir = await parsePluginPackageBytes(filename, bytes)
+  const runtimeConfig: PluginPackageRecord['runtimeConfig'] = {
+    ...ir.runtimeConfig,
+    activation: plugin.runtimeConfig.activation ?? ir.runtimeConfig.activation,
+    linkedMcpServerIds: plugin.runtimeConfig.linkedMcpServerIds ?? {},
+  }
+  const now = new Date().toISOString()
+  const packageUpdate = await supabase
+    .from('veyr_plugin_packages')
+    .update({
+      name: ir.name,
+      display_name: ir.displayName,
+      version: ir.packageVersion,
+      source_format: ir.sourceFormat,
+      manifest_json: toDatabaseJson(ir.manifest),
+      updated_at: now,
+    })
+    .eq('id', plugin.id)
+    .eq('user_id', plugin.userId)
+  if (packageUpdate.error) throw packageUpdate.error
+  const configUpdate = await supabase
+    .from('veyr_plugin_runtime_configs')
+    .update({
+      config: toDatabaseJson(runtimeConfig),
+      compatibility: toDatabaseJson(ir.compatibility),
+      updated_at: now,
+    })
+    .eq('plugin_id', plugin.id)
+    .eq('user_id', plugin.userId)
+  if (configUpdate.error) throw configUpdate.error
+}
+
+export const listPluginPackages = async (): Promise<PluginPackageRecord[]> => {
+  const rows = await listPluginPackagesRaw()
+  const stale = rows.filter(
+    (plugin) => (plugin.runtimeConfig.parserRevision ?? 0) < PLUGIN_PARSER_REVISION,
+  )
+  if (stale.length === 0) return rows
+
+  let refreshed = false
+  for (const plugin of stale) {
+    try {
+      await refreshStoredPluginRuntime(plugin)
+      refreshed = true
+    } catch (error) {
+      console.warn('[plugin-host] automatic parser upgrade failed open', {
+        plugin: plugin.displayName,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+  return refreshed ? listPluginPackagesRaw() : rows
 }
 
 const registerRemoteMcpServers = async (
