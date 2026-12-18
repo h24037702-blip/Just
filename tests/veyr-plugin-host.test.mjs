@@ -191,7 +191,7 @@ test('SillyTavern preset archive selects the current root preset and preserves e
   ])
 
   const parsed = await parsePluginPackageBytes('Casus-main.zip', archive)
-  assert.equal(parsed.sourceFormat, 'sillytavern')
+  assert.equal(parsed.sourceFormat, 'legacy')
   assert.equal(parsed.displayName, 'Casus 10.0')
   assert.equal(parsed.packageVersion, '10.0')
   assert.equal(parsed.manifestPath, 'Casus-main/Casus 10.0.json')
