@@ -41,8 +41,21 @@ for (const sticker of VEYR_STICKERS) {
   }
 }
 
-export const resolveVeyrSticker = (key: string): VeyrStickerDefinition | null =>
-  stickerAliasMap.get(normalizeStickerKey(key)) ?? null
+export const resolveVeyrSticker = (key: string): VeyrStickerDefinition | null => {
+  const normalized = normalizeStickerKey(key)
+  const exact = stickerAliasMap.get(normalized)
+  if (exact) return exact
+  if (normalized.length < 2) return null
+
+  const fuzzyAliases = [...stickerAliasMap.entries()]
+    .filter(([alias]) => alias.length >= 2)
+    .sort((left, right) => right[0].length - left[0].length)
+
+  const fuzzy = fuzzyAliases.find(([alias]) =>
+    normalized.includes(alias) || alias.includes(normalized),
+  )
+  return fuzzy?.[1] ?? null
+}
 
 export const getVeyrSticker = (id: string): VeyrStickerDefinition | null =>
   VEYR_STICKERS.find((sticker) => sticker.id === id) ?? null
