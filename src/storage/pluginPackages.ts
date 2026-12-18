@@ -142,7 +142,42 @@ export const installPluginPackage = async (
     .eq('package_hash', ir.packageHash)
     .maybeSingle()
   if (existing.error) throw existing.error
-  if (existing.data) throw new Error('这个插件包已经安装；相同 SHA-256 不会重复保存。')
+  if (existing.data) {
+    const current = (await listPluginPackages()).find((row) => row.id === existing.data.id)
+    if (!current) throw new Error('找到已安装插件，但读取旧运行配置失败。')
+    const refreshedRuntimeConfig: PluginPackageRecord['runtimeConfig'] = {
+      ...ir.runtimeConfig,
+      activation: current.runtimeConfig.activation ?? ir.runtimeConfig.activation,
+      linkedMcpServerIds: current.runtimeConfig.linkedMcpServerIds ?? {},
+    }
+    const packageUpdate = await supabase
+      .from('veyr_plugin_packages')
+      .update({
+        name: ir.name,
+        display_name: ir.displayName,
+        version: ir.packageVersion,
+        source_format: ir.sourceFormat,
+        manifest_json: toDatabaseJson(ir.manifest),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', current.id)
+      .eq('user_id', userId)
+    if (packageUpdate.error) throw packageUpdate.error
+    const configUpdate = await supabase
+      .from('veyr_plugin_runtime_configs')
+      .update({
+        config: toDatabaseJson(refreshedRuntimeConfig),
+        compatibility: toDatabaseJson(ir.compatibility),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('plugin_id', current.id)
+      .eq('user_id', userId)
+    if (configUpdate.error) throw configUpdate.error
+    const rows = await listPluginPackages()
+    const refreshed = rows.find((row) => row.id === current.id)
+    if (!refreshed) throw new Error('插件已重新解析，但刷新列表失败。')
+    return refreshed
+  }
 
   const storagePath = `${userId}/${ir.packageHash}/${safeFilename(file.name)}`
   const upload = await supabase.storage
