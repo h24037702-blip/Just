@@ -70,6 +70,18 @@ const selectCurrentBranch = (
 const isMingxuHighlight = (content: string) =>
   /(?:\[给明绪\]|【给明绪】|给明绪[：:]|@明绪\b|明绪[，,]\s*(?:请|帮|看|记|查|接))/u.test(content)
 
+const bridgeSearchParams = () => {
+  const direct = new URLSearchParams(window.location.search)
+  const hash = window.location.hash
+  const hashQueryIndex = hash.indexOf('?')
+  if (hashQueryIndex < 0) return direct
+  const hashParams = new URLSearchParams(hash.slice(hashQueryIndex + 1))
+  hashParams.forEach((value, key) => {
+    if (!direct.has(key)) direct.set(key, value)
+  })
+  return direct
+}
+
 const formatTime = (value: string) => {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
@@ -107,7 +119,7 @@ const mapBridgeMessage = (row: BridgeMessageRow): ChatMessage => ({
 const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
   const userId = user?.id ?? null
   const bridgeKey = useMemo(
-    () => new URLSearchParams(window.location.search).get('key')?.trim() ?? '',
+    () => bridgeSearchParams().get('key')?.trim() ?? '',
     [],
   )
   const sharedMode = bridgeKey.length > 0
@@ -136,7 +148,7 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
     const current = selectedSessionIdRef.current
     if (current && remoteSessions.some((session) => session.id === current)) return current
 
-    const params = new URLSearchParams(window.location.search)
+    const params = bridgeSearchParams()
     const requested = params.get('session')
     const requestedSession = requested
       ? remoteSessions.find((session) => session.id === requested)
@@ -234,7 +246,18 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
     setSelectedSessionId(nextId)
     selectedSessionIdRef.current = nextId
     const url = new URL(window.location.href)
-    url.searchParams.set('session', nextId)
+    const hash = url.hash
+    const hashQueryIndex = hash.indexOf('?')
+    if (hashQueryIndex >= 0 || hash.startsWith('#/mingxu-bridge')) {
+      const route = (hashQueryIndex >= 0 ? hash.slice(0, hashQueryIndex) : hash) || '#/mingxu-bridge'
+      const params = hashQueryIndex >= 0
+        ? new URLSearchParams(hash.slice(hashQueryIndex + 1))
+        : new URLSearchParams()
+      params.set('session', nextId)
+      url.hash = `${route}?${params.toString()}`
+    } else {
+      url.searchParams.set('session', nextId)
+    }
     window.history.replaceState(null, '', url)
 
     if (sharedMode) {
