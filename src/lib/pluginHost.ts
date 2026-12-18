@@ -84,6 +84,11 @@ export type PluginMiddlewareConfig = {
   model: string | null
   systemMessages: Array<{ sourcePath: string; content: string }>
   developerMessages: Array<{ sourcePath: string; content: string }>
+  orderedMessages: Array<{
+    sourcePath: string
+    role: 'system' | 'developer' | 'user'
+    content: string
+  }>
   assistantPrefill: string | null
   responseExtractorHint: string | null
   extraBody: Record<string, unknown>
@@ -109,7 +114,7 @@ export type PluginRuntimeConfig = {
 export type PluginPackageIR = {
   version: 1
   packageHash: string
-  sourceFormat: 'codex' | 'claude' | 'mixed' | 'skill' | 'hooks' | 'mcp' | 'legacy' | 'unknown'
+  sourceFormat: 'codex' | 'claude' | 'mixed' | 'skill' | 'hooks' | 'mcp' | 'legacy' | 'sillytavern' | 'unknown'
   name: string
   displayName: string
   packageVersion: string
@@ -286,6 +291,7 @@ const findLegacyPromptPath = (entries: Map<string, Uint8Array>) => {
     && !/(^|\/)SKILL\.md$/iu.test(path)
     && !/(^|\/)agents\//iu.test(path)
     && !/(^|\/)references\//iu.test(path)
+    && !/(^|\/)(?:README|CHANGELOG|LICENSE|CONTRIBUTING)(?:\.[^/]*)?$/iu.test(path)
   )
   if (candidates.length === 0) return null
   const preferred = candidates.find((path) =>
@@ -293,6 +299,223 @@ const findLegacyPromptPath = (entries: Map<string, Uint8Array>) => {
   )
   if (preferred) return preferred
   return candidates.length === 1 ? candidates[0] : null
+}
+
+
+type SillyTavernPresetInfo = {
+  path: string
+  preset: Record<string, unknown>
+}
+
+const isSillyTavernPreset = (value: Record<string, unknown>) =>
+  Array.isArray(value.prompts)
+  && Array.isArray(value.prompt_order)
+  && value.prompts.some((item) => {
+    const row = asRecord(item)
+    return typeof row.identifier === 'string' && ('content' in row || row.marker === true)
+  })
+
+const sillyTavernVersionScore = (path: string) => {
+  const base = path.split('/').at(-1) ?? path
+  const match = /(?:^|[^0-9])(\d+)(?:\.(\d+))?(?:\.(\d+))?/u.exec(base)
+  if (!match) return 0
+  return (Number(match[1] ?? 0) * 10_000)
+    + (Number(match[2] ?? 0) * 100)
+    + Number(match[3] ?? 0)
+}
+
+const findSillyTavernPreset = (entries: Map<string, Uint8Array>): SillyTavernPresetInfo | null => {
+  const candidates = [...entries.keys()]
+    .filter((path) => /\.json$/iu.test(path))
+    .flatMap((path) => {
+      const preset = parseJson(entries, path)
+      if (!preset || !isSillyTavernPreset(preset)) return []
+      const depth = path.split('/').length
+      const archivePenalty = /(?:^|\/)(?:prior versions?|archive|old|backup|examples?)(?:\/|$)/iu.test(path)
+        ? 1_000_000
+        : 0
+      const promptCount = Array.isArray(preset.prompts) ? preset.prompts.length : 0
+      const score = (promptCount * 1_000) + sillyTavernVersionScore(path) - (depth * 100) - archivePenalty
+      return [{ path, preset, score }]
+    })
+    .sort((left, right) => right.score - left.score || left.path.localeCompare(right.path))
+  return candidates[0] ? { path: candidates[0].path, preset: candidates[0].preset } : null
+}
+
+const sanitizeSillyTavernContent = (source: string) =>
+  source
+    .replace(/\{\{trim\}\}/giu, '')
+    .replace(/\{\{\/\/[\s\S]*?\}\}/gu, '')
+    .replace(/\{\{user\}\}/giu, 'the user')
+    .replace(/\{\{char\}\}/giu, 'the active character')
+    .replace(/\{\{outlet::[^}]+\}\}/giu, '')
+    .replace(/[ \t]+\n/gu, '\n')
+    .replace(/\n{3,}/gu, '\n\n')
+    .trim()
+
+const isSillyTavernScaffoldPrompt = (row: Record<string, unknown>) => {
+  if (row.marker === true) return true
+  const name = stringValue(row.name)
+  const content = stringValue(row.content)
+  if (!content) return true
+  if (/(?:^|\s)-(?:\s)?(?:Start|End)$/iu.test(name)) return true
+  if (/^(?:<[^>]+>|<\/[^>]+>)$/u.test(content.trim())) return true
+  return false
+}
+
+const buildSillyTavernMiddleware = (
+  info: SillyTavernPresetInfo,
+  compatibility: PluginCompatibilityItem[],
+): PluginMiddlewareConfig => {
+  const middleware: PluginMiddlewareConfig = {
+    modelPattern: null,
+    providerId: null,
+    model: null,
+    systemMessages: [],
+    developerMessages: [],
+    orderedMessages: [],
+    assistantPrefill: null,
+    responseExtractorHint: null,
+    extraBody: {},
+    headers: {},
+    toolAllowlist: [],
+  }
+  const preset = info.preset
+  const promptRows = Array.isArray(preset.prompts) ? preset.prompts.map(asRecord) : []
+  const promptById = new Map(
+    promptRows
+      .map((row) => [stringValue(row.identifier), row] as const)
+      .filter(([id]) => Boolean(id)),
+  )
+  const orderGroup = (Array.isArray(preset.prompt_order) ? preset.prompt_order : [])
+    .map(asRecord)
+    .find((row) => Array.isArray(row.order))
+  const orderRows = Array.isArray(orderGroup?.order) ? orderGroup.order.map(asRecord) : []
+  const orderedIds = orderRows.length
+    ? orderRows.filter((row) => row.enabled === true).map((row) => stringValue(row.identifier)).filter(Boolean)
+    : promptRows.filter((row) => row.enabled !== false).map((row) => stringValue(row.identifier)).filter(Boolean)
+
+  let scaffoldCount = 0
+  let unsupportedRoleCount = 0
+  let unresolvedMacroCount = 0
+  for (const identifier of orderedIds) {
+    const row = promptById.get(identifier)
+    if (!row) continue
+    if (isSillyTavernScaffoldPrompt(row)) {
+      scaffoldCount += 1
+      continue
+    }
+    const rawContent = stringValue(row.content)
+    const content = sanitizeSillyTavernContent(rawContent)
+    if (!content) {
+      scaffoldCount += 1
+      continue
+    }
+    const roleRaw = stringValue(row.role).toLocaleLowerCase()
+    const role = roleRaw === 'user'
+      ? 'user'
+      : roleRaw === 'developer'
+        ? 'developer'
+        : roleRaw === 'system' || !roleRaw
+          ? 'system'
+          : null
+    if (!role) {
+      unsupportedRoleCount += 1
+      continue
+    }
+    if (/\{\{[^}]+\}\}/u.test(content)) unresolvedMacroCount += 1
+    middleware.orderedMessages.push({
+      sourcePath: info.path + '#prompt:' + identifier,
+      role,
+      content,
+    })
+  }
+
+  const assistantPrefill = stringValue(preset.assistant_prefill)
+  middleware.assistantPrefill = assistantPrefill || null
+
+  compatibility.push({
+    id: 'sillytavern-preset',
+    label: 'SillyTavern preset',
+    sourcePath: info.path,
+    status: 'adapted',
+    detail: '已识别 prompt_order，并按原顺序映射 ' + middleware.orderedMessages.length + ' 条启用 prompt 到当前 generation 的动态插件层；不会写进稳定缓存前缀。',
+  })
+  if (scaffoldCount > 0) {
+    compatibility.push({
+      id: 'sillytavern-native-markers',
+      label: 'SillyTavern markers × ' + scaffoldCount,
+      sourcePath: info.path,
+      status: 'adapted',
+      detail: 'Chat History、World Info、角色卡等 marker/包装层不重复注入；这些上下文继续由 Veyr 自己的 Chat / RP / Memory 管线提供。',
+    })
+  }
+  if (assistantPrefill) {
+    compatibility.push({
+      id: 'sillytavern-assistant-prefill',
+      label: 'Assistant prefill',
+      sourcePath: info.path,
+      status: 'supported',
+      detail: '顶层 assistant_prefill 已映射到同一次 generation。',
+    })
+  }
+  if (unsupportedRoleCount > 0) {
+    compatibility.push({
+      id: 'sillytavern-unsupported-roles',
+      label: 'Unsupported prompt roles × ' + unsupportedRoleCount,
+      sourcePath: info.path,
+      status: 'unsupported',
+      detail: '这些 prompt 的 role 无法安全等价映射，已保留在原包但不会静默改成其他角色。',
+    })
+  }
+  if (unresolvedMacroCount > 0) {
+    compatibility.push({
+      id: 'sillytavern-template-macros',
+      label: 'SillyTavern macros × ' + unresolvedMacroCount,
+      sourcePath: info.path,
+      status: 'adapted',
+      detail: '已处理 {{user}} / {{char}} / {{trim}} / 注释 / outlet 等常见模板；其余未知宏保留原文，避免误替换。',
+    })
+  }
+
+  const regexScripts = asRecord(preset.extensions).regex_scripts
+  const enabledRegex = Array.isArray(regexScripts)
+    ? regexScripts.map(asRecord).filter((row) => row.disabled !== true)
+    : []
+  if (enabledRegex.length > 0) {
+    compatibility.push({
+      id: 'sillytavern-regex',
+      label: 'Regex scripts × ' + enabledRegex.length,
+      sourcePath: info.path,
+      status: 'unsupported',
+      detail: '已识别并保留，但 Veyr 当前没有 SillyTavern regex placement 的等价运行时，因此不会假装执行。',
+    })
+  }
+
+  const samplingKeys = [
+    'temperature',
+    'top_p',
+    'top_k',
+    'top_a',
+    'min_p',
+    'frequency_penalty',
+    'presence_penalty',
+    'repetition_penalty',
+    'openai_max_tokens',
+    'reasoning_effort',
+    'verbosity',
+  ].filter((key) => preset[key] !== undefined)
+  if (samplingKeys.length > 0) {
+    compatibility.push({
+      id: 'sillytavern-sampling',
+      label: 'Generation settings × ' + samplingKeys.length,
+      sourcePath: info.path,
+      status: 'adapted',
+      detail: '采样/长度/推理设置已识别并保留在原包；不自动覆盖 Veyr 当前模型设置，避免跨 Provider 参数不兼容。',
+    })
+  }
+
+  return middleware
 }
 
 const slugify = (value: string) =>
@@ -541,12 +764,18 @@ const buildMiddleware = (
     model: null,
     systemMessages: [],
     developerMessages: [],
+    orderedMessages: [],
     assistantPrefill: null,
     responseExtractorHint: null,
     extraBody: {},
     headers: {},
     toolAllowlist: [],
   }
+  const sillyTavern = findSillyTavernPreset(entries)
+  if (sillyTavern) {
+    return buildSillyTavernMiddleware(sillyTavern, compatibility)
+  }
+
   const openAiAgentPath = [...entries.keys()].find((path) => /(^|\/)agents\/openai\.ya?ml$/iu.test(path))
   if (!openAiAgentPath) {
     const legacyPath = findLegacyPromptPath(entries)
@@ -770,6 +999,7 @@ const buildEstimates = (
   const middlewareText = [
     ...middleware.systemMessages.map((item) => item.content),
     ...middleware.developerMessages.map((item) => item.content),
+    ...middleware.orderedMessages.map((item) => item.content),
     middleware.assistantPrefill ?? '',
     middleware.responseExtractorHint ?? '',
   ].filter(Boolean).join('\n')
@@ -789,14 +1019,17 @@ const manifestInfo = (entries: Map<string, Uint8Array>) => {
   const claudePath = [...entries.keys()].find((path) => /(^|\/)\.claude-plugin\/plugin\.json$/u.test(path))
   const codex = codexPath ? parseJson(entries, codexPath) : null
   const claude = claudePath ? parseJson(entries, claudePath) : null
-  const manifest = codex ?? claude ?? {}
+  const sillyTavern = !codex && !claude ? findSillyTavernPreset(entries) : null
+  const manifest = codex ?? claude ?? sillyTavern?.preset ?? {}
   const sourceFormat: PluginPackageIR['sourceFormat'] = codex && claude
     ? 'mixed'
     : codex
       ? 'codex'
       : claude
         ? 'claude'
-        : [...entries.keys()].some((path) => /SKILL\.md$/iu.test(path))
+        : sillyTavern
+          ? 'sillytavern'
+          : [...entries.keys()].some((path) => /SKILL\.md$/iu.test(path))
           ? 'skill'
           : [...entries.keys()].some((path) => /hooks\.json$/iu.test(path))
             ? 'hooks'
@@ -805,7 +1038,7 @@ const manifestInfo = (entries: Map<string, Uint8Array>) => {
               : [...entries.keys()].some((path) => /\.(md|txt)$/iu.test(path))
                 ? 'legacy'
                 : 'unknown'
-  return { manifest, manifestPath: codexPath ?? claudePath ?? null, sourceFormat }
+  return { manifest, manifestPath: codexPath ?? claudePath ?? sillyTavern?.path ?? null, sourceFormat }
 }
 
 const summarizeCompatibility = (items: PluginCompatibilityItem[]) => {
@@ -851,9 +1084,15 @@ export const parsePluginPackageBytes = async (
   const middleware = buildMiddleware(entries, compatibility)
   const estimates = buildEstimates(files, middleware, skills)
   const manifest = info.manifest
-  const rawName = stringValue(manifest.name) || fileName.replace(/\.[^.]+$/u, '') || 'plugin'
+  const sillyTavernName = info.sourceFormat === 'sillytavern' && info.manifestPath
+    ? (info.manifestPath.split('/').at(-1) ?? '').replace(/\.json$/iu, '')
+    : ''
+  const rawName = stringValue(manifest.name) || sillyTavernName || fileName.replace(/\.[^.]+$/u, '') || 'plugin'
   const displayName = stringValue(manifest.display_name ?? manifest.displayName) || rawName
   const packageVersion = stringValue(manifest.version)
+    || (info.sourceFormat === 'sillytavern'
+      ? (/\b\d+(?:\.\d+)+\b/u.exec(sillyTavernName)?.[0] ?? '')
+      : '')
   const runtimeConfig: PluginRuntimeConfig = {
     version: 1,
     activation: { mode: 'always', keywords: [] },
