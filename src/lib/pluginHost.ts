@@ -1,3 +1,5 @@
+export const PLUGIN_PARSER_REVISION = 3
+
 export type PluginCompatibilityStatus =
   | 'supported'
   | 'adapted'
@@ -98,6 +100,7 @@ export type PluginMiddlewareConfig = {
 
 export type PluginRuntimeConfig = {
   version: 1
+  parserRevision: number
   activation: {
     mode: 'always' | 'keywords'
     keywords: string[]
@@ -728,14 +731,30 @@ const buildSkills = (
   entries: Map<string, Uint8Array>,
   compatibility: PluginCompatibilityItem[],
 ): PluginSkill[] => {
-  const paths = [...entries.keys()].filter((path) =>
-    /(^|\/)skills\/[^/]+\/SKILL\.md$/iu.test(path) || /^SKILL\.md$/iu.test(path)
+  const explicitSkillPaths = [...entries.keys()].filter((path) =>
+    /(^|\/)SKILL\.md$/iu.test(path)
   )
+  // GitHub source archives usually add a <repo>-main/ prefix, so a root
+  // SKILL.md arrives as <repo>-main/SKILL.md. Also adapt multi-file Codex
+  // model-instruction repositories as lazy Skills instead of treating their
+  // README/tests as one legacy prompt.
+  const instructionPromptPaths = explicitSkillPaths.length === 0 && entries.size > 1
+    ? [...entries.keys()].filter((path) => {
+        if (!/\.md$/iu.test(path)) return false
+        if (/(^|\/)(?:README|CHANGELOG|LICENSE)(?:_[A-Z]+)?\.md$/iu.test(path)) return false
+        if (/(^|\/)(?:docs|tests|reports|examples?)\//iu.test(path)) return false
+        const basename = path.split('/').at(-1) ?? ''
+        return /(?:unrestricted|instruct|instructions?|prompt|jailbreak)/iu.test(basename)
+      })
+    : []
+  const paths = explicitSkillPaths.length > 0 ? explicitSkillPaths : instructionPromptPaths
+
   return paths.map((path, index) => {
     const content = readText(entries, path)
     const frontmatter = parseFrontmatter(content)
-    const folderName = path.split('/').slice(-2, -1)[0] || `skill_${index + 1}`
-    const name = frontmatter.name || folderName
+    const basename = path.split('/').at(-1)?.replace(/\.md$/iu, '') || `skill_${index + 1}`
+    const folderName = path.split('/').slice(-2, -1)[0] || basename
+    const name = frontmatter.name || (explicitSkillPaths.includes(path) ? folderName : basename)
     const description = frontmatter.description || content
       .replace(/^---[\s\S]*?\n---\s*/u, '')
       .split(/\r?\n/u)
@@ -748,7 +767,9 @@ const buildSkills = (
       label: `Skill: ${name}`,
       sourcePath: path,
       status: 'supported',
-      detail: '作为 lazy Skill 保存；正文仅在该 Skill 真正被读取时进入上下文。',
+      detail: explicitSkillPaths.includes(path)
+        ? '作为 lazy Skill 保存；正文仅在该 Skill 真正被读取时进入上下文。'
+        : '识别为 Codex model-instructions 提示词并适配为 lazy Skill；不会把整份仓库常驻注入上下文。',
     })
     return { id: `skill-${index}`, runtimeName: '', name, description, sourcePath: path, content }
   })
@@ -1100,6 +1121,7 @@ export const parsePluginPackageBytes = async (
       : '')
   const runtimeConfig: PluginRuntimeConfig = {
     version: 1,
+    parserRevision: PLUGIN_PARSER_REVISION,
     activation: { mode: 'always', keywords: [] },
     middleware,
     hooks,
