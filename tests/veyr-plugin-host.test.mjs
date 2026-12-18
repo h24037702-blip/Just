@@ -129,6 +129,105 @@ test('representative Codex plugin becomes Veyr IR without loading Skill bodies i
 })
 
 
+
+test('SillyTavern preset archive selects the current root preset and preserves enabled prompt order', async () => {
+  const currentPreset = {
+    temperature: 0.8,
+    prompts: [
+      {
+        identifier: 'main',
+        name: 'Main',
+        role: 'system',
+        content: 'Hello {{user}}. {{trim}} Keep {{char}} consistent.',
+      },
+      {
+        identifier: 'history',
+        name: 'Chat History',
+        marker: true,
+        system_prompt: true,
+      },
+      {
+        identifier: 'final',
+        name: 'Final Instruction',
+        role: 'user',
+        content: 'Apply the enabled switches.',
+      },
+      {
+        identifier: 'off',
+        name: 'Disabled',
+        role: 'system',
+        content: 'Do not inject this.',
+      },
+    ],
+    prompt_order: [{
+      character_id: 100001,
+      order: [
+        { identifier: 'main', enabled: true },
+        { identifier: 'history', enabled: true },
+        { identifier: 'final', enabled: true },
+        { identifier: 'off', enabled: false },
+      ],
+    }],
+    assistant_prefill: 'Continue:',
+    extensions: {
+      regex_scripts: [{
+        id: 'cleanup',
+        scriptName: 'Cleanup',
+        findRegex: '/x/g',
+        replaceString: '',
+        disabled: false,
+      }],
+    },
+  }
+  const oldPreset = {
+    ...currentPreset,
+    prompts: [{ identifier: 'old', name: 'Old', role: 'system', content: 'old version' }],
+    prompt_order: [{ character_id: 100001, order: [{ identifier: 'old', enabled: true }] }],
+  }
+  const archive = zipStore([
+    ['Casus-main/README.md', '# Documentation only'],
+    ['Casus-main/prior versions/Casus 9.0.json', JSON.stringify(oldPreset)],
+    ['Casus-main/Casus 10.0.json', JSON.stringify(currentPreset)],
+  ])
+
+  const parsed = await parsePluginPackageBytes('Casus-main.zip', archive)
+  assert.equal(parsed.sourceFormat, 'legacy')
+  assert.equal(parsed.displayName, 'Casus 10.0')
+  assert.equal(parsed.packageVersion, '10.0')
+  assert.equal(parsed.manifestPath, 'Casus-main/Casus 10.0.json')
+  assert.deepEqual(
+    parsed.runtimeConfig.middleware.orderedMessages.map((item) => [item.role, item.content]),
+    [
+      ['system', 'Hello the user.  Keep the active character consistent.'],
+      ['user', 'Apply the enabled switches.'],
+    ],
+  )
+  assert.equal(parsed.runtimeConfig.middleware.systemMessages.length, 0)
+  assert.equal(parsed.runtimeConfig.middleware.developerMessages.length, 0)
+  assert.equal(parsed.runtimeConfig.middleware.assistantPrefill, 'Continue:')
+  assert.equal(
+    parsed.compatibility.items.find((item) => item.id === 'sillytavern-regex')?.status,
+    'unsupported',
+  )
+  assert.equal(
+    parsed.compatibility.items.find((item) => item.id === 'sillytavern-native-markers')?.status,
+    'adapted',
+  )
+  assert.ok(parsed.estimates.estimatedMiddlewareTokens > 0)
+  assert.equal(
+    parsed.runtimeConfig.middleware.orderedMessages.some((item) => item.content.includes('Documentation only')),
+    false,
+  )
+})
+
+test('Plugin runtime preserves SillyTavern ordered prompt roles in the turn layer', () => {
+  const runtime = readFileSync(new URL('../supabase/functions/_shared/plugin-host-runtime.ts', import.meta.url), 'utf8')
+  assert.match(runtime, /orderedMessages/u)
+  assert.match(runtime, /item\.role === 'user' \? 'developer' : item\.role/u)
+  assert.match(runtime, /plugin\.middleware\.orderedMessages\.length > 0/u)
+})
+
+
 test('legacy prompt md becomes live middleware instead of storage-only baggage', async () => {
   const parsed = await parsePluginPackageBytes(
     'mimi-preset.md',

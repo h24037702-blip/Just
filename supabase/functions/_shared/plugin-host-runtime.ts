@@ -25,6 +25,11 @@ type RuntimeMiddleware = {
   model: string | null
   systemMessages: Array<{ sourcePath: string; content: string }>
   developerMessages: Array<{ sourcePath: string; content: string }>
+  orderedMessages: Array<{
+    sourcePath: string
+    role: 'system' | 'developer' | 'user'
+    content: string
+  }>
   assistantPrefill: string | null
   responseExtractorHint: string | null
   extraBody: Record<string, unknown>
@@ -139,12 +144,30 @@ const parseMiddleware = (config: Record<string, unknown>): RuntimeMiddleware => 
     Object.entries(asRecord(source.headers))
       .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
   )
+  const orderedMessages = Array.isArray(source.orderedMessages)
+    ? source.orderedMessages.flatMap((item) => {
+        const row = asRecord(item)
+        const content = typeof row.content === 'string' ? row.content.trim() : ''
+        const role: RuntimeMiddleware['orderedMessages'][number]['role'] | null =
+          row.role === 'system' || row.role === 'developer' || row.role === 'user'
+            ? row.role
+            : null
+        if (!content || !role) return []
+        return [{
+          sourcePath: typeof row.sourcePath === 'string' ? row.sourcePath : '',
+          role,
+          content,
+        }]
+      })
+    : []
+
   return {
     modelPattern: typeof source.modelPattern === 'string' ? source.modelPattern : null,
     providerId: typeof source.providerId === 'string' ? source.providerId : null,
     model: typeof source.model === 'string' ? source.model : null,
     systemMessages: parseMessages(source.systemMessages),
     developerMessages: parseMessages(source.developerMessages),
+    orderedMessages,
     assistantPrefill: typeof source.assistantPrefill === 'string' ? source.assistantPrefill.trim() || null : null,
     responseExtractorHint: typeof source.responseExtractorHint === 'string' ? source.responseExtractorHint.trim() || null : null,
     extraBody: asRecord(source.extraBody),
@@ -307,11 +330,18 @@ export const applyPluginMessageMiddleware = (
   let result = [...messages]
   const insertMessage = placement === 'turn' ? insertTurnMessage : insertPrefixMessage
   for (const plugin of context.active) {
-    for (const item of plugin.middleware.systemMessages) {
-      result = insertMessage(result, { role: 'system', content: item.content })
-    }
-    for (const item of plugin.middleware.developerMessages) {
-      result = insertMessage(result, { role: 'developer', content: item.content })
+    if (plugin.middleware.orderedMessages.length > 0) {
+      for (const item of plugin.middleware.orderedMessages) {
+        const role = placement === 'prefix' && item.role === 'user' ? 'developer' : item.role
+        result = insertMessage(result, { role, content: item.content })
+      }
+    } else {
+      for (const item of plugin.middleware.systemMessages) {
+        result = insertMessage(result, { role: 'system', content: item.content })
+      }
+      for (const item of plugin.middleware.developerMessages) {
+        result = insertMessage(result, { role: 'developer', content: item.content })
+      }
     }
     if (plugin.middleware.responseExtractorHint) {
       result = insertMessage(result, {
