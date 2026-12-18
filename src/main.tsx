@@ -4,6 +4,7 @@ import { HashRouter } from 'react-router-dom'
 import './index.css'
 import './styles/ui.css'
 import App from './App.tsx'
+import MingxuBridgeStandalone from './MingxuBridgeStandalone'
 import './styles/veyrSkin.css'
 import { initializeAppServiceWorker } from './lib/serviceWorker'
 
@@ -15,7 +16,25 @@ const LAST_RENDER_ERROR_KEY = 'veyr.last-render-error.v1'
 const reloadWithFreshShell = () => {
   const url = new URL(window.location.href)
   url.searchParams.set(FRESH_SHELL_QUERY_PARAM, String(Date.now()))
-  window.location.replace(url.toString())
+  void (async () => {
+    try {
+      if ('caches' in window) {
+        const cacheNames = await caches.keys()
+        await Promise.all(
+          cacheNames
+            .filter((name) => name.startsWith('veyr-app-shell-') || name.startsWith('veyr-runtime-'))
+            .map((name) => caches.delete(name)),
+        )
+      }
+      if ('serviceWorker' in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations()
+        await Promise.all(registrations.map((registration) => registration.update().catch(() => undefined)))
+      }
+    } catch (error) {
+      console.warn('清理旧前端缓存失败，仍继续强制刷新', error)
+    }
+    window.location.replace(url.toString())
+  })()
 }
 
 const clearFreshShellQueryParam = () => {
@@ -117,12 +136,19 @@ if (noFxEnabled) {
   document.documentElement.classList.add('no-fx')
 }
 
+const hashRoute = window.location.hash.replace(/^#/, '')
+const mingxuStandalone = /^\/mingxu-bridge(?:\?|$)/u.test(hashRoute)
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppErrorBoundary>
-      <HashRouter>
-        <App />
-      </HashRouter>
+      {mingxuStandalone ? (
+        <MingxuBridgeStandalone />
+      ) : (
+        <HashRouter>
+          <App />
+        </HashRouter>
+      )}
     </AppErrorBoundary>
   </StrictMode>,
 )
