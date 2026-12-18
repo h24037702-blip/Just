@@ -143,26 +143,8 @@ const refreshStoredPluginRuntime = async (plugin: PluginPackageRecord): Promise<
   if (configUpdate.error) throw configUpdate.error
 }
 
-const pluginNeedsParserRefresh = (plugin: PluginPackageRecord) => {
-  const parserStale = (plugin.runtimeConfig.parserRevision ?? 0) < PLUGIN_PARSER_REVISION
-  const opaqueCompatibility = (plugin.compatibility.items ?? []).some(
-    (item) => item.id === 'opaque-package',
-  )
-  const promptCount =
-    (plugin.runtimeConfig.middleware?.orderedMessages?.length ?? 0)
-    + (plugin.runtimeConfig.middleware?.systemMessages?.length ?? 0)
-    + (plugin.runtimeConfig.middleware?.developerMessages?.length ?? 0)
-  const emptyRuntime =
-    (plugin.runtimeConfig.skills?.length ?? 0) === 0
-    && (plugin.runtimeConfig.mcpServers?.length ?? 0) === 0
-    && (plugin.runtimeConfig.hooks?.length ?? 0) === 0
-    && promptCount === 0
-  const suspiciousLegacyArchive =
-    plugin.sourceFormat === 'legacy'
-    && (plugin.runtimeConfig.estimates?.estimatedTextTokens ?? 0) > 500
-    && emptyRuntime
-  return parserStale || opaqueCompatibility || suspiciousLegacyArchive
-}
+const pluginNeedsParserRefresh = (plugin: PluginPackageRecord) =>
+  (plugin.runtimeConfig.parserRevision ?? 0) < PLUGIN_PARSER_REVISION
 
 export const reparsePluginPackage = async (
   plugin: PluginPackageRecord,
@@ -179,18 +161,43 @@ export const listPluginPackages = async (): Promise<PluginPackageRecord[]> => {
   if (stale.length === 0) return rows
 
   let refreshed = false
+  const failures = new Map<string, string>()
   for (const plugin of stale) {
     try {
       await refreshStoredPluginRuntime(plugin)
       refreshed = true
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      failures.set(plugin.id, message)
       console.warn('[plugin-host] automatic parser upgrade failed open', {
         plugin: plugin.displayName,
-        error: error instanceof Error ? error.message : String(error),
+        error: message,
       })
     }
   }
-  return refreshed ? listPluginPackagesRaw() : rows
+  const nextRows = refreshed ? await listPluginPackagesRaw() : rows
+  if (failures.size === 0) return nextRows
+  return nextRows.map((plugin) => {
+    const failure = failures.get(plugin.id)
+    if (!failure) return plugin
+    const priorItems = plugin.compatibility.items ?? []
+    return {
+      ...plugin,
+      compatibility: {
+        ...plugin.compatibility,
+        items: [
+          ...priorItems.filter((item) => item.id !== 'parser-upgrade-failed'),
+          {
+            id: 'parser-upgrade-failed',
+            label: 'Parser upgrade',
+            sourcePath: null,
+            status: 'unsupported' as const,
+            detail: `自动重新解析失败：${failure}`,
+          },
+        ],
+      },
+    }
+  })
 }
 
 const registerRemoteMcpServers = async (
