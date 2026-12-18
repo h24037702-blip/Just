@@ -398,10 +398,17 @@ test('plugin host preserves the low-cost runtime and 546/rate/token guards', () 
 })
 
 
-test('installed plugin runtime automatically reparses after parser revisions', () => {
+test('installed plugin runtime automatically reparses after parser revisions and opaque legacy results', () => {
   const storage = readFileSync(new URL('../src/storage/pluginPackages.ts', import.meta.url), 'utf8')
+  const panel = readFileSync(new URL('../src/components/PluginHostSettingsPanel.tsx', import.meta.url), 'utf8')
+  const parser = readFileSync(new URL('../src/lib/pluginHost.ts', import.meta.url), 'utf8')
   assert.match(storage, /PLUGIN_PARSER_REVISION/u)
   assert.match(storage, /runtimeConfig\.parserRevision/u)
   assert.match(storage, /refreshStoredPluginRuntime/u)
+  assert.match(storage, /opaque-package/u)
+  assert.match(storage, /suspiciousLegacyArchive/u)
+  assert.match(storage, /reparsePluginPackage/u)
+  assert.match(panel, /重新解析/u)
+  assert.match(parser, /PLUGIN_PARSER_REVISION = 4/u)
   assert.match(storage, /automatic parser upgrade failed open/u)
 })
