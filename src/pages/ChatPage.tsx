@@ -28,6 +28,7 @@ import { fetchCostInspector, type CostInspectorRow } from '../storage/costInspec
 import { appendReplyQuote, normalizeReplyQuotes } from '../lib/messageReplyQuotes'
 import { getRuntimeToolDiagnostics } from '../lib/runtimeToolDiagnostics'
 import { getVeyrSticker } from '../lib/veyrStickers'
+import { parseAssistantInlineDirectives } from '../lib/inlineUiDirectives'
 import {
   chatBranchTipLabel,
   diffChatBranches,
