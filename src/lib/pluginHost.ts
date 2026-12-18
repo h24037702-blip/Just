@@ -1,4 +1,4 @@
-export const PLUGIN_PARSER_REVISION = 3
+export const PLUGIN_PARSER_REVISION = 4
 
 export type PluginCompatibilityStatus =
   | 'supported'

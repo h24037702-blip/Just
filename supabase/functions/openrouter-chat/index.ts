@@ -1266,7 +1266,14 @@ const claimGenerationRound = async (
     .maybeSingle()
   if (error || !existing) return { action: 'failed', message: error?.message ?? 'generation round lookup failed' }
   if (existing.request_fingerprint !== requestFingerprint) {
-    return { action: 'failed', message: 'generation round payload does not match the original request' }
+    // generation_id + round_index is the durable idempotency key. A legitimate
+    // resume can rebuild the same round with transport-only drift (for example
+    // stream true/false, refreshed runtime notes, or a reconstructed client
+    // envelope). Never turn that into a second Provider call or a visible 409.
+    console.warn('[openrouter-chat] duplicate generation round payload drift; reusing durable round state', {
+      generationId,
+      roundIndex,
+    })
   }
   if (existing.state === 'completed' && typeof existing.response_body === 'string') {
     const headers = existing.response_headers && typeof existing.response_headers === 'object' && !Array.isArray(existing.response_headers)

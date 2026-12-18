@@ -143,26 +143,61 @@ const refreshStoredPluginRuntime = async (plugin: PluginPackageRecord): Promise<
   if (configUpdate.error) throw configUpdate.error
 }
 
+const pluginNeedsParserRefresh = (plugin: PluginPackageRecord) =>
+  (plugin.runtimeConfig.parserRevision ?? 0) < PLUGIN_PARSER_REVISION
+
+export const reparsePluginPackage = async (
+  plugin: PluginPackageRecord,
+): Promise<PluginPackageRecord> => {
+  await refreshStoredPluginRuntime(plugin)
+  const refreshed = (await listPluginPackagesRaw()).find((row) => row.id === plugin.id)
+  if (!refreshed) throw new Error('插件已经重新解析，但刷新结果失败。')
+  return refreshed
+}
+
 export const listPluginPackages = async (): Promise<PluginPackageRecord[]> => {
   const rows = await listPluginPackagesRaw()
-  const stale = rows.filter(
-    (plugin) => (plugin.runtimeConfig.parserRevision ?? 0) < PLUGIN_PARSER_REVISION,
-  )
+  const stale = rows.filter(pluginNeedsParserRefresh)
   if (stale.length === 0) return rows
 
   let refreshed = false
+  const failures = new Map<string, string>()
   for (const plugin of stale) {
     try {
       await refreshStoredPluginRuntime(plugin)
       refreshed = true
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      failures.set(plugin.id, message)
       console.warn('[plugin-host] automatic parser upgrade failed open', {
         plugin: plugin.displayName,
-        error: error instanceof Error ? error.message : String(error),
+        error: message,
       })
     }
   }
-  return refreshed ? listPluginPackagesRaw() : rows
+  const nextRows = refreshed ? await listPluginPackagesRaw() : rows
+  if (failures.size === 0) return nextRows
+  return nextRows.map((plugin) => {
+    const failure = failures.get(plugin.id)
+    if (!failure) return plugin
+    const priorItems = plugin.compatibility.items ?? []
+    return {
+      ...plugin,
+      compatibility: {
+        ...plugin.compatibility,
+        items: [
+          ...priorItems.filter((item) => item.id !== 'parser-upgrade-failed'),
+          {
+            id: 'parser-upgrade-failed',
+            label: 'Parser upgrade',
+            sourcePath: null,
+            status: 'unsupported' as const,
+            detail: `自动重新解析失败：${failure}`,
+          },
+        ],
+      },
+    }
+  })
 }
 
 const registerRemoteMcpServers = async (
