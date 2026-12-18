@@ -143,11 +143,39 @@ const refreshStoredPluginRuntime = async (plugin: PluginPackageRecord): Promise<
   if (configUpdate.error) throw configUpdate.error
 }
 
+const pluginNeedsParserRefresh = (plugin: PluginPackageRecord) => {
+  const parserStale = (plugin.runtimeConfig.parserRevision ?? 0) < PLUGIN_PARSER_REVISION
+  const opaqueCompatibility = (plugin.compatibility.items ?? []).some(
+    (item) => item.id === 'opaque-package',
+  )
+  const promptCount =
+    (plugin.runtimeConfig.middleware?.orderedMessages?.length ?? 0)
+    + (plugin.runtimeConfig.middleware?.systemMessages?.length ?? 0)
+    + (plugin.runtimeConfig.middleware?.developerMessages?.length ?? 0)
+  const emptyRuntime =
+    (plugin.runtimeConfig.skills?.length ?? 0) === 0
+    && (plugin.runtimeConfig.mcpServers?.length ?? 0) === 0
+    && (plugin.runtimeConfig.hooks?.length ?? 0) === 0
+    && promptCount === 0
+  const suspiciousLegacyArchive =
+    plugin.sourceFormat === 'legacy'
+    && (plugin.runtimeConfig.estimates?.estimatedTextTokens ?? 0) > 500
+    && emptyRuntime
+  return parserStale || opaqueCompatibility || suspiciousLegacyArchive
+}
+
+export const reparsePluginPackage = async (
+  plugin: PluginPackageRecord,
+): Promise<PluginPackageRecord> => {
+  await refreshStoredPluginRuntime(plugin)
+  const refreshed = (await listPluginPackagesRaw()).find((row) => row.id === plugin.id)
+  if (!refreshed) throw new Error('插件已经重新解析，但刷新结果失败。')
+  return refreshed
+}
+
 export const listPluginPackages = async (): Promise<PluginPackageRecord[]> => {
   const rows = await listPluginPackagesRaw()
-  const stale = rows.filter(
-    (plugin) => (plugin.runtimeConfig.parserRevision ?? 0) < PLUGIN_PARSER_REVISION,
-  )
+  const stale = rows.filter(pluginNeedsParserRefresh)
   if (stale.length === 0) return rows
 
   let refreshed = false
