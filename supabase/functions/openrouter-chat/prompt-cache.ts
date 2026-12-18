@@ -5,28 +5,18 @@ const withCacheControlText = (text: string) => [
 ]
 
 /**
- * Index of the message that carries the conversation-history breakpoint: the
- * last `user` message that comes before the last `assistant` message.
+ * Index of the message that carries the conversation-history breakpoint.
  *
- * Anthropic caches everything up to a breakpoint, and a later request reuses
- * the cache only when its prefix matches byte for byte. Breaking on the user
- * turn that opened the previous exchange keeps the newest exchange, the
- * incoming user message, and any trailing runtime note (current time) out of
- * the cached prefix, so the next request still finds this one's entry.
- * `cache_control` on user content parts is the documented OpenRouter form.
+ * Cache through the newest completed assistant reply. The incoming user turn and
+ * turn-varying runtime notes stay outside the stable prefix, while long assistant
+ * replies from the previous exchange are no longer paid as uncached input again.
+ * Re-applying is idempotent: if the newest assistant is already wrapped, no new
+ * breakpoint is added.
  */
 export const findHistoryBreakpointIndex = (messages: unknown[]): number => {
-  let lastAssistantIndex = -1
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if ((messages[index] as Record<string, unknown> | null)?.role === 'assistant') {
-      lastAssistantIndex = index
-      break
-    }
-  }
-  for (let index = lastAssistantIndex - 1; index >= 0; index -= 1) {
     const message = messages[index] as Record<string, unknown> | null
-    if (message?.role !== 'user') continue
-    // Already-wrapped content means a breakpoint is in place; don't add a second.
+    if (message?.role !== 'assistant') continue
     if (Array.isArray(message.content)) return -1
     if (typeof message.content === 'string' && message.content.length > 0) return index
   }
