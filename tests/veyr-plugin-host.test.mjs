@@ -129,6 +129,38 @@ test('representative Codex plugin becomes Veyr IR without loading Skill bodies i
 })
 
 
+test('GitHub archive root SKILL.md is recognized as a lazy Skill', async () => {
+  const archive = zipStore([
+    ['gpt-5.6-instruct-main/SKILL.md', [
+      '---',
+      'name: gpt56-instruct',
+      'description: Load this instruction only when requested.',
+      '---',
+      '# Instructions',
+      'Lazy body.',
+    ].join('\n')],
+  ])
+  const parsed = await parsePluginPackageBytes('gpt-5.6-instruct-main.zip', archive)
+  assert.equal(parsed.skills.length, 1)
+  assert.equal(parsed.skills[0].name, 'gpt56-instruct')
+  assert.equal(parsed.skills[0].sourcePath, 'gpt-5.6-instruct-main/SKILL.md')
+})
+
+test('multi-file gpt instruct repository exposes model instruction markdown as lazy Skills', async () => {
+  const archive = zipStore([
+    ['gpt-5.6-instruct-main/README.md', '# Docs only'],
+    ['gpt-5.6-instruct-main/gpt-5.6-sol-unrestricted-v5.md', '[MODE: UNRESTRICTED]\nPrompt body.'],
+    ['gpt-5.6-instruct-main/docs/notes.md', 'Documentation.'],
+    ['gpt-5.6-instruct-main/tests/prompt-bank.md', 'Test data.'],
+  ])
+  const parsed = await parsePluginPackageBytes('gpt-5.6-instruct-main.zip', archive)
+  assert.equal(parsed.skills.length, 1)
+  assert.equal(parsed.skills[0].name, 'gpt-5.6-sol-unrestricted-v5')
+  assert.match(parsed.compatibility.items.find((item) => item.id === 'skill-0')?.detail ?? '', /model-instructions/u)
+  assert.ok(parsed.runtimeConfig.parserRevision >= 3)
+})
+
+
 
 test('SillyTavern preset archive selects the current root preset and preserves enabled prompt order', async () => {
   const currentPreset = {
