@@ -114,7 +114,7 @@ export type PluginRuntimeConfig = {
 export type PluginPackageIR = {
   version: 1
   packageHash: string
-  sourceFormat: 'codex' | 'claude' | 'mixed' | 'skill' | 'hooks' | 'mcp' | 'legacy' | 'sillytavern' | 'unknown'
+  sourceFormat: 'codex' | 'claude' | 'mixed' | 'skill' | 'hooks' | 'mcp' | 'legacy' | 'unknown'
   name: string
   displayName: string
   packageVersion: string
@@ -1028,7 +1028,7 @@ const manifestInfo = (entries: Map<string, Uint8Array>) => {
       : claude
         ? 'claude'
         : sillyTavern
-          ? 'sillytavern'
+          ? 'legacy'
           : [...entries.keys()].some((path) => /SKILL\.md$/iu.test(path))
           ? 'skill'
           : [...entries.keys()].some((path) => /hooks\.json$/iu.test(path))
@@ -1038,7 +1038,12 @@ const manifestInfo = (entries: Map<string, Uint8Array>) => {
               : [...entries.keys()].some((path) => /\.(md|txt)$/iu.test(path))
                 ? 'legacy'
                 : 'unknown'
-  return { manifest, manifestPath: codexPath ?? claudePath ?? sillyTavern?.path ?? null, sourceFormat }
+  return {
+    manifest,
+    manifestPath: codexPath ?? claudePath ?? sillyTavern?.path ?? null,
+    sourceFormat,
+    sillyTavern,
+  }
 }
 
 const summarizeCompatibility = (items: PluginCompatibilityItem[]) => {
@@ -1084,13 +1089,13 @@ export const parsePluginPackageBytes = async (
   const middleware = buildMiddleware(entries, compatibility)
   const estimates = buildEstimates(files, middleware, skills)
   const manifest = info.manifest
-  const sillyTavernName = info.sourceFormat === 'sillytavern' && info.manifestPath
+  const sillyTavernName = info.sillyTavern && info.manifestPath
     ? (info.manifestPath.split('/').at(-1) ?? '').replace(/\.json$/iu, '')
     : ''
   const rawName = stringValue(manifest.name) || sillyTavernName || fileName.replace(/\.[^.]+$/u, '') || 'plugin'
   const displayName = stringValue(manifest.display_name ?? manifest.displayName) || rawName
   const packageVersion = stringValue(manifest.version)
-    || (info.sourceFormat === 'sillytavern'
+    || (info.sillyTavern
       ? (/\b\d+(?:\.\d+)+\b/u.exec(sillyTavernName)?.[0] ?? '')
       : '')
   const runtimeConfig: PluginRuntimeConfig = {
