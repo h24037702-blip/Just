@@ -21,17 +21,17 @@ test('inline UI directives are extracted into message meta and kept out of store
 })
 
 
-test('sticker prompt invites proactive natural use without forcing one every reply', () => {
+test('sticker prompt invites proactive natural use while keeping it optional', () => {
   const parser = read('src/lib/inlineUiDirectives.ts')
-  assert.match(parser, /proactively without waiting for the user to ask/u)
-  assert.match(parser, /Do not force a sticker into every reply/u)
-  assert.doesNotMatch(parser, /Optional lightweight directives, use sparingly/u)
+  assert.match(parser, /use <veyr:sticker[^\n]+proactively/u)
+  assert.match(parser, /Sticker use stays optional and varied/u)
+  assert.doesNotMatch(parser, /Do not force a sticker into every reply/u)
 })
 
 test('inline UI parser ignores Markdown fenced code', () => {
   const parser = read('src/lib/inlineUiDirectives.ts')
   assert.match(parser, /fencePattern/u)
-  assert.match(parser, /Never use directives inside code fences/u)
+  assert.match(parser, /Directives belong in ordinary reply text outside Markdown code fences/u)
 })
 
 test('chat renders feeling, on-demand speak, and local stickers without a model tool round', () => {
