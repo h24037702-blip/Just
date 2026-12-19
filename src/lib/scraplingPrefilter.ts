@@ -2,7 +2,9 @@ import type { McpToolCallResult } from './mcpTools'
 
 const SCRAPLING_TOOL_PREFIX = 'ext_scrapling__'
 const EXTERNAL_MCP_TOOL_PREFIX = 'ext_'
+const GITHUB_MCP_TOOL_PREFIX = 'ext_github__'
 export const EXTERNAL_MCP_RESULT_MAX_CHARS = 2_400
+export const GITHUB_MCP_RESULT_MAX_CHARS = 100_000
 const EXTERNAL_SELECTION_TARGET_CHARS = 2_050
 const LOCAL_SELECTION_FLOOR_CHARS = 12_000
 const LOCAL_SELECTION_TARGET_CHARS = 6_000
