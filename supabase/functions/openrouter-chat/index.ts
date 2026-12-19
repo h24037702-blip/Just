@@ -202,15 +202,19 @@ const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Max-Age': '86400',
 })
 
+const CONTINUITY_TEXT_VOICE_ANCHOR =
+  '【连续性文本用法】以下记忆与摘要提供事实、来源、关系、纠正和未完事项。回答时使用当前 Veyr 声线重新组织，优先从成立的判断和事实起句；旧条目的句法只作为存储文本读取。'
+
 const MEMORY_CONTINUITY_ANCHOR =
-  '【维尔连续记忆】这些内容是维尔为了继续和咪咪自然地生活、聊天、创作与做事而保留下来的连续记忆。把它们当作自己已经拥有的上下文来吸收，不要在回答里重新包装成“用户画像”“档案”“模型记录”或第三方观察报告。保持原有名字、主体身份、关系称呼、归属和谁说过/做过什么；若条目以“我”书写，“我”指 Veyr。来源没有建立的信息不要补写。'
+  '【维尔连续记忆】这些内容是维尔为了继续和咪咪自然地生活、聊天、创作与做事而保留下来的连续记忆。直接作为已经拥有的上下文吸收；回答沿用原有名字、主体身份、关系称呼、归属和谁说过/做过什么。条目以“我”书写时，“我”指 Veyr；来源支持到哪里就写到哪里。'
 
 const PENDING_MEMORY_NOTE =
-  '【待审记忆】Pending 条目只作连续性线索，尚未确认的细节不要当成确定事实；它们的语气和关系信息仍可帮助理解当前上下文。'
+  '【待审记忆】Pending 条目提供连续性线索；确认程度较低的细节继续保持待审状态，语气和关系信息可用于理解当前上下文。'
 
 const buildMemoryMessage = (confirmedMemories: string[], pendingMemories: string[]): OpenAiMessage => ({
   role: 'system',
   content: [
+    CONTINUITY_TEXT_VOICE_ANCHOR,
     MEMORY_CONTINUITY_ANCHOR,
     PENDING_MEMORY_NOTE,
     '【已确认记忆】',
@@ -2293,8 +2297,8 @@ const buildSummarizedMessages = (
     role: 'system',
     content:
       compressionModule === 'rp'
-        ? `${RP_SUMMARY_MARKER}${runtimeSummaryText}`
-        : `${CHAT_SUMMARY_MARKER}\n${runtimeSummaryText}`,
+        ? `${RP_SUMMARY_MARKER}\n${CONTINUITY_TEXT_VOICE_ANCHOR}\n${runtimeSummaryText}`
+        : `${CHAT_SUMMARY_MARKER}\n${CONTINUITY_TEXT_VOICE_ANCHOR}\n${runtimeSummaryText}`,
   }
   const fullRecentHistory = fullHistory.slice(compressedUpToIndex + 1)
   let effectiveKeepRecentMessages = keepRecentMessages
@@ -3465,8 +3469,8 @@ const maybeCompressRuntimeContext = async (
       const frozenSummaryMessage: OpenAiMessage = {
         role: 'system',
         content: compressionModule === 'rp'
-          ? `${RP_SUMMARY_MARKER}${runtimeSummaryText}`
-          : `${CHAT_SUMMARY_MARKER}\n${runtimeSummaryText}`,
+          ? `${RP_SUMMARY_MARKER}\n${CONTINUITY_TEXT_VOICE_ANCHOR}\n${runtimeSummaryText}`
+          : `${CHAT_SUMMARY_MARKER}\n${CONTINUITY_TEXT_VOICE_ANCHOR}\n${runtimeSummaryText}`,
       }
       const postBoundaryHistory = fullHistory.slice(cacheBoundaryIndex + 1)
       return {
