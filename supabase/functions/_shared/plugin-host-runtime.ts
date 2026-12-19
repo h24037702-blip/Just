@@ -449,6 +449,27 @@ const executorConfig = () => {
   return baseUrl && token ? { baseUrl, token } : null
 }
 
+const executorSandboxReady = async (
+  config: { baseUrl: string; token: string },
+  timeoutMs = 2_500,
+) => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(config.baseUrl + '/health', {
+      headers: { Authorization: `Bearer ${config.token}` },
+      signal: controller.signal,
+    })
+    if (!response.ok) return false
+    const payload = await response.json().catch(() => null) as { sandbox?: unknown } | null
+    return payload?.sandbox === 'bubblewrap'
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 const executorFetch = async (
   config: { baseUrl: string; token: string },
   path: string,
@@ -487,11 +508,27 @@ export const invokePluginHooks = async (
   const config = executorConfig()
   const effects: PluginHookEffect[] = []
   const warnings: string[] = []
+  let sandboxReady: boolean | null = null
   for (const plugin of context.active) {
     const hooks = plugin.hooks.filter((hook) => hookMatches(hook, event, subject))
     if (hooks.length === 0) continue
     if (!config) {
       warnings.push(`${plugin.displayName}: executor 未配置，${event} script hook 已跳过`)
+      continue
+    }
+    if (sandboxReady === null) sandboxReady = await executorSandboxReady(config)
+    if (!sandboxReady) {
+      const detail = 'executor 尚未启用 bubblewrap 沙箱；脚本 hook 保持停用，Prompt / Skill / 普通 MCP 不受影响。'
+      warnings.push(`${plugin.displayName}: ${detail}`)
+      await writePluginSecurityEvent(
+        client,
+        context,
+        plugin,
+        'runtime',
+        'blocked',
+        'executor-sandbox-unavailable',
+        detail,
+      )
       continue
     }
     const signed = await client.storage
