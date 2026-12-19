@@ -1,6 +1,6 @@
 import { isPrivateOrLocalPluginHost, scanPluginSecurity, type PluginSecurityReport } from './pluginSecurity'
 
-export const PLUGIN_PARSER_REVISION = 4
+export const PLUGIN_PARSER_REVISION = 5
 
 export type PluginCompatibilityStatus =
   | 'supported'
