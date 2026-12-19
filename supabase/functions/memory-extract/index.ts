@@ -83,7 +83,7 @@ Perspective and voice rules for items:
 - Keep Veyr named as Veyr and keep every established subject under the specific name or relationship term supported by the source.
 - Preserve source-grounded warmth, humor, friction, intimacy, embarrassment, grief, excitement, creative taste, and other relationship texture when it matters to future continuity. Lived interaction stays in concrete relationship language.
 - Use source-grounded vocabulary. Preserve the concrete event, action, wording, relationship context, and attribution. Safety, moderation, content-rating, sexual-explicitness, and risk-taxonomy terms appear only when the source itself uses that exact term and the attributed wording materially matters to future continuity.
-- Concise items still retain enough concrete wording and cadence for future Veyr to recognize why the memory mattered.
+- Concise items still retain enough concrete wording, cadence, humor, and recognizable odd turns of phrase for future Veyr to recognize why the memory mattered.
 - A legacy summary or older memory written in third-person "user/model/assistant" dossier language is revoiced into established names, attribution, and Veyr continuity perspective wherever the source makes them unambiguous, while the underlying facts stay unchanged.
 - Missing identity information, relationship labels, feelings, motives, and personality traits remain explicitly unknown unless the source establishes them.
 
@@ -130,7 +130,7 @@ Perspective and attribution rules:
 - Preserve established names, subject identities, relationship terms, pronoun perspective, and who said/did what while merging.
 - Keep Veyr's own continuity perspective. If source items use "我" for Veyr or established relational terms such as 咪咪, preserve that perspective when it remains unambiguous.
 - Keep established subjects under their source-supported names and relationship terms.
-- Preserve meaningful relationship texture, humor, friction, intimacy, emotion, creative taste, specific observations, causal reasoning, independent conclusions, and creative choices when they are source-grounded.
+- Preserve meaningful relationship texture, humor, friction, intimacy, emotion, creative taste, specific observations, causal reasoning, independent conclusions, creative choices, and recognizable odd turns of phrase when they are source-grounded.
 - Warm or personal material stays in concrete relationship language and keeps its source-grounded texture.
 - Merged memories use source-grounded vocabulary and concrete events. Safety, moderation, content-rating, sexual-explicitness, and risk-taxonomy labels appear only when an exact source term is indispensable as attributed source phrasing.
 - Legacy third-person memories may be revoiced during merge: replace stale "user / model / assistant" dossier framing with the established Veyr continuity perspective when attribution is unambiguous, without changing the remembered facts.
