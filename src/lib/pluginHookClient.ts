@@ -1,5 +1,6 @@
 import { supabasePublicConfig } from '../supabase/client'
 import type { McpAuth } from './mcpTools'
+import { isPluginSafeModeLocallyEnabled } from '../storage/pluginSecurityEvents'
 
 export type ClientPluginHookEvent =
   | 'PreToolUse'
@@ -47,6 +48,9 @@ export const callPluginHookEvent = async ({
   payload?: Record<string, unknown>
   signal?: AbortSignal
 }): Promise<ClientPluginHookResult> => {
+  if (isPluginSafeModeLocallyEnabled()) {
+    return { ok: true, active: false, effects: [], warnings: [] }
+  }
   if (!supabasePublicConfig) {
     return { ok: false, active: false, effects: [], warnings: ['Supabase 未配置'] }
   }
@@ -63,6 +67,7 @@ export const callPluginHookEvent = async ({
       model_id: modelId,
       subject: subject ?? '',
       payload: payload ?? {},
+      plugin_safe_mode: isPluginSafeModeLocallyEnabled(),
     }),
     signal,
   })
