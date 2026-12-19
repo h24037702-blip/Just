@@ -511,6 +511,8 @@ def tick_affect(value: Any, now_ms: int) -> dict[str, Any]:
             float(state[key]), AFFECT_BASELINE[key], hours * per_hour
         )
     state["updatedAt"] = now_ms
+    if state["unresolved"] and int(state["turnsSinceEvent"]) >= 4:
+        state["unresolved"] = False
     if (
         not state["unresolved"]
         and state["mood"] != "calm"
