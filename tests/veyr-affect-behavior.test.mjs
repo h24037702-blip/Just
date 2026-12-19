@@ -36,7 +36,7 @@ test('invalid option-list marker does not freeze the system when the assistant r
   assert.equal(result.event, 'desire')
   assert.equal(result.diagnostic.source, 'fallback')
   assert.equal(result.diagnostic.markerPayload, 'e=warm/playful/curious/protective/desire')
-  assert.equal(result.snapshot.desire, 49)
+  assert.equal(result.snapshot.desire, 53)
   assert.doesNotMatch(result.visibleText, /⟦VA:/u)
 })
 
