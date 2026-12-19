@@ -104,9 +104,9 @@ test('all External MCP results are locally dehydrated and hard-capped at 2400 ch
   assert.doesNotMatch(limited, /改写后的摘要|模型摘要/u)
 })
 
-test('External MCP result budget applies to every ext_ tool and leaves internal tools untouched', () => {
+test('GitHub External MCP preserves source while ordinary external results keep the compact budget', () => {
   const long = '甲'.repeat(5000)
-  const external = maybeLimitExternalMcpToolResult({
+  const github = maybeLimitExternalMcpToolResult({
     query: '甲',
     toolName: 'ext_github__search_code',
     result: { ok: true, text: long },
@@ -122,7 +122,9 @@ test('External MCP result budget applies to every ext_ tool and leaves internal 
     result: { ok: true, text: long },
   })
 
-  assert.ok(external.text.length <= 2400)
+  assert.equal(GITHUB_MCP_RESULT_MAX_CHARS, 100000)
+  assert.equal(github.text.length, 5000)
+  assert.doesNotMatch(github.text, /中间内容已本地截断/u)
   assert.ok(freeGate.text.length <= 2400)
   assert.equal(internal.text.length, 5000)
 })
