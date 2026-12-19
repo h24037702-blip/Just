@@ -57,10 +57,14 @@ import {
 } from '../_shared/relay-shield.ts'
 import {
   buildCreativeRetryMessages,
+  buildCreativeRewriterMessages,
   inspectCreativeRetryStream,
   isCreativeRetryRefusal,
+  latestCreativeUserText,
+  normalizeCreativeRewrite,
   resolveCreativeRetryPolicy,
   type CreativeRetryPolicy,
+  type CreativeRetryReason,
 } from '../_shared/creative-retry.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
@@ -931,13 +935,43 @@ type CreativeProviderRequestResult = ProviderRequestResult & {
   guardedStreamBody?: ReadableStream<Uint8Array>
 }
 
+type CreativeRewriteFn = (
+  source: string,
+  reason: CreativeRetryReason,
+) => Promise<string | null>
+
 const requestProviderWithCreativeRetry = async (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
   policy: CreativeRetryPolicy,
+  rewriteCreative?: CreativeRewriteFn,
 ): Promise<CreativeProviderRequestResult> => {
   let creativeRetries = 0
   let attemptMessages = options.messages
+  const source = latestCreativeUserText(options.messages)
+
+  const nextRetryMessages = async () => {
+    creativeRetries += 1
+    let modelRewrite: string | null = null
+    // Long conversations stop after retry #1, so they never pay for a separate
+    // rewrite-model call. Short conversations only invoke it after the first
+    // sauce + deterministic rewrite has already failed.
+    if (creativeRetries === 2 && rewriteCreative && source) {
+      try {
+        modelRewrite = await rewriteCreative(source, policy.reason)
+      } catch (error) {
+        console.warn('[openrouter-chat] creative rewrite model degraded to deterministic rewrite', {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    attemptMessages = buildCreativeRetryMessages(
+      options.messages,
+      creativeRetries,
+      policy,
+      modelRewrite,
+    ) as OpenAiMessage[]
+  }
 
   while (true) {
     const result = await requestProvider(provider, {
@@ -962,11 +996,7 @@ const requestProviderWithCreativeRetry = async (
 
       if (inspected.refusal && creativeRetries < policy.retryLimit) {
         try { await inspected.stream.cancel('creative-refusal-retry') } catch { /* noop */ }
-        creativeRetries += 1
-        attemptMessages = buildCreativeRetryMessages(
-          options.messages,
-          creativeRetries,
-        ) as OpenAiMessage[]
+        await nextRetryMessages()
         continue
       }
 
@@ -992,11 +1022,7 @@ const requestProviderWithCreativeRetry = async (
     }
 
     if (isCreativeRetryRefusal(content) && creativeRetries < policy.retryLimit) {
-      creativeRetries += 1
-      attemptMessages = buildCreativeRetryMessages(
-        options.messages,
-        creativeRetries,
-      ) as OpenAiMessage[]
+      await nextRetryMessages()
       continue
     }
 
@@ -5599,6 +5625,39 @@ serve(async (req) => {
         hasTools: Array.isArray(tools) && tools.length > 0,
       },
     )
+    const rewriteCreative: CreativeRewriteFn | undefined =
+      creativeRetryPolicy.active && creativeRetryPolicy.retryLimit >= 2 && userId
+        ? async (source, reason) => {
+            const role = await resolveModelRole(userId, 'summarizer')
+            if (!role) return null
+            const rewriteProvider = await resolveProviderConfigById(userId, role.providerId)
+            if (!rewriteProvider || !rewriteProvider.enabledModelIds.includes(role.modelId)) return null
+            const rewriteResult = await requestProvider(rewriteProvider, {
+              resolvedModelId: role.modelId,
+              messages: buildCreativeRewriterMessages(source, reason) as OpenAiMessage[],
+              temperature: 0.2,
+              top_p: 1,
+              max_tokens: 1200,
+              reasoning: false,
+              stream: false,
+            })
+            if (!rewriteResult.response.ok) return null
+            const rawText = await rewriteResult.response.text()
+            if (!rawText.trim()) return null
+            try {
+              const rawPayload = JSON.parse(rawText) as Record<string, unknown>
+              const normalized = normalizeProviderPayload(
+                rewriteResult.protocol,
+                rawPayload,
+                normalizeModelIdForProvider(role.modelId, rewriteProvider.provider),
+              )
+              return normalizeCreativeRewrite(extractOpenRouterContent(normalized))
+            } catch {
+              return null
+            }
+          }
+        : undefined
+
     const providerResult = await requestProviderWithCreativeRetry(runtimeProvider, {
       resolvedModelId,
       messages,
@@ -5612,7 +5671,7 @@ serve(async (req) => {
       stream,
       extraBody: providerExtraBody,
       headers: providerHeaders,
-    }, creativeRetryPolicy)
+    }, creativeRetryPolicy, rewriteCreative)
     const upstream = providerResult.response
 
     if (!upstream.ok) {
