@@ -122,7 +122,7 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
     if (recoveredByGeneration.has(round.generation_id)) continue
     recoveredByGeneration.set(round.generation_id, recoverProviderBody(round.response_body))
   }
-  return (data ?? []).map((row) => {
+  return (data ?? []).map((row): ChatGenerationJournalEntry => {
     const snapshot = row.request_snapshot && typeof row.request_snapshot === 'object' && !Array.isArray(row.request_snapshot)
       ? row.request_snapshot as Record<string, Json | undefined>
       : {}
