@@ -1169,10 +1169,15 @@ export const parsePluginPackageBytes = async (
   for (const item of security.findings.filter((finding) => finding.severity !== 'info')) {
     compatibility.push({
       id: 'security-' + item.id,
-      label: item.severity === 'blocked' ? '安全拦截' : '安全提醒',
+      label: item.severity === 'blocked' ? '安全文件标记' : '安全提醒',
       sourcePath: item.sourcePath || null,
-      status: item.severity === 'blocked' ? 'unsupported' : 'adapted',
-      detail: item.detail,
+      // Archive-wide scanning also sees tests, CI helpers and examples. A blocked
+      // file is not the same thing as an unsupported package: the Hook / MCP
+      // builders above mark the actual referenced runtime component separately.
+      status: 'adapted',
+      detail: item.severity === 'blocked'
+        ? `${item.detail} 这不代表整个插件被停用；真正受影响的 Hook / MCP 会在对应组件项单独显示。`
+        : item.detail,
     })
   }
   const runtimeConfig: PluginRuntimeConfig = {
