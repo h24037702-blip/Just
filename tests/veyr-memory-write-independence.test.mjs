@@ -57,7 +57,7 @@ test('write-time independence reuses the existing extraction call and preserves 
   assert.match(edge, /source_time_utc and source_local metadata/u)
   assert.match(edge, /YYYY-MM-DD/u)
   assert.match(edge, /source_time is unknown/u)
-  assert.match(edge, /never guess a name or identity/u)
+  assert.match(edge, /names and identities come only from source-supported attribution/u)
   assert.match(edge, /buildMemoryExtractionConversation/u)
   assert.match(edge, /userPrompt: extractionContext\.userPrompt/u)
   assert.match(edge, /saveMemoryProvenance/u)
@@ -74,6 +74,6 @@ test('write-time independence reuses the existing extraction call and preserves 
 test('merge prompt cannot reintroduce dangling context after extraction resolved it', () => {
   const edge = read('supabase/functions/memory-extract/index.ts')
   assert.match(edge, /Every merged item must remain understandable by itself/u)
-  assert.match(edge, /Do not reintroduce dangling pronouns/u)
+  assert.match(edge, /Resolved names, places, projects, dates, and referents stay explicit/u)
   assert.match(edge, /Preserve explicit YYYY-MM-DD dates and named referents during merge/u)
 })
