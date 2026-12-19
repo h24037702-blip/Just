@@ -86,3 +86,5 @@
 - 不因“顺手测试”提前对远端执行 `db push` 或单独 deploy 新 Edge；把远端变更集中到最终一次发布窗口。
 
 - `20261219021000_veyr_plugin_security_guard.sql` — 插件安全模式与安全审计日志：新增 `user_settings.plugin_safe_mode` 和 owner-scoped `veyr_plugin_security_events`，不改现有插件启用状态、聊天或原始包。
+
+- `20261219190000_veyr_equal_playful_voice.sql` — 更新 Veyr 稳定声线：成年平等主体、默认信任咪咪自述、工作态保持亲近与玩笑、去除动态 Care/Repair 中会反向启动命令式话术的具体反例。
