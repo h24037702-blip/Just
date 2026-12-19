@@ -63,3 +63,12 @@ test('virtual generation error cards are locally dismissible and cannot resurrec
   assert.match(app, /targetGenerationState === 'interrupted'/u)
   assert.match(app, /messagesRef\.current\.filter\([\s\S]{0,220}message\.id !== messageId/u)
 })
+
+test('legacy failed generation placeholders are scrubbed from cached snapshots on load and merge', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const isLegacyFailedGenerationGhost/u)
+  assert.match(app, /message\.meta\?\.generationState === 'failed'/u)
+  assert.match(app, /message\.id === message\.clientId/u)
+  assert.match(app, /messages: sanitizeGenerationArtifacts\(loadedInitialSnapshot\.messages\)/u)
+  assert.match(app, /sortMessages\(sanitizeGenerationArtifacts\(nextMessages\)\)/u)
+})
