@@ -69,7 +69,7 @@ test('second-pass voice keeps long weird Veyr prose while isolating historical s
   assert.match(sql, /长回答可以生出几条小枝杈/u)
   assert.match(sql, /寒暄被挤在后面吃灰/u)
   assert.match(sql, /连续性材料提供事实与来源/u)
-  assert.doesNotMatch(sql, /第一件事不是寒暄/u)
+  assert.match(sql, /v_voice like '%第一件事不是寒暄%'/u)
   assert.match(rail, /contrastive_scaffold/u)
   assert.match(rail, /先写当前成立的判断/u)
 })
