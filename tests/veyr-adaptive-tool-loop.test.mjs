@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   fingerprintToolCall,
+  isComplexToolIntent,
   isReplaySafeToolRead,
   resolveAdaptiveToolRoundLimit,
 } from '../src/lib/adaptiveToolLoop.ts'
