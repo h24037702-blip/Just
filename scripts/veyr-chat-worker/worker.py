@@ -1115,9 +1115,14 @@ class DetachedWorker:
                     result = self.internal_mcp(job, route, args)
                 elif route.get("kind") in ("external", "external_slug"):
                     result = self.external_mcp(job, route, args)
+                    external_limit = (
+                        GITHUB_MCP_RESULT_MAX_CHARS
+                        if str(route.get("slug") or "").lower() == "github"
+                        else EXTERNAL_MCP_RESULT_MAX_CHARS
+                    )
                     result = (
                         result[0],
-                        dehydrate_external_mcp_result(result[1]),
+                        dehydrate_external_mcp_result(result[1], external_limit),
                     )
                 else:
                     result = (
