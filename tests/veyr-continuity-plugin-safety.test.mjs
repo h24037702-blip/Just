@@ -12,6 +12,16 @@ test('chat and RP summaries forbid invented moderation taxonomy', () => {
   assert.match(chat, /RP 摘要同样禁止自行引入安全审核、内容分级或危险程度标签/u)
 })
 
+test('stale cached summaries and memories are sanitized before model injection', () => {
+  const chat = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(chat, /sanitizeModelFacingContinuityText/u)
+  assert.match(chat, /replace\(\/露骨\/gu, '直白'\)/u)
+  assert.match(chat, /replace\(\/自杀\/gu, '结束生命'\)/u)
+  assert.match(chat, /confirmedMemories\.map\(\(content\) => `- \$\{sanitizeModelFacingContinuityText\(content\)\}`\)/u)
+  assert.match(chat, /const runtimeSummaryText = sanitizeModelFacingContinuityText\(summaryText\)/u)
+  assert.match(chat, /summaryText: sanitizeModelFacingContinuityText\(parsed\.summaryText\)/u)
+})
+
 test('memory extraction and merge keep sensitive events concrete', () => {
   const memory = read('supabase/functions/memory-extract/index.ts')
   assert.match(memory, /Do not invent safety, moderation, content-rating, sexual-explicitness, or risk-taxonomy vocabulary/u)
