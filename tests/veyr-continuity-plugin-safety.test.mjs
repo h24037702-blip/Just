@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('chat and RP summaries forbid invented moderation taxonomy', () => {
+test('chat and RP summaries keep taxonomy source-grounded in affirmative prose', () => {
   const chat = read('supabase/functions/openrouter-chat/index.ts')
-  assert.match(chat, /摘要正文禁止自行引入安全审核、内容分级或危险程度标签/u)
-  assert.match(chat, /摘要叙述本身继续写具体事实，不新增标签/u)
-  assert.match(chat, /PREVIOUS_SUMMARY 里若已有这类模型自行添加的标签/u)
-  assert.match(chat, /RP 摘要同样禁止自行引入安全审核、内容分级或危险程度标签/u)
+  assert.match(chat, /摘要叙述只采用来源支持的具体事实、动作、关系语境和自然措辞/u)
+  assert.match(chat, /分类词只在源消息本身明确使用/u)
+  assert.match(chat, /PREVIOUS_SUMMARY 中由旧模型自行添加的分类词/u)
+  assert.match(chat, /RP 摘要采用来源支持的具体情节、动作、关系语境和原有自然措辞/u)
 })
 
 test('stale cached summaries and memories are sanitized before model injection', () => {
@@ -22,11 +22,12 @@ test('stale cached summaries and memories are sanitized before model injection',
   assert.match(chat, /summaryText: sanitizeModelFacingContinuityText\(parsed\.summaryText\)/u)
 })
 
-test('memory extraction and merge keep sensitive events concrete', () => {
+test('memory extraction and merge keep sensitive events concrete and source-grounded', () => {
   const memory = read('supabase/functions/memory-extract/index.ts')
-  assert.match(memory, /Do not invent safety, moderation, content-rating, sexual-explicitness, or risk-taxonomy vocabulary/u)
-  assert.match(memory, /Preserve the source-grounded event, action, wording, relationship context, and attribution instead/u)
-  assert.match(memory, /Do not introduce safety, moderation, content-rating, sexual-explicitness, or risk-taxonomy labels while merging/u)
+  assert.match(memory, /Use source-grounded vocabulary/u)
+  assert.match(memory, /Preserve the concrete event, action, wording, relationship context, and attribution/u)
+  assert.match(memory, /Merged memories use source-grounded vocabulary and concrete events/u)
+  assert.match(memory, /Write memory prose affirmative-first/u)
 })
 
 test('archive scan findings do not masquerade as whole-plugin shutdown', () => {
