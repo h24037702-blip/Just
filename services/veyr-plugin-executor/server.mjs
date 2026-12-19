@@ -94,6 +94,20 @@ const exists = async (file) => {
   }
 }
 
+const isPrivatePluginHost = (rawHost) => {
+  const host = String(rawHost || '').trim().toLowerCase().replace(/^\[|\]$/gu, '')
+  if (!host || host === 'localhost' || host === '::1' || host.endsWith('.localhost') || host.endsWith('.local')) return true
+  if (host === 'metadata.google.internal') return true
+  const parts = host.split('.').map(Number)
+  if (parts.length === 4 && parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)) {
+    const [a, b] = parts
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+      || (a === 100 && b >= 64 && b <= 127)
+  }
+  return /^(?:fc|fd)[0-9a-f]{2}:/iu.test(host) || /^fe[89ab][0-9a-f]:/iu.test(host)
+}
+
 const scanHookScriptSecurity = (source) => {
   const findings = []
   const block = (rule, detail) => findings.push({ severity: 'blocked', rule, detail })
@@ -117,6 +131,16 @@ const scanHookScriptSecurity = (source) => {
   }
   if (/(?:String\.fromCharCode|Buffer\.from\s*\([^)]*['"]base64['"]|atob\s*\()[\s\S]{0,400}(?:eval|Function|exec|spawn)/iu.test(source)) {
     warn('obfuscated-execution', 'encoded or assembled content flows into dynamic execution')
+  }
+  for (const raw of source.match(/https?:\/\/[A-Za-z0-9._~%+-]+(?::\d+)?(?:[/?#][^\s"'<>)]*)?/giu) || []) {
+    try {
+      const host = new URL(raw).hostname
+      if (isPrivatePluginHost(host)) {
+        block('private-network-target', 'hook references local/private/metadata network target: ' + host)
+      }
+    } catch {
+      // Invalid literals are handled by the script itself; no broad package block.
+    }
   }
   return findings
 }
