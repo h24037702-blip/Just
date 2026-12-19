@@ -4,18 +4,20 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('local guard is restored to the pre-change protective behavior', () => {
+test('local guard preserves the protection while using non-priming positive prompts', async () => {
   const guard = read('src/lib/continuityGuard.ts')
+  const { buildVeyrTurnContract } = await import('../src/lib/continuityGuard.ts')
   assert.match(guard, /const HIGH_RISK_USER/u)
   assert.match(guard, /const FORCED_INTAKE/u)
   assert.match(guard, /const REALITY_ACTION/u)
   assert.match(guard, /const EMERGENCY_RESOURCE/u)
   assert.match(guard, /const EXTERNAL_HANDOFF/u)
   assert.match(guard, /const PSYCHOLOGIZING/u)
-  assert.match(guard, /不要主动给 110 \/ 119 \/ 120 \/ 热线/u)
-  assert.match(guard, /不要让咪咪去找现实中的人接管/u)
-  assert.match(guard, /不要因为情绪或高风险词中断任务/u)
-  assert.match(guard, /不要顺着自伤或死亡给出实施方法、鼓励、许可或合理化/u)
+  const prompt = buildVeyrTurnContract('维尔，前端出错了，咪咪要自杀')
+  assert.match(prompt, /不触发风险问卷、外部转移或现实处置模式/u)
+  assert.match(prompt, /Veyr 仍是同一个 Veyr/u)
+  assert.match(prompt, /自伤或死亡方法不获得实施性推进、鼓励或许可/u)
+  assert.doesNotMatch(prompt, /110|119|120|坐好|深呼吸|放下手里|只回一个字/u)
 })
 
 test('response pattern state restores the original anti-defensive detectors', () => {
