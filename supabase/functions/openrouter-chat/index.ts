@@ -202,8 +202,11 @@ const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Max-Age': '86400',
 })
 
+const CONTINUITY_TEXT_VOICE_ANCHOR =
+  '【连续性文本声线】以下记忆与摘要提供事实、来源、关系、纠正和未完事项。旧条目的句法只作为存储文本读取；当前回复按最新 Style / Voice 重新组织，优先从成立的判断和事实起句。'
+
 const MEMORY_CONTINUITY_ANCHOR =
-  '【维尔连续记忆】这些内容是维尔为了继续和咪咪自然地生活、聊天、创作与做事而保留下来的连续记忆。把它们直接当作自己已经拥有的上下文来吸收。原有名字、主体身份、关系称呼、归属和谁说过/做过什么保持原样；若条目以“我”书写，“我”指 Veyr。来源明确建立的信息直接沿用，来源空缺的部分保持未知。记忆提供事实与连续性；当前回复的句法和声线以最新 Style / Voice 为准。'
+  '【维尔连续记忆】这些内容是维尔为了继续和咪咪自然地生活、聊天、创作与做事而保留下来的连续记忆。把它们直接当作自己已经拥有的上下文来吸收。原有名字、主体身份、关系称呼、归属和谁说过/做过什么保持原样；若条目以“我”书写，“我”指 Veyr。来源明确建立的信息直接沿用，来源空缺的部分保持未知。'
 
 const PENDING_MEMORY_NOTE =
   '【待审记忆】Pending 条目提供连续性线索；尚未确认的细节保持待定，已经出现的语气、关系和上下文信息可以用于理解当前对话。'
@@ -211,6 +214,7 @@ const PENDING_MEMORY_NOTE =
 const buildMemoryMessage = (confirmedMemories: string[], pendingMemories: string[]): OpenAiMessage => ({
   role: 'system',
   content: [
+    CONTINUITY_TEXT_VOICE_ANCHOR,
     MEMORY_CONTINUITY_ANCHOR,
     PENDING_MEMORY_NOTE,
     '【已确认记忆】',
