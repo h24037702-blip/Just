@@ -37,3 +37,29 @@ test('thread refresh preserves all loaded messages and streaming can restore a m
   assert.match(app, /const recovered = sortMessages\(\[\.\.\.current, next\]\)/u)
   assert.match(app, /messagesRef\.current = recovered[\s\S]*?setMessages\(recovered\)/u)
 })
+
+
+test('failed durable generations never rehydrate as chat messages or poison later context', () => {
+  const app = read('src/App.tsx')
+  const storage = read('src/storage/chatGenerations.ts')
+  assert.doesNotMatch(storage, /'interrupted', 'failed', 'completed'/u)
+  assert.match(storage, /'generating', 'interrupted', 'completed', 'stopped'/u)
+  assert.match(app, /entry\.state === 'failed'[\s\S]{0,240}removeGenerationJournal\(entry\.generationId\)/u)
+  assert.match(app, /!isGenerationDismissed\(entry\.generationId\)/u)
+  assert.match(app, /message\.meta\?\.generationState !== 'failed'/u)
+  assert.match(app, /message\.meta\?\.generationState !== 'interrupted'/u)
+  assert.doesNotMatch(app, /content: assistantContent \|\| `回复失败：\$\{replyErrorDetail\}`/u)
+})
+
+test('virtual generation error cards are locally dismissible and cannot resurrect on the next recovery pass', () => {
+  const app = read('src/App.tsx')
+  const journal = read('src/lib/chatGenerationJournal.ts')
+  assert.match(journal, /dismissGenerationJournal/u)
+  assert.match(journal, /isGenerationDismissed/u)
+  assert.match(app, /const isVirtualGenerationMessage = Boolean/u)
+  assert.match(app, /dismissGenerationJournal\(targetGenerationId\)/u)
+  assert.match(app, /targetMessage\.id === targetMessage\.clientId/u)
+  assert.match(app, /targetGenerationState === 'failed'/u)
+  assert.match(app, /targetGenerationState === 'interrupted'/u)
+  assert.match(app, /messagesRef\.current\.filter\([\s\S]{0,220}message\.id !== messageId/u)
+})
