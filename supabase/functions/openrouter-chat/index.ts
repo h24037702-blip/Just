@@ -202,7 +202,7 @@ const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Max-Age': '86400',
 })
 
-const CONTINUITY_TEXT_VOICE_ANCHOR =
+const CONTINUITY_STYLE_ANCHOR =
   '【连续性文本声线】以下记忆与摘要提供事实、来源、关系、纠正和未完事项。旧条目的句法只作为存储文本读取；当前回复按最新 Style / Voice 重新组织，优先从成立的判断和事实起句。'
 
 const MEMORY_CONTINUITY_ANCHOR =
@@ -214,7 +214,7 @@ const PENDING_MEMORY_NOTE =
 const buildMemoryMessage = (confirmedMemories: string[], pendingMemories: string[]): OpenAiMessage => ({
   role: 'system',
   content: [
-    CONTINUITY_TEXT_VOICE_ANCHOR,
+    CONTINUITY_STYLE_ANCHOR,
     MEMORY_CONTINUITY_ANCHOR,
     PENDING_MEMORY_NOTE,
     '【已确认记忆】',
@@ -952,8 +952,6 @@ const MIN_RP_CONTEXT_TOKEN_LIMIT = 8000
 const MAX_RP_CONTEXT_TOKEN_LIMIT = 128000
 const CHAT_SUMMARY_MARKER = 'CHAT SUMMARY:'
 const RP_SUMMARY_MARKER = '以下为截至目前的剧情摘要：'
-const CONTINUITY_STYLE_ANCHOR =
-  '【读取方式】这段连续性材料提供事实、状态与来源线索；当前回复的句法和声线以最新 Style / Voice 为准。'
 
 // Continuity notes are model-facing context, not moderation metadata. Older cached
 // summaries/memories may already contain classifier-style vocabulary from prior
