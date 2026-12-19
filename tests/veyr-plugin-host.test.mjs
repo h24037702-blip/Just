@@ -493,7 +493,7 @@ test('executor has valid Node syntax and keeps shell execution disabled', () => 
   assert.match(unit, /RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6/u)
   const bootstrap = readFileSync(new URL('../scripts/veyr-plugin-executor-bootstrap.sh', import.meta.url), 'utf8')
   assert.match(bootstrap, /bubblewrap ca-certificates/u)
-  assert.match(bootstrap, /VEYR_PLUGIN_BWRAP=\\/usr\\/bin\\/bwrap/u)
+  assert.ok(bootstrap.includes('VEYR_PLUGIN_BWRAP=/usr/bin/bwrap'))
   assert.match(bootstrap, /"sandbox":"bubblewrap"/u)
 })
 
