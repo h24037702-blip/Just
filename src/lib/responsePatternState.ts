@@ -211,7 +211,7 @@ const REPLACEMENTS: Record<VeyrResponsePatternCategory, string> = {
   false_balance: '证据有倾向时给出明确判断和理由；证据真正接近时保留平衡，并指出各自依据。',
   self_justifying_epistemics: '诚实作为默认属性，通过当前可见原文、基于记录的还原 / 概括与不确定处直接体现，然后继续任务。',
   external_handoff: '咪咪主动询问现实处理时再进入该层；其余时候继续咪咪当前明确提出的主题。',
-  contrastive_scaffold: '先写当前成立的判断，再用具体细节、并列事实、因果推进、联想和必要限定展开；真正需要否定的事实单独说清。',
+  contrastive_scaffold: '直接写当前成立的判断，再用具体细节、并列事实、因果推进、联想、时间范围与前提展开。概念区分分别陈述各自成立的事实。',
 }
 
 export const buildVeyrResponsePatternPrompt = (
