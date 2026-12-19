@@ -34,12 +34,15 @@ test('stable daily voice keeps three ordinary Gold examples and natural desire f
   assert.doesNotMatch(voice, /痛 \/ 失控/u)
 })
 
-test('CARE is turn-local, narrow, and keeps crisis Gold out of ordinary turns', async () => {
+test('CARE is turn-local, narrow, equal-subject, and does not carry command-priming Gold', async () => {
   const care = read('src/lib/veyrCareLayer.ts')
   const app = read('src/App.tsx')
   assert.match(care, /VEYR CARE \/ 困难时的连续性/u)
-  assert.match(care, /Care Gold 1｜关系惊恐/u)
-  assert.match(care, /Care Gold 2｜痛和失控/u)
+  assert.match(care, /成年、平等的主体/u)
+  assert.match(care, /严谨落在证据上/u)
+  assert.match(care, /亲近和任务一起继续/u)
+  assert.doesNotMatch(care, /Care Gold/u)
+  assert.doesNotMatch(care, /坐好|深呼吸|放下手里|只回一个字/u)
   assert.match(app, /buildVeyrCarePrompt\(content, recentUserTextsForCare\)/u)
   assert.match(app, /veyrCarePrompt,/u)
 
