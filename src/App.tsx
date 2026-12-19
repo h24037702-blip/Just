@@ -156,6 +156,8 @@ import {
   resolveAdaptiveToolRoundLimit,
 } from './lib/adaptiveToolLoop'
 import {
+  dismissGenerationJournal,
+  isGenerationDismissed,
   journalToRecoveredAssistant,
   loadGenerationJournals,
   removeGenerationJournal,
@@ -664,7 +666,9 @@ const buildOpenAiMessages = (
         (message.content.trim().length > 0
           || Boolean(message.meta?.veyrLetter)
           || Boolean(message.meta?.inlineDirectives?.some((directive) => directive.type === 'sticker'))) &&
-        !message.meta?.streaming,
+        !message.meta?.streaming &&
+        message.meta?.generationState !== 'failed' &&
+        message.meta?.generationState !== 'interrupted',
     )
     .map((message) => ({ role: message.role, content: buildModelHistoryContent(message) }))
   const fixedLayers: WorkflowRequestMessage[] = []
@@ -985,11 +989,22 @@ const App = () => {
     if (!sessionsReady || generationRecoveryInFlightRef.current) return
     generationRecoveryInFlightRef.current = true
     try {
-        const local = loadGenerationJournals()
+        const localEntries = loadGenerationJournals()
+        for (const entry of localEntries) {
+          if (entry.state === 'failed') {
+            // Failed generation metadata is diagnostic state, not a chat message.
+            // Remove legacy journals so old replay errors cannot reappear forever.
+            removeGenerationJournal(entry.generationId)
+          }
+        }
+        const local = localEntries.filter(
+          (entry) => entry.state !== 'failed' && !isGenerationDismissed(entry.generationId),
+        )
         let remote: ChatGenerationJournalEntry[] = []
         if (user) {
           try {
-            remote = await loadRemoteRecoverableGenerations(user.id)
+            remote = (await loadRemoteRecoverableGenerations(user.id))
+              .filter((entry) => !isGenerationDismissed(entry.generationId))
           } catch (error) {
             console.warn('读取可恢复 generation 状态失败，继续使用本地现场', error)
           }
@@ -4858,7 +4873,7 @@ const App = () => {
             sessionId,
             role: 'assistant',
             clientId: assistantClientId,
-            content: assistantContent || `回复失败：${replyErrorDetail}`,
+            content: assistantContent,
             createdAt: assistantClientCreatedAt,
             clientCreatedAt: assistantClientCreatedAt,
             meta: {
@@ -5644,6 +5659,34 @@ const App = () => {
       const targetMessage = messagesRef.current.find(
         (message) => message.id === messageId || message.clientId === messageId,
       )
+      const targetGenerationId = targetMessage?.meta?.generationId
+      const targetGenerationState = targetMessage?.meta?.generationState
+      const isVirtualGenerationMessage = Boolean(
+        targetMessage
+        && targetGenerationId
+        && (
+          targetMessage.pending
+          || targetMessage.id === targetMessage.clientId
+          || targetGenerationState === 'failed'
+          || targetGenerationState === 'interrupted'
+        ),
+      )
+      if (isVirtualGenerationMessage && targetMessage && targetGenerationId) {
+        dismissGenerationJournal(targetGenerationId)
+        if (generationIdsBySessionRef.current.get(targetMessage.sessionId) === targetGenerationId) {
+          generationIdsBySessionRef.current.delete(targetMessage.sessionId)
+        }
+        const controller = streamingControllersRef.current.get(targetMessage.sessionId)
+        controller?.abort()
+        streamingControllersRef.current.delete(targetMessage.sessionId)
+        setSessionDetached(targetMessage.sessionId, false)
+        setSessionStreaming(targetMessage.sessionId, false)
+        const nextMessages = messagesRef.current.filter(
+          (message) => message.id !== messageId && message.clientId !== messageId,
+        )
+        applySnapshot(sessionsRef.current, nextMessages)
+        return
+      }
       if (targetMessage?.pending) {
         const nextMessages = messagesRef.current.filter(
           (message) => message.id !== messageId && message.clientId !== messageId,
@@ -5677,7 +5720,7 @@ const App = () => {
         prev.filter((message) => message.id !== messageId && message.clientId !== messageId),
       )
     },
-    [applySnapshot, user],
+    [applySnapshot, setSessionDetached, setSessionStreaming, user],
   )
 
   const previewMessageBranchDelete = useCallback(
