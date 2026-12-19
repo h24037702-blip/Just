@@ -190,6 +190,7 @@ import {
   resolveTriggeredPluginClientRuntime,
 } from './storage/pluginPackages'
 import { callPluginHookEvent } from './lib/pluginHookClient'
+import { isPluginSafeModeLocallyEnabled } from './storage/pluginSecurityEvents'
 import {
   DEFAULT_VEYR_BASE_INHERITANCE,
   loadVeyrBaseInheritance,
@@ -3133,6 +3134,7 @@ const App = () => {
             stream: true,
             generationId,
             generationAttempt,
+            pluginSafeMode: isPluginSafeModeLocallyEnabled(),
           }
           if (currentTurnImageAssetIds.length > 0) {
             requestBody.visionAssetIds = currentTurnImageAssetIds
