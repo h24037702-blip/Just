@@ -122,7 +122,7 @@ Checkpoint rules:
 - Output exactly the JSON object defined above, with no extra keys.`
 
 const MERGE_PROMPT = `You are consolidating candidate long-term continuity notes that Veyr leaves for future Veyr. Many are duplicates or paraphrases.
-Merge items with the same meaning into one coherent item without laundering their voice into an outside observer's dossier.
+Merge items with the same meaning into one coherent continuity note while preserving their established Veyr perspective and relationship voice.
 Return ONLY valid JSON (no markdown): {"items":["...", "..."]}
 
 Perspective and attribution rules:
