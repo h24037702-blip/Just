@@ -84,3 +84,5 @@
 - 纯前端、首页、视觉、文案、兼容迁移可以继续做，不需要更新本文件的 migration 清单。
 - 任何新增表、列、索引、RPC、RLS、Storage policy、Edge Function，都必须同步更新本文件。
 - 不因“顺手测试”提前对远端执行 `db push` 或单独 deploy 新 Edge；把远端变更集中到最终一次发布窗口。
+
+- `20261219021000_veyr_plugin_security_guard.sql` — 插件安全模式与安全审计日志：新增 `user_settings.plugin_safe_mode` 和 owner-scoped `veyr_plugin_security_events`，不改现有插件启用状态、聊天或原始包。

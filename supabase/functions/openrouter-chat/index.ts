@@ -99,6 +99,7 @@ type OpenRouterPayload = {
   generationAttempt?: number
   generationRound?: number
   generationTail?: OpenAiMessage[]
+  pluginSafeMode?: boolean
   veyrBase?: {
     surface?: 'lounge' | 'bubble' | string
     enabled?: boolean
@@ -4935,7 +4936,7 @@ serve(async (req) => {
 
   const usesTurnContextContract = Array.isArray(payload.turnContextMessages)
   let pendingUserPromptHookEffects: PluginHookEffect[] = []
-  let pluginRuntimeContext: PluginRuntimeContext = { active: [], warnings: [] }
+  let pluginRuntimeContext: PluginRuntimeContext = { userId, active: [], warnings: [] }
   let pluginRuntimeClient: ReturnType<typeof buildSupabaseServiceRoleClient> | null = null
   const pluginRuntimeEligible =
     !internalLounge
@@ -4995,7 +4996,7 @@ serve(async (req) => {
       console.warn('[openrouter-chat][plugin-host] runtime degraded; continuing without plugin patches', {
         error: pluginError instanceof Error ? pluginError.message : String(pluginError),
       })
-      pluginRuntimeContext = { active: [], warnings: ['runtime degraded'] }
+      pluginRuntimeContext = { userId, active: [], warnings: ['runtime degraded'] }
       pluginRuntimeClient = null
     }
   }

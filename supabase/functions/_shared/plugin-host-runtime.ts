@@ -17,6 +17,7 @@ export type PluginRuntimePayload = {
   generationRound?: number
   providerExtraBody?: Record<string, unknown>
   providerHeaders?: Record<string, string>
+  pluginSafeMode?: boolean
 }
 
 type RuntimeMiddleware = {
@@ -61,6 +62,7 @@ type ActivePlugin = {
 }
 
 export type PluginRuntimeContext = {
+  userId: string
   active: ActivePlugin[]
   warnings: string[]
 }
@@ -229,6 +231,9 @@ export const loadPluginRuntimeContext = async (
   payload: PluginRuntimePayload,
 ): Promise<PluginRuntimeContext> => {
   const warnings: string[] = []
+  if (payload.pluginSafeMode === true) {
+    return { userId, active: [], warnings }
+  }
   const { data: packages, error } = await client
     .from('veyr_plugin_packages')
     .select('id,name,display_name,package_hash,storage_path')
@@ -237,9 +242,9 @@ export const loadPluginRuntimeContext = async (
     .order('updated_at', { ascending: true })
   if (error) {
     warnings.push(`plugin package lookup failed: ${error.message}`)
-    return { active: [], warnings }
+    return { userId, active: [], warnings }
   }
-  if (!packages?.length) return { active: [], warnings }
+  if (!packages?.length) return { userId, active: [], warnings }
 
   const ids = packages.map((row) => row.id)
   const { data: configs, error: configError } = await client
@@ -249,7 +254,7 @@ export const loadPluginRuntimeContext = async (
     .in('plugin_id', ids)
   if (configError) {
     warnings.push(`plugin runtime lookup failed: ${configError.message}`)
-    return { active: [], warnings }
+    return { userId, active: [], warnings }
   }
   const byId = new Map((configs ?? []).map((row) => [row.plugin_id, asRecord(row.config)]))
   const requestedModel = (payload.modelId ?? payload.model ?? '').trim()
@@ -269,7 +274,7 @@ export const loadPluginRuntimeContext = async (
       hooks: parseHooks(config),
     })
   }
-  return { active, warnings }
+  return { userId, active, warnings }
 }
 
 export const applyPluginRequestPatches = (
@@ -389,10 +394,80 @@ const parseHookEffect = (pluginId: string, hookId: string, output: unknown): Plu
   }
 }
 
+const writePluginSecurityEvent = async (
+  client: SupabaseClient,
+  context: PluginRuntimeContext,
+  plugin: ActivePlugin,
+  phase: 'install' | 'runtime',
+  severity: 'info' | 'warning' | 'blocked',
+  ruleId: string,
+  detail: string,
+  sourcePath: string | null = null,
+  domain: string | null = null,
+) => {
+  const { error } = await client.from('veyr_plugin_security_events').insert({
+    user_id: context.userId,
+    plugin_id: plugin.id,
+    plugin_name: plugin.displayName.slice(0, 160),
+    phase,
+    severity,
+    rule_id: ruleId.slice(0, 120),
+    source_path: sourcePath?.slice(0, 1200) ?? null,
+    domain: domain?.slice(0, 253) ?? null,
+    detail: detail.slice(0, 4000),
+  })
+  if (error) {
+    console.warn('[plugin-host] security event log degraded', error.message)
+  }
+}
+
+const logExecutorSecurityEvents = async (
+  client: SupabaseClient,
+  context: PluginRuntimeContext,
+  plugin: ActivePlugin,
+  payload: unknown,
+) => {
+  const row = asRecord(payload)
+  if (!Array.isArray(row.security_events)) return
+  for (const raw of row.security_events.slice(0, 64)) {
+    const event = asRecord(raw)
+    const severity = event.severity === 'blocked'
+      ? 'blocked'
+      : event.severity === 'warning'
+        ? 'warning'
+        : 'info'
+    const rule = typeof event.rule === 'string' ? event.rule : 'executor-security'
+    const detail = typeof event.detail === 'string' ? event.detail : 'executor security finding'
+    const sourcePath = typeof event.source_path === 'string' ? event.source_path : null
+    await writePluginSecurityEvent(client, context, plugin, 'install', severity, rule, detail, sourcePath)
+  }
+}
+
 const executorConfig = () => {
   const baseUrl = Deno.env.get('VEYR_PLUGIN_EXECUTOR_URL')?.trim().replace(/\/+$/u, '') ?? ''
   const token = Deno.env.get('VEYR_PLUGIN_EXECUTOR_TOKEN')?.trim() ?? ''
   return baseUrl && token ? { baseUrl, token } : null
+}
+
+const executorSandboxReady = async (
+  config: { baseUrl: string; token: string },
+  timeoutMs = 2_500,
+) => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(config.baseUrl + '/health', {
+      headers: { Authorization: `Bearer ${config.token}` },
+      signal: controller.signal,
+    })
+    if (!response.ok) return false
+    const payload = await response.json().catch(() => null) as { sandbox?: unknown } | null
+    return payload?.sandbox === 'bubblewrap'
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 const executorFetch = async (
@@ -433,11 +508,27 @@ export const invokePluginHooks = async (
   const config = executorConfig()
   const effects: PluginHookEffect[] = []
   const warnings: string[] = []
+  let sandboxReady: boolean | null = null
   for (const plugin of context.active) {
     const hooks = plugin.hooks.filter((hook) => hookMatches(hook, event, subject))
     if (hooks.length === 0) continue
     if (!config) {
       warnings.push(`${plugin.displayName}: executor 未配置，${event} script hook 已跳过`)
+      continue
+    }
+    if (sandboxReady === null) sandboxReady = await executorSandboxReady(config)
+    if (!sandboxReady) {
+      const detail = 'executor 尚未启用 bubblewrap 沙箱；脚本 hook 保持停用，Prompt / Skill / 普通 MCP 不受影响。'
+      warnings.push(`${plugin.displayName}: ${detail}`)
+      await writePluginSecurityEvent(
+        client,
+        context,
+        plugin,
+        'runtime',
+        'blocked',
+        'executor-sandbox-unavailable',
+        detail,
+      )
       continue
     }
     const signed = await client.storage
@@ -448,12 +539,12 @@ export const invokePluginHooks = async (
       continue
     }
     try {
-      await executorFetch(config, '/v1/install', {
+      const installResult = await executorFetch(config, '/v1/install', {
         plugin_id: plugin.id,
         package_hash: plugin.packageHash,
         signed_url: signed.data.signedUrl,
         hooks: plugin.hooks
-          .filter((hook) => hook.kind === 'script' && hook.scriptPath)
+          .filter((hook) => hook.kind === 'script' && hook.scriptPath && hook.status === 'executor-required')
           .map((hook) => ({
             id: hook.id,
             event: hook.event,
@@ -461,8 +552,13 @@ export const invokePluginHooks = async (
             timeout_ms: hook.timeoutMs,
           })),
       }, 8_000)
+      await logExecutorSecurityEvents(client, context, plugin, installResult)
     } catch (error) {
-      warnings.push(`${plugin.displayName}: executor 安装/校验失败：${error instanceof Error ? error.message : String(error)}`)
+      const message = error instanceof Error ? error.message : String(error)
+      warnings.push(`${plugin.displayName}: executor 安装/校验失败：${message}`)
+      if (/security:/iu.test(message)) {
+        await writePluginSecurityEvent(client, context, plugin, 'install', 'blocked', 'executor-install-security', message)
+      }
       continue
     }
     for (const hook of hooks) {
@@ -481,7 +577,20 @@ export const invokePluginHooks = async (
         }
         effects.push(parseHookEffect(plugin.id, hook.id, response.output))
       } catch (error) {
-        warnings.push(`${plugin.displayName}/${hook.id}: ${error instanceof Error ? error.message : String(error)}`)
+        const message = error instanceof Error ? error.message : String(error)
+        warnings.push(`${plugin.displayName}/${hook.id}: ${message}`)
+        if (/security:|permission denied|operation not permitted|read-only file system/iu.test(message)) {
+          await writePluginSecurityEvent(
+            client,
+            context,
+            plugin,
+            'runtime',
+            'blocked',
+            'sandbox-runtime-block',
+            message,
+            hook.sourcePath || hook.scriptPath,
+          )
+        }
       }
     }
   }

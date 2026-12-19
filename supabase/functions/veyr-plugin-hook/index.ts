@@ -65,6 +65,7 @@ Deno.serve(async (request) => {
     model_id?: unknown
     subject?: unknown
     payload?: unknown
+    plugin_safe_mode?: unknown
   } | null
   const event = typeof body?.event === 'string' ? body.event : ''
   if (!ALLOWED_EVENTS.has(event)) return jsonResponse({ error: '不支持的 hook event' }, 400, corsHeaders)
@@ -94,6 +95,7 @@ Deno.serve(async (request) => {
       messages: [{ role: 'user', content: turnText }],
       model: modelId,
       modelId,
+      pluginSafeMode: body?.plugin_safe_mode === true,
     })
     if (context.active.length === 0) {
       return jsonResponse({ ok: true, active: false, effects: [], warnings: context.warnings }, 200, corsHeaders)

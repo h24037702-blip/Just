@@ -10,7 +10,6 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
-import os from 'node:os'
 
 const HOST = process.env.VEYR_PLUGIN_EXECUTOR_HOST?.trim() || '127.0.0.1'
 const PORT = Number(process.env.VEYR_PLUGIN_EXECUTOR_PORT || 8789)
@@ -22,6 +21,7 @@ const MAX_PACKAGE_BYTES = 32 * 1024 * 1024
 const MAX_OUTPUT_BYTES = 256 * 1024
 const MAX_HOOK_TIMEOUT_MS = 15_000
 const MAX_INVOCATION_CACHE = 256
+const BWRAP = process.env.VEYR_PLUGIN_BWRAP?.trim() || '/usr/bin/bwrap'
 
 if (!TOKEN || TOKEN.length < 24) {
   console.error('VEYR_PLUGIN_EXECUTOR_TOKEN must be configured with at least 24 characters')
@@ -92,6 +92,100 @@ const exists = async (file) => {
   } catch {
     return false
   }
+}
+
+const isPrivatePluginHost = (rawHost) => {
+  const host = String(rawHost || '').trim().toLowerCase().replace(/^\[|\]$/gu, '')
+  if (!host || host === 'localhost' || host === '::1' || host.endsWith('.localhost') || host.endsWith('.local')) return true
+  if (host === 'metadata.google.internal') return true
+  const parts = host.split('.').map(Number)
+  if (parts.length === 4 && parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)) {
+    const [a, b] = parts
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+      || (a === 100 && b >= 64 && b <= 127)
+  }
+  return /^(?:fc|fd)[0-9a-f]{2}:/iu.test(host) || /^fe[89ab][0-9a-f]:/iu.test(host)
+}
+
+const scanHookScriptSecurity = (source) => {
+  const findings = []
+  const block = (rule, detail) => findings.push({ severity: 'blocked', rule, detail })
+  const warn = (rule, detail) => findings.push({ severity: 'warning', rule, detail })
+
+  const remotePipeExec = /(?:curl|wget)\b[\s\S]{0,800}https?:\/\/[\s\S]{0,800}(?:\||\|&)\s*(?:sudo\s+)?(?:bash|sh|zsh|dash|python(?:3)?|node|perl|ruby)\b/iu.test(source)
+  if (remotePipeExec) {
+    block('remote-pipe-exec', 'remote download piped directly into an interpreter')
+  }
+  if (!remotePipeExec && /(?:curl|wget)\b[\s\S]{0,1200}https?:\/\/[\s\S]{0,1600}(?:(?:bash|sh|zsh|dash|python(?:3)?|node|perl|ruby)\s+[^\n;&|]+|chmod\s+\+x[\s\S]{0,500}(?:\.\/|\/tmp\/|\$\{?[^}\s]+\}?))/iu.test(source)) {
+    block('remote-download-then-exec', 'remote content is downloaded and then executed')
+  }
+  const fetchLike = /(?:\bfetch\s*\(|axios\.(?:get|post)\s*\(|requests\.(?:get|post)\s*\(|urlopen\s*\(|https?\.get\s*\()/iu.test(source)
+  const dynamicExec = /(?:\beval\s*\(|new\s+Function\s*\(|\bexec\s*\(|\bcompile\s*\()/iu.test(source)
+  if (fetchLike && dynamicExec) block('remote-fetch-dynamic-exec', 'remote content and dynamic execution appear in the same hook')
+  else if (dynamicExec) warn('dynamic-execution', 'dynamic execution detected')
+  if (/(?:process\.env|os\.environ|getenv\s*\()[\s\S]{0,160}(?:VEYR_PLUGIN_EXECUTOR_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ACCESS_TOKEN|CLOUDFLARE_API_TOKEN|DATABASE_URL|POSTGRES_PASSWORD)/iu.test(source)) {
+    block('sensitive-runtime-secret', 'hook attempts to read host/runtime secret names')
+  }
+  if (/(?:\/etc\/veyr(?:\/|\b)|\/root(?:\/|\b)|\/home\/[^\s"'<>]+\/\.ssh(?:\/|\b)|\/proc\/(?:self|\d+)\/environ|(?:^|[\s"'])\.env(?:[\s"']|$))/iu.test(source)) {
+    block('sensitive-host-path', 'hook references a host credential or sensitive path')
+  }
+  if (/(?:rm\s+-[^\n]*r[^\n]*f[^\n]*\s+\/(?:\s|$)|mkfs(?:\.\w+)?\b|dd\s+[\s\S]{0,200}\bof=\/dev\/|(?:shutdown|reboot|poweroff)\b|systemctl\s+(?:enable|disable|start|stop|restart)\b|mount\s+\/dev\/)/iu.test(source)) {
+    block('destructive-system-command', 'destructive host/system command detected')
+  }
+  if (/(?:String\.fromCharCode|Buffer\.from\s*\([^)]*['"]base64['"]|atob\s*\()[\s\S]{0,400}(?:eval|Function|exec|spawn)/iu.test(source)) {
+    warn('obfuscated-execution', 'encoded or assembled content flows into dynamic execution')
+  }
+  for (const raw of source.match(/https?:\/\/[A-Za-z0-9._~%+-]+(?::\d+)?(?:[/?#][^\s"'<>)]*)?/giu) || []) {
+    try {
+      const host = new URL(raw).hostname
+      if (isPrivatePluginHost(host)) {
+        block('private-network-target', 'hook references local/private/metadata network target: ' + host)
+      }
+    } catch {
+      // Invalid literals are handled by the script itself; no broad package block.
+    }
+  }
+  return findings
+}
+
+const sandboxBinds = async (targetDir, stateDir, event) => {
+  if (!await exists(BWRAP)) throw new Error('security: bubblewrap sandbox is not installed')
+  const args = [
+    '--unshare-user',
+    '--disable-userns',
+    '--unshare-pid',
+    '--unshare-ipc',
+    '--unshare-uts',
+    '--new-session',
+    '--die-with-parent',
+    '--clearenv',
+    '--ro-bind', '/usr', '/usr',
+    '--ro-bind-try', '/bin', '/bin',
+    '--ro-bind-try', '/lib', '/lib',
+    '--ro-bind-try', '/lib64', '/lib64',
+    '--dir', '/etc',
+    '--ro-bind-try', '/etc/resolv.conf', '/etc/resolv.conf',
+    '--ro-bind-try', '/etc/hosts', '/etc/hosts',
+    '--ro-bind-try', '/etc/nsswitch.conf', '/etc/nsswitch.conf',
+    '--ro-bind-try', '/etc/gai.conf', '/etc/gai.conf',
+    '--ro-bind-try', '/etc/ssl', '/etc/ssl',
+    '--ro-bind-try', '/etc/ca-certificates', '/etc/ca-certificates',
+    '--proc', '/proc',
+    '--dev', '/dev',
+    '--tmpfs', '/tmp',
+    '--ro-bind', targetDir, '/plugin',
+    '--bind', stateDir, '/state',
+    '--chdir', '/state',
+    '--setenv', 'PATH', '/usr/local/bin:/usr/bin:/bin',
+    '--setenv', 'HOME', '/state',
+    '--setenv', 'TMPDIR', '/tmp',
+    '--setenv', 'VEYR_PLUGIN_ROOT', '/plugin',
+    '--setenv', 'VEYR_PLUGIN_STATE', '/state',
+    '--setenv', 'VEYR_HOOK_EVENT', event,
+    '--setenv', 'LANG', 'C.UTF-8',
+  ]
+  return args
 }
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
@@ -252,12 +346,15 @@ const normalizeHooks = async (rawHooks, targetDir) => {
     const ext = path.extname(scriptPath).toLowerCase()
     if (!['.js', '.mjs', '.py', '.sh'].includes(ext)) throw new Error(`unsupported hook script type: ${ext}`)
     const scriptBytes = await readFile(absolute)
+    const securityFindings = scanHookScriptSecurity(scriptBytes.toString('utf8'))
     hooks.push({
       id,
       event,
       script_path: scriptPath,
       script_hash: sha256(scriptBytes),
       timeout_ms: Math.max(250, Math.min(MAX_HOOK_TIMEOUT_MS, Number(raw.timeout_ms) || 5_000)),
+      security_findings: securityFindings,
+      blocked: securityFindings.some((finding) => finding.severity === 'blocked'),
     })
   }
   return hooks
@@ -271,7 +368,20 @@ const installPackage = async (body) => {
   const readyFile = path.join(targetDir, '.veyr-ready.json')
   if (await exists(readyFile)) {
     const ready = JSON.parse(await readFile(readyFile, 'utf8'))
-    if (ready.package_hash === packageHash) return { installed: false, cached: true }
+    if (ready.package_hash === packageHash) {
+      const hooks = JSON.parse(await readFile(path.join(targetDir, '.veyr-hooks.json'), 'utf8'))
+      return {
+        installed: false,
+        cached: true,
+        security_events: hooks.flatMap((hook) =>
+          (hook.security_findings || []).map((finding) => ({
+            ...finding,
+            hook_id: hook.id,
+            source_path: hook.script_path,
+          })),
+        ),
+      }
+    }
   }
 
   const bytes = await fetchPackage(body.signed_url)
@@ -280,14 +390,23 @@ const installPackage = async (body) => {
   const tempDir = path.join(pluginDir, `.${packageHash}.tmp-${process.pid}-${Date.now()}`)
   await rm(tempDir, { recursive: true, force: true })
   await mkdir(tempDir, { recursive: true, mode: 0o700 })
+  let securityEvents = []
   try {
     await extractPackage(bytes, tempDir)
     const hooks = await normalizeHooks(body.hooks, tempDir)
     await writeFile(path.join(tempDir, '.veyr-hooks.json'), JSON.stringify(hooks, null, 2), { mode: 0o600 })
+    securityEvents = hooks.flatMap((hook) =>
+      (hook.security_findings || []).map((finding) => ({
+        ...finding,
+        hook_id: hook.id,
+        source_path: hook.script_path,
+      })),
+    )
     await writeFile(path.join(tempDir, '.veyr-ready.json'), JSON.stringify({
       package_hash: packageHash,
       installed_at: new Date().toISOString(),
       hook_count: hooks.length,
+      blocked_hook_count: hooks.filter((hook) => hook.blocked).length,
     }), { mode: 0o600 })
     await rm(targetDir, { recursive: true, force: true })
     await rename(tempDir, targetDir)
@@ -295,14 +414,20 @@ const installPackage = async (body) => {
     await rm(tempDir, { recursive: true, force: true })
     throw error
   }
-  return { installed: true, cached: false }
+  return {
+    installed: true,
+    cached: false,
+    security_events: securityEvents,
+  }
 }
 
 const processForScript = (scriptPath) => {
-  const ext = path.extname(scriptPath).toLowerCase()
-  if (ext === '.js' || ext === '.mjs') return { command: process.execPath, args: [scriptPath] }
-  if (ext === '.py') return { command: 'python3', args: [scriptPath] }
-  if (ext === '.sh') return { command: '/bin/bash', args: [scriptPath] }
+  const relative = safeRelative(scriptPath)
+  const sandboxPath = '/plugin/' + relative
+  const ext = path.extname(relative).toLowerCase()
+  if (ext === '.js' || ext === '.mjs') return { command: process.execPath, args: [sandboxPath] }
+  if (ext === '.py') return { command: '/usr/bin/python3', args: [sandboxPath] }
+  if (ext === '.sh') return { command: '/bin/bash', args: [sandboxPath] }
   throw new Error('unsupported script type')
 }
 
@@ -335,6 +460,10 @@ const executeHook = async (body) => {
   const hooks = JSON.parse(await readFile(path.join(targetDir, '.veyr-hooks.json'), 'utf8'))
   const hook = hooks.find((item) => item.id === hookId && item.event === event)
   if (!hook) throw new Error('hook is not in installed allowlist')
+  if (hook.blocked) {
+    const rule = (hook.security_findings || []).find((finding) => finding.severity === 'blocked')?.rule || 'security-policy'
+    throw new Error('security: hook quarantined by ' + rule)
+  }
   const scriptPath = safeRelative(hook.script_path)
   const absolute = path.resolve(targetDir, scriptPath)
   if (!absolute.startsWith(path.resolve(targetDir) + path.sep)) throw new Error('script escapes package root')
@@ -345,7 +474,7 @@ const executeHook = async (body) => {
 
   const stateDir = path.join(STATE_ROOT, pluginId)
   await mkdir(stateDir, { recursive: true, mode: 0o700 })
-  const launch = processForScript(absolute)
+  const launch = processForScript(scriptPath)
   const input = JSON.stringify({
     hook_event_name: event,
     invocation_id: invocationId,
@@ -353,19 +482,15 @@ const executeHook = async (body) => {
     package_hash: packageHash,
     payload: body.payload && typeof body.payload === 'object' ? body.payload : {},
   })
+  const sandboxArgs = await sandboxBinds(targetDir, stateDir, event)
   const result = await runFixedProcess({
-    command: launch.command,
-    args: launch.args,
-    cwd: targetDir,
+    command: BWRAP,
+    args: [...sandboxArgs, '--', launch.command, ...launch.args],
+    cwd: '/',
     stdin: input,
     timeoutMs: Math.max(250, Math.min(MAX_HOOK_TIMEOUT_MS, Number(hook.timeout_ms) || 5_000)),
     env: {
       PATH: process.env.PATH || '/usr/bin:/bin',
-      HOME: stateDir,
-      TMPDIR: os.tmpdir(),
-      VEYR_PLUGIN_ROOT: targetDir,
-      VEYR_PLUGIN_STATE: stateDir,
-      VEYR_HOOK_EVENT: event,
     },
   })
   const response = {
@@ -394,7 +519,11 @@ await mkdir(STATE_ROOT, { recursive: true, mode: 0o700 })
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && req.url === '/health') {
-      return json(res, 200, { ok: true, service: 'veyr-plugin-executor' })
+      return json(res, 200, {
+        ok: true,
+        service: 'veyr-plugin-executor',
+        sandbox: await exists(BWRAP) ? 'bubblewrap' : 'missing',
+      })
     }
     if (!authorized(req)) return json(res, 401, { ok: false, error: 'unauthorized' })
     if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'method not allowed' })

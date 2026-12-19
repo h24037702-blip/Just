@@ -5,11 +5,17 @@ import {
   listPluginPackages,
   reparsePluginPackage,
   setPluginEnabled,
+  setPluginSafeMode,
   updatePluginActivation,
   type PluginPackageRecord,
 } from '../storage/pluginPackages'
 import type { PluginCompatibilityStatus } from '../lib/pluginHost'
 import { describeError } from '../utils/errorDetails'
+import {
+  listPluginSecurityEvents,
+  loadPluginSafeMode,
+  type PluginSecurityEvent,
+} from '../storage/pluginSecurityEvents'
 import './PluginHostSettingsPanel.css'
 
 type Props = {
@@ -34,13 +40,22 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
   const [plugins, setPlugins] = useState<PluginPackageRecord[]>([])
   const [status, setStatus] = useState<'idle' | 'loading' | 'installing' | 'saving' | 'error'>('idle')
   const [message, setMessage] = useState<string | null>(null)
+  const [safeMode, setSafeMode] = useState(false)
+  const [securityEvents, setSecurityEvents] = useState<PluginSecurityEvent[]>([])
   const fileRef = useRef<HTMLInputElement | null>(null)
 
   const reload = async () => {
     if (!userId) return
     setStatus('loading')
     try {
-      setPlugins(await listPluginPackages())
+      const [nextPlugins, nextSafeMode, nextSecurityEvents] = await Promise.all([
+        listPluginPackages(),
+        loadPluginSafeMode(userId),
+        listPluginSecurityEvents(userId, 100),
+      ])
+      setPlugins(nextPlugins)
+      setSafeMode(nextSafeMode)
+      setSecurityEvents(nextSecurityEvents)
       setStatus('idle')
     } catch (error) {
       setStatus('error')
@@ -75,6 +90,24 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
       setMessage(await describeError(error, '插件安装失败'))
     } finally {
       if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  const toggleSafeMode = async () => {
+    if (!userId) return
+    setStatus('saving')
+    setMessage(null)
+    try {
+      const next = !safeMode
+      await setPluginSafeMode(userId, plugins, next)
+      setSafeMode(next)
+      await reload()
+      setMessage(next
+        ? '插件安全模式已打开：第三方 Prompt / Skill / Hook / 插件自动挂载 MCP 暂时跳过，原配置保持不动。'
+        : '插件安全模式已关闭：按各插件原来的启用状态恢复。')
+    } catch (error) {
+      setStatus('error')
+      setMessage(await describeError(error, '切换插件安全模式失败'))
     }
   }
 
@@ -149,7 +182,26 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
         <span>已安装 {totals.total}</span>
         <span>已启用 {totals.enabled}</span>
         <span>依赖 executor {totals.executor}</span>
+        <span>安全模式 {safeMode ? '开启' : '关闭'}</span>
       </div>
+
+      <section className={`plugin-host-safe-mode${safeMode ? ' is-active' : ''}`}>
+        <div>
+          <strong>插件安全模式</strong>
+          <p>
+            打开后立即跳过全部第三方插件运行组件，并暂停插件自动挂载的 MCP。
+            不删除插件、不改启用状态、不碰聊天记录；关闭后按原配置恢复。
+          </p>
+        </div>
+        <button
+          type="button"
+          className={safeMode ? 'primary' : 'ghost'}
+          disabled={!userId || status === 'saving'}
+          onClick={() => void toggleSafeMode()}
+        >
+          {safeMode ? '关闭安全模式' : '一键开启安全模式'}
+        </button>
+      </section>
 
       <div className="plugin-host-import">
         <input
@@ -187,6 +239,30 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
           />
         ))}
       </div>
+
+      <details className="plugin-host-security-log">
+        <summary>安全日志 · 最近 {securityEvents.length} 条</summary>
+        <p className="field-hint">
+          这里记录导入扫描、脚本隔离、出站域名、安全模式和运行时拦截。普通 Base64 编解码不会单独记风险。
+        </p>
+        {securityEvents.length === 0 ? (
+          <p className="field-hint">目前没有插件安全事件。</p>
+        ) : (
+          <div className="plugin-host-security-log__rows">
+            {securityEvents.map((event) => (
+              <article className={`plugin-host-security-log__row severity-${event.severity}`} key={event.id}>
+                <div>
+                  <strong>{event.pluginName || 'Plugin Host'} · {event.ruleId}</strong>
+                  <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString('zh-CN', { hour12: false })}</time>
+                </div>
+                <p>{event.detail}</p>
+                {event.domain ? <code>域名：{event.domain}</code> : null}
+                {event.sourcePath ? <code>{event.sourcePath}</code> : null}
+              </article>
+            ))}
+          </div>
+        )}
+      </details>
 
       {message ? <p className={status === 'error' ? 'field-error' : 'field-hint'}>{message}</p> : null}
     </div>
@@ -269,6 +345,10 @@ const PluginCard = ({
           <span>常驻提示≈ {plugin.runtimeConfig.estimates?.estimatedMiddlewareTokens ?? 0} tok</span>
           <span>Lazy Skill≈ {plugin.runtimeConfig.estimates?.estimatedLazySkillTokens ?? 0} tok</span>
           <span>包内文本≈ {plugin.runtimeConfig.estimates?.estimatedTextTokens ?? 0} tok</span>
+          <span>
+            安全：阻断 {plugin.runtimeConfig.security?.findings?.filter((item) => item.severity === 'blocked').length ?? 0}
+            {' · '}提醒 {plugin.runtimeConfig.security?.findings?.filter((item) => item.severity === 'warning').length ?? 0}
+          </span>
         </div>
 
         <div className="plugin-host-compatibility">
