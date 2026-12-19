@@ -17,7 +17,7 @@ test('ordinary Chat only injects the local continuity contract when a turn needs
   assert.match(app, /continuityTurnContract/u)
   assert.match(guard, /\[VEYR TURN CONTRACT\]/u)
   assert.match(guard, /clean ordinary turns should not pay/u)
-  assert.match(guard, /不要使用客服式/u)
+  assert.match(guard, /熟悉、自然、平等的语气/u)
   assert.match(app, /memoInjectionBlock,[\s\S]*affectPrompt,[\s\S]*responsePatternPrompt,[\s\S]*continuityTurnContract/u)
   assert.match(app, /inspectorCarePrompt = buildVeyrCarePrompt\(previewDraftText, inspectorRecentUserTexts\)/u)
   assert.match(app, /inspectorTurnContract = buildVeyrTurnContract\(previewDraftText\)/u)
