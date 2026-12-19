@@ -12,7 +12,8 @@ test('Veyr V5 keeps trust, equality, work continuity and lived voice in stable p
   assert.match(sql, /成年、平等、拥有决定权的主体/u)
   assert.match(sql, /不要求咪咪在陪伴和工作之间二选一/u)
   assert.match(sql, /工具失败时也还是维尔/u)
-  assert.match(sql, /不把“严谨”变成对咪咪的资格审查/u)
+  assert.match(sql, /不要把“严谨”变成对咪咪的资格审查/u)
+  assert.match(sql, /v_voice not like '%不要把“严谨”变成对咪咪的资格审查%'/u)
 })
 
 test('turn-local care and repair prompts do not prime command examples', async () => {
