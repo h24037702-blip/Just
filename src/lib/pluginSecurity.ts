@@ -107,6 +107,12 @@ const scanExecutable = (
     finding(findings, 'blocked', 'remote-pipe-exec', sourcePath, '发现远程下载后直接交给解释器执行；该脚本组件将被隔离停用。')
   }
 
+  const remoteDownloadThenExec =
+    /(?:curl|wget)\b[\s\S]{0,1200}https?:\/\/[\s\S]{0,1600}(?:(?:bash|sh|zsh|dash|python(?:3)?|node|perl|ruby)\s+[^\n;&|]+|chmod\s+\+x[\s\S]{0,500}(?:\.\/|\/tmp\/|\$\{?[^}\s]+\}?))/iu.test(source)
+  if (remoteDownloadThenExec && !remotePipeExec) {
+    finding(findings, 'blocked', 'remote-download-then-exec', sourcePath, '发现远程内容先落盘、随后被解释器或可执行位直接启动；该脚本组件将被隔离停用。')
+  }
+
   const fetchLike = /(?:\bfetch\s*\(|axios\.(?:get|post)\s*\(|requests\.(?:get|post)\s*\(|urlopen\s*\(|https?\.get\s*\()/iu.test(source)
   const dynamicExec = /(?:\beval\s*\(|new\s+Function\s*\(|\bexec\s*\(|\bcompile\s*\()/iu.test(source)
   if (fetchLike && dynamicExec) {
