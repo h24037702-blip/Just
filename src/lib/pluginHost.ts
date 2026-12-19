@@ -1,4 +1,4 @@
-import { isPrivateOrLocalPluginHost, scanPluginSecurity, type PluginSecurityReport } from './pluginSecurity'
+import { isPrivateOrLocalPluginHost, scanPluginSecurity, type PluginSecurityReport } from './pluginSecurity.ts'
 
 export const PLUGIN_PARSER_REVISION = 5
 
