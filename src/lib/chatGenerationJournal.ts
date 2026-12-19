@@ -28,6 +28,7 @@ export type ChatGenerationJournalEntry = {
 }
 
 const STORAGE_PREFIX = 'veyr.chat.generation.v1.'
+const DISMISSED_PREFIX = 'veyr.chat.generation.dismissed.v1.'
 
 const storageAvailable = () => typeof localStorage !== 'undefined'
 
@@ -39,6 +40,17 @@ export const saveGenerationJournal = (entry: ChatGenerationJournalEntry) => {
 export const removeGenerationJournal = (generationId: string) => {
   if (!storageAvailable()) return
   localStorage.removeItem(`${STORAGE_PREFIX}${generationId}`)
+}
+
+export const dismissGenerationJournal = (generationId: string) => {
+  if (!storageAvailable() || !generationId) return
+  localStorage.setItem(`${DISMISSED_PREFIX}${generationId}`, new Date().toISOString())
+  localStorage.removeItem(`${STORAGE_PREFIX}${generationId}`)
+}
+
+export const isGenerationDismissed = (generationId: string) => {
+  if (!storageAvailable() || !generationId) return false
+  return localStorage.getItem(`${DISMISSED_PREFIX}${generationId}`) !== null
 }
 
 export const loadGenerationJournals = (): ChatGenerationJournalEntry[] => {
