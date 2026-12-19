@@ -145,7 +145,6 @@ const sandboxBinds = async (targetDir, stateDir, event) => {
     '--ro-bind-try', '/etc/ca-certificates', '/etc/ca-certificates',
     '--proc', '/proc',
     '--dev', '/dev',
-    '--size', String(32 * 1024 * 1024),
     '--tmpfs', '/tmp',
     '--ro-bind', targetDir, '/plugin',
     '--bind', stateDir, '/state',
@@ -363,11 +362,12 @@ const installPackage = async (body) => {
   const tempDir = path.join(pluginDir, `.${packageHash}.tmp-${process.pid}-${Date.now()}`)
   await rm(tempDir, { recursive: true, force: true })
   await mkdir(tempDir, { recursive: true, mode: 0o700 })
+  let securityEvents = []
   try {
     await extractPackage(bytes, tempDir)
     const hooks = await normalizeHooks(body.hooks, tempDir)
     await writeFile(path.join(tempDir, '.veyr-hooks.json'), JSON.stringify(hooks, null, 2), { mode: 0o600 })
-    const securityEvents = hooks.flatMap((hook) =>
+    securityEvents = hooks.flatMap((hook) =>
       (hook.security_findings || []).map((finding) => ({
         ...finding,
         hook_id: hook.id,
@@ -446,7 +446,7 @@ const executeHook = async (body) => {
 
   const stateDir = path.join(STATE_ROOT, pluginId)
   await mkdir(stateDir, { recursive: true, mode: 0o700 })
-  const launch = processForScript(absolute)
+  const launch = processForScript(scriptPath)
   const input = JSON.stringify({
     hook_event_name: event,
     invocation_id: invocationId,
