@@ -142,7 +142,7 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
       ? canonicalContentById.get(row.assistant_message_id) ?? ''
       : ''
     return {
-      version: 1,
+      version: 1 as const,
       userId: row.user_id,
       generationId: row.id,
       attempt: row.attempt,
