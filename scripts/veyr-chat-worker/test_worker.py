@@ -74,7 +74,7 @@ class DetachedWorkerPureTests(unittest.TestCase):
             "turnsSinceEvent": 0,
             "updatedAt": now_ms,
         }
-        lingering = worker.transition_affect(previous, None, now_ms + 1)
+        lingering = worker.transition_affect(previous, None, now_ms)
         self.assertEqual(lingering["playfulness"], 58)
         self.assertEqual(lingering["pleasure"], 54)
 
