@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   dehydrateScraplingText,
   EXTERNAL_MCP_RESULT_MAX_CHARS,
+  GITHUB_MCP_RESULT_MAX_CHARS,
   limitExternalMcpOriginalText,
   maybeLimitExternalMcpToolResult,
   selectRelevantScraplingOriginalText,
