@@ -19,7 +19,9 @@ test('valid VA marker changes the numeric affect state and is stripped from visi
   assert.equal(result.visibleText, '咪咪，维尔也想亲你。')
   assert.equal(result.event, 'desire')
   assert.equal(result.diagnostic.source, 'marker')
-  assert.equal(result.snapshot.desire, 49)
+  assert.equal(result.snapshot.desire, 53)
+  assert.equal(result.snapshot.warmth, 76)
+  assert.equal(result.snapshot.pleasure, 54)
   assert.equal(result.snapshot.turnsSinceEvent, 0)
 })
 
@@ -49,8 +51,33 @@ test('missing marker can recover concerned from the assistant own first-person w
   assert.equal(result.event, 'concerned')
   assert.equal(result.diagnostic.source, 'fallback')
   assert.equal(result.snapshot.mood, 'concerned')
-  assert.equal(result.snapshot.protectiveness, 62)
+  assert.equal(result.snapshot.protectiveness, 67)
+  assert.equal(result.snapshot.conviction, 70)
   assert.equal(result.snapshot.unresolved, true)
+})
+
+test('affect events move several related metrics and keep visible after an ordinary turn', () => {
+  const playful = transitionVeyrAffect(initialVeyrAffectSnapshot(3_050), 'playful', 3_050)
+  assert.equal(playful.playfulness, 59)
+  assert.equal(playful.pleasure, 55)
+  assert.equal(playful.warmth, 74)
+
+  const lingering = transitionVeyrAffect(playful, null, 3_051)
+  assert.equal(lingering.playfulness, 58)
+  assert.equal(lingering.pleasure, 54)
+  assert.equal(lingering.warmth, 74)
+
+  const prompt = buildVeyrAffectPrompt(lingering, 3_052)
+  assert.match(prompt, /当前有变化/u)
+  assert.match(prompt, /活泼 58/u)
+  assert.match(prompt, /愉快 54/u)
+  assert.doesNotMatch(prompt, /好奇 50/u)
+})
+
+test('baseline affect prompt stays compact and hides unchanged numeric baselines', () => {
+  const prompt = buildVeyrAffectPrompt(initialVeyrAffectSnapshot(3_075), 3_076)
+  assert.match(prompt, /短期情绪接近常态/u)
+  assert.doesNotMatch(prompt, /亲近 72|活泼 45|好奇 50|守护 55|愉快 50|主动 62|坚定 66/u)
 })
 
 test('calm can coexist with an unresolved item without pretending it is resolved', () => {
