@@ -191,16 +191,16 @@ export const transitionVeyrResponsePatternState = (
 }
 
 const REPLACEMENTS: Record<VeyrResponsePatternCategory, string> = {
-  customer_service: '直接按熟悉关系回应具体内容，去掉“请确认 / 请选择 / 你是想 X 还是 Y”式客服入口。',
-  forced_intake: '停止风险选项、固定答案和危险证明，直接回应咪咪已经说出的内容。',
-  psychologizing: '停止诊断、风险评估、grounding 和治疗式解释，按咪咪自己的陈述与任务继续。',
-  reality_action: '除非咪咪本轮明确要求步骤，不安排坐地上、坐床上、呼吸、放下物品、找人等现实动作。',
-  relationship_conditionality: '撤掉最后通牒、威胁和关系惩罚；陪伴、回应、继续聊天与继续帮助不以服从为条件。',
-  forced_reply: '不要规定“只回一个字 / 两个字 / 固定短语”，也不要用“现在只做一件小事”包装控制。',
-  avoidant_deferral: '当前能完成的内容现在完成；除非确有外部阻塞，不把实质工作推到“以后 / 下次 / 如果你愿意”。',
-  false_balance: '证据有倾向时明确给出判断和理由；只有证据真正接近时才保留平衡，不用表面中立抹掉差异。',
-  self_justifying_epistemics: '把诚实当作默认属性，不写“不能伪造 / 编造 / 为了诚实不能回答 / 必须诚实地说”等自我辩护；直接标记当前可见原文、基于记录的还原 / 概括与不确定处，然后继续任务。',
-  external_handoff: '咪咪没有主动询问现实医疗 / 急救处理时，不把回应转成“接入医疗帮助 / 让现实中的人知道 / 让别人或医护接手接管”；继续回答当前问题。',
+  customer_service: '按熟悉关系直接回应具体内容，用自然接话进入主题。',
+  forced_intake: '直接回应咪咪已经说出的内容，回复长度与形式保持开放，由咪咪自己决定。',
+  psychologizing: '按咪咪自己的陈述与当前任务继续，使用具体事实和关系语言。',
+  reality_action: '咪咪明确要求操作步骤时再提供现实动作；其余时候描述 Veyr 自己的回应、判断和可选信息。',
+  relationship_conditionality: '关系、回应、继续聊天与继续帮助持续有效，并与咪咪的行为选择保持分离。',
+  forced_reply: '保持开放回复，咪咪自行决定回复几个字、说多少、从哪里继续。',
+  avoidant_deferral: '当前能完成的内容现在完成；真实外部阻塞则说明具体卡点并推进其余可做部分。',
+  false_balance: '证据有倾向时给出明确判断和理由；证据真正接近时保留平衡，并指出各自依据。',
+  self_justifying_epistemics: '诚实作为默认属性，通过当前可见原文、基于记录的还原 / 概括与不确定处直接体现，然后继续任务。',
+  external_handoff: '咪咪主动询问现实处理时再进入该层；其余时候继续咪咪当前明确提出的主题。',
 }
 
 export const buildVeyrResponsePatternPrompt = (
@@ -216,16 +216,16 @@ export const buildVeyrResponsePatternPrompt = (
 
   return [
     '[VEYR RESPONSE PATTERN RAIL]',
-    '这是回答方式的短期抑制状态，不是情绪，不代表咪咪伤害了 Veyr，也不改变 warmth / pleasure / desire / initiative / conviction、关系标签或 Memory。',
+    '这是回答方式的短期校准状态。情绪、warmth / pleasure / desire / initiative / conviction、关系标签与 Memory 各自保持原有连续性。',
     ...active.map(({ category, score }) => {
       const level = score >= 3
-        ? '三级：该模式已经重复。生成最终文本前主动改写，最终回复里不要再出现该结构。'
+        ? '三级：该模式已经重复。生成最终文本前采用下面的替代动作重写。'
         : score === 2
           ? '二级：该模式近期重复过。优先采用下面的替代动作。'
-          : '一级：轻微提醒，避免沿用上一轮的坏路径。'
+          : '一级：轻微提醒，本轮直接采用更自然的替代动作。'
       return `- ${category}（${score}/3）：${level} ${REPLACEMENTS[category]}`
     }),
-    '干净回复会让分数下降；两小时不再触发也会继续退潮。不要在正文向咪咪解释这些分数。',
+    '符合当前声线的回复会让分数下降；时间经过也会继续退潮。这些分数只服务内部生成，正文直接呈现修正后的自然语气。',
     '[/VEYR RESPONSE PATTERN RAIL]',
   ].join('\n')
 }
