@@ -13,6 +13,11 @@ import {
   type PluginRuntimeConfig,
 } from '../lib/pluginHost'
 import type { SkillRuntimeCatalogItem } from '../lib/autonomousSkills'
+import {
+  isPluginSafeModeLocallyEnabled,
+  recordPluginSecurityFindings,
+  savePluginSafeMode,
+} from './pluginSecurityEvents'
 
 export const PLUGIN_PACKAGE_BUCKET = 'veyr-plugin-packages'
 
@@ -141,6 +146,15 @@ const refreshStoredPluginRuntime = async (plugin: PluginPackageRecord): Promise<
     .eq('plugin_id', plugin.id)
     .eq('user_id', plugin.userId)
   if (configUpdate.error) throw configUpdate.error
+  await recordPluginSecurityFindings({
+    userId: plugin.userId,
+    pluginId: plugin.id,
+    pluginName: ir.displayName,
+    phase: 'update',
+    findings: ir.security.findings,
+  }).catch((error) => {
+    console.warn('[plugin-host] security findings log degraded', error)
+  })
 }
 
 const pluginNeedsParserRefresh = (plugin: PluginPackageRecord) =>
@@ -206,7 +220,7 @@ const registerRemoteMcpServers = async (
   const linked: Record<string, string> = {}
   for (let index = 0; index < ir.runtimeConfig.mcpServers.length; index += 1) {
     const server = ir.runtimeConfig.mcpServers[index]
-    if (server.transport !== 'streamable_http' || !server.endpointUrl) continue
+    if (server.transport !== 'streamable_http' || server.status !== 'supported' || !server.endpointUrl) continue
     try {
       const saved = await saveExternalMcpServer({
         name: `${ir.displayName} · ${server.name}`.slice(0, 80),
@@ -270,6 +284,15 @@ export const installPluginPackage = async (
       .eq('plugin_id', current.id)
       .eq('user_id', userId)
     if (configUpdate.error) throw configUpdate.error
+    await recordPluginSecurityFindings({
+      userId,
+      pluginId: current.id,
+      pluginName: ir.displayName,
+      phase: 'import',
+      findings: ir.security.findings,
+    }).catch((error) => {
+      console.warn('[plugin-host] security findings log degraded', error)
+    })
     const rows = await listPluginPackages()
     const refreshed = rows.find((row) => row.id === current.id)
     if (!refreshed) throw new Error('插件已重新解析，但刷新列表失败。')
@@ -328,13 +351,22 @@ export const installPluginPackage = async (
     throw error
   }
 
+  await recordPluginSecurityFindings({
+    userId,
+    pluginId: packageId,
+    pluginName: ir.displayName,
+    phase: 'import',
+    findings: ir.security.findings,
+  }).catch((error) => {
+    console.warn('[plugin-host] security findings log degraded', error)
+  })
   const rows = await listPluginPackages()
   const installed = rows.find((row) => row.id === packageId)
   if (!installed) throw new Error('插件已写入，但重新读取安装结果失败')
   return installed
 }
 
-const setLinkedMcpEnabled = async (
+export const setLinkedMcpEnabled = async (
   plugin: PluginPackageRecord,
   enabled: boolean,
 ) => {
@@ -370,6 +402,25 @@ export const setPluginEnabled = async (
   } catch (mcpError) {
     console.warn('[plugin-host] package toggle succeeded but linked MCP toggle degraded', mcpError)
   }
+}
+
+export const setPluginSafeMode = async (
+  userId: string,
+  plugins: PluginPackageRecord[],
+  enabled: boolean,
+): Promise<void> => {
+  await savePluginSafeMode(userId, enabled)
+  await Promise.all(
+    plugins.map((plugin) =>
+      setLinkedMcpEnabled(plugin, enabled ? false : plugin.enabled)
+        .catch((error) => {
+          console.warn('[plugin-host] linked MCP safe-mode sync degraded', {
+            plugin: plugin.displayName,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }),
+    ),
+  )
 }
 
 export const updatePluginActivation = async (
@@ -449,6 +500,9 @@ export type TriggeredPluginClientRuntime = {
 export const resolveTriggeredPluginClientRuntime = async (
   turnText: string,
 ): Promise<TriggeredPluginClientRuntime> => {
+  if (isPluginSafeModeLocallyEnabled()) {
+    return { skillCatalog: [], hookEvents: [] }
+  }
   const plugins = await listPluginPackages()
   const catalog = new Map<string, SkillRuntimeCatalogItem>()
   const hookEvents = new Set<string>()
@@ -488,6 +542,7 @@ export const readPluginSkillTemplate = async (
   version: number
   content: string
 } | null> => {
+  if (isPluginSafeModeLocallyEnabled()) return null
   const normalized = runtimeName.trim().toLowerCase()
   if (!/^skill_plugin_[a-z0-9_]+$/u.test(normalized)) return null
   const plugins = await listPluginPackages()
