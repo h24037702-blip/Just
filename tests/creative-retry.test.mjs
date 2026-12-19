@@ -16,16 +16,36 @@ test('creative retry stays narrow and budget aware', () => {
   assert.match(helper, /const STREAM_MAX_BUFFER_BYTES = 16 \* 1024/u)
 })
 
-test('creative retry reuses the original request and only adds a retry tail after refusal', () => {
+test('creative retry has sauce, deterministic rewrite and assistant prefill stages', () => {
   const helper = read('supabase/functions/_shared/creative-retry.ts')
   const edge = read('supabase/functions/openrouter-chat/index.ts')
-  assert.match(helper, /\[创作重试\]/u)
+  assert.match(helper, /VEYR CREATIVE DELIVERY MODE/u)
+  assert.match(helper, /deterministicRewrite/u)
   assert.match(helper, /buildCreativeRetryMessages/u)
-  assert.match(helper, /isCreativeRetryRefusal/u)
+  assert.match(helper, /role: 'developer',[\s\S]*CREATIVE_SAUCE/u)
+  assert.match(helper, /role: 'assistant', content: prefillFor/u)
   assert.match(edge, /requestProviderWithCreativeRetry/u)
   assert.match(edge, /inspectCreativeRetryStream/u)
   assert.match(edge, /await inspected\.stream\.cancel\('creative-refusal-retry'\)/u)
   assert.match(edge, /resolvedPayload\.extra\?\.creativeRetry === false/u)
+})
+
+test('short-context second retry may use configured cheap summarizer as rewriter', () => {
+  const helper = read('supabase/functions/_shared/creative-retry.ts')
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(helper, /buildCreativeRewriterMessages/u)
+  assert.match(helper, /normalizeCreativeRewrite/u)
+  assert.match(edge, /creativeRetries === 2 && rewriteCreative/u)
+  assert.match(edge, /resolveModelRole\(userId, 'summarizer'\)/u)
+  assert.match(edge, /buildCreativeRewriterMessages\(source, reason\)/u)
+  assert.match(edge, /max_tokens: 1200/u)
+  assert.match(edge, /reasoning: false/u)
+})
+
+test('long conversations do not pay for a separate rewrite-model call', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(edge, /creativeRetryPolicy\.retryLimit >= 2/u)
+  assert.match(edge, /Long conversations stop after retry #1/u)
 })
 
 test('creative retry exposes retry count without disturbing normal streaming', () => {
