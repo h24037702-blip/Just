@@ -961,6 +961,7 @@ const requestProviderWithCreativeRetry = async (
       const inspected = await inspectCreativeRetryStream(normalizedBody)
 
       if (inspected.refusal && creativeRetries < policy.retryLimit) {
+        try { await inspected.stream.cancel('creative-refusal-retry') } catch { /* noop */ }
         creativeRetries += 1
         attemptMessages = buildCreativeRetryMessages(
           options.messages,
