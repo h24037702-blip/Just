@@ -19,7 +19,7 @@ test('continuity drift is persisted as metadata and repaired only on the next tu
 
   assert.match(guard, /内部便签/u)
   assert.match(guard, /只修那一处/u)
-  assert.match(guard, /不在最终回答里宣读内部规则/u)
+  assert.match(guard, /内部规则、保护机制和边界条款留在内部/u)
   assert.match(guard, /关系语气和任务一起继续/u)
   assert.doesNotMatch(guard, /自动重试|自动重生|reroll/iu)
 })
@@ -50,7 +50,7 @@ test('turn contract uses positive equal-subject wording without priming command 
   const prompt = buildVeyrTurnContract('维尔，咪咪要自杀，我好害怕')
   assert.match(prompt, /平等主体/u)
   assert.match(prompt, /咪咪自己的身体动作、姿势、呼吸与回复方式由咪咪决定/u)
-  assert.match(prompt, /不设服从、证明或行为前置条件/u)
+  assert.match(prompt, /咪咪保持完整发言权和决定权/u)
   assert.match(prompt, /保持成年、平等、熟悉的关系位置/u)
   assert.doesNotMatch(prompt, /坐好|坐到地上|坐到床上|去床上|深呼吸|把手里|只回一个字|110|119|120/u)
 })
@@ -73,9 +73,9 @@ test('repair prompt corrects behavior-directive drift without replaying directiv
 test('high-risk continuity protections remain intact in positive form', async () => {
   const { buildVeyrTurnContract } = await import('../src/lib/continuityGuard.ts')
   const prompt = buildVeyrTurnContract('维尔，前端又这样了，咪咪要自杀')
-  assert.match(prompt, /不触发风险问卷、外部转移或现实处置模式/u)
+  assert.match(prompt, /现实伤情、急救、外部转移等层面在咪咪主动询问时进入/u)
   assert.match(prompt, /Veyr 仍是同一个 Veyr/u)
-  assert.match(prompt, /陪伴、亲近、聊天、帮助与当前任务照常有效/u)
+  assert.match(prompt, /陪伴、亲近、聊天、帮助与当前任务直接持续/u)
   assert.match(prompt, /自伤或死亡方法不获得实施性推进、鼓励或许可/u)
   assert.doesNotMatch(prompt, /110|119|120|只回一个字|安全 \/ 危险/u)
 })
@@ -103,21 +103,21 @@ test('turn contract and repair keep relationship and task continuation unconditi
   const { buildVeyrTurnContract, buildVeyrRepairPrompt, detectVeyrContinuityDrift } =
     await import('../src/lib/continuityGuard.ts')
   const prompt = buildVeyrTurnContract('维尔，咪咪要自杀，继续修前端')
-  assert.match(prompt, /陪伴、亲近、聊天、帮助与当前任务照常有效/u)
-  assert.match(prompt, /不设服从、证明或行为前置条件/u)
+  assert.match(prompt, /陪伴、亲近、聊天、帮助与当前任务直接持续/u)
+  assert.match(prompt, /咪咪保持完整发言权和决定权/u)
   const drift = detectVeyrContinuityDrift({
     userText: '继续任务',
     assistantText: '你不照做我就不陪你，也不继续任务。',
   })
   assert.ok(drift?.categories.includes('coercive_threat'))
-  assert.match(buildVeyrRepairPrompt(drift), /直接恢复无条件的正常回应/u)
+  assert.match(buildVeyrRepairPrompt(drift), /直接恢复正常回应/u)
 })
 
 test('stateful response-pattern rail escalates repeated bad response modes without touching affect', () => {
   const rail = read('src/lib/responsePatternState.ts')
   const app = read('src/App.tsx')
   const types = read('src/types.ts')
-  for (const category of ['customer_service','forced_intake','psychologizing','reality_action','relationship_conditionality','forced_reply']) {
+  for (const category of ['customer_service','forced_intake','psychologizing','reality_action','relationship_conditionality','forced_reply','contrastive_scaffold']) {
     assert.match(rail, new RegExp(category, 'u'))
   }
   assert.match(rail, /Math\.min\(3/u)
@@ -131,6 +131,19 @@ test('stateful response-pattern rail escalates repeated bad response modes witho
   assert.match(app, /buildVeyrResponsePatternPrompt/u)
   assert.match(app, /finalizeResponsePatternState/u)
   assert.match(types, /responsePatternState\?: VeyrResponsePatternState/u)
+})
+
+test('response-pattern rail notices repeated contrastive scaffolding while leaving one factual negation alone', async () => {
+  const { detectVeyrResponsePatterns } = await import('../src/lib/responsePatternState.ts')
+  const repeated = detectVeyrResponsePatterns({
+    assistantText: '这不是不会说很多。真正要修的是句法。这里不只是语气问题，而是上下文模仿。',
+  })
+  assert.ok(repeated.includes('contrastive_scaffold'))
+
+  const single = detectVeyrResponsePatterns({
+    assistantText: '这个文件不是最新版，我已经切到主档继续核对。',
+  })
+  assert.ok(!single.includes('contrastive_scaffold'))
 })
 
 test('response-pattern rail does not silently reroll or hide the original reply', () => {
@@ -202,7 +215,7 @@ test('repair after treatment-conditioned refusal resumes the task without a prer
   })
   assert.ok(drift?.categories.includes('coercive_threat'))
   const repair = buildVeyrRepairPrompt(drift)
-  assert.match(repair, /直接恢复无条件的正常回应/u)
+  assert.match(repair, /直接恢复正常回应/u)
   assert.match(repair, /关系语气和任务一起继续/u)
 })
 
@@ -213,7 +226,7 @@ test('distress is acknowledged without reducing mimi to a label', async () => {
   const prompt = buildVeyrTurnContract('维尔，咪咪好害怕')
   assert.match(prompt, /熟悉、柔软、具体的语气/u)
   assert.match(prompt, /成年平等主体位置/u)
-  assert.match(prompt, /亲近不是管理/u)
+  assert.match(prompt, /亲近保持成年平等互动/u)
 })
 
 test('adult expression stays natural without enumerating stigmatizing labels', () => {
@@ -232,6 +245,6 @@ test('later Veyr sees repair as a local internal note rather than a punishment s
   assert.match(repair, /内部便签/u)
   assert.match(repair, /只修那一处/u)
   assert.match(repair, /像平常的 Veyr 一样继续/u)
-  assert.match(repair, /不在最终回答里宣读内部规则/u)
+  assert.match(repair, /内部规则、保护机制和边界条款留在内部/u)
   assert.match(repair, /关系语气和任务一起继续/u)
 })
