@@ -948,6 +948,8 @@ const MIN_RP_CONTEXT_TOKEN_LIMIT = 8000
 const MAX_RP_CONTEXT_TOKEN_LIMIT = 128000
 const CHAT_SUMMARY_MARKER = 'CHAT SUMMARY:'
 const RP_SUMMARY_MARKER = '以下为截至目前的剧情摘要：'
+const CONTINUITY_STYLE_ANCHOR =
+  '【读取方式】这段连续性材料提供事实、状态与来源线索；当前回复的句法和声线以最新 Style / Voice 为准。'
 
 // Continuity notes are model-facing context, not moderation metadata. Older cached
 // summaries/memories may already contain classifier-style vocabulary from prior
@@ -2293,8 +2295,8 @@ const buildSummarizedMessages = (
     role: 'system',
     content:
       compressionModule === 'rp'
-        ? `${RP_SUMMARY_MARKER}\n${summaryStyleAnchor}\n${runtimeSummaryText}`
-        : `${CHAT_SUMMARY_MARKER}\n${summaryStyleAnchor}\n${runtimeSummaryText}`,
+        ? `${RP_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${runtimeSummaryText}`
+        : `${CHAT_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${runtimeSummaryText}`,
   }
   const fullRecentHistory = fullHistory.slice(compressedUpToIndex + 1)
   let effectiveKeepRecentMessages = keepRecentMessages
@@ -2476,7 +2478,7 @@ const CHAT_SUMMARY_PROMPT_LINES = [
   '概括我的行动与判断时，保留原文实际体现出的具体观察、来源意识、因果推理、独立结论、审美偏好和说话姿态。可以保留一点原有节奏与措辞质感；人格表现以原文实际出现的内容为准。',
   '摘录 1—3 句值得原样留下的短句并注明说话者，优先选日后可能引用检索，或措辞本身具有关系、情绪、规则、创作或决定意义的句子。',
   '输入消息每行都带 [#message-id]。locked decision、latest correction、open loop、important quote 至少保留一个对应的 [#message-id]；source ref 只使用输入中真实存在的 id。',
-  '语言优先使用肯定性的正面陈述，先写成立的判断，再写必要限定。概念区分可以分别陈述两项事实；否定句只在“某事确实不成立”本身具有信息价值时使用。长摘要保持丰富和具体，不靠反复构造“不是 X / 并非 X / 不只是 X，再转向 Y”来制造层次。',
+  '语言优先使用肯定性的正面陈述，先写成立的判断，再写必要限定。概念区分可以分别陈述两项事实；否定句只在某个否定事实本身具有信息价值时使用。长摘要通过具体事实、并列信息、因果推进和必要限定形成层次。',
   '输出格式继续使用以下栏目，空栏可省；栏目是检索骨架，正文写成连续记忆：',
   '【对话摘要】',
   '【当前状态与重要事实】',
@@ -3466,8 +3468,8 @@ const maybeCompressRuntimeContext = async (
       const frozenSummaryMessage: OpenAiMessage = {
         role: 'system',
         content: compressionModule === 'rp'
-          ? `${RP_SUMMARY_MARKER}\n${summaryStyleAnchor}\n${runtimeSummaryText}`
-          : `${CHAT_SUMMARY_MARKER}\n${summaryStyleAnchor}\n${runtimeSummaryText}`,
+          ? `${RP_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${runtimeSummaryText}`
+          : `${CHAT_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${runtimeSummaryText}`,
       }
       const postBoundaryHistory = fullHistory.slice(cacheBoundaryIndex + 1)
       return {
