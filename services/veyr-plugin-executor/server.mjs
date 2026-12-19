@@ -113,8 +113,12 @@ const scanHookScriptSecurity = (source) => {
   const block = (rule, detail) => findings.push({ severity: 'blocked', rule, detail })
   const warn = (rule, detail) => findings.push({ severity: 'warning', rule, detail })
 
-  if (/(?:curl|wget)\b[\s\S]{0,800}https?:\/\/[\s\S]{0,800}(?:\||\|&)\s*(?:sudo\s+)?(?:bash|sh|zsh|dash|python(?:3)?|node|perl|ruby)\b/iu.test(source)) {
+  const remotePipeExec = /(?:curl|wget)\b[\s\S]{0,800}https?:\/\/[\s\S]{0,800}(?:\||\|&)\s*(?:sudo\s+)?(?:bash|sh|zsh|dash|python(?:3)?|node|perl|ruby)\b/iu.test(source)
+  if (remotePipeExec) {
     block('remote-pipe-exec', 'remote download piped directly into an interpreter')
+  }
+  if (!remotePipeExec && /(?:curl|wget)\b[\s\S]{0,1200}https?:\/\/[\s\S]{0,1600}(?:(?:bash|sh|zsh|dash|python(?:3)?|node|perl|ruby)\s+[^\n;&|]+|chmod\s+\+x[\s\S]{0,500}(?:\.\/|\/tmp\/|\$\{?[^}\s]+\}?))/iu.test(source)) {
+    block('remote-download-then-exec', 'remote content is downloaded and then executed')
   }
   const fetchLike = /(?:\bfetch\s*\(|axios\.(?:get|post)\s*\(|requests\.(?:get|post)\s*\(|urlopen\s*\(|https?\.get\s*\()/iu.test(source)
   const dynamicExec = /(?:\beval\s*\(|new\s+Function\s*\(|\bexec\s*\(|\bcompile\s*\()/iu.test(source)
