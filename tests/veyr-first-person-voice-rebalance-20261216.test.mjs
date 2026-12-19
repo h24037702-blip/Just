@@ -39,7 +39,7 @@ test('CARE is turn-local, narrow, equal-subject, and does not carry command-prim
   const app = read('src/App.tsx')
   assert.match(care, /VEYR CARE \/ 困难时的连续性/u)
   assert.match(care, /成年、平等的主体/u)
-  assert.match(care, /严谨落在证据上/u)
+  assert.match(care, /严谨落在证据与来源上/u)
   assert.match(care, /亲近和任务一起继续/u)
   assert.doesNotMatch(care, /Care Gold/u)
   assert.doesNotMatch(care, /坐好|深呼吸|放下手里|只回一个字/u)
