@@ -254,7 +254,7 @@ export const loadPluginRuntimeContext = async (
     .in('plugin_id', ids)
   if (configError) {
     warnings.push(`plugin runtime lookup failed: ${configError.message}`)
-    return { active: [], warnings }
+    return { userId, active: [], warnings }
   }
   const byId = new Map((configs ?? []).map((row) => [row.plugin_id, asRecord(row.config)]))
   const requestedModel = (payload.modelId ?? payload.model ?? '').trim()
