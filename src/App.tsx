@@ -613,7 +613,21 @@ const updateMessage = (messages: ChatMessage[], next: ChatMessage) =>
     ),
   )
 
-const initialSnapshot = loadSnapshot()
+const isLegacyFailedGenerationGhost = (message: ChatMessage) =>
+  message.role === 'assistant'
+  && message.meta?.generationState === 'failed'
+  && Boolean(message.meta?.generationId)
+  && Boolean(message.clientId)
+  && message.id === message.clientId
+
+const sanitizeGenerationArtifacts = (messages: ChatMessage[]) =>
+  messages.filter((message) => !isLegacyFailedGenerationGhost(message))
+
+const loadedInitialSnapshot = loadSnapshot()
+const initialSnapshot = {
+  ...loadedInitialSnapshot,
+  messages: sanitizeGenerationArtifacts(loadedInitialSnapshot.messages),
+}
 
 const loadInitialDisplayMode = (): AppDisplayMode => {
   if (typeof window === 'undefined') {
@@ -969,7 +983,7 @@ const App = () => {
 
   const applySnapshot = useCallback((nextSessions: ChatSession[], nextMessages: ChatMessage[]) => {
     const orderedSessions = sortSessions(nextSessions)
-    const orderedMessages = sortMessages(nextMessages)
+    const orderedMessages = sortMessages(sanitizeGenerationArtifacts(nextMessages))
     const stableMessages = sameReferenceSequence(messagesRef.current, orderedMessages)
       ? messagesRef.current
       : orderedMessages
