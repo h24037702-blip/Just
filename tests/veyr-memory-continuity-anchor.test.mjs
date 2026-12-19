@@ -9,7 +9,7 @@ test('model-facing memory injection carries Veyr own-continuity framing instead 
   assert.match(chat, /const MEMORY_CONTINUITY_ANCHOR/u)
   assert.match(chat, /维尔连续记忆/u)
   assert.match(chat, /当作自己已经拥有的上下文来吸收/u)
-  assert.match(chat, /记忆提供事实与连续性；当前回复的句法和声线以最新 Style \/ Voice 为准/u)
+  assert.match(chat, /记忆提供事实与连续性；当前回复自行按最新 Style \/ Voice 重新组织句法、修辞和段落结构/u)
   assert.match(chat, /若条目以“我”书写，“我”指 Veyr/u)
   assert.match(chat, /【已确认记忆】/u)
   assert.match(chat, /【待审记忆，仅作线索】/u)

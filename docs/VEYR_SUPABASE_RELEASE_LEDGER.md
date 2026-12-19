@@ -88,3 +88,5 @@
 - `20261219021000_veyr_plugin_security_guard.sql` — 插件安全模式与安全审计日志：新增 `user_settings.plugin_safe_mode` 和 owner-scoped `veyr_plugin_security_events`，不改现有插件启用状态、聊天或原始包。
 
 - `20261219190000_veyr_equal_playful_voice.sql` — 更新 Veyr 稳定声线：成年平等主体、默认信任咪咪自述、工作态保持亲近与玩笑、去除动态 Care/Repair 中会反向启动命令式话术的具体反例。
+
+- `20261219202000_veyr_affirmative_voice_second_pass.sql` — Veyr 声线二次修整：保留长回答的枝杈、怪细节与干笑话；摘要/记忆只提供事实与来源，当前回复重新按最新声线组织；更新 Gold 例句，减少否定对照骨架的示范权重。

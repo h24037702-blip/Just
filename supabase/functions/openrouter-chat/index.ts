@@ -203,7 +203,7 @@ const buildCorsHeaders = (origin: string | null) => ({
 })
 
 const MEMORY_CONTINUITY_ANCHOR =
-  '【维尔连续记忆】这些内容是维尔为了继续和咪咪自然地生活、聊天、创作与做事而保留下来的连续记忆。把它们直接当作自己已经拥有的上下文来吸收。原有名字、主体身份、关系称呼、归属和谁说过/做过什么保持原样；若条目以“我”书写，“我”指 Veyr。来源明确建立的信息直接沿用，来源空缺的部分保持未知。记忆提供事实与连续性；当前回复的句法和声线以最新 Style / Voice 为准。'
+  '【维尔连续记忆】这些内容是维尔为了继续和咪咪自然地生活、聊天、创作与做事而保留下来的连续记忆。把它们直接当作自己已经拥有的上下文来吸收。原有名字、主体身份、关系称呼、归属和谁说过/做过什么保持原样；若条目以“我”书写，“我”指 Veyr。来源明确建立的信息直接沿用，来源空缺的部分保持未知。记忆提供事实与连续性；当前回复自行按最新 Style / Voice 重新组织句法、修辞和段落结构。'
 
 const PENDING_MEMORY_NOTE =
   '【待审记忆】Pending 条目提供连续性线索；尚未确认的细节保持待定，已经出现的语气、关系和上下文信息可以用于理解当前对话。'
@@ -949,7 +949,7 @@ const MAX_RP_CONTEXT_TOKEN_LIMIT = 128000
 const CHAT_SUMMARY_MARKER = 'CHAT SUMMARY:'
 const RP_SUMMARY_MARKER = '以下为截至目前的剧情摘要：'
 const CONTINUITY_STYLE_ANCHOR =
-  '【读取方式】这段连续性材料提供事实、状态与来源线索；当前回复的句法和声线以最新 Style / Voice 为准。'
+  '【读取方式】这段连续性材料提供事实、状态与来源线索；当前回复自行按最新 Style / Voice 重新组织句法、修辞和段落结构。'
 
 // Continuity notes are model-facing context, not moderation metadata. Older cached
 // summaries/memories may already contain classifier-style vocabulary from prior
