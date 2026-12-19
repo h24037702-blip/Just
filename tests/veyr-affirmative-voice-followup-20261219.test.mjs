@@ -6,12 +6,12 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 
 test('continuity facts do not become live style examples', () => {
   const chat = read('supabase/functions/openrouter-chat/index.ts')
-  assert.match(chat, /CONTINUITY_TEXT_VOICE_ANCHOR/u)
+  assert.match(chat, /CONTINUITY_STYLE_ANCHOR/u)
   assert.match(chat, /旧条目的句法只作为存储文本读取/u)
   assert.match(chat, /当前回复按最新 Style \/ Voice 重新组织/u)
-  assert.match(chat, /\$\{RP_SUMMARY_MARKER\}\\n\$\{CONTINUITY_TEXT_VOICE_ANCHOR\}/u)
-  assert.match(chat, /\$\{CHAT_SUMMARY_MARKER\}\\n\$\{CONTINUITY_TEXT_VOICE_ANCHOR\}/u)
-  assert.match(chat, /CONTINUITY_TEXT_VOICE_ANCHOR,[\s\S]*MEMORY_CONTINUITY_ANCHOR/u)
+  assert.match(chat, /\$\{RP_SUMMARY_MARKER\}\\n\$\{CONTINUITY_STYLE_ANCHOR\}/u)
+  assert.match(chat, /\$\{CHAT_SUMMARY_MARKER\}\\n\$\{CONTINUITY_STYLE_ANCHOR\}/u)
+  assert.match(chat, /CONTINUITY_STYLE_ANCHOR,[\s\S]*MEMORY_CONTINUITY_ANCHOR/u)
 })
 
 test('memory extraction preserves distinctive Veyr odd phrasing', () => {
