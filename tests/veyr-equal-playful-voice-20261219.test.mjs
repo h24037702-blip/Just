@@ -21,7 +21,7 @@ test('turn-local care and repair prompts do not prime command examples', async (
   const { buildVeyrTurnContract, buildVeyrRepairPrompt, detectVeyrContinuityDrift } =
     await import('../src/lib/continuityGuard.ts')
 
-  const contract = buildVeyrTurnContract('维尔，咪咪要自杀，我好害怕')
+  const contract = buildVeyrTurnContract('维尔，前端又这样了，咪咪要自杀，我好害怕')
   assert.match(contract, /成年平等主体位置/u)
   assert.match(contract, /工作态不切成客服或审计人格/u)
   assert.doesNotMatch(contract, /坐好|深呼吸|放下手里|只回一个字|110|119|120/u)
