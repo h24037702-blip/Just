@@ -10,6 +10,7 @@ test('RP compression uses the finalized continuity prompt and configurable summa
   assert.match(source, /compressionModule: 'chat' \| 'rp'/u)
   assert.match(source, /这是维尔留给之后自己的 RP 连续笔记。依据已有摘要与新增对话更新/u)
   assert.match(source, /每 1—2 个实质变化回合/u)
+  assert.match(source, /RP 摘要以肯定性的正面陈述为主/u)
   assert.match(source, /信息差/u)
   assert.match(source, /物品与空间动向/u)
   assert.match(source, /【剧情摘要】/u)
@@ -22,7 +23,8 @@ test('RP compression uses the finalized continuity prompt and configurable summa
 test('ordinary Chat uses the finalized Veyr continuity prompt', () => {
   assert.match(source, /这是维尔留给之后自己的当前对话连续笔记/u)
   assert.match(source, /咪咪正做与想要什么/u)
-  assert.match(source, /不要把咪咪改写成“用户”，不要把维尔改写成“模型”“助手”/u)
+  assert.match(source, /咪咪保持“咪咪”或原文既定称呼/u)
+  assert.match(source, /摘要正文以肯定性的正面陈述为主/u)
   assert.match(source, /【对话摘要】/u)
   assert.match(source, /【当前状态与重要事实】/u)
   assert.match(source, /chat_summary_max_tokens/u)
