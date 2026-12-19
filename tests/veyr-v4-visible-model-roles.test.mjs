@@ -22,7 +22,7 @@ test('Vision is a preprocessing role and the selected chat model remains the fin
   assert.match(settings, /识图 \/ Vision/)
   assert.match(chat, /runVisionPrepass/)
   assert.match(chat, /injectVisionObservation/)
-  assert.match(chat, /requestProvider(?:WithCreativeRetry)?\(runtimeProvider/)
+  assert.match(chat, /requestProvider\(runtimeProvider/)
   assert.doesNotMatch(chat, /runtimeProvider\s*=\s*visionProvider/)
 })
 
