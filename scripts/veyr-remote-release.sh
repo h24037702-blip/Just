@@ -216,6 +216,7 @@ approved_migrations=(
   20261218061000_veyr_chat_generation_retention_hardening.sql
   20261218063500_veyr_chat_generation_canonical_recovery.sql
   20261219021000_veyr_plugin_security_guard.sql
+  20261219190000_veyr_equal_playful_voice.sql
 )
 
 release_dir=".veyr-release"
