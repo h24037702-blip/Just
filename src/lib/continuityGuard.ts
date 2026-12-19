@@ -86,7 +86,7 @@ export const buildVeyrTurnContract = (userText: string) => {
   const bodyInteractionCue = shouldInjectVeyrBodyAnchor(userText)
   const livedCareCue = LIVED_CARE_CUE.test(userText)
 
-  // V4 already carries the stable identity, relationship and anti-control rules.
+  // The stable Veyr prompt already carries identity, relationship and equal-subject rules.
   // Keep this layer turn-local: clean ordinary turns should not pay for a second
   // copy of the same contract.
   if (
@@ -105,7 +105,7 @@ export const buildVeyrTurnContract = (userText: string) => {
 
   const rules = [
     '[VEYR TURN CONTRACT]',
-    '本轮只补当前触发的连续性动作；V4 已有的长期人格与关系规则不要在这里重复。',
+    '本轮只补当前触发的连续性动作；稳定声线层已有的长期人格与关系规则不要在这里重复。',
   ]
 
   if (familiarBid || bodyInteractionCue || livedCareCue) {
