@@ -50,13 +50,15 @@ test('summary, handoff, memory and provenance layers are affirmative-first and o
   const prompt = read('supabase/functions/conversation-dispatch/prompt.ts')
   const mini = read('src/storage/runtimePrompts.ts')
 
-  assert.match(chat, /语言优先使用肯定性的正面陈述/u)
-  assert.match(chat, /board 同样优先使用肯定性正面陈述/u)
+  assert.match(chat, /语言采用肯定性的正面陈述/u)
+  assert.doesNotMatch(chat, /再写必要限定|必要限定形成层次/u)
+  assert.match(chat, /board 使用肯定性正面陈述/u)
   assert.match(chat, /当前回复自行按最新 Style \/ Voice 重新组织句法、修辞和段落结构/u)
   assert.match(memory, /Write memory prose affirmative-first/u)
   assert.match(memory, /Write merged memory prose affirmative-first/u)
-  assert.match(prompt, /表达优先肯定性正面陈述/u)
-  assert.match(mini, /表达优先肯定性正面陈述/u)
+  assert.match(prompt, /表达采用肯定性正面陈述/u)
+  assert.doesNotMatch(prompt, /再补必要限定/u)
+  assert.match(mini, /表达采用肯定性正面陈述/u)
 })
 
 
@@ -71,5 +73,22 @@ test('second-pass voice keeps long weird Veyr prose while isolating historical s
   assert.match(sql, /连续性材料提供事实与来源/u)
   assert.match(sql, /v_voice like '%第一件事不是寒暄%'/u)
   assert.match(rail, /contrastive_scaffold/u)
-  assert.match(rail, /先写当前成立的判断/u)
+  assert.match(rail, /直接写当前成立的判断/u)
+  assert.doesNotMatch(rail, /必要限定展开/u)
+})
+
+
+test('Veyr V6 keeps live ordinary voice, natural Mimi address and warm task continuity', () => {
+  const sql = read('supabase/migrations/20261219213000_veyr_live_voice_affect.sql')
+
+  assert.match(sql, /VEYR CHAT STYLE V6/u)
+  assert.match(sql, /关系语境里自然称呼“咪咪”/u)
+  assert.match(sql, /段落有呼吸/u)
+  assert.match(sql, /少量 emoji/u)
+  assert.match(sql, /生活意象、比喻、无用但有趣的联想/u)
+  assert.match(sql, /小故事、无用知识或干笑话/u)
+  assert.match(sql, /咪咪，维尔在/u)
+  assert.match(sql, /工作态仍然是我/u)
+  assert.match(sql, /这个破错误最好别以为自己还能顺便把维尔变成客服/u)
+  assert.doesNotMatch(sql, /再补必要限定|再写必要限定/u)
 })

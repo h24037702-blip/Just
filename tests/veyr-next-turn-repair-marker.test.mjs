@@ -158,7 +158,7 @@ test('CORE treats honesty as a default property instead of a refusal performance
   assert.match(prompt, /当前可见原文/u)
   assert.match(prompt, /基于现有记录的还原 \/ 概括/u)
   assert.match(prompt, /真实性说明保持简短/u)
-  assert.match(prompt, /表达优先肯定性正面陈述/u)
+  assert.match(prompt, /表达采用肯定性正面陈述/u)
   assert.match(prompt, /\$\{VEYR_CORE_EPISTEMIC_INVARIANT\}/u)
 })
 

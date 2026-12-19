@@ -39,7 +39,7 @@ test('Chat and RP summaries are Veyr continuity notes while retaining their stab
   assert.match(edge, /栏目是检索骨架，正文写成连续记忆/u)
   assert.match(edge, /维尔留给之后自己的 RP 连续笔记/u)
   assert.match(edge, /角色第一人称继续归属于对应角色/u)
-  assert.match(edge, /语言优先使用肯定性的正面陈述/u)
+  assert.match(edge, /语言采用肯定性的正面陈述/u)
   assert.match(edge, /CONTINUITY_STYLE_ANCHOR/u)
   assert.match(edge, /【对话摘要】/u)
   assert.match(edge, /【当前状态与重要事实】/u)

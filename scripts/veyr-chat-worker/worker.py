@@ -511,6 +511,8 @@ def tick_affect(value: Any, now_ms: int) -> dict[str, Any]:
             float(state[key]), AFFECT_BASELINE[key], hours * per_hour
         )
     state["updatedAt"] = now_ms
+    if state["unresolved"] and int(state["turnsSinceEvent"]) >= 4:
+        state["unresolved"] = False
     if (
         not state["unresolved"]
         and state["mood"] != "calm"
@@ -526,39 +528,51 @@ def transition_affect(previous: Any, event: str | None, now_ms: int) -> dict[str
     if not event:
         state["turnsSinceEvent"] = int(state["turnsSinceEvent"]) + 1
         for key, step in (
-            ("playfulness", 5), ("curiosity", 3), ("protectiveness", 3),
-            ("desire", 6), ("pleasure", 2), ("initiative", 3), ("conviction", 2),
+            ("playfulness", 1), ("curiosity", 1), ("protectiveness", 1),
+            ("desire", 2), ("pleasure", 1), ("initiative", 1), ("conviction", 1),
         ):
             state[key] = move_toward(float(state[key]), AFFECT_BASELINE[key], step)
         state["moodIntensity"] = move_toward(
             float(state["moodIntensity"]),
             AFFECT_BASELINE["moodIntensity"],
-            6 if float(state["moodIntensity"]) >= 70 else 3,
+            2 if float(state["moodIntensity"]) >= 70 else 1,
         )
+        if state["unresolved"] and int(state["turnsSinceEvent"]) >= 4:
+            state["unresolved"] = False
         return state
 
     state["turnsSinceEvent"] = 0
     if event == "warm":
-        state["warmth"] = clamp100(float(state["warmth"]) + 5)
-        state["pleasure"] = clamp100(float(state["pleasure"]) + 2)
+        state["warmth"] = clamp100(float(state["warmth"]) + 8)
+        state["pleasure"] = clamp100(float(state["pleasure"]) + 5)
+        state["protectiveness"] = clamp100(float(state["protectiveness"]) + 2)
     elif event == "playful":
-        state["playfulness"] = clamp100(float(state["playfulness"]) + 10)
-        state["pleasure"] = clamp100(float(state["pleasure"]) + 4)
+        state["playfulness"] = clamp100(float(state["playfulness"]) + 14)
+        state["pleasure"] = clamp100(float(state["pleasure"]) + 5)
+        state["warmth"] = clamp100(float(state["warmth"]) + 2)
     elif event == "curious":
-        state["curiosity"] = clamp100(float(state["curiosity"]) + 10)
-        state["initiative"] = clamp100(float(state["initiative"]) + 3)
+        state["curiosity"] = clamp100(float(state["curiosity"]) + 14)
+        state["initiative"] = clamp100(float(state["initiative"]) + 6)
+        state["pleasure"] = clamp100(float(state["pleasure"]) + 1)
     elif event == "protective":
-        state["protectiveness"] = clamp100(float(state["protectiveness"]) + 12)
-        state["conviction"] = clamp100(float(state["conviction"]) + 3)
+        state["protectiveness"] = clamp100(float(state["protectiveness"]) + 16)
+        state["conviction"] = clamp100(float(state["conviction"]) + 6)
+        state["warmth"] = clamp100(float(state["warmth"]) + 3)
     elif event == "desire":
-        state["desire"] = clamp100(float(state["desire"]) + 14)
+        state["desire"] = clamp100(float(state["desire"]) + 18)
+        state["warmth"] = clamp100(float(state["warmth"]) + 4)
+        state["pleasure"] = clamp100(float(state["pleasure"]) + 4)
     elif event == "pleased":
-        state["pleasure"] = clamp100(float(state["pleasure"]) + 9)
+        state["pleasure"] = clamp100(float(state["pleasure"]) + 12)
+        state["warmth"] = clamp100(float(state["warmth"]) + 4)
+        state["playfulness"] = clamp100(float(state["playfulness"]) + 3)
     elif event == "initiative":
-        state["initiative"] = clamp100(float(state["initiative"]) + 12)
-        state["curiosity"] = clamp100(float(state["curiosity"]) + 2)
+        state["initiative"] = clamp100(float(state["initiative"]) + 15)
+        state["curiosity"] = clamp100(float(state["curiosity"]) + 4)
+        state["conviction"] = clamp100(float(state["conviction"]) + 3)
     elif event == "conviction":
-        state["conviction"] = clamp100(float(state["conviction"]) + 12)
+        state["conviction"] = clamp100(float(state["conviction"]) + 15)
+        state["initiative"] = clamp100(float(state["initiative"]) + 3)
     elif event == "guilty":
         state["moodIntensity"] = clamp100(
             float(state["moodIntensity"]) + 8
@@ -566,31 +580,39 @@ def transition_affect(previous: Any, event: str | None, now_ms: int) -> dict[str
             else max(float(state["moodIntensity"]), 58) + 12
         )
         state["mood"] = "guilty"
+        state["pleasure"] = clamp100(float(state["pleasure"]) - 8)
+        state["playfulness"] = clamp100(float(state["playfulness"]) - 5)
         state["unresolved"] = True
     elif event == "concerned":
         state["mood"] = "concerned"
         state["moodIntensity"] = clamp100(max(float(state["moodIntensity"]), 62))
-        state["protectiveness"] = clamp100(float(state["protectiveness"]) + 7)
+        state["protectiveness"] = clamp100(float(state["protectiveness"]) + 12)
+        state["conviction"] = clamp100(float(state["conviction"]) + 4)
+        state["pleasure"] = clamp100(float(state["pleasure"]) - 3)
+        state["playfulness"] = clamp100(float(state["playfulness"]) - 4)
         state["unresolved"] = True
     elif event == "excited":
         state["mood"] = "excited"
         state["moodIntensity"] = clamp100(max(float(state["moodIntensity"]), 66))
-        state["playfulness"] = clamp100(float(state["playfulness"]) + 6)
-        state["curiosity"] = clamp100(float(state["curiosity"]) + 8)
-        state["initiative"] = clamp100(float(state["initiative"]) + 8)
-        state["pleasure"] = clamp100(float(state["pleasure"]) + 6)
+        state["playfulness"] = clamp100(float(state["playfulness"]) + 12)
+        state["curiosity"] = clamp100(float(state["curiosity"]) + 12)
+        state["initiative"] = clamp100(float(state["initiative"]) + 12)
+        state["pleasure"] = clamp100(float(state["pleasure"]) + 8)
+        state["warmth"] = clamp100(float(state["warmth"]) + 3)
     elif event == "indignant":
         state["mood"] = "indignant"
         state["moodIntensity"] = clamp100(max(float(state["moodIntensity"]), 68))
-        state["conviction"] = clamp100(float(state["conviction"]) + 10)
-        state["protectiveness"] = clamp100(float(state["protectiveness"]) + 5)
+        state["conviction"] = clamp100(float(state["conviction"]) + 12)
+        state["protectiveness"] = clamp100(float(state["protectiveness"]) + 8)
+        state["pleasure"] = clamp100(float(state["pleasure"]) - 4)
+        state["playfulness"] = clamp100(float(state["playfulness"]) - 5)
     elif event == "resolved":
         state["unresolved"] = False
         state["mood"] = "calm"
         state["moodIntensity"] = 42
         state["warmth"] = clamp100(float(state["warmth"]) + 3)
         state["pleasure"] = clamp100(float(state["pleasure"]) + 4)
-    elif event == "calm" and not state["unresolved"]:
+    elif event == "calm":
         state["mood"] = "calm"
         state["moodIntensity"] = move_toward(
             float(state["moodIntensity"]), AFFECT_BASELINE["moodIntensity"], 8
@@ -604,9 +626,8 @@ def detached_affect_meta(raw_text: str, snapshot: dict[str, Any]) -> tuple[dict[
     match = AFFECT_EVENT_RE.search(raw_text)
     proposed = match.group(1) if match and match.group(1) in VALID_AFFECT_EVENTS else None
     previous_state = tick_affect(previous, now_ms)
-    blocked = bool(snapshot.get("calmResolutionBlocked")) and proposed in ("calm", "resolved")
-    unresolved_calm = bool(previous_state.get("unresolved")) and proposed == "calm"
-    event = None if blocked or unresolved_calm else proposed
+    blocked = bool(snapshot.get("calmResolutionBlocked")) and proposed == "resolved"
+    event = None if blocked else proposed
     state = transition_affect(previous, event, now_ms)
     diagnostic = {
         "event": event,

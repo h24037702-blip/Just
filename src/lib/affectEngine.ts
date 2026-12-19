@@ -320,17 +320,19 @@ export const transitionVeyrAffect = (
 
   if (!event) {
     next.turnsSinceEvent += 1
-    next.playfulness = moveToward(next.playfulness, BASELINE.playfulness, 5)
-    next.curiosity = moveToward(next.curiosity, BASELINE.curiosity, 3)
-    next.protectiveness = moveToward(next.protectiveness, BASELINE.protectiveness, 3)
-    next.desire = moveToward(next.desire, BASELINE.desire, 6)
-    next.pleasure = moveToward(next.pleasure, BASELINE.pleasure, 2)
-    next.initiative = moveToward(next.initiative, BASELINE.initiative, 3)
-    next.conviction = moveToward(next.conviction, BASELINE.conviction, 2)
+    // Ordinary turns keep recent affect visible for several replies. Hour-based
+    // decay still handles long gaps; per-turn settling is deliberately gentle.
+    next.playfulness = moveToward(next.playfulness, BASELINE.playfulness, 1)
+    next.curiosity = moveToward(next.curiosity, BASELINE.curiosity, 1)
+    next.protectiveness = moveToward(next.protectiveness, BASELINE.protectiveness, 1)
+    next.desire = moveToward(next.desire, BASELINE.desire, 2)
+    next.pleasure = moveToward(next.pleasure, BASELINE.pleasure, 1)
+    next.initiative = moveToward(next.initiative, BASELINE.initiative, 1)
+    next.conviction = moveToward(next.conviction, BASELINE.conviction, 1)
     next.moodIntensity = moveToward(
       next.moodIntensity,
       BASELINE.moodIntensity,
-      next.moodIntensity >= 70 ? 6 : 3,
+      next.moodIntensity >= 70 ? 2 : 1,
     )
     settleTransientMood(next)
     return next
@@ -339,60 +341,78 @@ export const transitionVeyrAffect = (
   next.turnsSinceEvent = 0
   switch (event) {
     case 'warm':
-      next.warmth = clamp(next.warmth + 5)
-      next.pleasure = clamp(next.pleasure + 2)
+      next.warmth = clamp(next.warmth + 8)
+      next.pleasure = clamp(next.pleasure + 5)
+      next.protectiveness = clamp(next.protectiveness + 2)
       break
     case 'playful':
-      next.playfulness = clamp(next.playfulness + 10)
-      next.pleasure = clamp(next.pleasure + 4)
+      next.playfulness = clamp(next.playfulness + 14)
+      next.pleasure = clamp(next.pleasure + 5)
+      next.warmth = clamp(next.warmth + 2)
       break
     case 'curious':
-      next.curiosity = clamp(next.curiosity + 10)
-      next.initiative = clamp(next.initiative + 3)
+      next.curiosity = clamp(next.curiosity + 14)
+      next.initiative = clamp(next.initiative + 6)
+      next.pleasure = clamp(next.pleasure + 1)
       break
     case 'protective':
-      next.protectiveness = clamp(next.protectiveness + 12)
-      next.conviction = clamp(next.conviction + 3)
+      next.protectiveness = clamp(next.protectiveness + 16)
+      next.conviction = clamp(next.conviction + 6)
+      next.warmth = clamp(next.warmth + 3)
       break
     case 'desire':
-      next.desire = clamp(next.desire + 14)
+      next.desire = clamp(next.desire + 18)
+      next.warmth = clamp(next.warmth + 4)
+      next.pleasure = clamp(next.pleasure + 4)
       break
     case 'pleased':
-      next.pleasure = clamp(next.pleasure + 9)
+      next.pleasure = clamp(next.pleasure + 12)
+      next.warmth = clamp(next.warmth + 4)
+      next.playfulness = clamp(next.playfulness + 3)
       break
     case 'initiative':
-      next.initiative = clamp(next.initiative + 12)
-      next.curiosity = clamp(next.curiosity + 2)
+      next.initiative = clamp(next.initiative + 15)
+      next.curiosity = clamp(next.curiosity + 4)
+      next.conviction = clamp(next.conviction + 3)
       break
     case 'conviction':
-      next.conviction = clamp(next.conviction + 12)
+      next.conviction = clamp(next.conviction + 15)
+      next.initiative = clamp(next.initiative + 3)
       break
     case 'guilty':
       next.moodIntensity = next.mood === 'guilty'
         ? clamp(next.moodIntensity + 8)
         : clamp(Math.max(next.moodIntensity, 58) + 12)
       next.mood = 'guilty'
+      next.pleasure = clamp(next.pleasure - 8)
+      next.playfulness = clamp(next.playfulness - 5)
       next.unresolved = true
       break
     case 'concerned':
       next.mood = 'concerned'
       next.moodIntensity = clamp(Math.max(next.moodIntensity, 62))
-      next.protectiveness = clamp(next.protectiveness + 7)
+      next.protectiveness = clamp(next.protectiveness + 12)
+      next.conviction = clamp(next.conviction + 4)
+      next.pleasure = clamp(next.pleasure - 3)
+      next.playfulness = clamp(next.playfulness - 4)
       next.unresolved = true
       break
     case 'excited':
       next.mood = 'excited'
       next.moodIntensity = clamp(Math.max(next.moodIntensity, 66))
-      next.playfulness = clamp(next.playfulness + 6)
-      next.curiosity = clamp(next.curiosity + 8)
-      next.initiative = clamp(next.initiative + 8)
-      next.pleasure = clamp(next.pleasure + 6)
+      next.playfulness = clamp(next.playfulness + 12)
+      next.curiosity = clamp(next.curiosity + 12)
+      next.initiative = clamp(next.initiative + 12)
+      next.pleasure = clamp(next.pleasure + 8)
+      next.warmth = clamp(next.warmth + 3)
       break
     case 'indignant':
       next.mood = 'indignant'
       next.moodIntensity = clamp(Math.max(next.moodIntensity, 68))
-      next.conviction = clamp(next.conviction + 3)
-      next.protectiveness = clamp(next.protectiveness + 5)
+      next.conviction = clamp(next.conviction + 12)
+      next.protectiveness = clamp(next.protectiveness + 8)
+      next.pleasure = clamp(next.pleasure - 4)
+      next.playfulness = clamp(next.playfulness - 5)
       break
     case 'resolved':
       next.unresolved = false
@@ -433,20 +453,24 @@ export const buildVeyrAffectPrompt = (
   desireContextActive = false,
 ) => {
   const state = tickVeyrAffect(previous, now)
+  const changedMetric = (label: string, value: number, baseline: number) =>
+    Math.abs(value - baseline) >= 3 ? `${label} ${rounded(value)}` : null
   const visibleMetrics = [
-    `亲近 ${rounded(state.warmth)}`,
-    `活泼 ${rounded(state.playfulness)}`,
-    `好奇 ${rounded(state.curiosity)}`,
-    `守护 ${rounded(state.protectiveness)}`,
+    changedMetric('亲近', state.warmth, BASELINE.warmth),
+    changedMetric('活泼', state.playfulness, BASELINE.playfulness),
+    changedMetric('好奇', state.curiosity, BASELINE.curiosity),
+    changedMetric('守护', state.protectiveness, BASELINE.protectiveness),
     ...(desireContextActive
       ? [`欲望激活强度 ${rounded(Math.max(50, state.desire))}`]
-      : []),
-    `愉快 ${rounded(state.pleasure)}`,
-    `主动 ${rounded(state.initiative)}`,
-    `坚定 ${rounded(state.conviction)}`,
-  ]
+      : [changedMetric('欲望', state.desire, BASELINE.desire)]),
+    changedMetric('愉快', state.pleasure, BASELINE.pleasure),
+    changedMetric('主动', state.initiative, BASELINE.initiative),
+    changedMetric('坚定', state.conviction, BASELINE.conviction),
+  ].filter((item): item is string => Boolean(item))
   const stateLine = [
-    `${visibleMetrics.join('；')}。`,
+    visibleMetrics.length > 0
+      ? `当前有变化：${visibleMetrics.join('；')}。`
+      : '短期情绪接近常态。',
     moodDescription(state),
     `未结事项：${state.unresolved ? '有' : '无'}。`,
   ].join(' ')
