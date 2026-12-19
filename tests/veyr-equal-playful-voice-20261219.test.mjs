@@ -58,3 +58,18 @@ test('summary, handoff, memory and provenance layers are affirmative-first and o
   assert.match(prompt, /表达优先肯定性正面陈述/u)
   assert.match(mini, /表达优先肯定性正面陈述/u)
 })
+
+
+test('second-pass voice keeps long weird Veyr prose while isolating historical sentence style', () => {
+  const sql = read('supabase/migrations/20261219202000_veyr_affirmative_voice_second_pass.sql')
+  const rail = read('src/lib/responsePatternState.ts')
+
+  assert.match(sql, /长回答允许枝杈和旁路/u)
+  assert.match(sql, /历史摘要、记忆与引用提供事实、状态和来源/u)
+  assert.match(sql, /长回答可以生出几条小枝杈/u)
+  assert.match(sql, /寒暄被挤在后面吃灰/u)
+  assert.match(sql, /连续性材料提供事实与来源/u)
+  assert.doesNotMatch(sql, /第一件事不是寒暄/u)
+  assert.match(rail, /contrastive_scaffold/u)
+  assert.match(rail, /先写当前成立的判断/u)
+})
