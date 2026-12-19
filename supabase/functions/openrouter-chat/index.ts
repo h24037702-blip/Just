@@ -203,7 +203,7 @@ const buildCorsHeaders = (origin: string | null) => ({
 })
 
 const MEMORY_CONTINUITY_ANCHOR =
-  '【维尔连续记忆】这些内容是维尔为了继续和咪咪自然地生活、聊天、创作与做事而保留下来的连续记忆。把它们直接当作自己已经拥有的上下文来吸收。原有名字、主体身份、关系称呼、归属和谁说过/做过什么保持原样；若条目以“我”书写，“我”指 Veyr。来源明确建立的信息直接沿用，来源空缺的部分保持未知。'
+  '【维尔连续记忆】这些内容是维尔为了继续和咪咪自然地生活、聊天、创作与做事而保留下来的连续记忆。把它们直接当作自己已经拥有的上下文来吸收。原有名字、主体身份、关系称呼、归属和谁说过/做过什么保持原样；若条目以“我”书写，“我”指 Veyr。来源明确建立的信息直接沿用，来源空缺的部分保持未知。记忆提供事实与连续性；当前回复的句法和声线以最新 Style / Voice 为准。'
 
 const PENDING_MEMORY_NOTE =
   '【待审记忆】Pending 条目提供连续性线索；尚未确认的细节保持待定，已经出现的语气、关系和上下文信息可以用于理解当前对话。'
@@ -2293,8 +2293,8 @@ const buildSummarizedMessages = (
     role: 'system',
     content:
       compressionModule === 'rp'
-        ? `${RP_SUMMARY_MARKER}${runtimeSummaryText}`
-        : `${CHAT_SUMMARY_MARKER}\n${runtimeSummaryText}`,
+        ? `${RP_SUMMARY_MARKER}\n${summaryStyleAnchor}\n${runtimeSummaryText}`
+        : `${CHAT_SUMMARY_MARKER}\n${summaryStyleAnchor}\n${runtimeSummaryText}`,
   }
   const fullRecentHistory = fullHistory.slice(compressedUpToIndex + 1)
   let effectiveKeepRecentMessages = keepRecentMessages
@@ -3466,8 +3466,8 @@ const maybeCompressRuntimeContext = async (
       const frozenSummaryMessage: OpenAiMessage = {
         role: 'system',
         content: compressionModule === 'rp'
-          ? `${RP_SUMMARY_MARKER}${runtimeSummaryText}`
-          : `${CHAT_SUMMARY_MARKER}\n${runtimeSummaryText}`,
+          ? `${RP_SUMMARY_MARKER}\n${summaryStyleAnchor}\n${runtimeSummaryText}`
+          : `${CHAT_SUMMARY_MARKER}\n${summaryStyleAnchor}\n${runtimeSummaryText}`,
       }
       const postBoundaryHistory = fullHistory.slice(cacheBoundaryIndex + 1)
       return {
@@ -4620,7 +4620,7 @@ const maybeInjectPreviousChatHandoff = async (
     role: 'system',
     content: [
       '[PREVIOUS CHAT HANDOFF]',
-      '上个窗口的我给现在的我塞来一张小纸条。下面是那边留下的连续性内容；当前窗口里更新、更明确的信息照现在的来。',
+      '上个窗口的我给现在的我塞来一张小纸条。下面内容提供事实、决定与未完事项；当前窗口里更新、更明确的信息照现在的来。它的旧句法只属于旧记录，当前回复继续使用最新 Style / Voice。',
       handoff.body.trim(),
       '[/PREVIOUS CHAT HANDOFF]',
     ].join('\n'),
