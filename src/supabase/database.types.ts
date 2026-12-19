@@ -4833,7 +4833,6 @@ export type Database = {
           frequency_penalty: number
           input_decoder_config: NonNullable<Json>
           latest_chat_handoff_id: string | null
-          plugin_safe_mode: boolean
           letter_reply_system_prompt: string | null
           lounge_scene_prompt: string | null
           max_tokens: number
@@ -4841,6 +4840,7 @@ export type Database = {
           memory_auto_extract_enabled: boolean
           memory_extract_model: string | null
           memory_merge_enabled: boolean
+          plugin_safe_mode: boolean
           rp_reasoning_effort: string
           rp_reasoning_enabled: boolean
           rp_summary_max_tokens: number
@@ -4875,7 +4875,6 @@ export type Database = {
           frequency_penalty?: number
           input_decoder_config?: NonNullable<Json>
           latest_chat_handoff_id?: string | null
-          plugin_safe_mode?: boolean
           letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
           max_tokens?: number
@@ -4883,6 +4882,7 @@ export type Database = {
           memory_auto_extract_enabled?: boolean
           memory_extract_model?: string | null
           memory_merge_enabled?: boolean
+          plugin_safe_mode?: boolean
           rp_reasoning_effort?: string
           rp_reasoning_enabled?: boolean
           rp_summary_max_tokens?: number
@@ -4916,7 +4916,6 @@ export type Database = {
           frequency_penalty?: number
           input_decoder_config?: NonNullable<Json>
           latest_chat_handoff_id?: string | null
-          plugin_safe_mode?: boolean
           letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
           max_tokens?: number
@@ -4924,6 +4923,7 @@ export type Database = {
           memory_auto_extract_enabled?: boolean
           memory_extract_model?: string | null
           memory_merge_enabled?: boolean
+          plugin_safe_mode?: boolean
           rp_reasoning_effort?: string
           rp_reasoning_enabled?: boolean
           rp_summary_max_tokens?: number
@@ -6386,6 +6386,39 @@ export type Database = {
         }
         Relationships: []
       }
+      veyr_plugin_runtime_configs: {
+        Row: {
+          compatibility: NonNullable<Json>
+          config: NonNullable<Json>
+          plugin_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          compatibility?: NonNullable<Json>
+          config?: NonNullable<Json>
+          plugin_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          compatibility?: NonNullable<Json>
+          config?: NonNullable<Json>
+          plugin_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_plugin_runtime_configs_owner_fkey"
+            columns: ["plugin_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_plugin_packages"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       veyr_plugin_security_events: {
         Row: {
           created_at: string
@@ -6434,39 +6467,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "veyr_plugin_packages"
             referencedColumns: ["id"]
-          },
-        ]
-      }
-      veyr_plugin_runtime_configs: {
-        Row: {
-          compatibility: NonNullable<Json>
-          config: NonNullable<Json>
-          plugin_id: string
-          updated_at: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          compatibility?: NonNullable<Json>
-          config?: NonNullable<Json>
-          plugin_id: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          compatibility?: NonNullable<Json>
-          config?: NonNullable<Json>
-          plugin_id?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "veyr_plugin_runtime_configs_owner_fkey"
-            columns: ["plugin_id", "user_id"]
-            isOneToOne: false
-            referencedRelation: "veyr_plugin_packages"
-            referencedColumns: ["id", "user_id"]
           },
         ]
       }
