@@ -62,12 +62,12 @@ test('affect events move several related metrics and keep visible after an ordin
   assert.equal(playful.pleasure, 55)
   assert.equal(playful.warmth, 74)
 
-  const lingering = transitionVeyrAffect(playful, null, 3_051)
+  const lingering = transitionVeyrAffect(playful, null, 3_050)
   assert.equal(lingering.playfulness, 58)
   assert.equal(lingering.pleasure, 54)
   assert.equal(lingering.warmth, 74)
 
-  const prompt = buildVeyrAffectPrompt(lingering, 3_052)
+  const prompt = buildVeyrAffectPrompt(lingering, 3_050)
   assert.match(prompt, /当前有变化/u)
   assert.match(prompt, /活泼 58/u)
   assert.match(prompt, /愉快 54/u)
