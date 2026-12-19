@@ -30,7 +30,7 @@ echo "== Veyr Plugin Executor bootstrap =="
 
 DEBIAN_FRONTEND=noninteractive apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-  ca-certificates curl nodejs python3 openssl >/dev/null
+  bubblewrap ca-certificates curl nodejs python3 openssl >/dev/null
 
 if ! id "${SERVICE_USER}" >/dev/null 2>&1; then
   useradd --system --user-group --home-dir "${STATE_ROOT}" --create-home --shell /usr/sbin/nologin "${SERVICE_USER}"
@@ -56,6 +56,7 @@ VEYR_PLUGIN_EXECUTOR_PORT=${PORT}
 VEYR_PLUGIN_EXECUTOR_TOKEN=${TOKEN}
 VEYR_PLUGIN_ROOT=${PLUGIN_ROOT}
 VEYR_PLUGIN_STATE_ROOT=${STATE_ROOT}
+VEYR_PLUGIN_BWRAP=/usr/bin/bwrap
 EOF
 chmod 0600 "${ENV_FILE}"
 
@@ -80,6 +81,11 @@ if ! wait_for_local_health; then
   echo "Plugin Executor 本地 health 未就绪。" >&2
   journalctl -u veyr-plugin-executor.service -n 80 --no-pager || true
   exit 3
+fi
+
+if ! curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/health" | grep -q '"sandbox":"bubblewrap"'; then
+  echo "Plugin Executor 已启动，但 bubblewrap 安全沙箱未就绪；脚本 hook 保持不可执行。" >&2
+  exit 5
 fi
 
 PUBLIC_URL=""
