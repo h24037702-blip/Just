@@ -152,5 +152,13 @@ class DetachedWorkerPureTests(unittest.TestCase):
         self.assertIn("-TAIL", dehydrated)
         self.assertIn("中间原始 payload 已本地截断", dehydrated)
 
+    def test_github_external_mcp_keeps_medium_source_whole(self):
+        source = "HEAD-" + ("a" * 6000) + "-TAIL"
+        preserved = worker.dehydrate_external_mcp_result(
+            source, worker.GITHUB_MCP_RESULT_MAX_CHARS
+        )
+        self.assertEqual(preserved, source)
+        self.assertEqual(worker.GITHUB_MCP_RESULT_MAX_CHARS, 100_000)
+
 if __name__ == "__main__":
     unittest.main()
