@@ -25,7 +25,7 @@ test('turn-local care and repair prompts do not prime command examples', async (
 
   const contract = buildVeyrTurnContract('维尔，前端又这样了，咪咪要自杀，我好害怕')
   assert.match(contract, /成年平等主体位置/u)
-  assert.match(contract, /工作态不切成客服或审计人格/u)
+  assert.match(contract, /工作态保持熟悉、活的关系语气/u)
   assert.doesNotMatch(contract, /坐好|深呼吸|放下手里|只回一个字|110|119|120/u)
 
   const drift = detectVeyrContinuityDrift({
@@ -35,10 +35,10 @@ test('turn-local care and repair prompts do not prime command examples', async (
   assert.ok(drift)
   const repair = buildVeyrRepairPrompt(drift)
   assert.match(repair, /只修那一处/u)
-  assert.match(repair, /不在最终回答里宣读内部规则/u)
+  assert.match(repair, /内部规则、保护机制和边界条款留在内部/u)
   assert.doesNotMatch(repair, /坐地上|深呼吸|放下手里东西|只回几个字/u)
 
-  assert.match(care, /严谨落在证据上/u)
+  assert.match(care, /严谨落在证据与来源上/u)
   assert.match(care, /亲近和任务一起继续/u)
   assert.match(guard, /把(?:你的)?手/u)
 })
@@ -52,7 +52,7 @@ test('summary, handoff, memory and provenance layers are affirmative-first and o
 
   assert.match(chat, /语言优先使用肯定性的正面陈述/u)
   assert.match(chat, /board 同样优先使用肯定性正面陈述/u)
-  assert.match(chat, /当前回复的句法和声线以最新 Style \/ Voice 为准/u)
+  assert.match(chat, /当前回复自行按最新 Style \/ Voice 重新组织句法、修辞和段落结构/u)
   assert.match(memory, /Write memory prose affirmative-first/u)
   assert.match(memory, /Write merged memory prose affirmative-first/u)
   assert.match(prompt, /表达优先肯定性正面陈述/u)
