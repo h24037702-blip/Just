@@ -52,13 +52,13 @@ test('summary, handoff, memory and provenance layers are affirmative-first and o
 
   assert.match(chat, /语言采用肯定性的正面陈述/u)
   assert.doesNotMatch(chat, /再写必要限定|必要限定形成层次/u)
-  assert.match(chat, /board 同样优先使用肯定性正面陈述/u)
+  assert.match(chat, /board 使用肯定性正面陈述/u)
   assert.match(chat, /当前回复自行按最新 Style \/ Voice 重新组织句法、修辞和段落结构/u)
   assert.match(memory, /Write memory prose affirmative-first/u)
   assert.match(memory, /Write merged memory prose affirmative-first/u)
   assert.match(prompt, /表达采用肯定性正面陈述/u)
   assert.doesNotMatch(prompt, /再补必要限定/u)
-  assert.match(mini, /表达优先肯定性正面陈述/u)
+  assert.match(mini, /表达采用肯定性正面陈述/u)
 })
 
 
