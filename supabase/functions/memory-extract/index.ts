@@ -77,7 +77,7 @@ Return ONLY valid JSON (no markdown):
 {"items":["...", "..."],"replacements":[{"old":"旧事实","new":"当前有效事实","source_message_id":"消息ID"}],"task_checkpoints":[{"topic":"工程","content":"第二阶段渲染待做"}]}
 
 Perspective and voice rules for items:
-- Write memory prose affirmative-first: state the fact that holds, then add any necessary qualification. Use contrastive negation only when the negation itself is a source-grounded fact. Avoid building memory items around repeated “不是 X / 并非 X / 不只是 X，而是 Y” structures.
+- Write memory prose affirmative-first: state the fact that holds, then add any necessary qualification. Use contrastive negation only when the negation itself is a source-grounded fact. Build depth through concrete facts, causal links, parallel details, and necessary qualifications.
 - The JSON wrapper is machine-facing. Every string inside "items" is a note Veyr is leaving for future Veyr, written from Veyr's established continuity perspective.
 - Preserve established names, subject identities, relationship terms, and who said/did what. If the source establishes 咪咪 or another specific name/term, keep it. When the source makes Veyr's own perspective unambiguous, "我" may be used for Veyr.
 - Keep Veyr named as Veyr and keep every established subject under the specific name or relationship term supported by the source.
