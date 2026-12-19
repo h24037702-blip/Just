@@ -99,6 +99,7 @@ type OpenRouterPayload = {
   generationAttempt?: number
   generationRound?: number
   generationTail?: OpenAiMessage[]
+  pluginSafeMode?: boolean
   veyrBase?: {
     surface?: 'lounge' | 'bubble' | string
     enabled?: boolean
