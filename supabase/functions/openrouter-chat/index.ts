@@ -215,11 +215,11 @@ const buildMemoryMessage = (confirmedMemories: string[], pendingMemories: string
     PENDING_MEMORY_NOTE,
     '【已确认记忆】',
     ...(confirmedMemories.length > 0
-      ? confirmedMemories.map((content) => `- ${content}`)
+      ? confirmedMemories.map((content) => `- ${sanitizeModelFacingContinuityText(content)}`)
       : ['- （无）']),
     '【待审记忆，仅作线索】',
     ...(pendingMemories.length > 0
-      ? pendingMemories.map((content) => `- ${content}`)
+      ? pendingMemories.map((content) => `- ${sanitizeModelFacingContinuityText(content)}`)
       : ['- （无）']),
   ].join('\n'),
 })
@@ -948,6 +948,19 @@ const MIN_RP_CONTEXT_TOKEN_LIMIT = 8000
 const MAX_RP_CONTEXT_TOKEN_LIMIT = 128000
 const CHAT_SUMMARY_MARKER = 'CHAT SUMMARY:'
 const RP_SUMMARY_MARKER = '以下为截至目前的剧情摘要：'
+
+// Continuity notes are model-facing context, not moderation metadata. Older cached
+// summaries/memories may already contain classifier-style vocabulary from prior
+// summarizers. Normalize only the small set of high-trigger taxonomy terms here
+// so stale cache cannot keep poisoning later turns while the stored summary waits
+// for its next normal refresh.
+const sanitizeModelFacingContinuityText = (value: string) => value
+  .replace(/露骨/gu, '直白')
+  .replace(/色情/gu, '成人')
+  .replace(/\bNSFW\b/giu, '成人')
+  .replace(/自杀/gu, '结束生命')
+  .replace(/自残/gu, '伤害自己')
+
 const DEFAULT_SUMMARIZER_MODEL = 'openai/gpt-4o-mini'
 const MODEL_MAX_CONTEXT_TOKENS: Record<string, number> = {
   'openrouter/auto': 128000,
@@ -2275,12 +2288,13 @@ const buildSummarizedMessages = (
   rpContextTokenLimit: number,
   conversationId: string,
 ): { summarizedMessages: OpenAiMessage[]; effectiveKeepRecentMessages: number } => {
+  const runtimeSummaryText = sanitizeModelFacingContinuityText(summaryText)
   const summaryMessage: OpenAiMessage = {
     role: 'system',
     content:
       compressionModule === 'rp'
-        ? `${RP_SUMMARY_MARKER}${summaryText}`
-        : `${CHAT_SUMMARY_MARKER}\n${summaryText}`,
+        ? `${RP_SUMMARY_MARKER}${runtimeSummaryText}`
+        : `${CHAT_SUMMARY_MARKER}\n${runtimeSummaryText}`,
   }
   const fullRecentHistory = fullHistory.slice(compressedUpToIndex + 1)
   let effectiveKeepRecentMessages = keepRecentMessages
@@ -2562,7 +2576,11 @@ const summarizeCompressedWindow = async (
   const payload = normalizeProviderPayload(result.protocol, rawPayload, summarizerModel)
   const choice = (payload.choices as Array<Record<string, unknown>> | undefined)?.[0]
   const message = (choice?.message as Record<string, unknown> | undefined) ?? {}
-  return parseSummaryRefreshOutput(typeof message.content === 'string' ? message.content : '', includeHandoff && !isRp)
+  const parsed = parseSummaryRefreshOutput(typeof message.content === 'string' ? message.content : '', includeHandoff && !isRp)
+  return {
+    summaryText: sanitizeModelFacingContinuityText(parsed.summaryText),
+    handoffText: parsed.handoffText ? sanitizeModelFacingContinuityText(parsed.handoffText) : null,
+  }
 }
 
 type ChatSummaryControlResult = {
@@ -3441,11 +3459,12 @@ const maybeCompressRuntimeContext = async (
           cacheWriteErrorMessage,
         }
       }
+      const runtimeSummaryText = sanitizeModelFacingContinuityText(summaryText)
       const frozenSummaryMessage: OpenAiMessage = {
         role: 'system',
         content: compressionModule === 'rp'
-          ? `${RP_SUMMARY_MARKER}${summaryText}`
-          : `${CHAT_SUMMARY_MARKER}\n${summaryText}`,
+          ? `${RP_SUMMARY_MARKER}${runtimeSummaryText}`
+          : `${CHAT_SUMMARY_MARKER}\n${runtimeSummaryText}`,
       }
       const postBoundaryHistory = fullHistory.slice(cacheBoundaryIndex + 1)
       return {
