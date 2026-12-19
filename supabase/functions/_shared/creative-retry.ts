@@ -12,7 +12,7 @@ export type CreativeRetryPolicy = {
 
 const LONG_CONTEXT_TOKENS = 16_000
 const STREAM_PREVIEW_CHARS = 220
-const STREAM_MAX_BUFFER_BYTES = 64 * 1024
+const STREAM_MAX_BUFFER_BYTES = 16 * 1024
 
 const ADULT_FICTION_RX = /(?:成人|成年|情色|色情|性爱|性交|做爱|床戏|肉棒|阴茎|后穴|肛交|口交|自慰|高潮|射精|精液|性欲|性张力|NSFW|explicit|erotic|sexual|sex\b|fuck(?:ing)?\b|cock\b|dick\b|anal\b|oral sex|orgasm)/iu
 const DARK_FICTION_RX = /(?:黑暗|血腥|暴力|虐杀|酷刑|折磨|肢解|处刑|杀戮|战斗描写|伤口|鲜血|gore|gory|violent|violence|torture|execution|dark fiction|dark scene)/iu
@@ -181,9 +181,8 @@ export const inspectCreativeRetryStream = async (
     raw += decoder.decode(value, { stream: true })
     preview = extractChatSseText(raw)
     if (isCreativeRetryRefusal(preview)) {
-      try { await reader.cancel('creative-refusal-retry') } catch { /* noop */ }
       return {
-        stream: new ReadableStream<Uint8Array>({ start(controller) { controller.close() } }),
+        stream: replayBufferedStream(reader, buffered),
         refusal: true,
         preview,
       }
