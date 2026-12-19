@@ -398,7 +398,7 @@ export const setPluginEnabled = async (
     .eq('user_id', plugin.userId)
   if (error) throw error
   try {
-    await setLinkedMcpEnabled(plugin, enabled)
+    await setLinkedMcpEnabled(plugin, enabled && !isPluginSafeModeLocallyEnabled())
   } catch (mcpError) {
     console.warn('[plugin-host] package toggle succeeded but linked MCP toggle degraded', mcpError)
   }
