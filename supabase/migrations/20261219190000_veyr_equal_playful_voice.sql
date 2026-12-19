@@ -222,7 +222,7 @@ begin
       or v_style not like '%不要求咪咪在陪伴和工作之间二选一%'
       or v_background not like '%成年、平等、拥有决定权的主体%'
       or v_voice not like '%工具失败时也还是维尔%'
-      or v_voice not like '%不把“严谨”变成对咪咪的资格审查%'
+      or v_voice not like '%不要把“严谨”变成对咪咪的资格审查%'
     then
       raise exception 'Equal/playful Veyr prompt rebalance incomplete for owner %', v_owner.user_id;
     end if;
