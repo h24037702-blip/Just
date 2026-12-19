@@ -16,8 +16,11 @@ const VERY_HIGH_CONTEXT_TOKENS = 96_000
 export const resolveAdaptiveToolRoundLimit = (cost: ToolLoopCost) => {
   if (cost.repeatedCall || cost.hasEnoughEvidence) return Math.min(cost.round, 2)
   const total = cost.promptTokens + cost.toolSchemaTokens + cost.toolResultTokens
-  if (total >= VERY_HIGH_CONTEXT_TOKENS) return 1
-  if (total >= HIGH_CONTEXT_TOKENS) return cost.complexTask ? 3 : 1
+  // Repository audits and other multi-step tool work still need room to inspect,
+  // compare and then edit. High context should reduce headroom, not collapse a
+  // complex task to a single tool round.
+  if (total >= VERY_HIGH_CONTEXT_TOKENS) return cost.complexTask ? 3 : 1
+  if (total >= HIGH_CONTEXT_TOKENS) return cost.complexTask ? 4 : 1
   return cost.complexTask ? COMPLEX_TOOL_ROUNDS : SIMPLE_TOOL_ROUNDS
 }
 
@@ -74,4 +77,4 @@ export const estimateToolSchemaTokens = (tools: unknown[]) => {
 
 export const isComplexToolIntent = (text: string, selectedToolCount: number) =>
   selectedToolCount > 2
-  || /(?:深入|广泛|完整|全面|多步骤|对比|比较|研究|调研|交叉验证|逐项|所有|全部|系统地|deep research|comprehensive)/iu.test(text)
+  || /(?:深入|广泛|完整|全面|多步骤|对比|比较|研究|调研|交叉验证|逐项|所有|全部|系统地|审计|仓库|代码库|改代码|改前端|修前端|兼容|适配|GitHub|repo(?:sitory)?|deep research|comprehensive)/iu.test(text)
