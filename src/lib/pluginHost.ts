@@ -1,3 +1,5 @@
+import { isPrivateOrLocalPluginHost, scanPluginSecurity, type PluginSecurityReport } from './pluginSecurity'
+
 export const PLUGIN_PARSER_REVISION = 4
 
 export type PluginCompatibilityStatus =
@@ -112,6 +114,7 @@ export type PluginRuntimeConfig = {
   entryPaths: string[]
   estimates: PluginPackageEstimates
   executorRequired: boolean
+  security: PluginSecurityReport
 }
 
 export type PluginPackageIR = {
@@ -138,6 +141,7 @@ export type PluginPackageIR = {
     items: PluginCompatibilityItem[]
     counts: Record<PluginCompatibilityStatus, number>
   }
+  security: PluginSecurityReport
 }
 
 const textDecoder = new TextDecoder()
@@ -605,6 +609,7 @@ const collectHookLeaves = (
 const buildHooks = (
   entries: Map<string, Uint8Array>,
   compatibility: PluginCompatibilityItem[],
+  security: PluginSecurityReport,
 ): PluginHook[] => {
   const path = [...entries.keys()].find((entry) => /(^|\/)hooks\/hooks\.json$/iu.test(entry))
     ?? [...entries.keys()].find((entry) => /(^|\/)hooks\.json$/iu.test(entry))
@@ -641,13 +646,16 @@ const buildHooks = (
         ? resolvePackageRelativeEntry(entries, path, declaredScriptPath)
         : null
       const kind: PluginHook['kind'] = declaredScriptPath ? 'script' : 'unknown'
-      const status: PluginCompatibilityStatus = mapped.status === 'unsupported'
+      const securityBlocked = Boolean(scriptPath && security.blockedPaths.includes(scriptPath))
+      const status: PluginCompatibilityStatus = securityBlocked
         ? 'unsupported'
-        : scriptPath
-          ? 'executor-required'
-          : leaf.command
-            ? 'unsupported'
-            : mapped.status
+        : mapped.status === 'unsupported'
+          ? 'unsupported'
+          : scriptPath
+            ? 'executor-required'
+            : leaf.command
+              ? 'unsupported'
+              : mapped.status
       const id = `${sourceEvent}:${index}`
       hooks.push({
         id,
@@ -666,9 +674,11 @@ const buildHooks = (
         label: `Hook: ${sourceEvent}`,
         sourcePath: path,
         status,
-        detail: scriptPath
-          ? `${mapped.detail} 脚本 ${scriptPath} 由 VPS executor 按需运行。`
-          : leaf.command
+        detail: securityBlocked
+          ? '安全扫描命中高危规则；只停用这个 hook，插件其余 Prompt / Skill / MCP 继续可用。'
+          : scriptPath
+            ? `${mapped.detail} 脚本 ${scriptPath} 由 VPS executor 按需运行。`
+            : leaf.command
             ? declaredScriptPath
               ? `声明的插件脚本找不到：${declaredScriptPath}；保留配置但不执行任意 shell command。`
               : '命令型 hook 未能安全解析为插件包内脚本；保留配置但不执行任意 shell command。'
@@ -682,6 +692,7 @@ const buildHooks = (
 const buildMcpServers = (
   entries: Map<string, Uint8Array>,
   compatibility: PluginCompatibilityItem[],
+  security: PluginSecurityReport,
 ): PluginMcpServer[] => {
   const paths = [...entries.keys()].filter((path) => /(^|\/)\.mcp\.json$/u.test(path))
   const result: PluginMcpServer[] = []
@@ -704,11 +715,44 @@ const buildMcpServers = (
         : command
           ? 'stdio'
           : 'unknown'
-      const status: PluginCompatibilityStatus = transport === 'streamable_http'
-        ? 'supported'
-        : transport === 'stdio'
-          ? 'executor-required'
-          : 'unsupported'
+      let privateEndpoint = false
+      let endpointHost: string | null = null
+      if (endpointUrl) {
+        try {
+          endpointHost = new URL(endpointUrl).hostname.toLowerCase()
+          privateEndpoint = isPrivateOrLocalPluginHost(endpointHost)
+          if (endpointHost && !security.outboundDomains.includes(endpointHost)) {
+            security.outboundDomains.push(endpointHost)
+          }
+          security.findings.push({
+            id: 'mcp-endpoint:' + path + ':' + name,
+            ruleId: privateEndpoint ? 'private-network-target' : 'mcp-outbound-domain',
+            severity: privateEndpoint ? 'blocked' : 'info',
+            sourcePath: path,
+            detail: privateEndpoint
+              ? 'MCP 指向本机/私网/metadata 地址；只停用这个 MCP 组件。'
+              : 'MCP 出站域名：' + endpointHost,
+            domain: endpointHost,
+          })
+        } catch {
+          privateEndpoint = true
+          security.findings.push({
+            id: 'mcp-endpoint-invalid:' + path + ':' + name,
+            ruleId: 'invalid-network-target',
+            severity: 'blocked',
+            sourcePath: path,
+            detail: 'MCP endpoint URL 无法安全解析；只停用这个 MCP 组件。',
+            domain: null,
+          })
+        }
+      }
+      const status: PluginCompatibilityStatus = privateEndpoint
+        ? 'unsupported'
+        : transport === 'streamable_http'
+          ? 'supported'
+          : transport === 'stdio'
+            ? 'executor-required'
+            : 'unsupported'
       const id = `${slugify(name)}-${result.length}`
       result.push({ id, name, sourcePath: path, transport, endpointUrl, command, args, envNames, status })
       compatibility.push({
@@ -716,9 +760,11 @@ const buildMcpServers = (
         label: `MCP: ${name}`,
         sourcePath: path,
         status,
-        detail: transport === 'streamable_http'
-          ? '可接入现有 External MCP Registry。'
-          : transport === 'stdio'
+        detail: privateEndpoint
+          ? '安全策略阻止本机/私网/metadata MCP endpoint；插件其他组件不受影响。'
+          : transport === 'streamable_http'
+            ? '可接入现有 External MCP Registry。'
+            : transport === 'stdio'
             ? '需要 VPS executor 启动/桥接 stdio server。'
             : '无法识别 transport；原配置保留。',
       })
@@ -1089,6 +1135,7 @@ export const parsePluginPackageBytes = async (
   if (entries.size === 0) throw new Error('插件包为空')
   const packageHash = await sha256Hex(bytes)
   const compatibility: PluginCompatibilityItem[] = []
+  const security = scanPluginSecurity(entries)
   const files = inspectPackageFiles(entries)
   addPreservedComponentReports(files, compatibility)
   const info = manifestInfo(entries)
@@ -1105,8 +1152,8 @@ export const parsePluginPackageBytes = async (
     ...skill,
     runtimeName: `skill_plugin_${packageHash.slice(0, 8)}_${slugify(skill.name).slice(0, 28) || index + 1}`,
   }))
-  const hooks = buildHooks(entries, compatibility)
-  const mcpServers = buildMcpServers(entries, compatibility)
+  const hooks = buildHooks(entries, compatibility, security)
+  const mcpServers = buildMcpServers(entries, compatibility, security)
   const middleware = buildMiddleware(entries, compatibility)
   const estimates = buildEstimates(files, middleware, skills)
   const manifest = info.manifest
@@ -1119,6 +1166,15 @@ export const parsePluginPackageBytes = async (
     || (info.sillyTavern
       ? (/\b\d+(?:\.\d+)+\b/u.exec(sillyTavernName)?.[0] ?? '')
       : '')
+  for (const item of security.findings.filter((finding) => finding.severity !== 'info')) {
+    compatibility.push({
+      id: 'security-' + item.id,
+      label: item.severity === 'blocked' ? '安全拦截' : '安全提醒',
+      sourcePath: item.sourcePath || null,
+      status: item.severity === 'blocked' ? 'unsupported' : 'adapted',
+      detail: item.detail,
+    })
+  }
   const runtimeConfig: PluginRuntimeConfig = {
     version: 1,
     parserRevision: PLUGIN_PARSER_REVISION,
@@ -1137,6 +1193,7 @@ export const parsePluginPackageBytes = async (
     estimates,
     executorRequired: hooks.some((hook) => hook.status === 'executor-required')
       || mcpServers.some((server) => server.status === 'executor-required'),
+    security,
   }
   if (compatibility.length === 0) {
     compatibility.push({
@@ -1161,6 +1218,7 @@ export const parsePluginPackageBytes = async (
     skills,
     runtimeConfig,
     compatibility: summarizeCompatibility(compatibility),
+    security,
   }
 }
 
