@@ -103,8 +103,8 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
       setSafeMode(next)
       await reload()
       setMessage(next
-        ? '插件安全模式已打开：第三方 Prompt / Skill / Hook / 插件自动挂载 MCP 暂时跳过，原配置保持不动。'
-        : '插件安全模式已关闭：按各插件原来的启用状态恢复。')
+        ? '已进入紧急暂停：第三方 Prompt / Skill / Hook / 插件自动挂载 MCP 暂时跳过；插件包和原启用状态保持不动。'
+        : '已退出紧急暂停：按各插件原来的启用状态恢复运行。')
     } catch (error) {
       setStatus('error')
       setMessage(await describeError(error, '切换插件安全模式失败'))
@@ -182,15 +182,26 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
         <span>已安装 {totals.total}</span>
         <span>已启用 {totals.enabled}</span>
         <span>依赖 executor {totals.executor}</span>
-        <span>安全模式 {safeMode ? '开启' : '关闭'}</span>
+        <span>全局暂停 {safeMode ? '是' : '否'}</span>
       </div>
+
+      <section className="plugin-host-safe-mode is-active">
+        <div>
+          <strong>组件级安全防护 · 始终开启</strong>
+          <p>
+            导入时会扫描包内文件，但只隔离真正命中规则并被运行配置引用的 Hook / 脚本 / MCP。
+            普通 Prompt、Skill 和未命中的组件继续可用；安全日志里的“文件标记”不等于整个插件被停用。
+          </p>
+        </div>
+      </section>
 
       <section className={`plugin-host-safe-mode${safeMode ? ' is-active' : ''}`}>
         <div>
-          <strong>插件安全模式</strong>
+          <strong>紧急暂停全部第三方插件</strong>
           <p>
-            打开后立即跳过全部第三方插件运行组件，并暂停插件自动挂载的 MCP。
-            不删除插件、不改启用状态、不碰聊天记录；关闭后按原配置恢复。
+            {safeMode
+              ? '当前只是在全局暂停运行：所有第三方 Prompt / Skill / Hook 和插件自动挂载 MCP 暂停；插件包、启用状态和配置都还在，恢复后按原配置继续。'
+              : '这是故障排查用的总暂停开关，不是日常安全防护。开启后会临时暂停所有第三方运行组件和插件自动挂载 MCP。'}
           </p>
         </div>
         <button
@@ -199,7 +210,7 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
           disabled={!userId || status === 'saving'}
           onClick={() => void toggleSafeMode()}
         >
-          {safeMode ? '关闭安全模式' : '一键开启安全模式'}
+          {safeMode ? '恢复原配置运行' : '紧急暂停全部第三方插件'}
         </button>
       </section>
 
@@ -243,7 +254,7 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
       <details className="plugin-host-security-log">
         <summary>安全日志 · 最近 {securityEvents.length} 条</summary>
         <p className="field-hint">
-          这里记录导入扫描、脚本隔离、出站域名、安全模式和运行时拦截。普通 Base64 编解码不会单独记风险。
+          这里记录导入扫描、组件隔离、出站域名、紧急暂停和运行时拦截。普通 Base64 编解码不会单独记风险；包内测试/CI 文件的标记不等于整包停用。
         </p>
         {securityEvents.length === 0 ? (
           <p className="field-hint">目前没有插件安全事件。</p>
@@ -286,7 +297,9 @@ const PluginCard = ({
 }) => {
   const [mode, setMode] = useState<'always' | 'keywords'>(plugin.runtimeConfig.activation?.mode ?? 'always')
   const [keywords, setKeywords] = useState((plugin.runtimeConfig.activation?.keywords ?? []).join('，'))
-
+  const unavailableRuntimeCount =
+    (plugin.runtimeConfig.hooks?.filter((item) => item.status === 'unsupported').length ?? 0)
+    + (plugin.runtimeConfig.mcpServers?.filter((item) => item.status === 'unsupported').length ?? 0)
 
   return (
     <details className="plugin-host-card" open={plugin.enabled}>
@@ -310,6 +323,10 @@ const PluginCard = ({
           <button type="button" className="ghost" disabled={busy} onClick={onReparse}>重新解析</button>
           <button type="button" className="ghost danger" disabled={busy} onClick={onRemove}>删除</button>
         </div>
+        <p className="field-hint">
+          插件本体：{plugin.enabled ? '已启用' : '已停用'}；当前不可运行的 Hook / MCP：{unavailableRuntimeCount}。
+          安全扫描只隔离具体运行组件。解析规则更新后可点“重新解析”；插件文件修好后重新导入修正版会重新扫描并恢复可运行组件。
+        </p>
 
         <div className="plugin-host-activation">
           <label>
@@ -346,7 +363,7 @@ const PluginCard = ({
           <span>Lazy Skill≈ {plugin.runtimeConfig.estimates?.estimatedLazySkillTokens ?? 0} tok</span>
           <span>包内文本≈ {plugin.runtimeConfig.estimates?.estimatedTextTokens ?? 0} tok</span>
           <span>
-            安全：阻断 {plugin.runtimeConfig.security?.findings?.filter((item) => item.severity === 'blocked').length ?? 0}
+            安全扫描：文件标记 {plugin.runtimeConfig.security?.findings?.filter((item) => item.severity === 'blocked').length ?? 0}
             {' · '}提醒 {plugin.runtimeConfig.security?.findings?.filter((item) => item.severity === 'warning').length ?? 0}
           </span>
         </div>

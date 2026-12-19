@@ -104,19 +104,19 @@ const scanExecutable = (
     /(?:curl|wget)\b[\s\S]{0,800}https?:\/\/[\s\S]{0,800}(?:\||\|&)\s*(?:sudo\s+)?(?:bash|sh|zsh|dash|python(?:3)?|node|perl|ruby)\b/iu.test(source)
     || /(?:invoke-webrequest|iwr|new-object\s+net\.webclient)[\s\S]{0,800}(?:iex|invoke-expression)/iu.test(source)
   if (remotePipeExec) {
-    finding(findings, 'blocked', 'remote-pipe-exec', sourcePath, '发现远程下载后直接交给解释器执行；该脚本组件将被隔离停用。')
+    finding(findings, 'blocked', 'remote-pipe-exec', sourcePath, '发现远程下载后直接交给解释器执行；该文件被标记为不可执行；只有实际引用它的运行组件会被隔离，插件其余部分继续可用。')
   }
 
   const remoteDownloadThenExec =
     /(?:curl|wget)\b[\s\S]{0,1200}https?:\/\/[\s\S]{0,1600}(?:(?:bash|sh|zsh|dash|python(?:3)?|node|perl|ruby)\s+[^\n;&|]+|chmod\s+\+x[\s\S]{0,500}(?:\.\/|\/tmp\/|\$\{?[^}\s]+\}?))/iu.test(source)
   if (remoteDownloadThenExec && !remotePipeExec) {
-    finding(findings, 'blocked', 'remote-download-then-exec', sourcePath, '发现远程内容先落盘、随后被解释器或可执行位直接启动；该脚本组件将被隔离停用。')
+    finding(findings, 'blocked', 'remote-download-then-exec', sourcePath, '发现远程内容先落盘、随后被解释器或可执行位直接启动；该文件被标记为不可执行；只有实际引用它的运行组件会被隔离，插件其余部分继续可用。')
   }
 
   const fetchLike = /(?:\bfetch\s*\(|axios\.(?:get|post)\s*\(|requests\.(?:get|post)\s*\(|urlopen\s*\(|https?\.get\s*\()/iu.test(source)
   const dynamicExec = /(?:\beval\s*\(|new\s+Function\s*\(|\bexec\s*\(|\bcompile\s*\()/iu.test(source)
   if (fetchLike && dynamicExec) {
-    finding(findings, 'blocked', 'remote-fetch-dynamic-exec', sourcePath, '同一脚本同时包含远程取回内容与动态执行；该脚本组件将被隔离停用。')
+    finding(findings, 'blocked', 'remote-fetch-dynamic-exec', sourcePath, '同一脚本同时包含远程取回内容与动态执行；该文件被标记为不可执行；只有实际引用它的运行组件会被隔离，插件其余部分继续可用。')
   } else if (dynamicExec) {
     finding(findings, 'warning', 'dynamic-execution', sourcePath, '包含 eval / new Function / exec 等动态执行；保留组件，但在安全报告中标黄。')
   }
@@ -124,19 +124,19 @@ const scanExecutable = (
   const sensitiveEnv =
     /(?:process\.env|os\.environ|getenv\s*\()[\s\S]{0,160}(?:VEYR_PLUGIN_EXECUTOR_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ACCESS_TOKEN|CLOUDFLARE_API_TOKEN|DATABASE_URL|POSTGRES_PASSWORD)/iu.test(source)
   if (sensitiveEnv) {
-    finding(findings, 'blocked', 'sensitive-runtime-secret', sourcePath, '脚本直接读取 Veyr / Supabase / 部署层敏感环境变量；该脚本组件将被隔离停用。')
+    finding(findings, 'blocked', 'sensitive-runtime-secret', sourcePath, '脚本直接读取 Veyr / Supabase / 部署层敏感环境变量；该文件被标记为不可执行；只有实际引用它的运行组件会被隔离，插件其余部分继续可用。')
   }
 
   const sensitivePath =
     /(?:\/etc\/veyr(?:\/|\b)|\/root(?:\/|\b)|\/home\/[^\s"'<>]+\/\.ssh(?:\/|\b)|\/proc\/(?:self|\d+)\/environ|(?:^|[\s"'])\.env(?:[\s"']|$))/iu.test(source)
   if (sensitivePath) {
-    finding(findings, 'blocked', 'sensitive-host-path', sourcePath, '脚本显式访问主机密钥/环境/私有目录；该脚本组件将被隔离停用。')
+    finding(findings, 'blocked', 'sensitive-host-path', sourcePath, '脚本显式访问主机密钥/环境/私有目录；该文件被标记为不可执行；只有实际引用它的运行组件会被隔离，插件其余部分继续可用。')
   }
 
   const destructive =
     /(?:rm\s+-[^\n]*r[^\n]*f[^\n]*\s+\/(?:\s|$)|mkfs(?:\.\w+)?\b|dd\s+[\s\S]{0,200}\bof=\/dev\/|(?:shutdown|reboot|poweroff)\b|systemctl\s+(?:enable|disable|start|stop|restart)\b|mount\s+\/dev\/)/iu.test(source)
   if (destructive) {
-    finding(findings, 'blocked', 'destructive-system-command', sourcePath, '发现破坏性系统命令；该脚本组件将被隔离停用。')
+    finding(findings, 'blocked', 'destructive-system-command', sourcePath, '发现破坏性系统命令；该文件被标记为不可执行；只有实际引用它的运行组件会被隔离，插件其余部分继续可用。')
   }
 
   const processSpawn = /(?:node:child_process|child_process|subprocess\.|os\.system\s*\(|\bspawn\s*\(|\bexecFile\s*\()/iu.test(source)
@@ -147,7 +147,7 @@ const scanExecutable = (
   const domains = extractDomains(source)
   for (const domain of domains) {
     if (isPrivateOrLocalPluginHost(domain)) {
-      finding(findings, 'blocked', 'private-network-target', sourcePath, '发现本机/私网/metadata 目标：' + domain + '；该脚本组件将被隔离停用。', domain)
+      finding(findings, 'blocked', 'private-network-target', sourcePath, '发现本机/私网/metadata 目标：' + domain + '；该文件被标记为不可执行；只有实际引用它的运行组件会被隔离，插件其余部分继续可用。', domain)
     } else if (isKnownModelHost(domain)) {
       finding(findings, 'info', 'known-model-api', sourcePath, '识别到常规模型 API 域名：' + domain + '；保留正常网络访问。', domain)
     } else {

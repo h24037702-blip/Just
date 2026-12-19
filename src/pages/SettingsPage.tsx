@@ -3735,7 +3735,6 @@ const SettingsPage = ({
             <WebSearchSettingsPanel userId={user?.id ?? null} />
             <WeReadSettingsPanel userId={user?.id ?? null} />
             <ExternalMcpSettingsPanel userId={user?.id ?? null} />
-            <PluginHostSettingsPanel userId={user?.id ?? null} />
             <TtsSettingsPanel userId={user?.id ?? null} />
           </div>
         ) : null}
@@ -4244,9 +4243,12 @@ const SettingsPage = ({
         {workflowInstructionsSectionExpanded ? (
           <div className="accordion-content">
             {user ? (
-              <WorkflowInstructionSettingsPanel userId={user.id} />
+              <>
+                <WorkflowInstructionSettingsPanel userId={user.id} />
+                <PluginHostSettingsPanel userId={user.id} />
+              </>
             ) : (
-              <p className="field-hint">登录后可编辑并同步工作流与外部规范。</p>
+              <p className="field-hint">登录后可编辑并同步工作流、外部规范与 Agent Plugin Host。</p>
             )}
           </div>
         ) : null}

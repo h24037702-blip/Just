@@ -456,7 +456,7 @@ test('private MCP endpoint is isolated without disabling prompt middleware', asy
   assert.equal(parsed.runtimeConfig.middleware.systemMessages[0]?.content, 'Keep this normal prompt active.')
 })
 
-test('safe mode and security log are wired without deleting package configuration', () => {
+test('component safety is distinct from the emergency all-plugin pause', () => {
   const storage = readFileSync(new URL('../src/storage/pluginPackages.ts', import.meta.url), 'utf8')
   const security = readFileSync(new URL('../src/storage/pluginSecurityEvents.ts', import.meta.url), 'utf8')
   const panel = readFileSync(new URL('../src/components/PluginHostSettingsPanel.tsx', import.meta.url), 'utf8')
@@ -465,7 +465,10 @@ test('safe mode and security log are wired without deleting package configuratio
   assert.match(storage, /setPluginSafeMode/u)
   assert.match(storage, /plugin\.enabled/u)
   assert.match(security, /veyr\.plugin-safe-mode\.v1/u)
-  assert.match(panel, /一键开启安全模式/u)
+  assert.match(panel, /组件级安全防护 · 始终开启/u)
+  assert.match(panel, /紧急暂停全部第三方插件/u)
+  assert.match(panel, /恢复原配置运行/u)
+  assert.doesNotMatch(panel, /一键开启安全模式/u)
   assert.match(panel, /安全日志/u)
   assert.match(app, /pluginSafeMode: isPluginSafeModeLocallyEnabled\(\)/u)
   assert.match(hookClient, /isPluginSafeModeLocallyEnabled/u)
