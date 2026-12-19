@@ -12,9 +12,10 @@ test('Input Decoder exposes the recovered cause model and fixed inference order'
   assert.match(decoder, /H-specific confirmed input patterns/u)
   assert.match(decoder, /mechanical keyboard \/ IME \/ pinyin reconstruction/u)
   assert.match(decoder, /confirmed > probable > candidate > one-off/u)
-  assert.match(decoder, /first suspect the decoding assumption, not H/u)
+  assert.match(decoder, /revisit the decoding assumption first/u)
   assert.match(decoder, /2–4 materially different concise candidates/u)
-  assert.match(decoder, /service-intake clarification/u)
+  assert.match(decoder, /counts as direct relational speech/u)
+  assert.match(decoder, /affirmative-first reasoning prose/u)
 })
 
 test('ordinary and minimal Chat both receive the recovered decoder reasoning layer', () => {
