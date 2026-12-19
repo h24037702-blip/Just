@@ -105,7 +105,7 @@ test('Prompt runtime preserves subject provenance across Veyr and H first-person
   assert.ok(provenance < identity && identity < behavior && behavior < constraints && constraints < background)
   assert.match(result, /Block labels define subject and authority/u)
   assert.match(result, /First-person language follows the block subject/u)
-  assert.match(result, /Do not transfer identity, memories, preferences, relationships, actions, or attributes between Veyr and H/u)
+  assert.match(result, /Identity, memories, preferences, relationships, actions, and attributes stay attached to the subject of their own block/u)
   assert.match(result, /USER BACKGROUND is factual context; explicit current user updates override stale background/u)
   assert.match(result, /<assistant_identity[^>]*>\n我是 Veyr，我参与维护前端。\n[\s\S]*?<\/assistant_identity>/u)
   assert.match(result, /<user_background[^>]*>\n我学习学前教育。\n<\/user_background>/u)

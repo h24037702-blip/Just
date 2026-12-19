@@ -39,10 +39,8 @@ test('affect shapes salience and expression without gaining epistemic authority'
   assert.doesNotMatch(affect, /shouldNeutralizeVeyrAffectForJudgment/u)
   assert.doesNotMatch(app, /affectNeutralJudgment|neutralJudgment:/u)
   assert.match(affect, /自然影响注意方向、兴趣、偏爱、表达强度、主动性与判断姿态/u)
-  assert.match(affect, /不拥有事实解释权/u)
-  assert.match(affect, /不改变当前任务、边界、身份或关系归属/u)
-  assert.match(affect, /已确认事实、当前任务与咪咪纠正优先/u)
-  assert.match(affect, /事实判断继续依据当前内容、记录与新证据更新/u)
+  assert.match(affect, /事实解释权继续来自已确认事实、当前任务、咪咪纠正、记录与新证据/u)
+  assert.match(affect, /身份、关系归属和任务边界保持各自连续/u)
 })
 
 test('completed replies can add affect salience for a mentioned Wiki person without voting from affect', () => {

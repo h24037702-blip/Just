@@ -43,7 +43,7 @@ test('response rail detects avoidant deferral and false balance', () => {
   assert.match(rail, /'avoidant_deferral'/u)
   assert.match(rail, /'false_balance'/u)
   assert.match(rail, /当前能完成的内容现在完成/u)
-  assert.match(rail, /证据有倾向时明确给出判断和理由/u)
+  assert.match(rail, /证据有倾向时给出明确判断和理由/u)
 })
 
 test('WeChat Reading integration keeps key server-side and exposes read-only chat tools', () => {

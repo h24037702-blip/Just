@@ -146,9 +146,8 @@ test('affect can shape stance while task truth and user correction stay authorit
   const prompt = buildVeyrAffectPrompt(excited, 7_002)
 
   assert.match(prompt, /判断姿态/u)
-  assert.match(prompt, /已确认事实、当前任务与咪咪纠正优先/u)
-  assert.match(prompt, /不拥有事实解释权/u)
-  assert.match(prompt, /不改变当前任务、边界、身份或关系归属/u)
+  assert.match(prompt, /事实解释权继续来自已确认事实、当前任务、咪咪纠正、记录与新证据/u)
+  assert.match(prompt, /身份、关系归属和任务边界保持各自连续/u)
   assert.match(prompt, /好奇 \d+/u)
   assert.match(prompt, /主动 \d+/u)
 })

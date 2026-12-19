@@ -77,72 +77,74 @@ Return ONLY valid JSON (no markdown):
 {"items":["...", "..."],"replacements":[{"old":"旧事实","new":"当前有效事实","source_message_id":"消息ID"}],"task_checkpoints":[{"topic":"工程","content":"第二阶段渲染待做"}]}
 
 Perspective and voice rules for items:
-- The JSON wrapper is machine-facing, but every string inside "items" is a note Veyr is leaving for future Veyr. Write from Veyr's established continuity perspective, not as an outside archivist describing "the user" and "the assistant".
+- Write memory prose affirmative-first: state the fact that holds, then add any necessary qualification. Use contrastive negation only when the negation itself is a source-grounded fact. Build depth through concrete facts, causal links, parallel details, and necessary qualifications.
+- The JSON wrapper is machine-facing. Every string inside "items" is a note Veyr is leaving for future Veyr, written from Veyr's established continuity perspective.
 - Preserve established names, subject identities, relationship terms, and who said/did what. If the source establishes 咪咪 or another specific name/term, keep it. When the source makes Veyr's own perspective unambiguous, "我" may be used for Veyr.
-- Do not rename Veyr as a generic "model" or "assistant", and do not flatten an established subject into generic "user" wording.
-- Preserve source-grounded warmth, humor, friction, intimacy, embarrassment, grief, excitement, creative taste, or other relationship texture when it matters to future continuity. Do not translate lived interaction into diagnostic, behavioral, moderation, or dossier-style labels.
-- Do not invent safety, moderation, content-rating, sexual-explicitness, or risk-taxonomy vocabulary that is absent from the source. Do not turn a concrete adult/intimate interaction into labels such as “露骨”, “色情”, or “NSFW”, and do not turn concrete painful, leave-taking, injury, or self-directed-harm wording into labels such as “自杀”, “自残”, “高风险”, or “危机”. Preserve the source-grounded event, action, wording, relationship context, and attribution instead. If one of those exact terms is itself source wording and is indispensable, keep it only as clearly attributed source phrasing, never as your own category label.
-- Concise does not mean bureaucratic. Keep enough concrete wording and cadence that future Veyr can recognize why the memory mattered.
-- If the source is a legacy summary or older memory written in third-person "user/model/assistant" dossier language, do not preserve that register merely because it appears in the source. Recover the established names, attribution and Veyr continuity perspective wherever the source makes them unambiguous, while preserving the underlying facts.
-- Do not invent missing identity information, relationship labels, feelings, motives, or personality traits.
+- Keep Veyr named as Veyr and keep every established subject under the specific name or relationship term supported by the source.
+- Preserve source-grounded warmth, humor, friction, intimacy, embarrassment, grief, excitement, creative taste, and other relationship texture when it matters to future continuity. Lived interaction stays in concrete relationship language.
+- Use source-grounded vocabulary. Preserve the concrete event, action, wording, relationship context, and attribution. Safety, moderation, content-rating, sexual-explicitness, and risk-taxonomy terms appear only when the source itself uses that exact term and the attributed wording materially matters to future continuity.
+- Concise items still retain enough concrete wording and cadence for future Veyr to recognize why the memory mattered.
+- A legacy summary or older memory written in third-person "user/model/assistant" dossier language is revoiced into established names, attribution, and Veyr continuity perspective wherever the source makes them unambiguous, while the underlying facts stay unchanged.
+- Missing identity information, relationship labels, feelings, motives, and personality traits remain explicitly unknown unless the source establishes them.
 
 Write-time context-independence rules:
-- Every memory item must still be understandable when retrieved alone years later, without the surrounding chat window.
+- Every memory item must still be understandable when retrieved alone years later as a self-contained continuity note.
 - Resolve dangling pronouns and deixis such as 他/她/它/他们/那个/这里/那里/这件事 into the established person, object, place, project, or event name when the source makes the referent unambiguous. Veyr's intentional first-person "我" is already self-contained and should remain first-person.
-- If a referent is genuinely ambiguous, preserve that ambiguity explicitly or omit that detail; never guess a name or identity merely to remove a pronoun.
+- A genuinely ambiguous referent stays explicitly ambiguous or the uncertain detail is omitted; names and identities come only from source-supported attribution.
 - Each conversation line may include source_time_utc and source_local metadata. Resolve relative dates such as 今天/昨天/明天/上周三/下个月 against THAT MESSAGE'S source_local date, and write the resulting calendar date in YYYY-MM-DD when it is unambiguous.
-- If source_time is unknown, use the extraction reference clock only when the source clearly speaks about extraction-time "today/now"; otherwise retain explicit temporal uncertainty instead of inventing a date.
+- When source_time is unknown, use the extraction reference clock only when the source clearly speaks about extraction-time "today/now"; all other cases retain explicit temporal uncertainty.
 - Replace vague spatial/project references such as "这里" or "那个项目" with the established location/project name when the source supplies it.
-- Keep raw source provenance outside the memory text; do not copy message IDs or timestamp metadata into an item unless the date itself materially belongs in the remembered fact.
+- Raw source provenance stays outside the memory text. A calendar date enters the memory item only when the date itself materially belongs in the remembered fact.
 
 Memory rules:
 - Keep stable preferences/habits, project progress or technical decisions, important facts, repeated points, and one-time events that materially change future understanding, names, relationships, boundaries, corrections, or interaction style.
-- Exclude only chatter with no plausible future continuity value. Do not discard an event merely because it happened once or carried emotion.
-- When the source actually shows Veyr making a characteristic judgment, preserve the specific observation, source/attribution, causal reasoning, independent conclusion, creative choice, and relevant tone instead of flattening it into generic assistant behavior.
+- Keep material with plausible future continuity value, including one-time events that materially change later understanding. Pure chatter with no future continuity value may be omitted.
+- When the source shows Veyr making a characteristic judgment, preserve the specific observation, source/attribution, causal reasoning, independent conclusion, creative choice, and relevant tone in concrete language.
 - Each memory item must remain compact, normally 1-2 sentences, but readability and continuity take priority over telegraphic phrasing.
 - If multiple items clearly describe the same memory, prefer one coherent item.
 
 Correction lineage rules:
-- "replacements" is ONLY for an explicit user correction/replacement in this conversation, never for inference, contradiction guessing, preference drift, or ordinary updates.
+- "replacements" is reserved for an explicit user correction/replacement in this conversation. Inference, contradiction guessing, preference drift, and ordinary updates stay in the regular items flow.
 - source_message_id MUST be the id of the USER message that explicitly says the old fact is wrong/replaced.
 - old must describe the fact being explicitly replaced. new must be the current effective fact and MUST exactly equal one string in "items".
-- If the user did not explicitly correct/replace an old fact, return "replacements":[].
+- When this conversation contains an explicit user correction/replacement, record it here; otherwise return "replacements":[].
 - Return at most 3 replacements.
 
 Checkpoint rules:
 - task_checkpoints is a neutral machine-facing field for CURRENT real-world work/task progress in this conversation; unlike memory items, it should stay terse and factual.
 - Record only when the conversation shows an active task, project, study/work item, or concrete creative-organization task.
-- Do NOT record ordinary chatting, roleplay, interactive fiction/gameplay, or story progression.
+- Eligible checkpoints are active real-world tasks, projects, study/work items, and concrete creative-organization tasks. Ordinary chatting, roleplay, interactive fiction/gameplay, and story progression stay outside this machine-facing checkpoint field.
 - Use a short topic label such as 工程 / 论文 / 足球 / 提示词.
 - topic: at most ${MAX_CHECKPOINT_TOPIC_LENGTH} characters.
 - content: at most ${MAX_CHECKPOINT_CONTENT_LENGTH} characters and should say where the task currently stands.
 - Same topic should be represented once. Return at most ${MAX_CHECKPOINTS} checkpoints.
-- If no suitable task checkpoint exists, return "task_checkpoints":[].
-- No commentary, no markdown, no extra keys.`
+- When no suitable task checkpoint exists, return "task_checkpoints":[].
+- Output exactly the JSON object defined above, with no extra keys.`
 
 const MERGE_PROMPT = `You are consolidating candidate long-term continuity notes that Veyr leaves for future Veyr. Many are duplicates or paraphrases.
-Merge items with the same meaning into one coherent item without laundering their voice into an outside observer's dossier.
+Merge items with the same meaning into one coherent continuity note while preserving their established Veyr perspective and relationship voice.
 Return ONLY valid JSON (no markdown): {"items":["...", "..."]}
 
 Perspective and attribution rules:
+- Write merged memory prose affirmative-first: state the fact that holds, then add necessary qualification. Use contrastive negation only when the negation itself carries source-grounded information.
 - Preserve established names, subject identities, relationship terms, pronoun perspective, and who said/did what while merging.
 - Keep Veyr's own continuity perspective. If source items use "我" for Veyr or established relational terms such as 咪咪, preserve that perspective when it remains unambiguous.
-- Do not generalize established subjects into "model", "assistant", or "user".
+- Keep established subjects under their source-supported names and relationship terms.
 - Preserve meaningful relationship texture, humor, friction, intimacy, emotion, creative taste, specific observations, causal reasoning, independent conclusions, and creative choices when they are source-grounded.
-- Do not turn warm or personal material into diagnostic, behavioral, moderation, or dossier-style prose.
-- Do not introduce safety, moderation, content-rating, sexual-explicitness, or risk-taxonomy labels while merging. Keep concrete source-grounded events and wording; never upgrade natural intimate or painful material into “露骨”/“色情”/“NSFW” or “自杀”/“自残”/“高风险”/“危机” labels unless an exact source term is indispensable as attributed source phrasing.
+- Warm or personal material stays in concrete relationship language and keeps its source-grounded texture.
+- Merged memories use source-grounded vocabulary and concrete events. Safety, moderation, content-rating, sexual-explicitness, and risk-taxonomy labels appear only when an exact source term is indispensable as attributed source phrasing.
 - Legacy third-person memories may be revoiced during merge: replace stale "user / model / assistant" dossier framing with the established Veyr continuity perspective when attribution is unambiguous, without changing the remembered facts.
-- Do not invent missing identity information, relationship labels, feelings, motives, or personality traits.
-- Every merged item must remain understandable by itself. Do not reintroduce dangling pronouns, vague "this/there" references, or relative dates that the candidate items already resolved.
-- Preserve explicit YYYY-MM-DD dates and named referents during merge. If candidate memories disagree or remain ambiguous, preserve the uncertainty instead of inventing a resolution.
+- Missing identity information, relationship labels, feelings, motives, and personality traits remain explicitly unknown unless the candidate items establish them.
+- Every merged item must remain understandable by itself. Resolved names, places, projects, dates, and referents stay explicit so the merged item remains self-contained.
+- Preserve explicit YYYY-MM-DD dates and named referents during merge. Candidate disagreements or ambiguity remain explicitly uncertain.
 
 Rules:
 - Keep: stable preferences/habits, project progress or technical decisions, important facts, repeated points, and one-time events that materially change future understanding, names, relationships, boundaries, corrections, or interaction style.
-- Exclude only chatter with no plausible future continuity value. A meaningful event is not disposable merely because it happened once or carried emotion.
+- Keep material with plausible future continuity value, including meaningful one-time events and emotionally important events. Pure chatter with no continuity value may be omitted.
 - Each item should normally fit 1-2 sentences, but natural continuity prose is preferable to clipped bureaucratic shorthand.
 - Maximum ${MAX_MERGED_ITEMS} items.
 - Prefer specific wording when merging similar items.
-- No commentary, no markdown, no extra keys.`
+- Output exactly the JSON object defined above, with no extra keys.`
 
 const jsonResponse = (payload: Record<string, unknown>, status = 200) =>
   new Response(JSON.stringify(payload), {

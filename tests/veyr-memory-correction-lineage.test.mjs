@@ -36,7 +36,7 @@ test('Memory Extract records lineage only for explicit user corrections and neve
   const edge = read('supabase/functions/memory-extract/index.ts')
 
   assert.match(edge, /"replacements":\[\{"old":"旧事实","new":"当前有效事实","source_message_id":"消息ID"\}\]/u)
-  assert.match(edge, /ONLY for an explicit user correction\/replacement/u)
+  assert.match(edge, /"replacements" is reserved for an explicit user correction\/replacement/u)
   assert.match(edge, /source_message_id MUST be the id of the USER message/u)
   assert.match(edge, /EXPLICIT_CORRECTION_CUE/u)
   assert.match(edge, /validateExplicitReplacements/u)
