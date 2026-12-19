@@ -300,6 +300,21 @@ export const isExternalMcpTool = (name: string) =>
 export const isScraplingExternalTool = (name: string) =>
   name.startsWith(SCRAPLING_TOOL_PREFIX)
 
+export const isGithubExternalTool = (name: string) =>
+  name.startsWith(GITHUB_MCP_TOOL_PREFIX)
+
+export const limitGithubMcpOriginalText = (
+  sourceText: string,
+  maxChars = GITHUB_MCP_RESULT_MAX_CHARS,
+) => {
+  if (sourceText.length <= maxChars) return sourceText
+  const marker = '\n\n…[GitHub 原始结果超过 100000 字符；仅在此极端情况下保留首尾，请改用更小文件范围继续读取]…\n\n'
+  const available = Math.max(0, maxChars - marker.length)
+  const headChars = Math.ceil(available * 0.78)
+  const tailChars = available - headChars
+  return `${sourceText.slice(0, headChars)}${marker}${sourceText.slice(-tailChars)}`
+}
+
 export const maybeLimitExternalMcpToolResult = ({
   query,
   toolName,
@@ -310,6 +325,12 @@ export const maybeLimitExternalMcpToolResult = ({
   result: McpToolCallResult
 }): McpToolCallResult => {
   if (!isExternalMcpTool(toolName)) return result
+  if (isGithubExternalTool(toolName)) {
+    return {
+      ...result,
+      text: limitGithubMcpOriginalText(result.text),
+    }
+  }
   return {
     ...result,
     text: limitExternalMcpOriginalText({
