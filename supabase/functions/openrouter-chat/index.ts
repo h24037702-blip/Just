@@ -55,6 +55,13 @@ import {
   RELAY_SHIELD_LITE_HEADER,
   type RelayShieldMode,
 } from '../_shared/relay-shield.ts'
+import {
+  buildCreativeRetryMessages,
+  inspectCreativeRetryStream,
+  isCreativeRetryRefusal,
+  resolveCreativeRetryPolicy,
+  type CreativeRetryPolicy,
+} from '../_shared/creative-retry.ts'
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined
 
@@ -197,7 +204,7 @@ const isAllowedOrigin = (origin: string | null) => {
 const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Allow-Origin': origin ?? '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-veyr-worker-generation-id, x-veyr-worker-claim-token',
-  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids',
+  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids,x-veyr-creative-retries',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Max-Age': '86400',
 })
@@ -916,6 +923,84 @@ const extractOpenRouterContent = (payload: Record<string, unknown>): string => {
   const outputParts = flattenOpenRouterTextParts(payload.output)
   const candidate = [messageContent, choiceText, outputText, outputParts].find((item) => item.trim())
   return (candidate ?? '').trim()
+}
+
+
+type CreativeProviderRequestResult = ProviderRequestResult & {
+  creativeRetries: number
+  guardedStreamBody?: ReadableStream<Uint8Array>
+}
+
+const requestProviderWithCreativeRetry = async (
+  provider: RuntimeProviderConfig,
+  options: BuildProviderRequestOptions,
+  policy: CreativeRetryPolicy,
+): Promise<CreativeProviderRequestResult> => {
+  let creativeRetries = 0
+  let attemptMessages = options.messages
+
+  while (true) {
+    const result = await requestProvider(provider, {
+      ...options,
+      messages: attemptMessages,
+    })
+
+    if (!result.response.ok || !policy.active) {
+      return { ...result, creativeRetries }
+    }
+
+    if (options.stream) {
+      if (!result.response.body) return { ...result, creativeRetries }
+
+      const normalizedBody = result.protocol === 'responses'
+        ? transformResponsesSseToChat(
+            result.response.body,
+            normalizeModelIdForProvider(options.resolvedModelId, provider.provider),
+          )
+        : result.response.body
+      const inspected = await inspectCreativeRetryStream(normalizedBody)
+
+      if (inspected.refusal && creativeRetries < policy.retryLimit) {
+        creativeRetries += 1
+        attemptMessages = buildCreativeRetryMessages(
+          options.messages,
+          creativeRetries,
+        ) as OpenAiMessage[]
+        continue
+      }
+
+      return {
+        ...result,
+        creativeRetries,
+        guardedStreamBody: inspected.stream,
+      }
+    }
+
+    let content = ''
+    try {
+      const rawText = await result.response.clone().text()
+      const rawPayload = JSON.parse(rawText) as Record<string, unknown>
+      const normalizedPayload = normalizeProviderPayload(
+        result.protocol,
+        rawPayload,
+        normalizeModelIdForProvider(options.resolvedModelId, provider.provider),
+      )
+      content = extractOpenRouterContent(normalizedPayload)
+    } catch {
+      content = ''
+    }
+
+    if (isCreativeRetryRefusal(content) && creativeRetries < policy.retryLimit) {
+      creativeRetries += 1
+      attemptMessages = buildCreativeRetryMessages(
+        options.messages,
+        creativeRetries,
+      ) as OpenAiMessage[]
+      continue
+    }
+
+    return { ...result, creativeRetries }
+  }
 }
 
 const buildUpstreamHeaders = (
@@ -5445,10 +5530,14 @@ serve(async (req) => {
   )
   messages = relayShieldResult.messages
 
-  const buildProviderTraceHeaders = (protocol: ProviderProtocol): Record<string, string> => ({
+  const buildProviderTraceHeaders = (
+    protocol: ProviderProtocol,
+    creativeRetries = 0,
+  ): Record<string, string> => ({
     'x-veyr-provider': encodeURIComponent(runtimeProvider.provider),
     'x-veyr-provider-protocol': protocol,
     'x-veyr-model': encodeURIComponent(normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider)),
+    'x-veyr-creative-retries': String(Math.max(0, creativeRetries)),
     ...(injectedMemoryIds.length > 0
       ? { 'x-veyr-memory-ids': [...new Set(injectedMemoryIds)].join(',') }
       : {}),
@@ -5501,7 +5590,15 @@ serve(async (req) => {
         headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
       })
     }
-    const providerResult = await requestProvider(runtimeProvider, {
+    const creativeRetryPolicy = resolveCreativeRetryPolicy(
+      messages,
+      estimateTotalTokens(messages),
+      {
+        disabled: resolvedPayload.extra?.creativeRetry === false,
+        hasTools: Array.isArray(tools) && tools.length > 0,
+      },
+    )
+    const providerResult = await requestProviderWithCreativeRetry(runtimeProvider, {
       resolvedModelId,
       messages,
       temperature,
@@ -5514,7 +5611,7 @@ serve(async (req) => {
       stream,
       extraBody: providerExtraBody,
       headers: providerHeaders,
-    })
+    }, creativeRetryPolicy)
     const upstream = providerResult.response
 
     if (!upstream.ok) {
@@ -5547,11 +5644,15 @@ serve(async (req) => {
         })
       }
 
-      const responseBody = providerResult.protocol === 'responses'
-        ? transformResponsesSseToChat(upstream.body, normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider))
-        : upstream.body
+      const responseBody = providerResult.guardedStreamBody
+        ?? (providerResult.protocol === 'responses'
+          ? transformResponsesSseToChat(upstream.body, normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider))
+          : upstream.body)
 
-      const traceHeaders = buildProviderTraceHeaders(providerResult.protocol)
+      const traceHeaders = buildProviderTraceHeaders(
+        providerResult.protocol,
+        providerResult.creativeRetries,
+      )
       const [clientBody, durableBody] = responseBody.tee()
       const durableWork = new Response(durableBody).text().then((body) => persistGenerationRoundResponse({
         payload: resolvedPayload,
@@ -5652,7 +5753,7 @@ serve(async (req) => {
           headers: {
             ...buildCorsHeaders(origin),
             ...buildRpCompressionDebugHeaders(),
-            ...buildProviderTraceHeaders(providerResult.protocol),
+            ...buildProviderTraceHeaders(providerResult.protocol, providerResult.creativeRetries),
             'Content-Type': 'application/json',
           },
         })
@@ -5672,14 +5773,14 @@ serve(async (req) => {
       body: clientPayloadText,
       status: 200,
       contentType: 'application/json',
-      headers: buildProviderTraceHeaders(providerResult.protocol),
+      headers: buildProviderTraceHeaders(providerResult.protocol, providerResult.creativeRetries),
     })
     return new Response(clientPayloadText, {
       status: 200,
       headers: {
         ...buildCorsHeaders(origin),
         ...buildRpCompressionDebugHeaders(),
-        ...buildProviderTraceHeaders(providerResult.protocol),
+        ...buildProviderTraceHeaders(providerResult.protocol, providerResult.creativeRetries),
         'Content-Type': 'application/json',
       },
     })
