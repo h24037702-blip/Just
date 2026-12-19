@@ -4833,6 +4833,7 @@ export type Database = {
           frequency_penalty: number
           input_decoder_config: NonNullable<Json>
           latest_chat_handoff_id: string | null
+          plugin_safe_mode: boolean
           letter_reply_system_prompt: string | null
           lounge_scene_prompt: string | null
           max_tokens: number
@@ -4874,6 +4875,7 @@ export type Database = {
           frequency_penalty?: number
           input_decoder_config?: NonNullable<Json>
           latest_chat_handoff_id?: string | null
+          plugin_safe_mode?: boolean
           letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
           max_tokens?: number
@@ -4914,6 +4916,7 @@ export type Database = {
           frequency_penalty?: number
           input_decoder_config?: NonNullable<Json>
           latest_chat_handoff_id?: string | null
+          plugin_safe_mode?: boolean
           letter_reply_system_prompt?: string | null
           lounge_scene_prompt?: string | null
           max_tokens?: number
@@ -6382,6 +6385,57 @@ export type Database = {
           version?: string
         }
         Relationships: []
+      }
+      veyr_plugin_security_events: {
+        Row: {
+          created_at: string
+          detail: string
+          domain: string | null
+          id: string
+          phase: string
+          plugin_id: string | null
+          plugin_name: string
+          rule_id: string
+          severity: string
+          source_path: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          detail: string
+          domain?: string | null
+          id?: string
+          phase: string
+          plugin_id?: string | null
+          plugin_name?: string
+          rule_id: string
+          severity: string
+          source_path?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          detail?: string
+          domain?: string | null
+          id?: string
+          phase?: string
+          plugin_id?: string | null
+          plugin_name?: string
+          rule_id?: string
+          severity?: string
+          source_path?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "veyr_plugin_security_events_plugin_id_fkey"
+            columns: ["plugin_id"]
+            isOneToOne: false
+            referencedRelation: "veyr_plugin_packages"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       veyr_plugin_runtime_configs: {
         Row: {
