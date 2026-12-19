@@ -117,3 +117,22 @@ Before an extension is considered compatible:
 7. Disable the executor and confirm ordinary chat/tools still work.
 8. Run `npm run check`, `npm test`, Edge import checks and the production build.
 9. Re-test durable generation resume and first-provider-round compaction after any host change.
+
+
+## Plugin security guard
+
+Plugin security is component-scoped. A package is not disabled merely because one file is suspicious.
+
+- Import/update runs a deterministic local scan. It does not call a model and does not add per-chat token cost.
+- Explicit remote-download-and-execute, sensitive host secret/path access, destructive host commands, and private/metadata network targets quarantine the affected script hook or MCP component.
+- `eval`, `new Function`, process spawning, unknown public domains, and encoded-content-plus-execution patterns are recorded as warnings unless they combine into a high-risk execution path.
+- Ordinary Base64 encode/decode is not a security finding.
+- Known model API hosts remain usable. Other literal public outbound domains are surfaced in the security log instead of silently disappearing.
+- Script hooks execute through the dedicated VPS executor only when its `/health` endpoint reports `sandbox: "bubblewrap"`.
+- Bubblewrap exposes the canonical package read-only at `/plugin`, a plugin-specific writable state directory at `/state`, a fresh `/tmp`, and the minimum interpreter/TLS/DNS runtime files. Other plugin directories, Veyr configuration, host home directories and host secrets are absent from the sandbox.
+- The executor still runs under the existing hardened systemd service. Bubblewrap adds a per-hook filesystem/process namespace rather than replacing the outer service boundary.
+- Canonical plugin package files are immutable during execution. A third-party script cannot silently overwrite its installed package; a new package version must enter through Plugin Host and be scanned again.
+- Settings → Agent Plugin Host → 插件安全模式 temporarily skips all third-party middleware, Skills, Hooks and plugin-linked MCPs without modifying package enabled state or chat history.
+- The same panel exposes the most recent plugin security events, including import findings, outbound-domain observations, safe-mode changes and runtime sandbox blocks.
+
+The deliberate compatibility tradeoff is network scope: the low-overhead default does not put every hook behind a heavyweight per-request network namespace/proxy. Private/local/metadata targets and explicit exfiltration/execution patterns are blocked; literal public targets are logged, and filesystem/secret isolation means plugins cannot read Veyr host secrets to send them elsewhere. A future opt-in brokered-network mode can be added for plugins that need a strict public-domain allowlist.
