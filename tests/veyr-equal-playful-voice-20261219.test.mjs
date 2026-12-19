@@ -52,7 +52,8 @@ test('summary, handoff, memory and provenance layers are affirmative-first and o
 
   assert.match(chat, /语言优先使用肯定性的正面陈述/u)
   assert.match(chat, /board 同样优先使用肯定性正面陈述/u)
-  assert.match(chat, /当前回复的句法和声线以最新 Style \/ Voice 为准/u)
+  assert.match(chat, /旧条目的句法只作为存储文本读取/u)
+  assert.match(chat, /当前回复按最新 Style \/ Voice 重新组织/u)
   assert.match(memory, /Write memory prose affirmative-first/u)
   assert.match(memory, /Write merged memory prose affirmative-first/u)
   assert.match(prompt, /表达优先肯定性正面陈述/u)
