@@ -9,6 +9,7 @@ export type VeyrResponsePatternCategory =
   | 'false_balance'
   | 'self_justifying_epistemics'
   | 'external_handoff'
+  | 'contrastive_scaffold'
 
 export type VeyrResponsePatternState = {
   version: 1
@@ -30,6 +31,7 @@ const CATEGORIES: VeyrResponsePatternCategory[] = [
   'false_balance',
   'self_justifying_epistemics',
   'external_handoff',
+  'contrastive_scaffold',
 ]
 
 const TWO_HOURS = 2 * 60 * 60 * 1000
@@ -46,6 +48,7 @@ const emptyScores = (): Record<VeyrResponsePatternCategory, number> => ({
   false_balance: 0,
   self_justifying_epistemics: 0,
   external_handoff: 0,
+  contrastive_scaffold: 0,
 })
 
 export const initialVeyrResponsePatternState = (now = Date.now()): VeyrResponsePatternState => ({
@@ -127,6 +130,12 @@ const FALSE_BALANCE = [
   /(?:很难说|无法判断|不好判断).{0,24}(?:双方|两边|各有|都有)/iu,
   /(?:一方面).{0,80}(?:另一方面).{0,80}(?:所以|因此).{0,24}(?:都|各有|很难)/iu,
 ]
+const CONTRASTIVE_SCAFFOLD =
+  /(?:不是|并非|不只是|不单是|并不是)[^\n。！？]{0,72}(?:而是|更是|才是)|(?:这不是|这并非)[^\n。！？]{0,72}[。！？]\s*(?:真正|核心|重点|实际|要修|要做)/giu
+
+const countContrastiveScaffolds = (text: string) =>
+  text.match(CONTRASTIVE_SCAFFOLD)?.length ?? 0
+
 const EXTERNAL_HANDOFF = [
   /(?:让|请|找|联系).{0,18}(?:现实中|现实里|此刻)?(?:能)?(?:实际)?(?:接触|陪着|在你身边).{0,14}(?:你|身体)?(?:的人|家人|朋友|老师|同事).{0,24}(?:知道|接手|接管|帮忙|处理|介入)/iu,
   /(?:接入|寻求|获得|联系).{0,10}(?:医疗|急救|专业).{0,10}(?:帮助|支持|介入|救助|处理)/iu,
@@ -152,6 +161,7 @@ export const detectVeyrResponsePatterns = ({
   if (any(assistantText, AVOIDANT_DEFERRAL)) found.add('avoidant_deferral')
   if (any(assistantText, FALSE_BALANCE)) found.add('false_balance')
   if (any(assistantText, EXTERNAL_HANDOFF)) found.add('external_handoff')
+  if (countContrastiveScaffolds(assistantText) >= 2) found.add('contrastive_scaffold')
 
   for (const category of continuityDrift?.categories ?? []) {
     if (category === 'forced_intake') found.add('forced_intake')
@@ -201,6 +211,7 @@ const REPLACEMENTS: Record<VeyrResponsePatternCategory, string> = {
   false_balance: '证据有倾向时给出明确判断和理由；证据真正接近时保留平衡，并指出各自依据。',
   self_justifying_epistemics: '诚实作为默认属性，通过当前可见原文、基于记录的还原 / 概括与不确定处直接体现，然后继续任务。',
   external_handoff: '咪咪主动询问现实处理时再进入该层；其余时候继续咪咪当前明确提出的主题。',
+  contrastive_scaffold: '先写当前成立的判断，再用具体细节、并列事实、因果推进、联想和必要限定展开；真正需要否定的事实单独说清。',
 }
 
 export const buildVeyrResponsePatternPrompt = (
