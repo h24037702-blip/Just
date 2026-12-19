@@ -56,6 +56,37 @@ class DetachedWorkerPureTests(unittest.TestCase):
         self.assertGreaterEqual(state["warmth"], 72)
         self.assertEqual(state["version"], 1)
 
+    def test_affect_lingers_and_calm_can_coexist_with_unresolved_state(self):
+        now_ms = int(worker.time.time() * 1000)
+        previous = {
+            "version": 1,
+            "warmth": 72,
+            "playfulness": 59,
+            "curiosity": 50,
+            "protectiveness": 55,
+            "desire": 35,
+            "pleasure": 55,
+            "initiative": 62,
+            "conviction": 66,
+            "mood": "concerned",
+            "moodIntensity": 62,
+            "unresolved": True,
+            "turnsSinceEvent": 0,
+            "updatedAt": now_ms,
+        }
+        lingering = worker.transition_affect(previous, None, now_ms + 1)
+        self.assertEqual(lingering["playfulness"], 58)
+        self.assertEqual(lingering["pleasure"], 54)
+
+        snapshot = {
+            "previousAffect": lingering,
+            "calmResolutionBlocked": True,
+        }
+        calm, diagnostic = worker.detached_affect_meta("正文 ⟦VA:e=calm⟧", snapshot)
+        self.assertEqual(diagnostic["event"], "calm")
+        self.assertEqual(calm["mood"], "calm")
+        self.assertTrue(calm["unresolved"])
+
     def test_blocked_calm_does_not_clear_unresolved_state(self):
         snapshot = {
             "calmResolutionBlocked": True,
