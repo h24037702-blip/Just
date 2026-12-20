@@ -8,6 +8,7 @@ test('mobile-data mode is visible and bounds ordinary chat initial sync', () => 
   const settings = read('src/pages/SettingsPage.tsx')
   const panel = read('src/components/DataUsageSettingsPanel.tsx')
   const updatePanel = read('src/components/AppUpdateSettingsPanel.tsx')
+  const dataSaver = read('src/lib/dataSaver.ts')
   const worker = read('public/sw.js')
   const app = read('src/App.tsx')
   assert.match(settings, /DataUsageSettingsPanel/u)
