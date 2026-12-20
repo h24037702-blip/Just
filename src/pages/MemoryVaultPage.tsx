@@ -455,7 +455,13 @@ const MemoryVaultPage = ({
             disabled={groupSavingMemoryId === entry.id}
             onChange={(event) => void handleMoveMemoryGroup(entry.id, event.target.value)}
           >
-            <option value="">未分组（手动固定）</option>
+            <option value="">
+              {assignment?.assignmentSource === 'manual'
+                ? '未分组（手动固定）'
+                : assignment
+                  ? '未分组（模型暂不归组）'
+                  : '未分组'}
+            </option>
             {memoryGroups.map((group) => (
               <option key={group.id} value={group.id}>{group.title}</option>
             ))}
