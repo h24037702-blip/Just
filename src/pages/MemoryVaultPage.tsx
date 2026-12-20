@@ -369,33 +369,59 @@ const MemoryVaultPage = ({
   }
 
 
+  const handleMaintainAutomaticGroups = async () => {
+    if (!groupLayerAvailable || groupRebuilding) return
+
+    setGroupRebuilding(true)
+    setGroupRebuildNotice('正在增量整理新增与异常记忆…')
+    setError(null)
+    try {
+      const result = await runMemoryGroupMaintenance()
+      await loadMemories()
+      setGroupRebuildNotice(
+        '增量整理完成：处理 ' + (result.scanned ?? 0)
+        + ' 条 · 归组 ' + (result.grouped_memories ?? result.attached ?? 0)
+        + ' 条 · 新建 ' + (result.created_groups ?? 0) + ' 组'
+        + (result.repaired_groups ? ' · 修复 ' + result.repaired_groups + ' 个异常组' : '')
+        + (result.left_unassigned ? ' · 暂不归组 ' + result.left_unassigned + ' 条' : '')
+        + (result.has_more ? '。仍有条目待下次增量整理。' : '。'),
+      )
+    } catch (maintenanceError) {
+      console.warn('增量整理自动记忆组失败', maintenanceError)
+      setError(maintenanceError instanceof Error ? maintenanceError.message : '增量整理自动记忆组失败')
+      setGroupRebuildNotice(null)
+    } finally {
+      setGroupRebuilding(false)
+    }
+  }
+
   const handleRebuildAutomaticGroups = async () => {
     if (!groupLayerAvailable || groupRebuilding) return
     const accepted = window.confirm(
-      '重新整理会清空机器自动生成的分组并让记忆处理模型重新归组。人工改组、人工门牌和常驻组会保留。继续吗？',
+      '全部重新归组会清空机器自动生成的分组并让记忆处理模型从头归组。人工改组、人工门牌和常驻组会保留。继续吗？',
     )
     if (!accepted) return
 
     setGroupRebuilding(true)
-    setGroupRebuildNotice('正在重整自动分组…')
+    setGroupRebuildNotice('正在全部重新归组…')
     setError(null)
     try {
       const result = await rebuildAutomaticMemoryGroups({
         onProgress: ({ batches, scanned, createdGroups }) => {
           setGroupRebuildNotice(
-            '正在重整自动分组：已处理 ' + scanned + ' 条 · ' + batches + ' 批 · 新建 ' + createdGroups + ' 组',
+            '正在全部重新归组：已处理 ' + scanned + ' 条 · ' + batches + ' 批 · 新建 ' + createdGroups + ' 组',
           )
         },
       })
       await loadMemories()
       setGroupRebuildNotice(
-        '自动分组已重整：处理 ' + result.scanned + ' 条 · 新建 ' + result.createdGroups
+        '全部重新归组完成：处理 ' + result.scanned + ' 条 · 新建 ' + result.createdGroups
         + ' 组 · 清理旧自动组 ' + result.resetGroups + ' 个。'
         + (result.incomplete ? ' 记忆量超过本次安全批次上限，仍有条目待下一次继续整理。' : ''),
       )
     } catch (rebuildError) {
-      console.warn('重整自动记忆组失败', rebuildError)
-      setError(rebuildError instanceof Error ? rebuildError.message : '重整自动记忆组失败')
+      console.warn('全部重新归组失败', rebuildError)
+      setError(rebuildError instanceof Error ? rebuildError.message : '全部重新归组失败')
       setGroupRebuildNotice(null)
     } finally {
       setGroupRebuilding(false)
@@ -856,18 +882,28 @@ const MemoryVaultPage = ({
       <section className="memory-section memory-groups-overview">
         <div className="memory-section-heading">
           <h2 className="ui-title">自动记忆组</h2>
-          <button
-            type="button"
-            className="ghost"
-            disabled={!groupLayerAvailable || groupRebuilding}
-            onClick={() => void handleRebuildAutomaticGroups()}
-          >
-            {groupRebuilding ? '重整中…' : '重置并重新整理自动分组'}
-          </button>
+          <div className="memory-group-maintenance-actions">
+            <button
+              type="button"
+              className="ghost"
+              disabled={!groupLayerAvailable || groupRebuilding}
+              onClick={() => void handleMaintainAutomaticGroups()}
+            >
+              {groupRebuilding ? '整理中…' : '整理新增 / 异常记忆'}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              disabled={!groupLayerAvailable || groupRebuilding}
+              onClick={() => void handleRebuildAutomaticGroups()}
+            >
+              全部重新归组
+            </button>
+          </div>
         </div>
         {groupLayerAvailable ? (
           <>
-            <p className="tips">记忆处理模型会把未分组或明显异常的自动组整理成稳定门牌；人工改组和人工门牌始终优先。没有明确归属的 Memory 会保持未分组，普通检索仍可找到。</p>
+            <p className="tips">普通“整理新增 / 异常记忆”只处理新加入、未分组或明显异常的自动组，现有稳定自动分组会保留；只有“全部重新归组”才清空机器自动分组。人工改组和人工门牌始终优先，没有明确归属的 Memory 会保持未分组，普通检索仍可找到。</p>
             {groupRebuildNotice ? <p className="tips">{groupRebuildNotice}</p> : null}
             {memoryGroups.length === 0 ? <p className="tips">暂时还没有形成明确的记忆组。</p> : null}
             <div className="memory-group-chip-list">

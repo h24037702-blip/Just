@@ -122,7 +122,8 @@ test('Memory Vault can move a wrong auto-group and keep an explicit ungroup lock
   const page = read('src/pages/MemoryVaultPage.tsx')
   const storage = read('src/storage/memoryGroups.ts')
   assert.match(page, /自动记忆组/u)
-  assert.match(page, /记忆处理模型会把未分组或明显异常的自动组整理成稳定门牌/u)
+  assert.match(page, /整理新增 \/ 异常记忆/u)
+  assert.match(page, /现有稳定自动分组会保留/u)
   assert.match(page, /renderGroupPicker\(entry\)/u)
   assert.match(page, /未分组（尚未整理）/u)
   assert.match(page, /未分组（模型暂不归组）/u)
@@ -149,11 +150,16 @@ test('existing Memory gets automatic model-backed backfill and repairs bad auto 
 })
 
 
-test('Memory Vault can rebuild all machine-owned groups while preserving manual structure', () => {
+test('Memory Vault defaults to incremental maintenance and keeps full reset explicit', () => {
   const page = read('src/pages/MemoryVaultPage.tsx')
   const storage = read('src/storage/memoryGroups.ts')
   const maintenance = read('supabase/functions/memory-group-maintenance/index.ts')
-  assert.match(page, /重置并重新整理自动分组/u)
+  assert.match(page, /handleMaintainAutomaticGroups/u)
+  assert.match(page, /整理新增 \/ 异常记忆/u)
+  assert.match(page, /await runMemoryGroupMaintenance\(\)/u)
+  assert.match(page, /现有稳定自动分组会保留/u)
+  assert.match(page, /全部重新归组/u)
+  assert.match(page, /handleRebuildAutomaticGroups/u)
   assert.match(page, /rebuildAutomaticMemoryGroups/u)
   assert.match(storage, /action: 'reset_auto'/u)
   assert.match(storage, /maxBatches = 100/u)

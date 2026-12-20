@@ -619,6 +619,8 @@ const isLegacyFailedGenerationGhost = (message: ChatMessage) =>
   && Boolean(message.meta?.generationId)
   && Boolean(message.clientId)
   && message.id === message.clientId
+  && message.content.trim().length === 0
+  && !message.meta?.generationError?.trim()
 
 const sanitizeGenerationArtifacts = (messages: ChatMessage[]) =>
   messages.filter((message) => !isLegacyFailedGenerationGhost(message))

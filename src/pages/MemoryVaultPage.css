@@ -97,6 +97,14 @@
   margin: 0;
 }
 
+.memory-group-maintenance-actions {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
 .memory-toggle-group {
   flex: 1;
   display: flex;
