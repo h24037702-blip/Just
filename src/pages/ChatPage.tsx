@@ -7,7 +7,7 @@ import type { ChatMessage, ChatSession, ChatTimelineItem, ExtractMessageInput, L
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import ChatAssetGallery from '../components/ChatAssetGallery'
-import { fetchChatAssets, uploadChatAsset, type ChatAsset } from '../storage/chatAssets'
+import { createChatAssetSignedUrl, fetchChatAssets, uploadChatAsset, type ChatAsset } from '../storage/chatAssets'
 import { fetchImageJobs, type ImageJob } from '../storage/imageJobs'
 import ReasoningPanel from '../components/ReasoningPanel'
 import FileArtifactDialog from '../components/FileArtifactDialog'
@@ -28,6 +28,7 @@ import { fetchCostInspector, type CostInspectorRow } from '../storage/costInspec
 import { appendReplyQuote, normalizeReplyQuotes } from '../lib/messageReplyQuotes'
 import { getRuntimeToolDiagnostics } from '../lib/runtimeToolDiagnostics'
 import { getVeyrSticker } from '../lib/veyrStickers'
+import { getStickerOverrideAssetId } from '../lib/stickerOverrides'
 import { parseAssistantInlineDirectives } from '../lib/inlineUiDirectives'
 import {
   chatBranchTipLabel,
@@ -302,6 +303,45 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
   return lines.join('\n')
 }
 
+const StickerImage = ({ stickerId, fallbackSrc, alt }: { stickerId: string; fallbackSrc: string; alt: string }) => {
+  const [src, setSrc] = useState(fallbackSrc)
+
+  useEffect(() => {
+    let active = true
+
+    const resolve = async () => {
+      const overrideAssetId = getStickerOverrideAssetId(stickerId)
+      if (!overrideAssetId) {
+        if (active) setSrc(fallbackSrc)
+        return
+      }
+      try {
+        const [asset] = await fetchChatAssets([overrideAssetId])
+        if (!asset) {
+          if (active) setSrc(fallbackSrc)
+          return
+        }
+        const signedUrl = await createChatAssetSignedUrl(asset, false)
+        if (active) setSrc(signedUrl)
+      } catch (error) {
+        console.warn('读取图库表情包失败，回退静态表情包', error)
+        if (active) setSrc(fallbackSrc)
+      }
+    }
+
+    void resolve()
+    const handleOverrideChange = () => { void resolve() }
+    window.addEventListener('veyr:sticker-overrides-changed', handleOverrideChange)
+
+    return () => {
+      active = false
+      window.removeEventListener('veyr:sticker-overrides-changed', handleOverrideChange)
+    }
+  }, [fallbackSrc, stickerId])
+
+  return <img src={src} alt={alt} loading="lazy" decoding="async" />
+}
+
 const InlineAssistantBody = ({
   message,
   onSpeak,
@@ -351,7 +391,7 @@ const InlineAssistantBody = ({
         const stickerSrc = `${import.meta.env.BASE_URL}${stickerPath}`
         parts.push(
           <figure key={`inline-sticker-${index}`} className="message-inline-sticker">
-            <img src={stickerSrc} alt={sticker.alt} loading="lazy" decoding="async" />
+            <StickerImage stickerId={sticker.id} fallbackSrc={stickerSrc} alt={sticker.alt} />
           </figure>,
         )
       }
