@@ -6505,7 +6505,7 @@ const App = () => {
           path="/rp/:sessionId"
           element={
             <RequireAuth ready={authReady} user={user}>
-              <RpRoomPage user={user} mode="chat" rpReasoningEnabled={activeSettings.rpReasoningEnabled} rpReasoningEffort={activeSettings.rpReasoningEffort} onDisableRpReasoning={handleDisableRpReasoning} />
+              <RpRoomPage user={user} mode="chat" rpReasoningEnabled={activeSettings.rpReasoningEnabled} rpReasoningEffort={activeSettings.rpReasoningEffort} onDisableRpReasoning={handleDisableRpReasoning} workflowInstructionConfig={workflowInstructionConfig} />
             </RequireAuth>
           }
         />
@@ -6513,7 +6513,7 @@ const App = () => {
           path="/rp/:sessionId/dashboard"
           element={
             <RequireAuth ready={authReady} user={user}>
-              <RpRoomPage user={user} mode="dashboard" rpReasoningEnabled={activeSettings.rpReasoningEnabled} rpReasoningEffort={activeSettings.rpReasoningEffort} onDisableRpReasoning={handleDisableRpReasoning} />
+              <RpRoomPage user={user} mode="dashboard" rpReasoningEnabled={activeSettings.rpReasoningEnabled} rpReasoningEffort={activeSettings.rpReasoningEffort} onDisableRpReasoning={handleDisableRpReasoning} workflowInstructionConfig={workflowInstructionConfig} />
             </RequireAuth>
           }
         />
