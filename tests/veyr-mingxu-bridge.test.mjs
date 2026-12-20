@@ -21,6 +21,8 @@ assert.match(page, /打开完整 Veyr/)
 assert.match(page, /bridgeSearchParams/)
 assert.match(page, /window\.location\.hash/)
 assert.match(main, /mingxuStandalone/)
+assert.match(main, /pathnameRoute/)
+assert.match(main, /pathnameRoute === '\/mingxu-bridge'/)
 assert.match(main, /MingxuBridgeStandalone/)
 assert.match(standalone, /<MingxuBridgePage user={user} \/>/)
 assert.match(main, /veyr-app-shell-/)
@@ -46,3 +48,10 @@ assert.match(personMigration, /'chat:auto-context'/)
 assert.match(openrouterChat, /Only the stable[\s\S]*prefix participates in history reconstruction \/ upstream prompt caching/)
 
 console.log('Mingxu access stays available without injecting relationship context into every Veyr turn.')
+
+
+assert.equal(
+  /^\/mingxu-bridge(?:\?|$)/u.test('/'),
+  false,
+  'Muse direct-path shape /mingxu-bridge#/ must rely on pathname routing instead of hash routing',
+)
