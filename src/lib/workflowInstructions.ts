@@ -29,6 +29,7 @@ export type WorkflowInstructionConfig = {
   presets: WorkflowInstructionPreset[]
   defaultPresetId: string | null
   sessionPresetIds: Record<string, string | null>
+  sessionDisabled: Record<string, boolean>
 }
 
 export type WorkflowRequestMessage = {
@@ -67,6 +68,7 @@ export const createDefaultWorkflowInstructionConfig = (): WorkflowInstructionCon
   presets: [],
   defaultPresetId: null,
   sessionPresetIds: {},
+  sessionDisabled: {},
 })
 
 const normalizeExample = (value: unknown, index: number): WorkflowExamplePair => {
@@ -137,12 +139,20 @@ export const normalizeWorkflowInstructionConfig = (value: unknown): WorkflowInst
     }
   }
 
+  const sessionDisabled: Record<string, boolean> = {}
+  if (isRecord(value.sessionDisabled)) {
+    for (const [sessionId, disabled] of Object.entries(value.sessionDisabled)) {
+      if (sessionId && disabled === true) sessionDisabled[sessionId] = true
+    }
+  }
+
   return {
     schemaVersion: 1,
     items,
     presets,
     defaultPresetId,
     sessionPresetIds,
+    sessionDisabled,
   }
 }
 
@@ -161,10 +171,8 @@ export const resolveWorkflowInstructionLayers = (
   sessionId: string,
 ): WorkflowInstructionLayers => {
   const config = normalizeWorkflowInstructionConfig(configInput)
-  const hasSessionOverride = Object.prototype.hasOwnProperty.call(config.sessionPresetIds, sessionId)
-  const sessionPresetId = hasSessionOverride ? config.sessionPresetIds[sessionId] : undefined
-  const explicitlyDisabled = hasSessionOverride && sessionPresetId === null
-  const activePresetId = explicitlyDisabled ? null : resolveWorkflowPresetId(config, sessionId)
+  const explicitlyDisabled = config.sessionDisabled[sessionId] === true
+  const activePresetId = resolveWorkflowPresetId(config, sessionId)
   const activePreset = activePresetId
     ? config.presets.find((preset) => preset.id === activePresetId) ?? null
     : null
