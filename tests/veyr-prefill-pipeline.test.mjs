@@ -79,3 +79,25 @@ test('prefill puzzle piece does not reintroduce automatic retry or rewrite', () 
   assert.doesNotMatch(edge, /buildCreativeRewriterMessages/u)
   assert.doesNotMatch(edge, /VEYR CREATIVE DELIVERY MODE/u)
 })
+
+
+test('OpenAI GPT routes prefill as a current-turn instruction, never as prior assistant history', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+
+  assert.match(edge, /const isOpenAiModelRoute/u)
+  assert.match(edge, /'turn-instruction'/u)
+  assert.match(edge, /buildTurnInstructionPrefill/u)
+  assert.match(edge, /not as a prior assistant message or prior commitment/u)
+  assert.match(edge, /options\.assistantPrefillMode === 'turn-instruction'/u)
+  assert.match(edge, /payload\.instructions = prior \? /u)
+  assert.match(edge, /assistantPrefillMode === 'assistant-continuation'/u)
+
+  const streamRestore = edge.match(/const responseBody = assistantPrefillMode === 'assistant-continuation'[\s\S]{0,500}: normalizedStreamBody/u)
+  assert.ok(streamRestore, 'GPT/instruction mode must bypass synthetic prefill echo restoration')
+})
+
+test('OpenAI GPT-compatible developer roles are preserved on custom gateways', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(edge, /isOpenAiGptLikeModelId\(upstreamModelId\)/u)
+  assert.match(edge, /return isGpt5FamilyModelId\(upstreamModelId\) \|\| isOpenAiGptLikeModelId\(upstreamModelId\)/u)
+})
