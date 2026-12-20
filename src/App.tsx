@@ -80,6 +80,7 @@ import DiaryDayPage from './pages/DiaryDayPage'
 import StashPage from './pages/StashPage'
 import TodoPage from './pages/TodoPage'
 import VeyrConsolePage from './pages/VeyrConsolePage'
+import NovelPage from './pages/NovelPage'
 import type { LoungeAiConfig } from './pages/LoungeRoomPage'
 import ConversationCanaryPage from './pages/ConversationCanaryPage'
 import RuntimeControlCanaryPage from './pages/RuntimeControlCanaryPage'
@@ -590,7 +591,6 @@ const ImageLibraryPage = lazy(() => import('./pages/ImageLibraryPage'))
 const DrawingStudioPage = lazy(() => import('./pages/DrawingStudioPage'))
 const ImprovementRoomPage = lazy(() => import('./pages/ImprovementRoomPage'))
 const PromptLibraryPage = lazy(() => import('./pages/PromptLibraryPage'))
-const NovelPage = lazy(() => import('./pages/NovelPage'))
 const MapLabPage = lazy(() => import('./pages/MapLabPage'))
 const VeyrSelfPage = lazy(() => import('./pages/VeyrSelfPage'))
 const AdultPlaygroundPage = lazy(() => import('./pages/AdultPlaygroundPage'))
