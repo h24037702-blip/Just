@@ -1,0 +1,161 @@
+.novel-writing-studio{
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  display:grid;
+  gap:12px;
+  padding:14px;
+  border:1px solid var(--veyr-line-strong, rgba(168,139,98,.32));
+  border-radius:16px;
+  background:var(--veyr-paper, #2a2a35);
+  color:var(--veyr-ink, #ded7d2);
+  box-shadow:var(--veyr-paper-shadow, 0 8px 20px rgba(0,0,0,.12));
+}
+.novel-writing-studio__header,
+.novel-writing-studio__section-head,
+.novel-writing-studio__result-title{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:10px;
+  min-width:0;
+}
+.novel-writing-studio__header strong{font-size:14px}
+.novel-writing-studio__header p,
+.novel-writing-studio__section-head p,
+.novel-writing-studio__result-card p,
+.novel-writing-studio__section p{
+  margin:4px 0 0;
+  line-height:1.6;
+}
+.novel-writing-studio__memory-count{
+  flex:0 0 auto;
+  font-size:11px;
+  color:var(--veyr-ink-muted,#a8a3a6);
+}
+.novel-writing-studio__toolbar,
+.novel-writing-studio__switches,
+.novel-writing-studio__marker-actions,
+.novel-writing-studio__chips{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.novel-writing-studio__btn,
+.novel-writing-studio__marker-actions button,
+.novel-writing-studio__chip{
+  border:1px solid var(--veyr-line-strong, rgba(168,139,98,.32));
+  border-radius:10px;
+  background:var(--veyr-paper-soft,#343440);
+  color:var(--veyr-ink,#ded7d2);
+  padding:8px 11px;
+  font:inherit;
+  font-size:12px;
+}
+.novel-writing-studio__btn--primary{
+  background:rgba(168,139,98,.18);
+  border-color:rgba(168,139,98,.55);
+}
+.novel-writing-studio button:disabled{opacity:.5}
+.novel-writing-studio__model,
+.novel-writing-studio__companion,
+.novel-writing-studio__input-stack label{
+  display:grid;
+  gap:6px;
+  min-width:0;
+  font-size:12px;
+}
+.novel-writing-studio__model{min-width:min(240px,100%)}
+.novel-writing-studio select,
+.novel-writing-studio textarea,
+.novel-writing-studio input{
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  border:1px solid var(--veyr-line, rgba(168,139,98,.2));
+  border-radius:10px;
+  background:var(--veyr-paper-soft,#22222c);
+  color:var(--veyr-ink,#ded7d2);
+  padding:9px 10px;
+  font:inherit;
+  font-size:13px;
+}
+.novel-writing-studio textarea{resize:vertical;line-height:1.6}
+.novel-writing-studio__input-stack,
+.novel-writing-studio__section,
+.novel-writing-studio__result-list,
+.novel-writing-studio__result-group{
+  display:grid;
+  gap:10px;
+  min-width:0;
+}
+.novel-writing-studio__section{
+  padding-top:10px;
+  border-top:1px solid var(--veyr-line, rgba(168,139,98,.2));
+}
+.novel-writing-studio__section h4{margin:0;font-size:13px}
+.novel-writing-studio__marker-list{display:grid;gap:8px}
+.novel-writing-studio__marker-row{
+  display:grid;
+  grid-template-columns:minmax(54px,.35fr) minmax(88px,.7fr) minmax(180px,2fr) auto;
+  gap:7px;
+  align-items:center;
+}
+.novel-writing-studio__marker-new{
+  display:grid;
+  grid-template-columns:minmax(54px,.35fr) minmax(88px,.7fr) minmax(180px,2fr) auto;
+  gap:7px;
+}
+.novel-writing-studio__controls{
+  display:grid;
+  grid-template-columns:minmax(180px,1fr) auto;
+  gap:10px;
+  align-items:end;
+}
+.novel-writing-studio__explicit-grid,
+.novel-writing-studio__option-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+}
+.novel-writing-studio__result-card,
+.novel-writing-studio__result-group,
+.novel-writing-studio__companion-note{
+  min-width:0;
+  padding:10px;
+  border:1px solid var(--veyr-line, rgba(168,139,98,.2));
+  border-radius:12px;
+  background:var(--veyr-paper-soft,#22222c);
+}
+.novel-writing-studio__result-card p{white-space:pre-wrap}
+.novel-writing-studio__result-card small{display:block;margin-top:6px;color:var(--veyr-ink-muted,#a8a3a6)}
+.novel-writing-studio__result-title span{font-size:11px;color:var(--veyr-ink-muted,#a8a3a6)}
+.novel-writing-studio__notice{margin:0;color:var(--veyr-ink-soft,#c7c2c4);font-size:12px}
+.novel-writing-studio__error{margin:0;color:#d8848d;font-size:12px}
+.novel-writing-studio__memory-inputs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.novel-writing-studio__chip{border-radius:999px}
+@media (max-width:760px){
+  .novel-writing-studio{display:grid!important;padding:12px;gap:11px}
+  .novel-writing-studio__header,
+  .novel-writing-studio__section-head,
+  .novel-writing-studio__result-title{
+    display:grid;
+  }
+  .novel-writing-studio__memory-count{justify-self:start}
+  .novel-writing-studio__toolbar,
+  .novel-writing-studio__switches{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+  }
+  .novel-writing-studio__toolbar>.novel-writing-studio__model{grid-column:1/-1}
+  .novel-writing-studio__controls{grid-template-columns:1fr}
+  .novel-writing-studio__marker-row,
+  .novel-writing-studio__marker-new,
+  .novel-writing-studio__memory-inputs,
+  .novel-writing-studio__explicit-grid,
+  .novel-writing-studio__option-grid{
+    grid-template-columns:1fr;
+  }
+  .novel-writing-studio__marker-actions{display:grid;grid-template-columns:repeat(4,1fr)}
+  .novel-writing-studio__desktop-only{display:none!important}
+}
