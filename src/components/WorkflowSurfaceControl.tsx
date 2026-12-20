@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { WorkflowInstructionConfig } from '../lib/workflowInstructions'
-import { setSessionWorkflowPreset } from '../storage/workflowInstructions'
+import { setSurfaceWorkflowSelection } from '../storage/workflowInstructions'
 import './WorkflowSurfaceControl.css'
 
 type Props = {
@@ -11,9 +11,10 @@ type Props = {
 }
 
 const selectionForKey = (config: WorkflowInstructionConfig, key: string) => {
+  if (config.sessionDisabled[key] === true) return 'off'
   if (!Object.prototype.hasOwnProperty.call(config.sessionPresetIds, key)) return 'inherit'
   const value = config.sessionPresetIds[key]
-  return value === null ? 'off' : `preset:${value}`
+  return value === null ? 'custom' : `preset:${value}`
 }
 
 const WorkflowSurfaceControl = ({ userId, config, surfaceKeys, label = '工作流指令' }: Props) => {
@@ -31,16 +32,12 @@ const WorkflowSurfaceControl = ({ userId, config, surfaceKeys, label = '工作�
     setSaving(true)
     setError(null)
     try {
-      const presetId = next === 'inherit'
-        ? undefined
-        : next === 'off'
-          ? null
-          : next.startsWith('preset:')
-            ? next.slice('preset:'.length)
-            : undefined
-      for (const key of surfaceKeys) {
-        await setSessionWorkflowPreset(userId, key, presetId)
-      }
+      const selection = next === 'off'
+        ? 'off' as const
+        : next.startsWith('preset:')
+          ? { presetId: next.slice('preset:'.length) }
+          : 'inherit' as const
+      await setSurfaceWorkflowSelection(userId, surfaceKeys, selection)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '工作流设置保存失败')
     } finally {
@@ -61,6 +58,7 @@ const WorkflowSurfaceControl = ({ userId, config, surfaceKeys, label = '工作�
         aria-label={label}
       >
         {value === 'mixed' ? <option value="mixed" disabled>当前子功能设置不一致</option> : null}
+        {value === 'custom' ? <option value="custom" disabled>沿用旧的自定义开关</option> : null}
         <option value="inherit">继承全局 · {inheritedName}</option>
         <option value="off">关闭</option>
         {config.presets.map((preset) => (
