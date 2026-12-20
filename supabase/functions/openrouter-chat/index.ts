@@ -5648,7 +5648,10 @@ serve(async (req) => {
     ...(workflowPrefill ? [{ source: 'workflow', content: workflowPrefill }] : []),
     ...staticPluginPrefills,
     ...hookAssistantPrefillCandidates,
-  ]
+  ].flatMap((candidate) => {
+    const content = normalizeAssistantPrefill(candidate.content)
+    return content ? [{ ...candidate, content }] : []
+  })
   const effectiveAssistantPrefill = allPrefillCandidates[0] ?? null
   if (allPrefillCandidates.length > 1) {
     console.warn('[openrouter-chat] multiple assistant prefill candidates; using deterministic priority', {
