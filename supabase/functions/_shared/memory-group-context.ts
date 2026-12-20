@@ -119,6 +119,7 @@ export const buildRecentGroupMemoryContext = async (
     .eq('user_id', userId)
     .eq('status', 'confirmed')
     .eq('is_deleted', false)
+    .is('valid_until', null)
     .order('updated_at', { ascending: false })
     .limit(fallbackMemoryLimit)
 
