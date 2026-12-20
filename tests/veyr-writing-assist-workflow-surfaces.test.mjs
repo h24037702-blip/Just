@@ -60,11 +60,13 @@ test('workflow instructions reach Novel, Adult Playground, RP, and language prac
 
   assert.match(novel, /label='小说工作流'/u)
   assert.match(adult, /label="成人游戏工作流"/u)
+  assert.match(rp, /label="RP 工作流"/u)
   assert.match(snacks, /label="语言练习工作流"/u)
   assert.match(control, /继承全局/u)
   assert.match(control, /<option value="off">关闭<\/option>/u)
-  assert.match(workflow, /explicitlyDisabled/u)
+  assert.match(workflow, /sessionDisabled/u)
   assert.match(workflow, /explicitlyDisabled[\s\S]*?new Set<string>\(\)/u)
+  assert.match(workflow, /sessionPresetIds\[sessionId\] \?\? null/u)
 })
 
 test('Writing Assist and language practice expose Wiki companions, while Writing Assist also exposes current-book characters', () => {
