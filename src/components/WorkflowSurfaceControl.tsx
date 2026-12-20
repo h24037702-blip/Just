@@ -19,6 +19,9 @@ const selectionForKey = (config: WorkflowInstructionConfig, key: string) => {
 const WorkflowSurfaceControl = ({ userId, config, surfaceKeys, label = '工作流指令' }: Props) => {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const inheritedName = config.defaultPresetId
+    ? config.presets.find((preset) => preset.id === config.defaultPresetId)?.name ?? '默认方案'
+    : '全部已启用指令'
   const value = useMemo(() => {
     const values = [...new Set(surfaceKeys.map((key) => selectionForKey(config, key)))]
     return values.length === 1 ? values[0] : 'mixed'
@@ -58,7 +61,7 @@ const WorkflowSurfaceControl = ({ userId, config, surfaceKeys, label = '工作�
         aria-label={label}
       >
         {value === 'mixed' ? <option value="mixed" disabled>当前子功能设置不一致</option> : null}
-        <option value="inherit">继承全局</option>
+        <option value="inherit">继承全局 · {inheritedName}</option>
         <option value="off">关闭</option>
         {config.presets.map((preset) => (
           <option key={preset.id} value={`preset:${preset.id}`}>{preset.name}</option>
