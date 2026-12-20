@@ -161,8 +161,17 @@ if (noFxEnabled) {
 
 const hashRoute = window.location.hash.replace(/^#/, '')
 const pathnameRoute = window.location.pathname.replace(/\/+$/u, '') || '/'
-const fullAppRequested = new URLSearchParams(window.location.search).get('veyrFull') === '1'
-const mingxuStandalone = !fullAppRequested && (
+const directSearchParams = new URLSearchParams(window.location.search)
+const hashQueryIndex = window.location.hash.indexOf('?')
+const hashSearchParams = hashQueryIndex >= 0
+  ? new URLSearchParams(window.location.hash.slice(hashQueryIndex + 1))
+  : new URLSearchParams()
+const fullAppRequested = directSearchParams.get('veyrFull') === '1'
+const mingxuReadOnlyRequested =
+  directSearchParams.get('mingxuRead') === '1'
+  || hashSearchParams.get('mingxuRead') === '1'
+  || Boolean(directSearchParams.get('key') || hashSearchParams.get('key'))
+const mingxuStandalone = !fullAppRequested && mingxuReadOnlyRequested && (
   /^\/mingxu-bridge(?:\?|$)/u.test(hashRoute)
   || pathnameRoute === '/mingxu-bridge'
 )
