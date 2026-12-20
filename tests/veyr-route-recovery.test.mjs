@@ -36,3 +36,11 @@ test('PWA cache generation advances and executable assets prefer fresh network b
   assert.match(worker, /self\.clients\.claim\(\)/u)
   assert.match(registration, /updateViaCache: 'none'/u)
 })
+
+
+test('NovelPage stays in the main app bundle so mobile cannot keep a stale isolated Novel chunk', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /import NovelPage from '\.\/pages\/NovelPage'/u)
+  assert.doesNotMatch(app, /const NovelPage = lazy\(\(\) => import\('\.\/pages\/NovelPage'\)\)/u)
+  assert.match(app, /<NovelPage user=\{user\} workflowInstructionConfig=\{workflowInstructionConfig\} \/>/u)
+})
