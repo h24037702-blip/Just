@@ -6568,7 +6568,7 @@ const App = () => {
           path="/adult-play"
           element={
             <RequireAuth ready={authReady} user={user}>
-              <AdultPlaygroundPage user={user} />
+              <AdultPlaygroundPage user={user} workflowInstructionConfig={workflowInstructionConfig} />
             </RequireAuth>
           }
         />
@@ -6748,7 +6748,7 @@ const App = () => {
           path="/novels"
           element={
             <RequireAuth ready={authReady} user={user}>
-              <NovelPage user={user} />
+              <NovelPage user={user} workflowInstructionConfig={workflowInstructionConfig} />
             </RequireAuth>
           }
         />
