@@ -308,6 +308,11 @@ const findLegacyPromptPath = (entries: Map<string, Uint8Array>) => {
   return candidates.length === 1 ? candidates[0] : null
 }
 
+const findAssistantPrefillPath = (entries: Map<string, Uint8Array>) =>
+  [...entries.keys()]
+    .filter((path) => /(?:^|\/)(?:assistant[-_.]?)?prefill(?:[-_.][^/]*)?\.(?:md|txt)$/iu.test(path))
+    .sort((left, right) => left.localeCompare(right))[0] ?? null
+
 
 type SillyTavernPresetInfo = {
   path: string
@@ -843,10 +848,34 @@ const buildMiddleware = (
     return buildSillyTavernMiddleware(sillyTavern, compatibility)
   }
 
+  const prefillPath = findAssistantPrefillPath(entries)
+  if (prefillPath) {
+    const rawPrefill = stripFrontmatter(readText(entries, prefillPath))
+    if (rawPrefill && rawPrefill.length <= 512) {
+      middleware.assistantPrefill = rawPrefill
+      compatibility.push({
+        id: 'assistant-prefill-file',
+        label: 'Assistant prefill',
+        sourcePath: prefillPath,
+        status: 'supported',
+        detail: '识别为独立 Prefill 积木；仅在 Provider wire request 最后追加，不进入聊天历史或稳定缓存前缀。',
+      })
+    } else if (rawPrefill.length > 512) {
+      compatibility.push({
+        id: 'assistant-prefill-file-too-long',
+        label: 'Assistant prefill',
+        sourcePath: prefillPath,
+        status: 'unsupported',
+        detail: 'Prefill 超过 512 字符，已保留原文件但不自动执行；请拆成 Prompt + 短 Prefill。',
+      })
+    }
+  }
+
   const openAiAgentPath = [...entries.keys()].find((path) => /(^|\/)agents\/openai\.ya?ml$/iu.test(path))
   if (!openAiAgentPath) {
     const legacyPath = findLegacyPromptPath(entries)
     if (!legacyPath) return middleware
+    if (legacyPath === prefillPath) return middleware
     const source = readText(entries, legacyPath)
     const frontmatter = parseFrontmatter(source)
     const body = stripFrontmatter(source)
@@ -860,7 +889,7 @@ const buildMiddleware = (
       middleware.systemMessages.push({ sourcePath: legacyPath, content: body })
     }
 
-    middleware.assistantPrefill = frontmatter.assistant_prefill || null
+    middleware.assistantPrefill = middleware.assistantPrefill || frontmatter.assistant_prefill || null
     middleware.modelPattern = frontmatter.model_family || frontmatter.model_pattern || null
     middleware.model = frontmatter.model || null
     middleware.providerId = frontmatter.provider_id || frontmatter.provider || null
@@ -889,7 +918,7 @@ const buildMiddleware = (
   middleware.modelPattern = yaml.model_family || yaml.model_pattern || null
   middleware.model = yaml.model || null
   middleware.providerId = yaml.provider_id || yaml.provider || null
-  middleware.assistantPrefill = yaml.assistant_prefill || null
+  middleware.assistantPrefill = middleware.assistantPrefill || yaml.assistant_prefill || null
   middleware.responseExtractorHint = yaml.response_extractor_hint || yaml.response_hint || null
   if (yaml.tool_allowlist) {
     middleware.toolAllowlist = yaml.tool_allowlist
