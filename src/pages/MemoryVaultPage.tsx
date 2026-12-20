@@ -451,17 +451,26 @@ const MemoryVaultPage = ({
         <label className="memory-group-picker">
           <span>记忆组</span>
           <select
-            value={groupId ?? ''}
+            value={
+              groupId
+                ?? (assignment?.assignmentSource === 'manual'
+                  ? ''
+                  : assignment
+                    ? '__auto_unassigned__'
+                    : '__unassigned__')
+            }
             disabled={groupSavingMemoryId === entry.id}
-            onChange={(event) => void handleMoveMemoryGroup(entry.id, event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value
+              if (value === '__auto_unassigned__' || value === '__unassigned__') return
+              void handleMoveMemoryGroup(entry.id, value)
+            }}
           >
-            <option value="">
-              {assignment?.assignmentSource === 'manual'
-                ? '未分组（手动固定）'
-                : assignment
-                  ? '未分组（模型暂不归组）'
-                  : '未分组'}
-            </option>
+            {!assignment ? <option value="__unassigned__" disabled>未分组（尚未整理）</option> : null}
+            {assignment?.assignmentSource === 'auto' && !groupId
+              ? <option value="__auto_unassigned__" disabled>未分组（模型暂不归组）</option>
+              : null}
+            <option value="">未分组（手动固定）</option>
             {memoryGroups.map((group) => (
               <option key={group.id} value={group.id}>{group.title}</option>
             ))}
