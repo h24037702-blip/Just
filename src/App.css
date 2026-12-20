@@ -110,3 +110,31 @@ button {
   color: var(--text-main, #c7c4d6);
   font-weight: 600;
 }
+
+
+.app-crash-details {
+  margin-top: 14px;
+}
+
+.app-crash-details summary {
+  cursor: pointer;
+  color: var(--text-main, #c7c4d6);
+  font-weight: 600;
+}
+
+.app-crash-details pre {
+  max-height: 42vh;
+  margin: 12px 0;
+  padding: 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+  background: rgba(10, 9, 18, 0.42);
+  color: var(--text-subtle, #aaa7bb);
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.app-crash-details button {
+  margin-top: 2px;
+}
