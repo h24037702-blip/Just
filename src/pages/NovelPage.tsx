@@ -33,6 +33,7 @@ import {
   styleForgeToolFamily,
   type StyleForgeSourceFamily,
 } from '../lib/literaryStyleForge'
+import { resolveWorkflowInstructionLayers, type WorkflowInstructionConfig } from '../lib/workflowInstructions'
 import './NovelPage.css'
 
 const GLOBAL_CONFIG_TITLE = '__global_config__'
@@ -96,7 +97,7 @@ type NovelAssistToolCall = {
 }
 
 type NovelAssistMessage = {
-  role: 'system' | 'user' | 'assistant' | 'tool'
+  role: 'system' | 'developer' | 'user' | 'assistant' | 'tool'
   content: string
   tool_calls?: NovelAssistToolCall[]
   tool_call_id?: string
@@ -346,7 +347,13 @@ const clampStyleForgeToolArgs = (
   return JSON.stringify(args)
 }
 
-const NovelPage = ({ user }: { user: User | null }) => {
+const NovelPage = ({
+  user,
+  workflowInstructionConfig,
+}: {
+  user: User | null
+  workflowInstructionConfig: WorkflowInstructionConfig
+}) => {
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -379,7 +386,6 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const [summaryDraft, setSummaryDraft] = useState('')
   const [assistText, setAssistText] = useState('')
   const [assistQuestion, setAssistQuestion] = useState('')
-  const [writingAssistOpen, setWritingAssistOpen] = useState(true)
   const [assistGenerating, setAssistGenerating] = useState(false)
   const [assistVerificationEnabled, setAssistVerificationEnabled] = useState(false)
   const [assistLiteraryEnabled, setAssistLiteraryEnabled] = useState(false)
@@ -680,7 +686,27 @@ const NovelPage = ({ user }: { user: User | null }) => {
     const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
     if (!accessToken || !anonKey) throw new Error('AI 生成失败: 登录状态异常或环境变量未配置')
 
-    const body: Record<string, unknown> = { model, module, messages, stream: false }
+    const workflowLayers = resolveWorkflowInstructionLayers(
+      workflowInstructionConfig,
+      book?.id ? `surface:${module}:${book.id}` : `surface:${module}`,
+    )
+    const workflowMessages: NovelAssistMessage[] = [
+      ...workflowLayers.prefixMessages,
+      ...workflowLayers.exampleMessages,
+      ...messages,
+    ]
+    const body: Record<string, unknown> = {
+      model,
+      module,
+      messages: workflowMessages,
+      stream: false,
+      ...(workflowLayers.tailReminder.trim()
+        ? { workflowTailReminder: workflowLayers.tailReminder }
+        : {}),
+      ...(workflowLayers.assistantPrefill?.trim()
+        ? { workflowAssistantPrefill: workflowLayers.assistantPrefill }
+        : {}),
+    }
     if (providerId?.trim()) body.providerId = providerId.trim()
     if (tools && tools.length > 0) {
       body.tools = tools
@@ -2127,19 +2153,13 @@ const NovelPage = ({ user }: { user: User | null }) => {
       </div>
     </details>
 
-    <section className='novel-writing-assist' data-open={writingAssistOpen ? 'true' : 'false'}>
-    <button
-      type='button'
-      className='novel-writing-assist__summary'
-      aria-expanded={writingAssistOpen}
-      onClick={() => setWritingAssistOpen((current) => !current)}
-    >
+    <section className='novel-writing-assist'>
+    <div className='novel-writing-assist__summary'>
     <span>✍️ 写作辅助</span>
     <span className='novel-writing-assist__summary-meta'>
     锁定 {writingAssistMemory.lockedTerms.length} · 偏好 {writingAssistMemory.preferences.length} · 纠正 {writingAssistMemory.corrections.length}
     </span>
-    </button>
-    {writingAssistOpen ? (
+    </div>
     <div className='novel-writing-assist__body'>
     <div className='novel-writing-assist__head'>
     <p>这里是可选的小工具，不会自动改正文。手机上不用拖选文字：可以直接取本章最后一段、取整章，或在下面手动粘贴。</p>
@@ -2399,7 +2419,6 @@ const NovelPage = ({ user }: { user: User | null }) => {
     </div>
     </section>
     </div>
-    ) : null}
     </section>
 
     <section className='novel-reader-paper'>
