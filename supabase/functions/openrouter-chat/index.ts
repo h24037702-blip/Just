@@ -393,6 +393,7 @@ type BuildProviderRequestOptions = {
   stream: boolean
   endpointUrl?: string
   assistantPrefill?: string | null
+  assistantPrefillMode?: 'assistant-continuation' | 'turn-instruction'
   extraBody?: Record<string, unknown>
   headers?: Record<string, string>
 }
@@ -435,6 +436,20 @@ const normalizeMidChatInstructionRolesForProvider = (
 
 const isGpt5FamilyModelId = (modelId: string) => /^gpt-5(?:[.-]|$)/i.test(modelId)
 
+const isOpenAiGptLikeModelId = (modelId: string) =>
+  /^(?:gpt-|o\d(?:[.-]|$))/i.test(modelId)
+
+const isOpenAiModelRoute = (
+  provider: RuntimeProviderConfig,
+  resolvedModelId: string,
+) => {
+  const providerName = normalizeProviderName(provider.provider)
+  const upstreamModelId = normalizeModelIdForProvider(resolvedModelId, provider.provider)
+  return providerName === 'openai'
+    || /^openai\//i.test(resolvedModelId)
+    || isOpenAiGptLikeModelId(upstreamModelId)
+}
+
 const normalizeCapabilityKey = (value: string) => value.trim().toLowerCase().replace(/[\s-]+/g, '_')
 
 const providerSupportsDeveloperRole = (
@@ -445,7 +460,7 @@ const providerSupportsDeveloperRole = (
   const upstreamModelId = normalizeModelIdForProvider(modelId, provider.provider)
   if (providerName === 'openai') return true
   if (providerName === 'openrouter' && /^openai\//i.test(modelId)) return true
-  return isGpt5FamilyModelId(upstreamModelId)
+  return isGpt5FamilyModelId(upstreamModelId) || isOpenAiGptLikeModelId(upstreamModelId)
 }
 
 const normalizeDeveloperRoleMessages = (
@@ -707,6 +722,27 @@ const appendAssistantPrefillMessage = (
   return [...messages, { role: 'assistant', content: normalized }]
 }
 
+const buildTurnInstructionPrefill = (prefill: string | null | undefined) => {
+  const normalized = normalizeAssistantPrefill(prefill)
+  if (!normalized) return null
+  return [
+    '[CURRENT TURN RESPONSE OPENING]',
+    'For this response only, begin the answer with the exact text below and continue directly from it.',
+    'Treat this text as the opening of the answer being generated now, not as a prior assistant message or prior commitment.',
+    '<prefill>',
+    normalized,
+    '</prefill>',
+  ].join('\n')
+}
+
+const resolveAssistantPrefillMode = (
+  provider: RuntimeProviderConfig,
+  resolvedModelId: string,
+): 'assistant-continuation' | 'turn-instruction' =>
+  isOpenAiModelRoute(provider, resolvedModelId)
+    ? 'turn-instruction'
+    : 'assistant-continuation'
+
 const buildProviderRequestPayload = (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
@@ -828,7 +864,18 @@ const buildProviderRequestPayload = (
     applyAnthropicPromptCaching(basePayload)
   }
 
-  if (shouldAppendAssistantPrefill(outgoingMessages, options.assistantPrefill)) {
+  if (options.assistantPrefillMode === 'turn-instruction') {
+    const instruction = buildTurnInstructionPrefill(options.assistantPrefill)
+    if (instruction) {
+      const currentMessages = Array.isArray(basePayload.messages)
+        ? basePayload.messages
+        : []
+      basePayload.messages = [
+        ...currentMessages,
+        { role: 'developer', content: instruction },
+      ]
+    }
+  } else if (shouldAppendAssistantPrefill(outgoingMessages, options.assistantPrefill)) {
     const currentMessages = Array.isArray(basePayload.messages)
       ? basePayload.messages
       : []
@@ -851,10 +898,9 @@ const buildResponsesRequestPayload = (
     options.resolvedModelId,
     options.messages,
   )
-  const wireMessages = appendAssistantPrefillMessage(
-    normalizedMessages,
-    options.assistantPrefill,
-  )
+  const wireMessages = options.assistantPrefillMode === 'assistant-continuation'
+    ? appendAssistantPrefillMessage(normalizedMessages, options.assistantPrefill)
+    : normalizedMessages
   const payload: Record<string, unknown> = {
     model: upstreamModelId,
     input: buildResponsesInput(wireMessages),
@@ -870,6 +916,13 @@ const buildResponsesRequestPayload = (
   const toolChoice = convertToolChoiceForResponses(options.tool_choice)
   if (toolChoice !== undefined) payload.tool_choice = toolChoice
   mergeProviderExtraBody(payload, options.extraBody)
+  if (options.assistantPrefillMode === 'turn-instruction') {
+    const instruction = buildTurnInstructionPrefill(options.assistantPrefill)
+    if (instruction) {
+      const prior = typeof payload.instructions === 'string' ? payload.instructions.trim() : ''
+      payload.instructions = prior ? `${prior}\n\n${instruction}` : instruction
+    }
+  }
   return payload
 }
 
@@ -5653,6 +5706,7 @@ serve(async (req) => {
     return content ? [{ ...candidate, content }] : []
   })
   const effectiveAssistantPrefill = allPrefillCandidates[0] ?? null
+  const assistantPrefillMode = resolveAssistantPrefillMode(runtimeProvider, resolvedModelId)
   if (allPrefillCandidates.length > 1) {
     console.warn('[openrouter-chat] multiple assistant prefill candidates; using deterministic priority', {
       selected: effectiveAssistantPrefill?.source ?? null,
@@ -5731,6 +5785,7 @@ serve(async (req) => {
       tool_choice,
       stream,
       assistantPrefill: effectiveAssistantPrefill?.content ?? null,
+      assistantPrefillMode,
       extraBody: providerExtraBody,
       headers: providerHeaders,
     })
@@ -5769,11 +5824,13 @@ serve(async (req) => {
       const normalizedStreamBody = providerResult.protocol === 'responses'
         ? transformResponsesSseToChat(upstream.body, normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider))
         : upstream.body
-      const responseBody = restoreAssistantPrefillInSse(
-        normalizedStreamBody,
-        effectiveAssistantPrefill?.content ?? null,
-        normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider),
-      )
+      const responseBody = assistantPrefillMode === 'assistant-continuation'
+        ? restoreAssistantPrefillInSse(
+            normalizedStreamBody,
+            effectiveAssistantPrefill?.content ?? null,
+            normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider),
+          )
+        : normalizedStreamBody
 
       const traceHeaders = buildProviderTraceHeaders(providerResult.protocol)
       const [clientBody, durableBody] = responseBody.tee()
@@ -5822,14 +5879,17 @@ serve(async (req) => {
     let parsedUpstreamPayload: Record<string, unknown> | null = null
     try {
       const rawPayload = JSON.parse(payloadText) as Record<string, unknown>
-      parsedUpstreamPayload = restoreAssistantPrefillInPayload(
-        normalizeProviderPayload(
-          providerResult.protocol,
-          rawPayload,
-          normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider),
-        ),
-        effectiveAssistantPrefill?.content ?? null,
+      const normalizedPayload = normalizeProviderPayload(
+        providerResult.protocol,
+        rawPayload,
+        normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider),
       )
+      parsedUpstreamPayload = assistantPrefillMode === 'assistant-continuation'
+        ? restoreAssistantPrefillInPayload(
+            normalizedPayload,
+            effectiveAssistantPrefill?.content ?? null,
+          )
+        : normalizedPayload
     } catch {
       parsedUpstreamPayload = null
     }
