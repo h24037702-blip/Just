@@ -1,4 +1,4 @@
-export type WorkflowInstructionMount = 'prefix' | 'examples' | 'tail'
+export type WorkflowInstructionMount = 'prefix' | 'examples' | 'tail' | 'prefill'
 export type WorkflowInstructionRole = 'system' | 'developer'
 
 export type WorkflowExamplePair = {
@@ -40,6 +40,9 @@ export type WorkflowInstructionLayers = {
   prefixMessages: Array<{ role: WorkflowInstructionRole; content: string }>
   exampleMessages: Array<{ role: 'user' | 'assistant'; content: string }>
   tailReminder: string
+  assistantPrefill: string | null
+  assistantPrefillSourceId: string | null
+  assistantPrefillShadowedIds: string[]
   activePresetId: string | null
   activeInstructionIds: string[]
 }
@@ -78,7 +81,9 @@ const normalizeExample = (value: unknown, index: number): WorkflowExamplePair =>
 const normalizeItem = (value: unknown, index: number): WorkflowInstructionItem => {
   const row = isRecord(value) ? value : {}
   const mount: WorkflowInstructionMount =
-    row.mount === 'examples' || row.mount === 'tail' ? row.mount : 'prefix'
+    row.mount === 'examples' || row.mount === 'tail' || row.mount === 'prefill'
+      ? row.mount
+      : 'prefix'
   const role: WorkflowInstructionRole = row.role === 'developer' ? 'developer' : 'system'
   return {
     id: stringValue(row.id, `instruction-${index + 1}`),
@@ -183,10 +188,23 @@ export const resolveWorkflowInstructionLayers = (
     .map((item) => item.content)
     .join('\n\n')
 
+  // Prefill is a single wire-level slot. Multiple active blocks never concatenate:
+  // the later workflow item wins deterministically and the earlier ids are exposed
+  // for UI diagnostics. This keeps independent prompt blocks composable without
+  // producing two competing assistant prefixes.
+  const prefillItems = activeItems
+    .filter((item) => item.mount === 'prefill' && item.content.trim().length > 0)
+  const effectivePrefill = prefillItems.at(-1) ?? null
+
   return {
     prefixMessages,
     exampleMessages,
     tailReminder,
+    assistantPrefill: effectivePrefill?.content ?? null,
+    assistantPrefillSourceId: effectivePrefill?.id ?? null,
+    assistantPrefillShadowedIds: effectivePrefill
+      ? prefillItems.slice(0, -1).map((item) => item.id)
+      : [],
     activePresetId: activePreset?.id ?? null,
     activeInstructionIds: activeItems.map((item) => item.id),
   }
