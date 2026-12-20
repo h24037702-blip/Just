@@ -4,7 +4,6 @@ import { HashRouter } from 'react-router-dom'
 import './index.css'
 import './styles/ui.css'
 import App from './App.tsx'
-import MingxuBridgeStandalone from './MingxuBridgeStandalone'
 import './styles/veyrSkin.css'
 import { initializeAppServiceWorker } from './lib/serviceWorker'
 
@@ -159,33 +158,32 @@ if (noFxEnabled) {
   document.documentElement.classList.add('no-fx')
 }
 
-const hashRoute = window.location.hash.replace(/^#/, '')
-const pathnameRoute = window.location.pathname.replace(/\/+$/u, '') || '/'
-const directSearchParams = new URLSearchParams(window.location.search)
-const hashQueryIndex = window.location.hash.indexOf('?')
-const hashSearchParams = hashQueryIndex >= 0
-  ? new URLSearchParams(window.location.hash.slice(hashQueryIndex + 1))
-  : new URLSearchParams()
-const fullAppRequested = directSearchParams.get('veyrFull') === '1'
-const mingxuReadOnlyRequested =
-  directSearchParams.get('mingxuRead') === '1'
-  || hashSearchParams.get('mingxuRead') === '1'
-  || Boolean(directSearchParams.get('key') || hashSearchParams.get('key'))
-const mingxuStandalone = !fullAppRequested && mingxuReadOnlyRequested && (
-  /^\/mingxu-bridge(?:\?|$)/u.test(hashRoute)
-  || pathnameRoute === '/mingxu-bridge'
-)
+const normalizeLegacyMingxuUrlToFullApp = () => {
+  const url = new URL(window.location.href)
+  const pathnameRoute = url.pathname.replace(/\/+$/u, '') || '/'
+  const hashRoute = url.hash.replace(/^#/, '')
+
+  if (pathnameRoute !== '/mingxu-bridge' && !/^\/mingxu-bridge(?:\?|$)/u.test(hashRoute)) {
+    return
+  }
+
+  // Old Mingxu bridge links exposed an internal read-only key in the URL.
+  // Normal use is authenticated full Veyr, so discard bridge-only query data
+  // and return to the canonical full-app root.
+  url.pathname = '/'
+  url.search = ''
+  url.hash = '#/'
+  window.history.replaceState(window.history.state, '', url.toString())
+}
+
+normalizeLegacyMingxuUrlToFullApp()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppErrorBoundary>
-      {mingxuStandalone ? (
-        <MingxuBridgeStandalone />
-      ) : (
-        <HashRouter>
-          <App />
-        </HashRouter>
-      )}
+      <HashRouter>
+        <App />
+      </HashRouter>
     </AppErrorBoundary>
   </StrictMode>,
 )
