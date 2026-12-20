@@ -108,6 +108,13 @@
   overflow:hidden;
 }
 .novel-writing-assist>.novel-writing-assist__summary{
+  width:100%;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  color:inherit!important;
+  font:inherit;
+  text-align:left;
   cursor:pointer;
   list-style:none;
   display:flex;
@@ -124,7 +131,7 @@
   font-size:11px;
   transition:transform .15s ease;
 }
-.novel-writing-assist[open]>summary::before{transform:rotate(90deg)}
+.novel-writing-assist[data-open='true']>.novel-writing-assist__summary::before{transform:rotate(90deg)}
 .novel-writing-assist__summary-meta{
   margin-left:auto;
   color:#8e8aa4;
