@@ -70,6 +70,16 @@ const json = (origin: string | null, body: unknown, status = 200) => new Respons
   },
 )
 
+const buildMemoryGroupClient = (
+  url: string,
+  apikey: string,
+  authorization: string,
+) => createClient(url, apikey, {
+  global: { headers: { apikey, Authorization: authorization } },
+})
+
+type MemoryGroupClient = ReturnType<typeof buildMemoryGroupClient>
+
 const normalizeTitle = (value: string) => {
   let title = value.trim().replace(/\s+/gu, ' ')
   while (title.startsWith('[') || title.startsWith('【')) title = title.slice(1).trimStart()
@@ -167,7 +177,7 @@ const parsePlan = (
 }
 
 const resolveMemoryWorker = async (
-  client: ReturnType<typeof createClient>,
+  client: MemoryGroupClient,
   userId: string,
 ): Promise<{ provider: RuntimeLlmProvider; modelId: string } | null> => {
   const { data: settings } = await client
@@ -185,11 +195,16 @@ const resolveMemoryWorker = async (
     .eq('role', 'memory_extract')
     .maybeSingle()
 
-  if (memoryRole?.provider_id && memoryRole?.model_id?.trim()) {
-    const roleProvider = await resolveLlmProviderById(client, userId, String(memoryRole.provider_id))
+  const memoryRoleRow = memoryRole as { provider_id?: string | null; model_id?: string | null } | null
+  if (
+    memoryRoleRow?.provider_id
+    && typeof memoryRoleRow.model_id === 'string'
+    && memoryRoleRow.model_id.trim()
+  ) {
+    const roleProvider = await resolveLlmProviderById(client, userId, memoryRoleRow.provider_id)
     if (roleProvider) {
       provider = roleProvider
-      configuredRoleModel = String(memoryRole.model_id).trim()
+      configuredRoleModel = memoryRoleRow.model_id.trim()
     }
   }
   if (!provider) return null
@@ -258,9 +273,7 @@ serve(async (req) => {
   const authorization = req.headers.get('authorization')
   if (!url || !apikey || !authorization) return json(origin, { error: '缺少身份令牌' }, 401)
 
-  const client = createClient(url, apikey, {
-    global: { headers: { apikey, Authorization: authorization } },
-  })
+  const client = buildMemoryGroupClient(url, apikey, authorization)
   const { data: auth, error: authError } = await client.auth.getUser()
   if (authError || !auth.user) return json(origin, { error: '身份令牌无效' }, 401)
 
