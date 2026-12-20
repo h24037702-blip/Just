@@ -61,6 +61,7 @@ test('Handoff cadence is 1/2 summary-only and 3 summary plus handoff without a s
   assert.match(edge, /includeHandoff && !isRp \? summaryMaxTokens \+ 320/u)
   assert.match(edge, /persistChatHandoff/u)
   assert.match(edge, /parseSummaryRefreshOutput\([^,]+, includeHandoff && !isRp\)/u)
+  assert.match(edge, /偶尔保留一条我仍在意、想回头接着聊/u)
 })
 
 test('generation recovery is durable, replay-safe, and never auto-retries on reload', () => {
