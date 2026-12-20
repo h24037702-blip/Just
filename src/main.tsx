@@ -45,6 +45,75 @@ const clearFreshShellQueryParam = () => {
 
 clearFreshShellQueryParam()
 
+const FRONTEND_VERSION_CHECK_QUERY_PARAM = 'veyrVersionCheck'
+const FRONTEND_VERSION_CHECK_MIN_INTERVAL_MS = 5_000
+let frontendVersionCheckInFlight = false
+let lastFrontendVersionCheckAt = 0
+
+const normalizeFrontendAssetPath = (value: string) => {
+  try {
+    return new URL(value, window.location.origin).pathname
+  } catch {
+    return value
+  }
+}
+
+const currentFrontendAssetFingerprint = () =>
+  Array.from(document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>(
+    'script[src], link[rel="stylesheet"][href]',
+  ))
+    .map((element) => element instanceof HTMLScriptElement ? element.src : element.href)
+    .map(normalizeFrontendAssetPath)
+    .filter((path) => path.includes('/assets/') && /\.(?:js|css)$/u.test(path))
+    .sort()
+    .join('|')
+
+const frontendAssetFingerprintFromHtml = (html: string) =>
+  Array.from(html.matchAll(/(?:src|href)=["']([^"']+\.(?:js|css))["']/gu))
+    .map((match) => normalizeFrontendAssetPath(match[1]))
+    .filter((path) => path.includes('/assets/'))
+    .sort()
+    .join('|')
+
+const checkForNewFrontendAfterRouteChange = async () => {
+  const now = Date.now()
+  if (
+    frontendVersionCheckInFlight ||
+    now - lastFrontendVersionCheckAt < FRONTEND_VERSION_CHECK_MIN_INTERVAL_MS
+  ) {
+    return
+  }
+
+  const currentFingerprint = currentFrontendAssetFingerprint()
+  if (!currentFingerprint) return
+
+  frontendVersionCheckInFlight = true
+  lastFrontendVersionCheckAt = now
+  try {
+    const shellUrl = new URL(import.meta.env.BASE_URL || '/', window.location.origin)
+    shellUrl.searchParams.set(FRONTEND_VERSION_CHECK_QUERY_PARAM, String(now))
+    const response = await fetch(shellUrl, { cache: 'no-store' })
+    if (!response.ok) return
+
+    const latestFingerprint = frontendAssetFingerprintFromHtml(await response.text())
+    if (latestFingerprint && latestFingerprint !== currentFingerprint) {
+      reloadWithFreshShell()
+    }
+  } catch (error) {
+    console.debug('检查前端版本失败，继续使用当前页面', error)
+  } finally {
+    frontendVersionCheckInFlight = false
+  }
+}
+
+// HashRouter changes routes without reloading index.html. A deployment can therefore
+// succeed while an already-open mobile tab keeps running an older bundle indefinitely.
+// Revalidate only when the user changes routes: no polling, no background loop, and no
+// surprise reload while they are sitting in an editor.
+window.addEventListener('hashchange', () => {
+  void checkForNewFrontendAfterRouteChange()
+})
+
 const readPreloadRecoveryAt = () => {
   try {
     const value = Number(window.sessionStorage.getItem(PRELOAD_RECOVERY_KEY) ?? '0')
