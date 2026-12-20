@@ -3067,6 +3067,44 @@ export const fetchPendingMemoryCount = async (userId: string): Promise<number> =
   return count ?? 0
 }
 
+const finalizeConfirmedMemorySupersessionBestEffort = async (replacementId: string) => {
+  if (!supabase) return
+  try {
+    const { error } = await supabase
+      .from('memory_entries')
+      .update({
+        valid_until: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('superseded_by', replacementId)
+      .eq('is_deleted', false)
+      .is('valid_until', null)
+    if (error) throw error
+  } catch (error) {
+    console.warn('[memory] failed to finalize confirmed correction lineage', {
+      replacementId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
+const clearPendingReplacementLineageBestEffort = async (replacementId: string) => {
+  if (!supabase) return
+  try {
+    const { error } = await supabase
+      .from('memory_entries')
+      .update({ superseded_by: null, updated_at: new Date().toISOString() })
+      .eq('superseded_by', replacementId)
+      .is('valid_until', null)
+    if (error) throw error
+  } catch (error) {
+    console.warn('[memory] failed to clear discarded correction lineage', {
+      replacementId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
 const clearAutomaticMemoryGroupAssignmentBestEffort = async (memoryId: string) => {
   if (!supabase) return
   try {
@@ -3172,6 +3210,7 @@ export const confirmMemory = async (id: string, content?: string): Promise<Memor
   if (typeof content === 'string') {
     await clearAutomaticMemoryGroupAssignmentBestEffort(entry.id)
   }
+  await finalizeConfirmedMemorySupersessionBestEffort(entry.id)
   await scheduleConfirmedMemoryEmbeddingBestEffort(entry)
   return entry
 }
@@ -3277,6 +3316,7 @@ export const importMemories = async (
     .select('id,user_id,content,source,status,created_at,updated_at,is_deleted')
     .eq('user_id', userId)
     .eq('is_deleted', false)
+    .is('valid_until', null)
   if (existingError) throw existingError
 
   const existingByKey = new Map<string, MemoryEntryRow>()
@@ -3371,6 +3411,7 @@ export const importMemories = async (
       continue
     }
 
+    await finalizeConfirmedMemorySupersessionBestEffort(item.id)
     upgraded += 1
     confirmedChanged += 1
   }
@@ -3446,6 +3487,7 @@ export const discardMemory = async (id: string): Promise<void> => {
   if (error) {
     throw error
   }
+  await clearPendingReplacementLineageBestEffort(id)
 }
 
 export const listMemoTags = async (): Promise<MemoTag[]> => {
