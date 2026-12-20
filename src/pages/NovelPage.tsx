@@ -2015,12 +2015,14 @@ const NovelPage = ({
       </button>
     </div>
 
-    <WorkflowSurfaceControl
-      userId={user.id}
-      config={workflowInstructionConfig}
-      surfaceKeys={[`surface:novel:${book.id}`, `surface:novel-assist:${book.id}`]}
-      label='小说工作流'
-    />
+    {user ? (
+      <WorkflowSurfaceControl
+        userId={user.id}
+        config={workflowInstructionConfig}
+        surfaceKeys={[`surface:novel:${book.id}`, `surface:novel-assist:${book.id}`]}
+        label='小说工作流'
+      />
+    ) : null}
 
     <section className='novel-info-card'>
       <div className='novel-info-card__head'>
