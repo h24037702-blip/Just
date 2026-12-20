@@ -219,6 +219,8 @@ approved_migrations=(
   20261219190000_veyr_equal_playful_voice.sql
   20261219202000_veyr_affirmative_voice_second_pass.sql
   20261219213000_veyr_live_voice_affect.sql
+  20261220234000_veyr_mingxu_instruction_marker.sql
+  20261220234500_veyr_lived_open_loop_personality.sql
 )
 
 release_dir=".veyr-release"
