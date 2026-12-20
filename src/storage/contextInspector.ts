@@ -142,6 +142,7 @@ export type InspectChatContextRequest = {
   pinnedPrefixMessageCount?: number
   turnContextMessages?: Array<{ role: 'system' | 'developer' | 'user'; content: string }>
   workflowTailReminder?: string
+  workflowAssistantPrefill?: string
   reasoning?: boolean | { effort?: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' }
   veyrBase?: {
     surface?: 'lounge' | 'bubble' | string
