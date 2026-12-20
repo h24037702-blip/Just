@@ -4,12 +4,14 @@ import { useNavigate } from 'react-router-dom'
 import type { MouseEvent } from 'react'
 import ConfirmDialog from '../components/ConfirmDialog'
 import MarkdownRenderer from '../components/MarkdownRenderer'
+import WorkflowSurfaceControl from '../components/WorkflowSurfaceControl'
 import type {
   LanguagePracticeAssistType,
   LanguagePracticeMode,
   SnackPost,
   SnackReply,
   RpNpcCard,
+  WikiEntry,
 } from '../types'
 import {
   createSnackPost,
@@ -21,6 +23,7 @@ import {
   fetchSnackRepliesByPost,
   fetchRpNpcCards,
   fetchRpSessions,
+  listWikiEntries,
   restoreSnackReply,
   restoreSnackPost,
   softDeleteSnackPost,
@@ -50,6 +53,8 @@ import {
 } from '../lib/searchRouting'
 import './SnacksPage.css'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
+import { resolveWorkflowInstructionLayers, type WorkflowInstructionConfig } from '../lib/workflowInstructions'
+import { buildWikiCompanionPrompt } from '../lib/companionCharacters'
 
 type SnacksPageProps = {
   user: User | null
@@ -60,6 +65,7 @@ type SnacksPageProps = {
     topP: number
     maxTokens: number
   }
+  workflowInstructionConfig: WorkflowInstructionConfig
 }
 
 type PracticeMessage = {
@@ -83,7 +89,7 @@ type PracticeModelResult = {
 }
 
 const maxLength = 1000
-type PracticeCompanion = 'none' | 'veyr' | `rp:${string}`
+type PracticeCompanion = 'none' | 'veyr' | `rp:${string}` | `wiki:${string}`
 
 const PRACTICE_WORD_COUNTS: Array<3 | 4 | 5> = [3, 4, 5]
 const practicePreferenceKey = (userId: string) => `veyr-language-practice-options:${userId}`
@@ -107,7 +113,7 @@ const getReplyPreview = (reply: SnackReply | undefined) => {
   return reply.content.length > 30 ? `${reply.content.slice(0, 30)}…` : reply.content
 }
 
-const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProps) => {
+const SnacksPage = ({ user, snackAiConfig, workflowInstructionConfig, entryMode = 'phone' }: SnacksPageProps) => {
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
   const [posts, setPosts] = useState<SnackPost[]>([])
@@ -135,6 +141,7 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
   const [wordCount, setWordCount] = useState<3 | 4 | 5>(3)
   const [practiceCompanion, setPracticeCompanion] = useState<PracticeCompanion>('none')
   const [practiceNpcCards, setPracticeNpcCards] = useState<RpNpcCard[]>([])
+  const [practiceWikiPeople, setPracticeWikiPeople] = useState<WikiEntry[]>([])
   const [searchEnabled, setSearchEnabled] = useState(false)
   const [practiceReasoning, setPracticeReasoning] = useState(false)
   const [decoderConfig, setDecoderConfig] = useState<InputDecoderConfig>({
@@ -233,17 +240,24 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     void Promise.all([
       fetchRpSessions(user.id, false),
       fetchRpSessions(user.id, true),
+      listWikiEntries(),
     ])
-      .then(([activeRooms, archivedRooms]) =>
-        Promise.all(
+      .then(async ([activeRooms, archivedRooms, wikiEntries]) => {
+        const groups = await Promise.all(
           [...activeRooms, ...archivedRooms].map((room) => fetchRpNpcCards(room.id, user.id)),
-        ),
-      )
-      .then((groups) => {
+        )
+        return { groups, wikiEntries }
+      })
+      .then(({ groups, wikiEntries }) => {
         if (cancelled) return
         const byId = new Map<string, RpNpcCard>()
         groups.flat().forEach((card) => byId.set(card.id, card))
         setPracticeNpcCards([...byId.values()])
+        setPracticeWikiPeople(
+          wikiEntries
+            .filter((entry) => entry.entryType === 'person')
+            .sort((a, b) => a.title.localeCompare(b.title)),
+        )
       })
       .catch((loadError) => console.warn('读取语言陪练角色失败', loadError))
     return () => {
@@ -639,16 +653,30 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
     messagesPayload: PracticeMessage[],
     tools?: McpToolDefinition[],
   ) => {
+    const workflowLayers = resolveWorkflowInstructionLayers(
+      workflowInstructionConfig,
+      'surface:language-practice',
+    )
     const requestBody: Record<string, unknown> = {
       model: snackAiConfig.model,
       modelId: snackAiConfig.model,
       module: 'language-practice',
-      messages: messagesPayload,
+      messages: [
+        ...workflowLayers.prefixMessages,
+        ...workflowLayers.exampleMessages,
+        ...messagesPayload,
+      ],
       temperature: snackAiConfig.temperature,
       top_p: snackAiConfig.topP,
       max_tokens: snackAiConfig.maxTokens,
       reasoning: practiceReasoning,
       stream: false,
+      ...(workflowLayers.tailReminder.trim()
+        ? { workflowTailReminder: workflowLayers.tailReminder }
+        : {}),
+      ...(workflowLayers.assistantPrefill?.trim()
+        ? { workflowAssistantPrefill: workflowLayers.assistantPrefill }
+        : {}),
     }
     if (tools?.length) {
       requestBody.tools = tools
@@ -883,12 +911,16 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
       const selectedNpc = practiceCompanion.startsWith('rp:')
         ? practiceNpcCards.find((card) => card.id === practiceCompanion.slice(3))
         : undefined
+      const selectedWiki = practiceCompanion.startsWith('wiki:')
+        ? practiceWikiPeople.find((entry) => entry.id === practiceCompanion.slice(5))
+        : undefined
       const companionLabel = practiceCompanion === 'veyr'
         ? 'Veyr'
-        : selectedNpc?.displayName ?? '无'
+        : selectedNpc?.displayName ?? selectedWiki?.title ?? '无'
       const companionPrompt = practiceCompanion === 'veyr'
         ? continuity.identity
-        : selectedNpc?.systemPrompt ?? ''
+        : selectedNpc?.systemPrompt
+          ?? (selectedWiki ? buildWikiCompanionPrompt(selectedWiki, 'language') : '')
       const practicePrompt = buildLanguagePracticePrompt({
         mode: post.exerciseMode,
         assistType: post.assistType,
@@ -1057,6 +1089,13 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
             <span>3–5 词 · 可换陪练</span>
           </section>
 
+          <WorkflowSurfaceControl
+            userId={user.id}
+            config={workflowInstructionConfig}
+            surfaceKeys={['surface:language-practice']}
+            label="语言练习工作流"
+          />
+
           <section className="language-practice-controls">
             <div className="practice-control-group">
               <span className="practice-control-label">练习模式</span>
@@ -1109,7 +1148,10 @@ const SnacksPage = ({ user, snackAiConfig, entryMode = 'phone' }: SnacksPageProp
                 <option value="none">无 · 纯语言辅助</option>
                 <option value="veyr">Veyr</option>
                 {practiceNpcCards.map((card) => (
-                  <option key={card.id} value={`rp:${card.id}`}>RP · {card.displayName}</option>
+                  <option key={`rp:${card.id}`} value={`rp:${card.id}`}>RP · {card.displayName}</option>
+                ))}
+                {practiceWikiPeople.map((entry) => (
+                  <option key={`wiki:${entry.id}`} value={`wiki:${entry.id}`}>Wiki · {entry.title}</option>
                 ))}
               </select>
               <p className="tips">陪练只负责回应、给一点角色化感想，不会把练习强行变成 RP。</p>
