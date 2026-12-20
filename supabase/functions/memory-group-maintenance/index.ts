@@ -68,12 +68,12 @@ const json = (origin: string | null, body: unknown, status = 200) => new Respons
   },
 )
 
-const normalizeTitle = (value: string) => value
-  .trim()
-  .replace(/^[\[【]+/u, '')
-  .replace(/[\]】]+$/u, '')
-  .replace(/\s+/gu, ' ')
-  .slice(0, 24)
+const normalizeTitle = (value: string) => {
+  let title = value.trim().replace(/\s+/gu, ' ')
+  while (title.startsWith('[') || title.startsWith('【')) title = title.slice(1).trimStart()
+  while (title.endsWith(']') || title.endsWith('】')) title = title.slice(0, -1).trimEnd()
+  return title.slice(0, 24)
+}
 
 const normalizeSummary = (value: string) => value.trim().replace(/\s+/gu, ' ').slice(0, 160)
 
@@ -81,7 +81,7 @@ const looksLikeStableGroupTitle = (value: string) => {
   const title = value.trim()
   if (title.length < 2 || title.length > AUTO_GROUP_TITLE_MAX_CHARS) return false
   if (/[\n。！？!?；;：:，,]/u.test(title)) return false
-  if (/[\[\]【】]/u.test(title)) return false
+  if (title.includes('[') || title.includes(']') || title.includes('【') || title.includes('】')) return false
   if (/^(?:19|20)\d{2}[-/.年]/u.test(title)) return false
   if (/(?:待确认|这一轮|这句话|Veyr 对|咪咪说|当前 IF|模型时间)/u.test(title)) return false
   return true
