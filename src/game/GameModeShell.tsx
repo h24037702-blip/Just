@@ -449,21 +449,26 @@ const GameModeShell = ({
 
     refreshLayout();
 
-    const resizeObserver = new ResizeObserver(() => {
-      refreshLayout();
-    });
+    const resizeObserver =
+      typeof ResizeObserver === 'function'
+        ? new ResizeObserver(() => {
+            refreshLayout();
+          })
+        : null;
 
-    resizeObserver.observe(viewportElement);
+    resizeObserver?.observe(viewportElement);
 
     const canvasElement = viewportElement.querySelector('canvas');
-    if (canvasElement instanceof HTMLCanvasElement) {
+    if (resizeObserver && canvasElement instanceof HTMLCanvasElement) {
       resizeObserver.observe(canvasElement);
     }
 
+    // window.resize is the compatibility fallback for cloud/automation browsers
+    // that do not expose ResizeObserver.
     window.addEventListener('resize', refreshLayout);
 
     return () => {
-      resizeObserver.disconnect();
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', refreshLayout);
     };
   }, []);
