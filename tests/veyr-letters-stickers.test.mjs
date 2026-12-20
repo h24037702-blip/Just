@@ -75,3 +75,19 @@ test('letters and stickers do not add a separate LLM send path', () => {
   assert.doesNotMatch(page, /openrouter-chat|fetch\([^)]*chat/iu)
   assert.doesNotMatch(parser, /openrouter-chat|callMcpTool|fetch\(/iu)
 })
+
+
+test('gallery sticker overrides replace static sticker bytes without changing semantic ids', () => {
+  const gallery = read('src/pages/ImageLibraryPage.tsx')
+  const galleryComponent = read('src/components/ChatAssetGallery.tsx')
+  const chat = read('src/pages/ChatPage.tsx')
+  const overrides = read('src/lib/stickerOverrides.ts')
+
+  assert.match(galleryComponent, /设为表情包/u)
+  assert.match(gallery, /setStickerOverrideAssetId/u)
+  assert.match(gallery, /VEYR_STICKERS/u)
+  assert.match(chat, /StickerImage/u)
+  assert.match(chat, /getStickerOverrideAssetId/u)
+  assert.match(chat, /createChatAssetSignedUrl/u)
+  assert.match(overrides, /veyr\.sticker-overrides\.v1/u)
+})
