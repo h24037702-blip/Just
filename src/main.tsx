@@ -75,7 +75,12 @@ const frontendAssetFingerprintFromHtml = (html: string) =>
     .sort()
     .join('|')
 
+const shouldAutoCheckFrontendVersion = () =>
+  window.matchMedia('(max-width: 900px)').matches
+
 const checkForNewFrontendAfterRouteChange = async () => {
+  if (!shouldAutoCheckFrontendVersion()) return
+
   const now = Date.now()
   if (
     frontendVersionCheckInFlight ||
@@ -106,10 +111,10 @@ const checkForNewFrontendAfterRouteChange = async () => {
   }
 }
 
-// HashRouter changes routes without reloading index.html. A deployment can therefore
-// succeed while an already-open mobile tab keeps running an older bundle indefinitely.
-// Revalidate only when the user changes routes: no polling, no background loop, and no
-// surprise reload while they are sitting in an editor.
+// HashRouter changes routes without reloading index.html. On the phone this can leave
+// an already-open tab on an older bundle after a successful deployment. Revalidate only
+// on small-screen route changes: no polling, no background loop, no desktop checks, and
+// no surprise reload while the user is sitting in the same editor route.
 window.addEventListener('hashchange', () => {
   void checkForNewFrontendAfterRouteChange()
 })
