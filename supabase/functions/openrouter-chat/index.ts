@@ -4632,9 +4632,11 @@ const selectFocusedGroupRoutes = async (
   if (queries.length === 0) return []
   const { data, error } = await client
     .from('veyr_memory_groups')
-    .select('id,title,summary')
+    .select('id,title,summary,is_pinned,pin_order')
     .eq('user_id', userId)
     .eq('is_deleted', false)
+    .order('is_pinned', { ascending: false })
+    .order('pin_order', { ascending: true })
     .order('updated_at', { ascending: false })
     .limit(CHAT_FOCUSED_GROUP_DIRECTORY_LIMIT)
   if (error) {
