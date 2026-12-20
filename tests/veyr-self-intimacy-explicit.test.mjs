@@ -182,7 +182,8 @@ test('Novel Explicit stays book-scoped and feeds the existing director workflow'
   assert.match(page, /invokeModel\(model, prompt, 'novel-assist', effectiveExplicitProviderId\)/u)
   assert.match(page, /继承全局/u)
   assert.match(page, /bookConfig\.adult_preferences/u)
-  assert.match(page, /setDirectorInput\(item\.directorInstruction\)/u)
+  assert.match(page, /onUseExplicitSuggestion=\{\(instruction\) => \{[\s\S]*?setDirectorInput\(instruction\)/u)
+  assert.match(panel, /onUseExplicitSuggestion\(item\.directorInstruction\)/u)
   assert.doesNotMatch(helper, /buildVeyrSelfContext|listVeyrPreferences/u)
 })
 
