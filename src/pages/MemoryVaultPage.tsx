@@ -390,7 +390,8 @@ const MemoryVaultPage = ({
       await loadMemories()
       setGroupRebuildNotice(
         '自动分组已重整：处理 ' + result.scanned + ' 条 · 新建 ' + result.createdGroups
-        + ' 组 · 清理旧自动组 ' + result.resetGroups + ' 个。',
+        + ' 组 · 清理旧自动组 ' + result.resetGroups + ' 个。'
+        + (result.incomplete ? ' 记忆量超过本次安全批次上限，仍有条目待下一次继续整理。' : ''),
       )
     } catch (rebuildError) {
       console.warn('重整自动记忆组失败', rebuildError)
