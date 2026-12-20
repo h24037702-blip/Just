@@ -1,0 +1,48 @@
+.plugin-runtime-warning {
+  position: fixed;
+  z-index: 1200;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(14px, calc(env(safe-area-inset-bottom) + 10px));
+  margin: 0 auto;
+  max-width: 720px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(197, 159, 96, .45);
+  border-radius: 14px;
+  background: rgba(35, 32, 30, .96);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .28);
+  color: #ece4d9;
+}
+
+.plugin-runtime-warning > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.plugin-runtime-warning strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+
+.plugin-runtime-warning p {
+  margin: 3px 0 0;
+  color: #d4c7b7;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.plugin-runtime-warning button {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: #cbbda9;
+  font-size: 20px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
