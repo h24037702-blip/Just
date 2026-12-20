@@ -46,6 +46,8 @@ type PlannedAssignment = {
 const DEFAULT_BATCH = 72
 const MODEL_BATCH_LIMIT = 48
 const MAX_EXISTING_GROUPS_IN_PROMPT = 80
+const REVISIT_AUTO_UNASSIGNED_LIMIT = 8
+const REVISIT_AUTO_UNASSIGNED_AFTER_MS = 24 * 60 * 60 * 1000
 const AUTO_GROUP_TITLE_MAX_CHARS = 18
 
 const corsHeaders = {
@@ -405,6 +407,43 @@ serve(async (req) => {
     if (manualMemoryIds.has(row.memory_id)) continue
     candidatesById.set(row.memory_id, row)
   }
+
+  // Model-unassigned is a review state, not a permanent tomb. When genuinely new
+  // unassigned Memory exists, revisit a tiny stale sample so later related memories
+  // can form a group without making every maintenance call re-read the same rows.
+  if ((unassignedRows ?? []).length > 0 && candidatesById.size < MODEL_BATCH_LIMIT) {
+    const revisitBefore = new Date(Date.now() - REVISIT_AUTO_UNASSIGNED_AFTER_MS).toISOString()
+    const { data: revisitAssignments } = await client
+      .from('veyr_memory_group_assignments')
+      .select('memory_id,updated_at')
+      .eq('user_id', auth.user.id)
+      .eq('assignment_source', 'auto')
+      .is('group_id', null)
+      .lt('updated_at', revisitBefore)
+      .order('updated_at', { ascending: true })
+      .limit(REVISIT_AUTO_UNASSIGNED_LIMIT)
+    const revisitIds = ((revisitAssignments ?? []) as Array<{ memory_id: string }>)
+      .map((row) => row.memory_id)
+      .filter((id) => !manualMemoryIds.has(id))
+    if (revisitIds.length > 0) {
+      const { data: revisitRows } = await client
+        .from('memory_entries')
+        .select('id,content,status,updated_at')
+        .eq('user_id', auth.user.id)
+        .eq('is_deleted', false)
+        .is('valid_until', null)
+        .in('id', revisitIds)
+      for (const row of revisitRows ?? []) {
+        candidatesById.set(String(row.id), {
+          memory_id: String(row.id),
+          content: String(row.content),
+          status: String(row.status),
+          updated_at: String(row.updated_at),
+        })
+      }
+    }
+  }
+
   const candidates = [...candidatesById.values()].slice(0, MODEL_BATCH_LIMIT)
 
   if (candidates.length === 0) {
@@ -429,6 +468,10 @@ serve(async (req) => {
 
   const reusableGroups = groups
     .filter((group) => !suspiciousAutoGroupIds.has(group.id))
+    .sort((left, right) =>
+      Number(right.is_pinned) - Number(left.is_pinned)
+      || Number(right.title_source === 'manual') - Number(left.title_source === 'manual'),
+    )
     .slice(0, MAX_EXISTING_GROUPS_IN_PROMPT)
   const allowedExistingGroupIds = new Set(reusableGroups.map((group) => group.id))
   const modelResult = await callGroupingModel({
