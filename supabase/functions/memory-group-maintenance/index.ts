@@ -71,7 +71,8 @@ const json = (origin: string | null, body: unknown, status = 200) => new Respons
 
 const normalizeTitle = (value: string) => value
   .trim()
-  .replace(/^[[【]+|[]】]+$/gu, '')
+  .replace(/^[\[【]+/u, '')
+  .replace(/[\]】]+$/u, '')
   .replace(/\s+/gu, ' ')
   .slice(0, 24)
 
@@ -81,7 +82,7 @@ const looksLikeStableGroupTitle = (value: string) => {
   const title = value.trim()
   if (title.length < 2 || title.length > AUTO_GROUP_TITLE_MAX_CHARS) return false
   if (/[\n。！？!?；;：:，,]/u.test(title)) return false
-  if (/^[\[【]|[\]】]$/u.test(title)) return false
+  if (/[\[\]【】]/u.test(title)) return false
   if (/^(?:19|20)\d{2}[-/.年]/u.test(title)) return false
   if (/(?:待确认|这一轮|这句话|Veyr 对|咪咪说|当前 IF|模型时间)/u.test(title)) return false
   return true
@@ -348,7 +349,7 @@ serve(async (req) => {
   }
 
   const candidatesById = new Map<string, MemoryRow>()
-  for (const row of [...((unassignedRows ?? []) as MemoryRow[]), ...repairRows]) {
+  for (const row of [...repairRows, ...((unassignedRows ?? []) as MemoryRow[])]) {
     if (manualMemoryIds.has(row.memory_id)) continue
     candidatesById.set(row.memory_id, row)
   }
@@ -398,10 +399,18 @@ serve(async (req) => {
   }
 
   const newGroupIdByKey = new Map<string, string>()
+  const existingGroupIdByTitle = new Map(
+    reusableGroups.map((group) => [group.title.trim().toLowerCase(), group.id] as const),
+  )
   let created = 0
   for (const planned of plan.newGroups) {
-    const usedByAssignment = plan.assignments.some((assignment) => assignment.target === 'new:' + planned.key)
-    if (!usedByAssignment) continue
+    const assignmentCount = plan.assignments.filter((assignment) => assignment.target === 'new:' + planned.key).length
+    if (assignmentCount < 2) continue
+    const existingGroupId = existingGroupIdByTitle.get(planned.title.trim().toLowerCase())
+    if (existingGroupId) {
+      newGroupIdByKey.set(planned.key, existingGroupId)
+      continue
+    }
     const { data: group, error } = await client
       .from('veyr_memory_groups')
       .insert({
