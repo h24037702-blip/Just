@@ -3,6 +3,7 @@ import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import type { RpNpcCard, RpSession } from '../types'
 import MarkdownRenderer from '../components/MarkdownRenderer'
+import WorkflowSurfaceControl from '../components/WorkflowSurfaceControl'
 import { useEnabledModels } from '../hooks/useEnabledModels'
 import { supabase } from '../supabase/client'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
@@ -1132,6 +1133,15 @@ const AdultPlaygroundPage = ({
           await reloadSessions()
         }}>删除本局</button> : null}
       </section>
+
+      {active ? (
+        <WorkflowSurfaceControl
+          userId={user.id}
+          config={workflowInstructionConfig}
+          surfaceKeys={[`surface:adult-play:${active.id}`]}
+          label="成人游戏工作流"
+        />
+      ) : null}
 
       <section className="adult-play-card">
         <h2>开局设置</h2>
