@@ -74,3 +74,23 @@ test('UserPromptSubmit plugin instructions survive canonical history rebuild as 
   assert.ok(compression >= 0 && deferred > compression)
   assert.match(edge.slice(deferred), /pendingUserPromptHookEffects,[\s\S]*'turn'/u)
 })
+
+
+test('Veyr lexical preference stays request-only and outside the stable prompt prefix', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+
+  assert.match(edge, /VEYR_LEXICAL_STYLE_INSTRUCTION/u)
+  assert.match(edge, /Strongly disfavor the rhetorical connector “而是”/u)
+  assert.match(edge, /roughly equivalent to a -2 sampling bias/u)
+  assert.match(edge, /shouldApplyVeyrLexicalPreference/u)
+  assert.match(edge, /moduleName === 'chitchat'/u)
+  assert.match(edge, /moduleName === 'bubble-chat'/u)
+  assert.match(edge, /lexicalStyleInstruction:/u)
+
+  // Responses keeps the style control in top-level current-turn instructions.
+  assert.match(edge, /payload\.instructions = appendCurrentTurnInstruction/u)
+
+  // Chat Completions appends one developer turn after the already-built message list.
+  assert.match(edge, /turnInstructions\.join\('\\n\\n'\)/u)
+  assert.doesNotMatch(edge, /messages\s*=\s*\[\{[^}]*CURRENT TURN LEXICAL PREFERENCE/usu)
+})
