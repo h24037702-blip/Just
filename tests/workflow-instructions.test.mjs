@@ -58,3 +58,16 @@ test('tail reminder changes request copy only', () => {
   assert.equal(original[1].content, 'hello')
   assert.equal(next[1].content, 'hello\n\nremember this')
 })
+
+
+test('mobile workflow file import persists immediately instead of waiting for a second Save click', () => {
+  const panel = readFileSync(new URL('../src/components/WorkflowInstructionSettingsPanel.tsx', import.meta.url), 'utf8')
+  const handler = panel.slice(
+    panel.indexOf('const handleImportInstruction'),
+    panel.indexOf('const handleImportConfig'),
+  )
+  assert.match(handler, /await file\.text\(\)/u)
+  assert.match(handler, /const saved = await saveWorkflowInstructionConfig\(userId, next\)/u)
+  assert.match(handler, /setConfig\(saved\)/u)
+  assert.match(handler, /setDirty\(false\)/u)
+})
