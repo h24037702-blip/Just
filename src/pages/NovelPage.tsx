@@ -379,7 +379,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const [summaryDraft, setSummaryDraft] = useState('')
   const [assistText, setAssistText] = useState('')
   const [assistQuestion, setAssistQuestion] = useState('')
-  const [writingAssistOpen, setWritingAssistOpen] = useState(false)
+  const [writingAssistOpen, setWritingAssistOpen] = useState(true)
   const [assistGenerating, setAssistGenerating] = useState(false)
   const [assistVerificationEnabled, setAssistVerificationEnabled] = useState(false)
   const [assistLiteraryEnabled, setAssistLiteraryEnabled] = useState(false)
