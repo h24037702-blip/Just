@@ -1085,7 +1085,7 @@
 }
 
 
-/* Writing Assist is a compact sibling drawer of Director Notes. */
+/* Writing Assist is an always-visible sibling panel of Director Notes. */
 .novel-page--writer>.novel-writing-assist{
   border-radius:12px;
   min-width:0;
