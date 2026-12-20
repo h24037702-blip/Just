@@ -4706,23 +4706,6 @@ const selectFocusedExtras = (
   return selected
 }
 
-const prioritizeFocusedGroupRows = (
-  groupRows: MemoryHybridRow[],
-  globalRows: MemoryHybridRow[],
-  limit: number,
-) => {
-  if (limit <= 0) return [] as MemoryHybridRow[]
-  const selected = selectFocusedExtras(groupRows, Math.min(3, limit))
-  const selectedIds = new Set(selected.map((row) => row.memory_id))
-  for (const row of selectFocusedExtras(globalRows, limit)) {
-    if (selected.length >= limit) break
-    if (selectedIds.has(row.memory_id)) continue
-    selected.push(row)
-    selectedIds.add(row.memory_id)
-  }
-  return selected
-}
-
 const attachFocusedGroupMetadata = async (
   client: ReturnType<typeof buildSupabaseServiceRoleClient>,
   userId: string,
