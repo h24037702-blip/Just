@@ -193,6 +193,8 @@ import {
   resolveTriggeredPluginClientRuntime,
 } from './storage/pluginPackages'
 import { callPluginHookEvent } from './lib/pluginHookClient'
+import { decodePluginWarningHeader, emitPluginRuntimeWarnings } from './lib/pluginRuntimeWarnings'
+import PluginRuntimeWarningBanner from './components/PluginRuntimeWarningBanner'
 import { isPluginSafeModeLocallyEnabled } from './storage/pluginSecurityEvents'
 import {
   DEFAULT_VEYR_BASE_INHERITANCE,
@@ -3749,6 +3751,9 @@ const App = () => {
               throw new Error(errorText || '请求失败')
             }
 
+            const pluginWarningHeader = response.headers.get('x-veyr-plugin-warnings')
+            emitPluginRuntimeWarnings(decodePluginWarningHeader(pluginWarningHeader))
+
             const injectedMemoryHeader = response.headers.get('x-veyr-memory-ids')
             if (injectedMemoryHeader) {
               injectedMemoryHeader
@@ -7037,6 +7042,7 @@ const ChatRoute = ({
 
   return (
     <>
+      <PluginRuntimeWarningBanner />
       <ChatPage
         session={activeSession}
         messages={activeMessages}
