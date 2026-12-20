@@ -149,11 +149,16 @@ test('existing Memory gets automatic model-backed backfill and repairs bad auto 
 })
 
 
-test('Memory Vault can rebuild all machine-owned groups while preserving manual structure', () => {
+test('Memory Vault defaults to incremental maintenance and keeps full reset explicit', () => {
   const page = read('src/pages/MemoryVaultPage.tsx')
   const storage = read('src/storage/memoryGroups.ts')
   const maintenance = read('supabase/functions/memory-group-maintenance/index.ts')
-  assert.match(page, /重置并重新整理自动分组/u)
+  assert.match(page, /handleMaintainAutomaticGroups/u)
+  assert.match(page, /整理新增 \/ 异常记忆/u)
+  assert.match(page, /await runMemoryGroupMaintenance\(\)/u)
+  assert.match(page, /现有稳定自动分组会保留/u)
+  assert.match(page, /全部重新归组/u)
+  assert.match(page, /handleRebuildAutomaticGroups/u)
   assert.match(page, /rebuildAutomaticMemoryGroups/u)
   assert.match(storage, /action: 'reset_auto'/u)
   assert.match(storage, /maxBatches = 100/u)
