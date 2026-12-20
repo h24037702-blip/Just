@@ -31,13 +31,16 @@ test('rebuilt Novel Writing Assist is a dedicated always-visible mobile-first pa
   assert.doesNotMatch(css, /\.novel-writing-studio\s*\{[^}]*display\s*:\s*none/iu)
 })
 
-test('workflow instructions reach Novel, Adult Playground, and RP request pipelines', () => {
+test('workflow instructions reach Novel, Adult Playground, RP, and language practice request pipelines', () => {
   const app = read('src/App.tsx')
   const novel = read('src/pages/NovelPage.tsx')
   const adult = read('src/pages/AdultPlaygroundPage.tsx')
   const rp = read('src/pages/RpRoomPage.tsx')
+  const snacks = read('src/pages/SnacksPage.tsx')
+  const workflow = read('src/lib/workflowInstructions.ts')
+  const control = read('src/components/WorkflowSurfaceControl.tsx')
 
-  for (const source of [novel, adult, rp]) {
+  for (const source of [novel, adult, rp, snacks]) {
     assert.match(source, /resolveWorkflowInstructionLayers/u)
     assert.match(source, /\.\.\.workflowLayers\.prefixMessages/u)
     assert.match(source, /\.\.\.workflowLayers\.exampleMessages/u)
@@ -48,7 +51,42 @@ test('workflow instructions reach Novel, Adult Playground, and RP request pipeli
   assert.match(novel, /surface:\$\{module\}/u)
   assert.match(adult, /surface:adult-play:\$\{sessionId\}/u)
   assert.match(rp, /surface:rp-room:/u)
+  assert.match(snacks, /surface:language-practice/u)
   assert.match(rp, /workflowInstructionConfig: WorkflowInstructionConfig/u)
+  assert.match(snacks, /workflowInstructionConfig: WorkflowInstructionConfig/u)
   assert.match(app, /mode="chat"[\s\S]*?workflowInstructionConfig=\{workflowInstructionConfig\}/u)
   assert.match(app, /mode="dashboard"[\s\S]*?workflowInstructionConfig=\{workflowInstructionConfig\}/u)
+  assert.match(app, /<SnacksPage[\s\S]*?workflowInstructionConfig=\{workflowInstructionConfig\}/u)
+
+  assert.match(novel, /label='小说工作流'/u)
+  assert.match(adult, /label="成人游戏工作流"/u)
+  assert.match(rp, /label="RP 工作流"/u)
+  assert.match(snacks, /label="语言练习工作流"/u)
+  assert.match(control, /继承全局/u)
+  assert.match(control, /<option value="off">关闭<\/option>/u)
+  assert.match(workflow, /sessionDisabled/u)
+  assert.match(workflow, /explicitlyDisabled[\s\S]*?new Set<string>\(\)/u)
+  assert.match(workflow, /sessionPresetIds\[sessionId\] \?\? null/u)
+})
+
+test('Writing Assist and language practice expose Wiki companions, while Writing Assist also exposes current-book characters', () => {
+  const novel = read('src/pages/NovelPage.tsx')
+  const panel = read('src/components/NovelWritingAssistantPanel.tsx')
+  const snacks = read('src/pages/SnacksPage.tsx')
+  const helper = read('src/lib/companionCharacters.ts')
+
+  assert.match(novel, /listWikiEntries/u)
+  assert.match(novel, /value: `wiki:\$\{entry\.id\}`/u)
+  assert.match(novel, /value: `novel:\$\{index\}`/u)
+  assert.match(novel, /buildWikiCompanionPrompt\(entry, 'novel'\)/u)
+  assert.match(novel, /buildNovelCharacterCompanionPrompt\(book\.title, character\)/u)
+  assert.match(panel, /value=\{option\.value\}/u)
+
+  assert.match(snacks, /listWikiEntries/u)
+  assert.match(snacks, /value=\{`wiki:\$\{entry\.id\}`\}/u)
+  assert.match(snacks, /buildWikiCompanionPrompt\(selectedWiki, 'language'\)/u)
+
+  assert.match(helper, /剧情中的角色已经做过的动作/u)
+  assert.match(helper, /不能自动转写成当前陪写者正在经历的状态/u)
+  assert.match(helper, /练习文本首先是用户正在练习的文字/u)
 })
