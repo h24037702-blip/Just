@@ -354,13 +354,24 @@ export const applyPluginMessageMiddleware = (
         content: `[PLUGIN RESPONSE EXTRACTOR HINT]\n${plugin.middleware.responseExtractorHint}`,
       })
     }
-    const last = result[result.length - 1]
-    if (plugin.middleware.assistantPrefill && last?.role === 'user') {
-      result.push({ role: 'assistant', content: plugin.middleware.assistantPrefill })
-    }
   }
   return result
 }
+
+export type PluginAssistantPrefillCandidate = {
+  source: string
+  content: string
+}
+
+export const collectPluginAssistantPrefills = (
+  context: PluginRuntimeContext,
+): PluginAssistantPrefillCandidate[] =>
+  context.active.flatMap((plugin) => {
+    const content = plugin.middleware.assistantPrefill?.trim()
+    return content
+      ? [{ source: `plugin:${plugin.name}`, content }]
+      : []
+  })
 
 const hookMatches = (hook: RuntimeHook, event: string, subject: string) => {
   if (hook.event !== event || hook.kind !== 'script' || !hook.scriptPath || hook.status !== 'executor-required') return false
@@ -605,6 +616,7 @@ export const applyPluginHookEffects = (
   let result = [...messages]
   let blocked = false
   let blockReason: string | null = null
+  const assistantPrefills: PluginAssistantPrefillCandidate[] = []
   const insertMessage = placement === 'turn' ? insertTurnMessage : insertPrefixMessage
   for (const effect of effects) {
     if (effect.replaceLatestUser !== null) {
@@ -617,13 +629,16 @@ export const applyPluginHookEffects = (
     if (effect.developerMessage) {
       result = insertMessage(result, { role: 'developer', content: effect.developerMessage })
     }
-    if (effect.assistantPrefill && result[result.length - 1]?.role === 'user') {
-      result.push({ role: 'assistant', content: effect.assistantPrefill })
+    if (effect.assistantPrefill) {
+      assistantPrefills.push({
+        source: `hook:${effect.pluginId}:${effect.hookId}`,
+        content: effect.assistantPrefill,
+      })
     }
     if (effect.blocked) {
       blocked = true
       blockReason = effect.blockReason || '插件 hook 阻止了本次生成'
     }
   }
-  return { messages: result, blocked, blockReason }
+  return { messages: result, blocked, blockReason, assistantPrefills }
 }
