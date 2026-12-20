@@ -394,6 +394,7 @@ type BuildProviderRequestOptions = {
   endpointUrl?: string
   assistantPrefill?: string | null
   assistantPrefillMode?: 'assistant-continuation' | 'turn-instruction'
+  lexicalStyleInstruction?: string | null
   extraBody?: Record<string, unknown>
   headers?: Record<string, string>
 }
@@ -735,6 +736,27 @@ const buildTurnInstructionPrefill = (prefill: string | null | undefined) => {
   ].join('\n')
 }
 
+const VEYR_LEXICAL_STYLE_INSTRUCTION = [
+  '[CURRENT TURN LEXICAL PREFERENCE]',
+  'Use direct affirmative Chinese syntax by default.',
+  'Strongly disfavor the rhetorical connector “而是”, especially the stock template “不是……而是……”.',
+  'Treat this as a soft lexical preference roughly equivalent to a -2 sampling bias, not a ban.',
+  'Keep “而是” only when it is genuinely the clearest wording; do not suppress ordinary “是” or “而”.',
+].join('\n')
+
+const shouldApplyVeyrLexicalPreference = (moduleName: string | null | undefined) =>
+  moduleName === 'chitchat' || moduleName === 'bubble-chat' || moduleName === 'lounge'
+
+const appendCurrentTurnInstruction = (
+  prior: unknown,
+  instruction: string | null | undefined,
+) => {
+  const next = typeof instruction === 'string' ? instruction.trim() : ''
+  if (!next) return typeof prior === 'string' ? prior : undefined
+  const current = typeof prior === 'string' ? prior.trim() : ''
+  return current ? `${current}\n\n${next}` : next
+}
+
 const resolveAssistantPrefillMode = (
   provider: RuntimeProviderConfig,
   resolvedModelId: string,
@@ -864,17 +886,20 @@ const buildProviderRequestPayload = (
     applyAnthropicPromptCaching(basePayload)
   }
 
-  if (options.assistantPrefillMode === 'turn-instruction') {
-    const instruction = buildTurnInstructionPrefill(options.assistantPrefill)
-    if (instruction) {
-      const currentMessages = Array.isArray(basePayload.messages)
-        ? basePayload.messages
-        : []
-      basePayload.messages = [
-        ...currentMessages,
-        { role: 'developer', content: instruction },
-      ]
-    }
+  const turnInstructions = [
+    options.lexicalStyleInstruction?.trim() || '',
+    options.assistantPrefillMode === 'turn-instruction'
+      ? buildTurnInstructionPrefill(options.assistantPrefill) ?? ''
+      : '',
+  ].filter(Boolean)
+  if (turnInstructions.length > 0) {
+    const currentMessages = Array.isArray(basePayload.messages)
+      ? basePayload.messages
+      : []
+    basePayload.messages = [
+      ...currentMessages,
+      { role: 'developer', content: turnInstructions.join('\n\n') },
+    ]
   } else if (shouldAppendAssistantPrefill(outgoingMessages, options.assistantPrefill)) {
     const currentMessages = Array.isArray(basePayload.messages)
       ? basePayload.messages
@@ -916,12 +941,14 @@ const buildResponsesRequestPayload = (
   const toolChoice = convertToolChoiceForResponses(options.tool_choice)
   if (toolChoice !== undefined) payload.tool_choice = toolChoice
   mergeProviderExtraBody(payload, options.extraBody)
-  if (options.assistantPrefillMode === 'turn-instruction') {
-    const instruction = buildTurnInstructionPrefill(options.assistantPrefill)
-    if (instruction) {
-      const prior = typeof payload.instructions === 'string' ? payload.instructions.trim() : ''
-      payload.instructions = prior ? `${prior}\n\n${instruction}` : instruction
-    }
+  const turnInstructions = [
+    options.lexicalStyleInstruction?.trim() || '',
+    options.assistantPrefillMode === 'turn-instruction'
+      ? buildTurnInstructionPrefill(options.assistantPrefill) ?? ''
+      : '',
+  ].filter(Boolean).join('\n\n')
+  if (turnInstructions) {
+    payload.instructions = appendCurrentTurnInstruction(payload.instructions, turnInstructions)
   }
   return payload
 }
@@ -5786,6 +5813,9 @@ serve(async (req) => {
       stream,
       assistantPrefill: effectiveAssistantPrefill?.content ?? null,
       assistantPrefillMode,
+      lexicalStyleInstruction: shouldApplyVeyrLexicalPreference(resolvedPayload.module)
+        ? VEYR_LEXICAL_STYLE_INSTRUCTION
+        : null,
       extraBody: providerExtraBody,
       headers: providerHeaders,
     })
