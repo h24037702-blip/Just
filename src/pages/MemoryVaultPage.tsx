@@ -17,6 +17,7 @@ import { invokeMemoryExtraction } from '../storage/memoryExtraction'
 import {
   listMemoryGroupAssignments,
   listMemoryGroups,
+  rebuildAutomaticMemoryGroups,
   renameMemoryGroup,
   runMemoryGroupMaintenance,
   setMemoryGroupAssignment,
@@ -168,6 +169,8 @@ const MemoryVaultPage = ({
   const [groupAssignments, setGroupAssignments] = useState<MemoryGroupAssignment[]>([])
   const [groupLayerAvailable, setGroupLayerAvailable] = useState(true)
   const [groupSavingMemoryId, setGroupSavingMemoryId] = useState<string | null>(null)
+  const [groupRebuilding, setGroupRebuilding] = useState(false)
+  const [groupRebuildNotice, setGroupRebuildNotice] = useState<string | null>(null)
   const groupMaintenanceStarted = useRef(false)
   const [newMemory, setNewMemory] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -364,6 +367,38 @@ const MemoryVaultPage = ({
     }
   }
 
+
+  const handleRebuildAutomaticGroups = async () => {
+    if (!groupLayerAvailable || groupRebuilding) return
+    const accepted = window.confirm(
+      '重新整理会清空机器自动生成的分组并让记忆处理模型重新归组。人工改组、人工门牌和常驻组会保留。继续吗？',
+    )
+    if (!accepted) return
+
+    setGroupRebuilding(true)
+    setGroupRebuildNotice('正在重整自动分组…')
+    setError(null)
+    try {
+      const result = await rebuildAutomaticMemoryGroups({
+        onProgress: ({ batches, scanned, createdGroups }) => {
+          setGroupRebuildNotice(
+            '正在重整自动分组：已处理 ' + scanned + ' 条 · ' + batches + ' 批 · 新建 ' + createdGroups + ' 组',
+          )
+        },
+      })
+      await loadMemories()
+      setGroupRebuildNotice(
+        '自动分组已重整：处理 ' + result.scanned + ' 条 · 新建 ' + result.createdGroups
+        + ' 组 · 清理旧自动组 ' + result.resetGroups + ' 个。',
+      )
+    } catch (rebuildError) {
+      console.warn('重整自动记忆组失败', rebuildError)
+      setError(rebuildError instanceof Error ? rebuildError.message : '重整自动记忆组失败')
+      setGroupRebuildNotice(null)
+    } finally {
+      setGroupRebuilding(false)
+    }
+  }
 
   const handleToggleMemoryLandmark = async (memoryId: string) => {
     if (!groupLayerAvailable || groupSavingMemoryId) return
@@ -804,10 +839,19 @@ const MemoryVaultPage = ({
       <section className="memory-section memory-groups-overview">
         <div className="memory-section-heading">
           <h2 className="ui-title">自动记忆组</h2>
+          <button
+            type="button"
+            className="ghost"
+            disabled={!groupLayerAvailable || groupRebuilding}
+            onClick={() => void handleRebuildAutomaticGroups()}
+          >
+            {groupRebuilding ? '重整中…' : '重置并重新整理自动分组'}
+          </button>
         </div>
         {groupLayerAvailable ? (
           <>
             <p className="tips">记忆处理模型会把未分组或明显异常的自动组整理成稳定门牌；人工改组和人工门牌始终优先。没有明确归属的 Memory 会保持未分组，普通检索仍可找到。</p>
+            {groupRebuildNotice ? <p className="tips">{groupRebuildNotice}</p> : null}
             {memoryGroups.length === 0 ? <p className="tips">暂时还没有形成明确的记忆组。</p> : null}
             <div className="memory-group-chip-list">
               {memoryGroups.map((group) => (
