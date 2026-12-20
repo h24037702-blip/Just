@@ -20,6 +20,8 @@ test('stale lazy chunks recover instead of leaving a black route', () => {
   assert.match(main, /currentFrontendAssetFingerprint/u)
   assert.match(main, /frontendAssetFingerprintFromHtml/u)
   assert.match(main, /fetch\(shellUrl, \{ cache: 'no-store' \}\)/u)
+  assert.match(main, /shouldAutoCheckFrontendVersion/u)
+  assert.match(main, /matchMedia\('\(max-width: 900px\)'\)/u)
   assert.match(main, /window\.addEventListener\('hashchange'/u)
   assert.doesNotMatch(main, /setInterval\([^)]*checkForNewFrontendAfterRouteChange/u)
   assert.match(css, /\.app-crash-details\s*\{/u)
