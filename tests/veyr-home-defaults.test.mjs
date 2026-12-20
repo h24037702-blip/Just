@@ -58,3 +58,10 @@ test('Image page reuses private chat asset lifecycle instead of creating another
   assert.match(storage, /\.eq\('kind', 'image'\)/u)
   assert.doesNotMatch(page, /storage\.from/u)
 })
+
+
+test('retired icon configs cannot crash full Veyr Home with undefined type reads', () => {
+  const home = read('src/pages/HomePage.tsx')
+  assert.doesNotMatch(home, /travel:\s*defaultAppIconConfigs\.travel/u)
+  assert.match(home, /config\?\.type === "image"/u)
+})
