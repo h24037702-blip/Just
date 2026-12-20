@@ -633,12 +633,18 @@ const loadInitialDisplayMode = (): AppDisplayMode => {
   if (typeof window === 'undefined') {
     return 'phone'
   }
-  const storedMode = window.localStorage.getItem(APP_DISPLAY_MODE_STORAGE_KEY)
-    ?? window.localStorage.getItem(LEGACY_APP_DISPLAY_MODE_STORAGE_KEY)
-  if (!window.localStorage.getItem(APP_DISPLAY_MODE_STORAGE_KEY) && storedMode) {
-    window.localStorage.setItem(APP_DISPLAY_MODE_STORAGE_KEY, storedMode)
+  try {
+    const storedMode = window.localStorage.getItem(APP_DISPLAY_MODE_STORAGE_KEY)
+      ?? window.localStorage.getItem(LEGACY_APP_DISPLAY_MODE_STORAGE_KEY)
+    if (!window.localStorage.getItem(APP_DISPLAY_MODE_STORAGE_KEY) && storedMode) {
+      window.localStorage.setItem(APP_DISPLAY_MODE_STORAGE_KEY, storedMode)
+    }
+    return storedMode === 'game' ? 'game' : 'phone'
+  } catch {
+    // Privacy-restricted/cloud browsers may deny localStorage during startup.
+    // Falling back to Phone Mode keeps the complete Veyr app renderable.
+    return 'phone'
   }
-  return storedMode === 'game' ? 'game' : 'phone'
 }
 
 const buildModelHistoryContent = (message: ChatMessage) => {
