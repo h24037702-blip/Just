@@ -4566,6 +4566,124 @@ const mergeMemoryRows = (...sets: MemoryHybridRow[][]) => {
   return [...byId.values()]
 }
 
+type FocusedGroupRoute = {
+  id: string
+  title: string
+  summary: string
+  score: number
+}
+
+const CHAT_FOCUSED_GROUP_ROUTE_LIMIT = 2
+const CHAT_FOCUSED_GROUP_DIRECTORY_LIMIT = 120
+const CHAT_FOCUSED_GROUP_ROUTE_MIN_SCORE = 0.16
+const CHAT_GROUP_ROUTE_STOP_TOKENS = new Set([
+  '咪咪', '维尔', 'veyr', 'nerion', 'memory', '记忆', '这个', '那个', '刚才', '后来',
+])
+
+const focusedGroupRouteTokens = (value: string) => {
+  const compact = value.trim().toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '')
+  if (!compact) return new Set<string>()
+  const tokens = new Set<string>()
+  if (/[\u3400-\u9fff]/u.test(compact)) {
+    for (let index = 0; index < compact.length - 1; index += 1) {
+      const token = compact.slice(index, index + 2)
+      if (!CHAT_GROUP_ROUTE_STOP_TOKENS.has(token)) tokens.add(token)
+    }
+  }
+  for (const token of value.toLowerCase().split(/\s+/u)) {
+    const clean = token.replace(/[\p{P}\p{S}]+/gu, '')
+    if (clean && !CHAT_GROUP_ROUTE_STOP_TOKENS.has(clean)) tokens.add(clean)
+  }
+  return tokens
+}
+
+const focusedGroupOverlap = (query: string, target: string) => {
+  const queryTokens = focusedGroupRouteTokens(query)
+  const targetTokens = focusedGroupRouteTokens(target)
+  if (queryTokens.size === 0 || targetTokens.size === 0) return 0
+  let shared = 0
+  for (const token of queryTokens) if (targetTokens.has(token)) shared += 1
+  return shared / Math.max(1, queryTokens.size)
+}
+
+const focusedGroupRouteScore = (
+  query: string,
+  title: string,
+  summary: string,
+) => {
+  const lowerQuery = query.toLowerCase()
+  const lowerTitle = title.toLowerCase()
+  const lowerSummary = summary.toLowerCase()
+  const titleOverlap = focusedGroupOverlap(query, title)
+  const summaryOverlap = focusedGroupOverlap(query, summary)
+  return (
+    (lowerTitle && lowerQuery.includes(lowerTitle) ? 2.4 : 0)
+    + (lowerSummary && lowerSummary.includes(lowerQuery) ? 0.8 : 0)
+    + titleOverlap * 1.5
+    + summaryOverlap
+  )
+}
+
+const selectFocusedGroupRoutes = async (
+  client: ReturnType<typeof buildSupabaseServiceRoleClient>,
+  userId: string,
+  queries: string[],
+): Promise<FocusedGroupRoute[]> => {
+  if (queries.length === 0) return []
+  const { data, error } = await client
+    .from('veyr_memory_groups')
+    .select('id,title,summary')
+    .eq('user_id', userId)
+    .eq('is_deleted', false)
+    .order('updated_at', { ascending: false })
+    .limit(CHAT_FOCUSED_GROUP_DIRECTORY_LIMIT)
+  if (error) {
+    console.warn('[openrouter-chat] group-first route directory unavailable', { error: error.message })
+    return []
+  }
+
+  return ((data ?? []) as Array<{ id: string; title: string; summary: string }>)
+    .map((group) => ({
+      ...group,
+      score: Math.max(...queries.map((query) => focusedGroupRouteScore(query, group.title, group.summary))),
+    }))
+    .filter((group) => group.score >= CHAT_FOCUSED_GROUP_ROUTE_MIN_SCORE)
+    .sort((left, right) => right.score - left.score || left.title.localeCompare(right.title))
+    .slice(0, CHAT_FOCUSED_GROUP_ROUTE_LIMIT)
+}
+
+const selectDualPathFocusedRows = (
+  globalRows: MemoryHybridRow[],
+  groupedRows: MemoryHybridRow[],
+  limit: number,
+) => {
+  if (limit <= 0) return [] as MemoryHybridRow[]
+  const globalSelected = selectFocusedExtras(globalRows, limit)
+  const groupedSelected = selectFocusedExtras(groupedRows, limit)
+  const selected: MemoryHybridRow[] = []
+  const seen = new Set<string>()
+
+  const add = (row: MemoryHybridRow | undefined) => {
+    if (!row || selected.length >= limit || seen.has(row.memory_id)) return
+    selected.push(row)
+    seen.add(row.memory_id)
+  }
+
+  // Keep the strongest global semantic anchor and one independently group-routed
+  // anchor whenever both exist. The remaining slots are shared by both paths.
+  add(globalSelected[0])
+  add(groupedSelected[0])
+
+  const remainder = mergeMemoryRows(globalSelected, groupedSelected)
+    .sort((left, right) =>
+      memoryRawStrength(right) - memoryRawStrength(left)
+      || right.hybrid_score - left.hybrid_score
+      || right.updated_at.localeCompare(left.updated_at),
+    )
+  for (const row of remainder) add(row)
+  return selected
+}
+
 const selectFocusedExtras = (
   rows: MemoryHybridRow[],
   limit: number,
@@ -4713,7 +4831,14 @@ const retrieveFocusedChatMemoryContext = async (
   }
 
   const profile = await activeMemoryEmbeddingProfile(client, userId)
-  const queryResults: Array<{ query: string; confirmed: MemoryHybridRow[]; pending: MemoryHybridRow[] }> = []
+  const groupRoutesPromise = selectFocusedGroupRoutes(client, userId, queries)
+  const queryResults: Array<{
+    query: string
+    embedding: number[] | null
+    confirmed: MemoryHybridRow[]
+    pending: MemoryHybridRow[]
+  }> = []
+
   for (const query of queries) {
     const queryEmbedding = await createMemoryQueryEmbedding(client, userId, query, profile)
     const [confirmed, pending] = await Promise.all([
@@ -4736,14 +4861,14 @@ const retrieveFocusedChatMemoryContext = async (
         null,
       ),
     ])
-    queryResults.push({ query, confirmed, pending })
+    queryResults.push({ query, embedding: queryEmbedding, confirmed, pending })
   }
 
   let confirmedCandidates = mergeMemoryRows(...queryResults.map((result) => result.confirmed))
   let pendingCandidates = mergeMemoryRows(...queryResults.map((result) => result.pending))
 
-  // No generic recency fallback for non-empty Chat queries. Keep one best-effort
-  // corpus result so weak queries still preserve continuity.
+  // The first line remains the ordinary full-corpus semantic retrieval. It is kept
+  // even when groups are present, so a bad/missing group can never hide a Memory.
   if (confirmedCandidates.length === 0) {
     const fallback = await bestEffortMemoryRow(client, userId, queries[queries.length - 1], 'confirmed')
     if (fallback) confirmedCandidates = [fallback]
@@ -4753,46 +4878,78 @@ const retrieveFocusedChatMemoryContext = async (
     if (fallback) pendingCandidates = [fallback]
   }
 
-  let confirmed = selectFocusedExtras(confirmedCandidates, CHAT_FOCUSED_CONFIRMED_LIMIT)
-  let pending = selectFocusedExtras(pendingCandidates, CHAT_FOCUSED_PENDING_LIMIT)
+  const routingQueryResult = queryResults[queryResults.length - 1]
+  const routingQuery = routingQueryResult.query
+  const groupRoutes = await groupRoutesPromise
+  const routedConfirmedSets: MemoryHybridRow[][] = []
+  const routedPendingSets: MemoryHybridRow[][] = []
 
-  // If the strongest seed belongs to a group, spend the same fixed result slots on
-  // that group before reaching for unrelated global rows. Group failure simply keeps
-  // the original hybrid result.
-  const seedForGroup = confirmed[0] ?? pending[0] ?? null
-  if (seedForGroup) {
-    const enrichedSeed = (await attachFocusedGroupMetadata(client, userId, [seedForGroup]))[0]
-    if (enrichedSeed?.group_id) {
-      const query = queries[queries.length - 1]
-      const groupEmbedding = seedForGroup.status === 'confirmed'
-        ? await createMemoryQueryEmbedding(client, userId, query, profile)
-        : null
-      const groupRows = await searchMemoryHybridRows(
+  // Second independent line: choose relevant stable group doorplates first, then
+  // search inside those groups. This complements rather than replaces global recall.
+  await Promise.all(groupRoutes.map(async (group) => {
+    const [confirmedRows, pendingRows] = await Promise.all([
+      searchMemoryHybridRows(
         client,
         userId,
-        query,
-        seedForGroup.status,
+        routingQuery,
+        'confirmed',
         4,
-        seedForGroup.status === 'confirmed' ? profile : null,
-        groupEmbedding,
+        profile,
+        routingQueryResult.embedding,
+        group.id,
+      ),
+      searchMemoryHybridRows(
+        client,
+        userId,
+        routingQuery,
+        'pending',
+        2,
+        null,
+        null,
+        group.id,
+      ),
+    ])
+    routedConfirmedSets.push(confirmedRows)
+    routedPendingSets.push(pendingRows)
+  }))
+
+  // Preserve the old useful behaviour too: when the strongest global Memory already
+  // belongs to a group, expand that seed's own group. This is the third signal, not
+  // the only way groups participate.
+  const globalSeed = selectFocusedExtras(confirmedCandidates, 1)[0]
+    ?? selectFocusedExtras(pendingCandidates, 1)[0]
+    ?? null
+  if (globalSeed) {
+    const enrichedSeed = (await attachFocusedGroupMetadata(client, userId, [globalSeed]))[0]
+    if (enrichedSeed?.group_id) {
+      const seedRows = await searchMemoryHybridRows(
+        client,
+        userId,
+        routingQuery,
+        globalSeed.status,
+        4,
+        globalSeed.status === 'confirmed' ? profile : null,
+        globalSeed.status === 'confirmed' ? routingQueryResult.embedding : null,
         enrichedSeed.group_id,
       )
-      const selectedGroupRows = selectFocusedExtras(groupRows, 3)
-      if (seedForGroup.status === 'confirmed') {
-        confirmed = prioritizeFocusedGroupRows(
-          selectedGroupRows,
-          confirmedCandidates,
-          CHAT_FOCUSED_CONFIRMED_LIMIT,
-        )
-      } else {
-        pending = prioritizeFocusedGroupRows(
-          selectedGroupRows,
-          pendingCandidates,
-          CHAT_FOCUSED_PENDING_LIMIT,
-        )
-      }
+      if (globalSeed.status === 'confirmed') routedConfirmedSets.push(seedRows)
+      else routedPendingSets.push(seedRows)
     }
   }
+
+  const groupedConfirmedCandidates = mergeMemoryRows(...routedConfirmedSets)
+  const groupedPendingCandidates = mergeMemoryRows(...routedPendingSets)
+
+  const confirmed = selectDualPathFocusedRows(
+    confirmedCandidates,
+    groupedConfirmedCandidates,
+    CHAT_FOCUSED_CONFIRMED_LIMIT,
+  )
+  const pending = selectDualPathFocusedRows(
+    pendingCandidates,
+    groupedPendingCandidates,
+    CHAT_FOCUSED_PENDING_LIMIT,
+  )
 
   const [confirmedWithGroups, pendingWithGroups] = await Promise.all([
     attachFocusedGroupMetadata(client, userId, confirmed),
