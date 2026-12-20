@@ -110,6 +110,7 @@ test('Language Practice reuses Snacks, keeps search explicit, caps evidence call
 
 test('Novel Writing Assist keeps correction memory inside the current book and leaves pure Novel isolated', () => {
   const page = read('src/pages/NovelPage.tsx')
+  const panel = read('src/components/NovelWritingAssistantPanel.tsx')
   const contract = read('supabase/functions/openrouter-chat/context-contract.ts')
 
   assert.match(page, /writing_assist: next/u)
@@ -153,7 +154,10 @@ test('Novel Writing Assist keeps correction memory inside the current book and l
   assert.match(page, /同一个 emoji 多次出现也算多个不同位置/u)
   assert.match(page, /只按用户当前提供的标记定义理解 marker/u)
   assert.match(page, /assistCompanionId/u)
-  assert.match(page, /小说人物卡不会出现在这里/u)
+  assert.match(page, /fetchRpNpcCards/u)
+  assert.match(panel, /companionOptions\.map/u)
+  assert.match(panel, /value=\{\`rp:\$\{card\.id\}\`\}/u)
+  assert.doesNotMatch(panel, /value=\{\`novel:/u)
 
   assert.match(page, /module: 'novel' \| 'novel-assist' = 'novel'/u)
   assert.match(contract, /return !payload\.module \|\| payload\.module === 'chitchat'/u)
