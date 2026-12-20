@@ -392,6 +392,7 @@ serve(async (req) => {
       .select('id,content,status,updated_at')
       .eq('user_id', auth.user.id)
       .eq('is_deleted', false)
+      .is('valid_until', null)
       .in('id', repairMemoryIds)
     if (error) return json(origin, { ok: false, error: error.message }, 503)
     repairRows = (data ?? []).map((row) => ({
