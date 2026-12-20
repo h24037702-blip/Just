@@ -44,8 +44,10 @@ import {
   applyPluginHookEffects,
   applyPluginMessageMiddleware,
   applyPluginRequestPatches,
+  collectPluginAssistantPrefills,
   invokePluginHooks,
   loadPluginRuntimeContext,
+  type PluginAssistantPrefillCandidate,
   type PluginHookEffect,
   type PluginRuntimeContext,
 } from '../_shared/plugin-host-runtime.ts'
@@ -95,6 +97,7 @@ type OpenRouterPayload = {
   pinnedPrefixMessageCount?: number
   turnContextMessages?: OpenAiMessage[]
   workflowTailReminder?: string
+  workflowAssistantPrefill?: string
   generationId?: string
   generationAttempt?: number
   generationRound?: number
@@ -389,6 +392,7 @@ type BuildProviderRequestOptions = {
   tool_choice?: unknown
   stream: boolean
   endpointUrl?: string
+  assistantPrefill?: string | null
   extraBody?: Record<string, unknown>
   headers?: Record<string, string>
 }
@@ -679,6 +683,30 @@ const mergeProviderHeaders = (
   return headers
 }
 
+const MAX_ASSISTANT_PREFILL_CHARS = 512
+
+const normalizeAssistantPrefill = (value: string | null | undefined) => {
+  if (typeof value !== 'string' || !value.trim()) return null
+  // DSH's tested prefill prototype uses a 512-char ceiling. Refuse an oversized
+  // prefix instead of silently truncating it, because truncation changes the
+  // user's chosen continuation anchor.
+  return value.length <= MAX_ASSISTANT_PREFILL_CHARS ? value : null
+}
+
+const shouldAppendAssistantPrefill = (
+  messages: OpenAiMessage[],
+  prefill: string | null | undefined,
+) => Boolean(normalizeAssistantPrefill(prefill) && messages.at(-1)?.role === 'user')
+
+const appendAssistantPrefillMessage = (
+  messages: OpenAiMessage[],
+  prefill: string | null | undefined,
+): OpenAiMessage[] => {
+  const normalized = normalizeAssistantPrefill(prefill)
+  if (!normalized || messages.at(-1)?.role !== 'user') return messages
+  return [...messages, { role: 'assistant', content: normalized }]
+}
+
 const buildProviderRequestPayload = (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
@@ -800,6 +828,16 @@ const buildProviderRequestPayload = (
     applyAnthropicPromptCaching(basePayload)
   }
 
+  if (shouldAppendAssistantPrefill(outgoingMessages, options.assistantPrefill)) {
+    const currentMessages = Array.isArray(basePayload.messages)
+      ? basePayload.messages
+      : []
+    basePayload.messages = [
+      ...currentMessages,
+      { role: 'assistant', content: normalizeAssistantPrefill(options.assistantPrefill) },
+    ]
+  }
+
   return basePayload
 }
 
@@ -813,9 +851,13 @@ const buildResponsesRequestPayload = (
     options.resolvedModelId,
     options.messages,
   )
+  const wireMessages = appendAssistantPrefillMessage(
+    normalizedMessages,
+    options.assistantPrefill,
+  )
   const payload: Record<string, unknown> = {
     model: upstreamModelId,
-    input: buildResponsesInput(normalizedMessages),
+    input: buildResponsesInput(wireMessages),
     stream: options.stream,
   }
   if (options.temperature !== undefined) payload.temperature = options.temperature
@@ -4964,6 +5006,7 @@ serve(async (req) => {
 
   const usesTurnContextContract = Array.isArray(payload.turnContextMessages)
   let pendingUserPromptHookEffects: PluginHookEffect[] = []
+  let hookAssistantPrefillCandidates: PluginAssistantPrefillCandidate[] = []
   let pluginRuntimeContext: PluginRuntimeContext = { userId, active: [], warnings: [] }
   let pluginRuntimeClient: ReturnType<typeof buildSupabaseServiceRoleClient> | null = null
   const pluginRuntimeEligible =
@@ -4999,6 +5042,10 @@ serve(async (req) => {
           : userHook.effects
         const applied = applyPluginHookEffects(payload.messages, immediateEffects)
         payload.messages = applied.messages as OpenAiMessage[]
+        hookAssistantPrefillCandidates = [
+          ...hookAssistantPrefillCandidates,
+          ...applied.assistantPrefills,
+        ]
         if (usesTurnContextContract) {
           pendingUserPromptHookEffects = userHook.effects.map((effect) => ({
             ...effect,
@@ -5298,11 +5345,16 @@ serve(async (req) => {
       messages = await maybeInjectMemory(resolvedPayload, messages, userId, injectedMemoryIds, 'turn')
       messages = insertTurnContextMessages(messages, resolvedPayload.turnContextMessages)
       if (pendingUserPromptHookEffects.length > 0) {
-        messages = applyPluginHookEffects(
+        const appliedTurnHooks = applyPluginHookEffects(
           messages,
           pendingUserPromptHookEffects,
           'turn',
-        ).messages as OpenAiMessage[]
+        )
+        messages = appliedTurnHooks.messages as OpenAiMessage[]
+        hookAssistantPrefillCandidates = [
+          ...hookAssistantPrefillCandidates,
+          ...appliedTurnHooks.assistantPrefills,
+        ]
       }
       if (pluginRuntimeContext.active.length > 0) {
         messages = applyPluginMessageMiddleware(messages, pluginRuntimeContext, 'turn') as OpenAiMessage[]
@@ -5420,6 +5472,10 @@ serve(async (req) => {
       usesTurnContextContract ? 'turn' : 'prefix',
     )
     messages = applied.messages as OpenAiMessage[]
+    hookAssistantPrefillCandidates = [
+      ...hookAssistantPrefillCandidates,
+      ...applied.assistantPrefills,
+    ]
     if (applied.blocked) {
       return new Response(JSON.stringify({
         error: applied.blockReason ?? '插件 hook 阻止了本次生成',
@@ -5446,6 +5502,24 @@ serve(async (req) => {
     resolvedPayload.module,
   )
   messages = relayShieldResult.messages
+
+  const workflowPrefill = normalizeAssistantPrefill(resolvedPayload.workflowAssistantPrefill)
+  const staticPluginPrefills = collectPluginAssistantPrefills(pluginRuntimeContext)
+  const allPrefillCandidates: PluginAssistantPrefillCandidate[] = [
+    ...(workflowPrefill ? [{ source: 'workflow', content: workflowPrefill }] : []),
+    ...staticPluginPrefills,
+    ...hookAssistantPrefillCandidates,
+  ]
+  const effectiveAssistantPrefill = allPrefillCandidates[0] ?? null
+  if (allPrefillCandidates.length > 1) {
+    console.warn('[openrouter-chat] multiple assistant prefill candidates; using deterministic priority', {
+      selected: effectiveAssistantPrefill?.source ?? null,
+      shadowed: allPrefillCandidates.slice(1).map((item) => item.source),
+    })
+  }
+  if (resolvedPayload.workflowAssistantPrefill && !workflowPrefill) {
+    console.warn('[openrouter-chat] workflow assistant prefill ignored: empty or over 512 chars')
+  }
 
   const buildProviderTraceHeaders = (protocol: ProviderProtocol): Record<string, string> => ({
     'x-veyr-provider': encodeURIComponent(runtimeProvider.provider),
@@ -5514,6 +5588,7 @@ serve(async (req) => {
       tools,
       tool_choice,
       stream,
+      assistantPrefill: effectiveAssistantPrefill?.content ?? null,
       extraBody: providerExtraBody,
       headers: providerHeaders,
     })
