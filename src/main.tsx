@@ -160,7 +160,10 @@ if (noFxEnabled) {
 }
 
 const hashRoute = window.location.hash.replace(/^#/, '')
-const mingxuStandalone = /^\/mingxu-bridge(?:\?|$)/u.test(hashRoute)
+const pathnameRoute = window.location.pathname.replace(/\/+$/u, '') || '/'
+const mingxuStandalone =
+  /^\/mingxu-bridge(?:\?|$)/u.test(hashRoute)
+  || pathnameRoute === '/mingxu-bridge'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
