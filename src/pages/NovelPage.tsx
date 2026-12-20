@@ -503,10 +503,6 @@ const NovelPage = ({
   const bookExplicitRouteValue = bookExplicitRouteOverride.providerId && bookExplicitRouteOverride.modelId
     ? bookExplicitRouteOverride.providerId + '::' + bookExplicitRouteOverride.modelId
     : ''
-  const globalExplicitRouteValue = globalConfig.explicit_provider_id && globalConfig.explicit_model
-    ? globalConfig.explicit_provider_id + '::' + globalConfig.explicit_model
-    : ''
-
   const selectedStyleSkillNames = useMemo(() => {
     const raw = (book?.modelConfig as Record<string, unknown> | undefined)?.novel_style_skill_names
     return Array.isArray(raw)
