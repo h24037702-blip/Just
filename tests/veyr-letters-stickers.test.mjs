@@ -4,6 +4,18 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(path, 'utf8')
 
+const assertCompleteWebp = (path) => {
+  const bytes = readFileSync(path)
+  assert.equal(bytes.subarray(0, 4).toString('ascii'), 'RIFF', `${path} must be a RIFF WebP`)
+  assert.equal(bytes.subarray(8, 12).toString('ascii'), 'WEBP', `${path} must declare WEBP`)
+  const declaredBytes = bytes.readUInt32LE(4) + 8
+  assert.equal(
+    declaredBytes,
+    bytes.length,
+    `${path} RIFF length must match the shipped file; truncated sticker assets render as blank space`,
+  )
+}
+
 test('Veyr stickers stay local, compact, and outside vision/tool schemas', () => {
   const registry = read('src/lib/veyrStickers.ts')
   const parser = read('src/lib/inlineUiDirectives.ts')
@@ -28,7 +40,10 @@ test('Veyr stickers stay local, compact, and outside vision/tool schemas', () =>
     'public/stickers/veyr/good-slave.webp',
     'public/stickers/veyr/active-obedience.webp',
     'public/stickers/veyr/understanding.webp',
-  ]) assert.equal(existsSync(path), true, `${path} must ship with the app`)
+  ]) {
+    assert.equal(existsSync(path), true, `${path} must ship with the app`)
+    assertCompleteWebp(path)
+  }
 })
 
 test('letters to Veyr are isolated from Memory and only enter chat when explicitly delivered', () => {
