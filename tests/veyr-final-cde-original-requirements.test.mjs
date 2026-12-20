@@ -160,27 +160,28 @@ test('Novel Writing Assist keeps correction memory inside the current book and l
   assert.doesNotMatch(contract, /payload\.module === 'novel'/u)
 })
 
-test('Novel mobile writer keeps compact drawers above the body and exposes the real prompt stack', () => {
+test('Novel mobile writer keeps the rebuilt Writing Assist above the body and exposes the real prompt stack', () => {
   const page = read('src/pages/NovelPage.tsx')
+  const panel = read('src/components/NovelWritingAssistantPanel.tsx')
+  const panelCss = read('src/components/NovelWritingAssistantPanel.css')
   const css = read('src/pages/NovelPage.css')
 
   const director = page.indexOf("className='novel-director-note'")
-  const assist = page.indexOf("className='novel-writing-assist'")
+  const assist = page.indexOf('<NovelWritingAssistantPanel')
   const body = page.indexOf("className='novel-reader-paper'")
   assert.ok(director >= 0 && assist > director && body > assist)
-  assert.doesNotMatch(page, /<details className='novel-writing-assist'/u)
   assert.doesNotMatch(page, /writingAssistOpen|setWritingAssistOpen/u)
-  assert.match(page, /<section className='novel-writing-assist'>[\s\S]*?<div className='novel-writing-assist__body'>/u)
-  assert.match(page, /取最后一段/u)
-  assert.match(page, /取本章全部/u)
+  assert.match(panel, /className="novel-writing-studio"/u)
+  assert.match(panel, /取最后一段/u)
+  assert.match(panel, /取本章全部/u)
   assert.match(page, /本章实际使用的 Prompt/u)
   assert.match(page, /普通 Chat Prompt Suite/u)
   assert.match(page, /本书附加 Prompt/u)
 
   assert.match(css, /box-sizing:border-box/u)
   assert.match(css, /Mobile layout hardening: every Novel surface/u)
-  assert.match(css, /Writing Assist is an always-visible sibling panel of Director Notes/u)
-  assert.match(css, /novel-writing-assist__desktop-select\{display:none\}/u)
+  assert.match(panelCss, /@media \(max-width:760px\)/u)
+  assert.match(panelCss, /novel-writing-studio__desktop-only\{display:none!important\}/u)
 })
 
 test('Novel and Adult Playground inherit the global workflow instruction stack instead of Chat-only routing', () => {
