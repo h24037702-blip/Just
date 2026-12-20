@@ -92,5 +92,5 @@ test('Veyr lexical preference stays request-only and outside the stable prompt p
 
   // Chat Completions appends one developer turn after the already-built message list.
   assert.match(edge, /turnInstructions\.join\('\\n\\n'\)/u)
-  assert.doesNotMatch(edge, /messages\s*=\s*\[\{[^}]*CURRENT TURN LEXICAL PREFERENCE/su)
+  assert.doesNotMatch(edge, /messages\s*=\s*\[\{[^}]*CURRENT TURN LEXICAL PREFERENCE/u)
 })
