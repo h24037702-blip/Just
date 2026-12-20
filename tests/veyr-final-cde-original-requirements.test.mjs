@@ -155,9 +155,11 @@ test('Novel Writing Assist keeps correction memory inside the current book and l
   assert.match(page, /只按用户当前提供的标记定义理解 marker/u)
   assert.match(page, /assistCompanionId/u)
   assert.match(page, /fetchRpNpcCards/u)
+  assert.match(page, /value: `rp:\$\{card\.id\}`/u)
+  assert.match(page, /value: `wiki:\$\{entry\.id\}`/u)
+  assert.match(page, /value: `novel:\$\{index\}`/u)
   assert.match(panel, /companionOptions\.map/u)
-  assert.match(panel, /rp:\$\{card\.id\}/u)
-  assert.doesNotMatch(panel, /novel:\$\{card\.id\}/u)
+  assert.match(panel, /value=\{option\.value\}/u)
 
   assert.match(page, /module: 'novel' \| 'novel-assist' = 'novel'/u)
   assert.match(contract, /return !payload\.module \|\| payload\.module === 'chitchat'/u)
