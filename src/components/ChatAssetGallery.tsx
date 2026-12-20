@@ -18,7 +18,7 @@ type Props = {
 
 const LazyAsset = ({ asset, onReference, onDelete, deleting, promoted, promoting, onPromote }: { asset: ChatAsset; onReference?: (asset: ChatAsset) => void; onDelete?: (asset: ChatAsset) => void; deleting: boolean; promoted: boolean; promoting: boolean; onPromote: (asset: ChatAsset) => void }) => {
   const hostRef = useRef<HTMLDivElement | null>(null)
-  const [visible, setVisible] = useState(false)
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver !== 'function')
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [originalUrl, setOriginalUrl] = useState<string | null>(null)
   const [thumbnailUnavailable, setThumbnailUnavailable] = useState(false)
@@ -27,12 +27,7 @@ const LazyAsset = ({ asset, onReference, onDelete, deleting, promoted, promoting
   useEffect(() => {
     const node = hostRef.current
     if (!node) return
-    if (typeof IntersectionObserver !== 'function') {
-      // Cloud/automation browsers may omit IntersectionObserver. The gallery is
-      // still fully usable; eager visibility is safer than crashing Chat.
-      setVisible(true)
-      return
-    }
+    if (typeof IntersectionObserver !== 'function') return
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
         setVisible(true)
