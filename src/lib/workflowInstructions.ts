@@ -29,6 +29,7 @@ export type WorkflowInstructionConfig = {
   presets: WorkflowInstructionPreset[]
   defaultPresetId: string | null
   sessionPresetIds: Record<string, string | null>
+  sessionDisabled: Record<string, boolean>
 }
 
 export type WorkflowRequestMessage = {
@@ -67,6 +68,7 @@ export const createDefaultWorkflowInstructionConfig = (): WorkflowInstructionCon
   presets: [],
   defaultPresetId: null,
   sessionPresetIds: {},
+  sessionDisabled: {},
 })
 
 const normalizeExample = (value: unknown, index: number): WorkflowExamplePair => {
@@ -137,12 +139,20 @@ export const normalizeWorkflowInstructionConfig = (value: unknown): WorkflowInst
     }
   }
 
+  const sessionDisabled: Record<string, boolean> = {}
+  if (isRecord(value.sessionDisabled)) {
+    for (const [sessionId, disabled] of Object.entries(value.sessionDisabled)) {
+      if (sessionId && disabled === true) sessionDisabled[sessionId] = true
+    }
+  }
+
   return {
     schemaVersion: 1,
     items,
     presets,
     defaultPresetId,
     sessionPresetIds,
+    sessionDisabled,
   }
 }
 
@@ -161,13 +171,16 @@ export const resolveWorkflowInstructionLayers = (
   sessionId: string,
 ): WorkflowInstructionLayers => {
   const config = normalizeWorkflowInstructionConfig(configInput)
+  const explicitlyDisabled = config.sessionDisabled[sessionId] === true
   const activePresetId = resolveWorkflowPresetId(config, sessionId)
   const activePreset = activePresetId
     ? config.presets.find((preset) => preset.id === activePresetId) ?? null
     : null
-  const enabledIds = activePreset
-    ? new Set(activePreset.instructionIds)
-    : new Set(config.items.filter((item) => item.enabled).map((item) => item.id))
+  const enabledIds = explicitlyDisabled
+    ? new Set<string>()
+    : activePreset
+      ? new Set(activePreset.instructionIds)
+      : new Set(config.items.filter((item) => item.enabled).map((item) => item.id))
   const activeItems = config.items.filter((item) => enabledIds.has(item.id))
 
   const prefixMessages = activeItems
