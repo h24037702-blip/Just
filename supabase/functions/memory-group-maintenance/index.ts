@@ -1,6 +1,13 @@
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1'
 import { isAllowedBrowserOrigin, PRIMARY_BROWSER_ORIGIN } from '../_shared/cors.ts'
+import {
+  callProviderChat,
+  chooseProviderModel,
+  resolveActiveLlmProvider,
+  resolveLlmProviderById,
+  type RuntimeLlmProvider,
+} from '../_shared/llm-provider.ts'
 
 type MemoryRow = {
   memory_id: string
@@ -13,12 +20,34 @@ type GroupRow = {
   id: string
   title: string
   summary: string
+  title_source: string
+  summary_source: string
+  is_pinned: boolean
 }
 
-const ATTACH_THRESHOLD = 0.34
-const ATTACH_MARGIN = 0.08
-const CLUSTER_THRESHOLD = 0.30
-const DEFAULT_BATCH = 120
+type AssignmentRow = {
+  memory_id: string
+  group_id: string | null
+  assignment_source: string
+  is_landmark: boolean
+}
+
+type PlannedNewGroup = {
+  key: string
+  title: string
+  summary: string
+}
+
+type PlannedAssignment = {
+  memoryId: string
+  target: string
+}
+
+const DEFAULT_BATCH = 72
+const MODEL_BATCH_LIMIT = 48
+const MAX_EXISTING_GROUPS_IN_PROMPT = 80
+const SUSPICIOUS_AUTO_GROUP_MEMBER_LIMIT = 28
+const AUTO_GROUP_TITLE_MAX_CHARS = 18
 
 const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
@@ -40,53 +69,180 @@ const json = (origin: string | null, body: unknown, status = 200) => new Respons
   },
 )
 
-const normalize = (value: string) =>
-  value.trim().toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '')
+const normalizeTitle = (value: string) => value
+  .trim()
+  .replace(/^[[【]+|[]】]+$/gu, '')
+  .replace(/\s+/gu, ' ')
+  .slice(0, 24)
 
-const bigrams = (value: string) => {
-  if (value.length < 2) return value ? [value] : []
-  const result: string[] = []
-  for (let index = 0; index < value.length - 1; index += 1) {
-    result.push(value.slice(index, index + 2))
-  }
-  return result
+const normalizeSummary = (value: string) => value.trim().replace(/\s+/gu, ' ').slice(0, 160)
+
+const looksLikeStableGroupTitle = (value: string) => {
+  const title = value.trim()
+  if (title.length < 2 || title.length > AUTO_GROUP_TITLE_MAX_CHARS) return false
+  if (/[\n。！？!?；;：:，,]/u.test(title)) return false
+  if (/^[\[【]|[\]】]$/u.test(title)) return false
+  if (/^(?:19|20)\d{2}[-/.年]/u.test(title)) return false
+  if (/(?:待确认|这一轮|这句话|Veyr 对|咪咪说|当前 IF|模型时间)/u.test(title)) return false
+  return true
 }
 
-const tokens = (value: string) => {
-  const compact = normalize(value)
-  if (!compact) return new Set<string>()
-  if (/[\u3400-\u9fff]/u.test(compact)) return new Set(bigrams(compact))
-  const words = value.toLowerCase()
-    .split(/\s+/u)
-    .map((word) => word.replace(/[\p{P}\p{S}]+/gu, ''))
-    .filter(Boolean)
-  return new Set(words.length > 0 ? words : bigrams(compact))
-}
+const isSuspiciousAutoGroup = (group: GroupRow, memberCount: number) =>
+  group.title_source === 'auto'
+  && (
+    !looksLikeStableGroupTitle(group.title)
+    || memberCount > SUSPICIOUS_AUTO_GROUP_MEMBER_LIMIT
+  )
 
-const evidence = (left: string, right: string) => {
-  const a = tokens(left)
-  const b = tokens(right)
-  if (a.size === 0 || b.size === 0) return { score: 0, shared: 0 }
-  let shared = 0
-  for (const token of a) if (b.has(token)) shared += 1
-  const union = a.size + b.size - shared
-  const jaccard = union > 0 ? shared / union : 0
-  return {
-    score: Math.max(jaccard, Math.min(0.42, shared * 0.07)),
-    shared,
+const GROUPING_PROMPT = [
+  'You are the memory-organization worker for Veyr. Organize long-term Memory into stable semantic groups.',
+  'Return ONLY valid JSON with this shape:',
+  '{"new_groups":[{"key":"g1","title":"语言与表达","summary":"语言习惯、措辞边界与长期表达偏好"}],"assignments":[{"memory_id":"uuid","target":"existing:uuid|new:g1|unassigned"}]}',
+  '',
+  'Core rules:',
+  '- Memory entries are canonical facts. Grouping is only a sidecar directory and must never rewrite Memory text.',
+  '- A group is a durable category, not a specific event, quote, date, sentence, person mention, or one-off topic.',
+  '- Titles must be short noun phrases, normally 2-10 Chinese characters or similarly compact text; never copy a Memory sentence into a title.',
+  '- Do not use bracket-tag chains, dates, status labels, or prose sentences as titles.',
+  '- Do not group items merely because they repeatedly mention 咪咪, Veyr, Nerion, AI, or another common name. Group by what the memory is ABOUT.',
+  '- Strongly respect explicit semantic tags already present inside Memory text, such as [格式], [工程], [考据], [来源], [语言习惯], [亲近], [创作].',
+  '- Separate materially different concerns. For example, work habits, source/citation rules, language preferences, creative continuity, relationship/in-presence memories, engineering, and model/product behavior should not collapse into one relationship bucket.',
+  '- Reuse an existing stable group when it fits. Existing manual groups are authoritative and may be reused but never renamed here.',
+  '- Create a new group only when at least two candidate memories form a coherent durable category. Otherwise use unassigned.',
+  '- Prefer a small number of meaningful groups over dozens of tiny event-specific groups, but avoid catch-all groups that swallow unrelated memories.',
+  '- Summary is a compact scope description, not copied source prose. Keep it under 100 Chinese characters when possible.',
+  '- Every candidate memory may appear at most once in assignments. If uncertain, use unassigned.',
+].join('\n')
+
+const parsePlan = (
+  output: string,
+  candidateIds: Set<string>,
+  allowedExistingGroupIds: Set<string>,
+): { newGroups: PlannedNewGroup[]; assignments: PlannedAssignment[] } => {
+  const start = output.indexOf('{')
+  const end = output.lastIndexOf('}')
+  if (start < 0 || end < start) return { newGroups: [], assignments: [] }
+
+  try {
+    const parsed = JSON.parse(output.slice(start, end + 1)) as Record<string, unknown>
+    const newGroupsRaw = Array.isArray(parsed.new_groups) ? parsed.new_groups : []
+    const newGroups: PlannedNewGroup[] = []
+    const seenKeys = new Set<string>()
+    const seenTitles = new Set<string>()
+    for (const item of newGroupsRaw) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      const row = item as Record<string, unknown>
+      const key = typeof row.key === 'string' ? row.key.trim().slice(0, 32) : ''
+      const title = typeof row.title === 'string' ? normalizeTitle(row.title) : ''
+      const summary = typeof row.summary === 'string' ? normalizeSummary(row.summary) : ''
+      if (!key || !looksLikeStableGroupTitle(title) || !summary) continue
+      const titleKey = title.toLowerCase()
+      if (seenKeys.has(key) || seenTitles.has(titleKey)) continue
+      seenKeys.add(key)
+      seenTitles.add(titleKey)
+      newGroups.push({ key, title, summary })
+      if (newGroups.length >= 12) break
+    }
+
+    const validNewKeys = new Set(newGroups.map((group) => group.key))
+    const assignmentsRaw = Array.isArray(parsed.assignments) ? parsed.assignments : []
+    const assignments: PlannedAssignment[] = []
+    const seenMemories = new Set<string>()
+    for (const item of assignmentsRaw) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      const row = item as Record<string, unknown>
+      const memoryId = typeof row.memory_id === 'string' ? row.memory_id.trim() : ''
+      const target = typeof row.target === 'string' ? row.target.trim() : ''
+      if (!candidateIds.has(memoryId) || seenMemories.has(memoryId)) continue
+      const validTarget = target === 'unassigned'
+        || (target.startsWith('existing:') && allowedExistingGroupIds.has(target.slice('existing:'.length)))
+        || (target.startsWith('new:') && validNewKeys.has(target.slice('new:'.length)))
+      if (!validTarget) continue
+      seenMemories.add(memoryId)
+      assignments.push({ memoryId, target })
+    }
+    return { newGroups, assignments }
+  } catch {
+    return { newGroups: [], assignments: [] }
   }
 }
 
-const doorplate = (items: string[]) => {
-  const representative = [...items].sort((a, b) => b.length - a.length)[0] ?? '相关记忆'
-  const firstSentence = representative
-    .split(/[。！？!?\n]/u)
-    .map((part) => part.trim())
-    .find(Boolean) ?? representative
-  return {
-    title: firstSentence.length > 42 ? `${firstSentence.slice(0, 41)}…` : firstSentence,
-    summary: items.slice(0, 2).join('；').slice(0, 180),
+const resolveMemoryWorker = async (
+  client: ReturnType<typeof createClient>,
+  userId: string,
+): Promise<{ provider: RuntimeLlmProvider; modelId: string } | null> => {
+  const { data: settings } = await client
+    .from('user_settings')
+    .select('memory_extract_model,default_model')
+    .eq('user_id', userId)
+    .maybeSingle()
+
+  let provider = await resolveActiveLlmProvider(client, userId)
+  let configuredRoleModel: string | null = null
+  const { data: memoryRole } = await client
+    .from('veyr_model_role_settings')
+    .select('provider_id,model_id')
+    .eq('user_id', userId)
+    .eq('role', 'memory_extract')
+    .maybeSingle()
+
+  if (memoryRole?.provider_id && memoryRole?.model_id?.trim()) {
+    const roleProvider = await resolveLlmProviderById(client, userId, String(memoryRole.provider_id))
+    if (roleProvider) {
+      provider = roleProvider
+      configuredRoleModel = String(memoryRole.model_id).trim()
+    }
   }
+  if (!provider) return null
+
+  const modelId = chooseProviderModel(
+    provider,
+    configuredRoleModel,
+    typeof settings?.memory_extract_model === 'string' ? settings.memory_extract_model : null,
+    provider.defaultModelId,
+    typeof settings?.default_model === 'string' ? settings.default_model : null,
+  )
+  return modelId ? { provider, modelId } : null
+}
+
+const callGroupingModel = async ({
+  provider,
+  modelId,
+  groups,
+  memories,
+}: {
+  provider: RuntimeLlmProvider
+  modelId: string
+  groups: GroupRow[]
+  memories: MemoryRow[]
+}) => {
+  const result = await callProviderChat({
+    provider,
+    modelId,
+    temperature: 0.1,
+    maxTokens: 1800,
+    messages: [
+      { role: 'system', content: GROUPING_PROMPT },
+      {
+        role: 'user',
+        content: JSON.stringify({
+          existing_groups: groups.map((group) => ({
+            id: group.id,
+            title: group.title,
+            summary: group.summary,
+            title_source: group.title_source,
+          })),
+          memories: memories.map((memory) => ({
+            memory_id: memory.memory_id,
+            content: memory.content,
+            status: memory.status,
+          })),
+        }),
+      },
+    ],
+  })
+  if (result.error) return { error: result.error, status: result.status, content: '' }
+  return { error: null, status: result.status, content: result.content }
 }
 
 serve(async (req) => {
@@ -113,138 +269,227 @@ serve(async (req) => {
   const requestedLimit = typeof body.limit === 'number' && Number.isFinite(body.limit)
     ? Math.trunc(body.limit)
     : DEFAULT_BATCH
-  const limit = Math.min(240, Math.max(20, requestedLimit))
+  const limit = Math.min(160, Math.max(20, requestedLimit))
 
-  const [{ data: rows, error: rowsError }, { data: groups, error: groupsError }] = await Promise.all([
+  const [
+    { data: unassignedRows, error: rowsError },
+    { data: groupsData, error: groupsError },
+    { data: assignmentsData, error: assignmentsError },
+  ] = await Promise.all([
     client.rpc('veyr_memory_list_unassigned', {
       p_limit: limit,
       p_user_id: auth.user.id,
     }),
     client
       .from('veyr_memory_groups')
-      .select('id,title,summary')
+      .select('id,title,summary,title_source,summary_source,is_pinned')
       .eq('user_id', auth.user.id)
       .eq('is_deleted', false)
       .order('updated_at', { ascending: false })
       .limit(240),
+    client
+      .from('veyr_memory_group_assignments')
+      .select('memory_id,group_id,assignment_source,is_landmark')
+      .eq('user_id', auth.user.id),
   ])
 
-  if (rowsError || groupsError) {
+  if (rowsError || groupsError || assignmentsError) {
     return json(origin, {
       ok: false,
-      error: rowsError?.message ?? groupsError?.message ?? '分组层尚未可用',
+      error: rowsError?.message ?? groupsError?.message ?? assignmentsError?.message ?? '分组层尚未可用',
     }, 503)
   }
 
-  const memories = (rows ?? []) as MemoryRow[]
-  const availableGroups = ((groups ?? []) as GroupRow[]).map((group) => ({
-    ...group,
-    doorplate: `${group.title}\n${group.summary}`.trim(),
-  }))
-
-  const assigned = new Set<string>()
-  const unresolved: MemoryRow[] = []
-  let attached = 0
-  let created = 0
-
-  for (const memory of memories) {
-    const scores = availableGroups
-      .map((group) => ({ group, ...evidence(memory.content, group.doorplate) }))
-      .sort((a, b) => b.score - a.score)
-    const best = scores[0]
-    const second = scores[1]
-    if (
-      best
-      && best.score >= ATTACH_THRESHOLD
-      && best.score - (second?.score ?? 0) >= ATTACH_MARGIN
-    ) {
-      const { error } = await client
-        .from('veyr_memory_group_assignments')
-        .insert({
-          user_id: auth.user.id,
-          memory_id: memory.memory_id,
-          group_id: best.group.id,
-          assignment_source: 'auto',
-        })
-      if (!error) {
-        assigned.add(memory.memory_id)
-        attached += 1
-        continue
-      }
-    }
-    unresolved.push(memory)
+  const groups = (groupsData ?? []) as GroupRow[]
+  const assignments = (assignmentsData ?? []) as AssignmentRow[]
+  const memberCounts = new Map<string, number>()
+  for (const assignment of assignments) {
+    if (!assignment.group_id) continue
+    memberCounts.set(assignment.group_id, (memberCounts.get(assignment.group_id) ?? 0) + 1)
   }
 
-  const consumed = new Set<string>()
-  for (const seed of unresolved) {
-    if (assigned.has(seed.memory_id) || consumed.has(seed.memory_id)) continue
-    const cluster = [seed]
-    for (const candidate of unresolved) {
-      if (
-        candidate.memory_id === seed.memory_id
-        || assigned.has(candidate.memory_id)
-        || consumed.has(candidate.memory_id)
-      ) continue
-      const match = evidence(seed.content, candidate.content)
-      if (
-        match.score >= CLUSTER_THRESHOLD
-        && (match.shared >= 3 || match.score >= ATTACH_THRESHOLD)
-      ) {
-        cluster.push(candidate)
-      }
-    }
-    if (cluster.length < 2) continue
+  const suspiciousAutoGroupIds = new Set(
+    groups
+      .filter((group) => isSuspiciousAutoGroup(group, memberCounts.get(group.id) ?? 0))
+      .map((group) => group.id),
+  )
 
-    const label = doorplate(cluster.map((item) => item.content))
-    const { data: group, error: groupError } = await client
+  const manualMemoryIds = new Set(
+    assignments
+      .filter((assignment) => assignment.assignment_source === 'manual')
+      .map((assignment) => assignment.memory_id),
+  )
+
+  const repairMemoryIds = assignments
+    .filter((assignment) =>
+      assignment.assignment_source === 'auto'
+      && Boolean(assignment.group_id)
+      && suspiciousAutoGroupIds.has(assignment.group_id as string)
+      && !manualMemoryIds.has(assignment.memory_id)
+    )
+    .map((assignment) => assignment.memory_id)
+    .slice(0, limit)
+
+  let repairRows: MemoryRow[] = []
+  if (repairMemoryIds.length > 0) {
+    const { data, error } = await client
+      .from('memory_entries')
+      .select('id,content,status,updated_at')
+      .eq('user_id', auth.user.id)
+      .eq('is_deleted', false)
+      .in('id', repairMemoryIds)
+    if (error) return json(origin, { ok: false, error: error.message }, 503)
+    repairRows = (data ?? []).map((row) => ({
+      memory_id: String(row.id),
+      content: String(row.content),
+      status: String(row.status),
+      updated_at: String(row.updated_at),
+    }))
+  }
+
+  const candidatesById = new Map<string, MemoryRow>()
+  for (const row of [...((unassignedRows ?? []) as MemoryRow[]), ...repairRows]) {
+    if (manualMemoryIds.has(row.memory_id)) continue
+    candidatesById.set(row.memory_id, row)
+  }
+  const candidates = [...candidatesById.values()].slice(0, MODEL_BATCH_LIMIT)
+
+  if (candidates.length === 0) {
+    return json(origin, {
+      ok: true,
+      scanned: 0,
+      attached: 0,
+      created_groups: 0,
+      repaired_groups: 0,
+      grouped_memories: 0,
+      remaining_in_batch: 0,
+    })
+  }
+
+  const worker = await resolveMemoryWorker(client, auth.user.id)
+  if (!worker) {
+    return json(origin, {
+      ok: false,
+      error: '自动记忆组需要可用的记忆处理模型；请先配置 Memory Extract 模型。',
+    }, 409)
+  }
+
+  const reusableGroups = groups
+    .filter((group) => !suspiciousAutoGroupIds.has(group.id))
+    .slice(0, MAX_EXISTING_GROUPS_IN_PROMPT)
+  const allowedExistingGroupIds = new Set(reusableGroups.map((group) => group.id))
+  const modelResult = await callGroupingModel({
+    provider: worker.provider,
+    modelId: worker.modelId,
+    groups: reusableGroups,
+    memories: candidates,
+  })
+  if (modelResult.error) {
+    return json(origin, { ok: false, error: modelResult.error }, modelResult.status || 502)
+  }
+
+  const candidateIds = new Set(candidates.map((memory) => memory.memory_id))
+  const plan = parsePlan(modelResult.content, candidateIds, allowedExistingGroupIds)
+  if (plan.assignments.length === 0) {
+    return json(origin, {
+      ok: false,
+      error: '记忆处理模型没有返回可用的分组计划；本次未改动现有记忆。',
+    }, 422)
+  }
+
+  const newGroupIdByKey = new Map<string, string>()
+  let created = 0
+  for (const planned of plan.newGroups) {
+    const usedByAssignment = plan.assignments.some((assignment) => assignment.target === 'new:' + planned.key)
+    if (!usedByAssignment) continue
+    const { data: group, error } = await client
       .from('veyr_memory_groups')
       .insert({
         user_id: auth.user.id,
-        title: label.title,
-        summary: label.summary,
+        title: planned.title,
+        summary: planned.summary,
         title_source: 'auto',
         summary_source: 'auto',
       })
-      .select('id,title,summary')
+      .select('id')
       .single()
-    if (groupError || !group) continue
+    if (error || !group?.id) continue
+    newGroupIdByKey.set(planned.key, String(group.id))
+    created += 1
+  }
 
-    const { error: assignmentError } = await client
-      .from('veyr_memory_group_assignments')
-      .insert(cluster.map((item) => ({
-        user_id: auth.user.id,
-        memory_id: item.memory_id,
-        group_id: group.id,
-        assignment_source: 'auto',
-      })))
-    if (assignmentError) {
-      await client
-        .from('veyr_memory_groups')
-        .update({ is_deleted: true })
-        .eq('user_id', auth.user.id)
-        .eq('id', group.id)
+  const assignmentByMemoryId = new Map(assignments.map((assignment) => [assignment.memory_id, assignment] as const))
+  let attached = 0
+  let leftUnassigned = 0
+
+  for (const planned of plan.assignments) {
+    if (manualMemoryIds.has(planned.memoryId)) continue
+    const current = assignmentByMemoryId.get(planned.memoryId)
+    if (current?.assignment_source === 'manual') continue
+
+    let targetGroupId: string | null = null
+    if (planned.target.startsWith('existing:')) {
+      const id = planned.target.slice('existing:'.length)
+      if (allowedExistingGroupIds.has(id)) targetGroupId = id
+    } else if (planned.target.startsWith('new:')) {
+      targetGroupId = newGroupIdByKey.get(planned.target.slice('new:'.length)) ?? null
+    }
+
+    if (!targetGroupId) {
+      leftUnassigned += 1
+      if (current?.assignment_source === 'auto') {
+        await client
+          .from('veyr_memory_group_assignments')
+          .delete()
+          .eq('user_id', auth.user.id)
+          .eq('memory_id', planned.memoryId)
+          .eq('assignment_source', 'auto')
+      }
       continue
     }
 
-    cluster.forEach((item) => {
-      consumed.add(item.memory_id)
-      assigned.add(item.memory_id)
-    })
-    availableGroups.push({
-      id: group.id,
-      title: group.title,
-      summary: group.summary,
-      doorplate: `${group.title}\n${group.summary}`.trim(),
-    })
-    created += 1
+    const { error } = await client
+      .from('veyr_memory_group_assignments')
+      .upsert({
+        user_id: auth.user.id,
+        memory_id: planned.memoryId,
+        group_id: targetGroupId,
+        assignment_source: 'auto',
+        is_landmark: current?.group_id === targetGroupId ? Boolean(current.is_landmark) : false,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'memory_id' })
+    if (!error) attached += 1
+  }
+
+  let repairedGroups = 0
+  for (const groupId of suspiciousAutoGroupIds) {
+    const { count } = await client
+      .from('veyr_memory_group_assignments')
+      .select('memory_id', { count: 'exact', head: true })
+      .eq('user_id', auth.user.id)
+      .eq('group_id', groupId)
+    if ((count ?? 0) > 0) continue
+
+    const group = groups.find((item) => item.id === groupId)
+    if (!group || group.title_source !== 'auto' || group.is_pinned) continue
+    const { error } = await client
+      .from('veyr_memory_groups')
+      .update({ is_deleted: true })
+      .eq('user_id', auth.user.id)
+      .eq('id', groupId)
+      .eq('title_source', 'auto')
+    if (!error) repairedGroups += 1
   }
 
   return json(origin, {
     ok: true,
-    scanned: memories.length,
+    scanned: candidates.length,
     attached,
     created_groups: created,
-    grouped_memories: assigned.size,
-    remaining_in_batch: memories.length - assigned.size,
+    repaired_groups: repairedGroups,
+    grouped_memories: attached,
+    remaining_in_batch: Math.max(0, candidates.length - attached - leftUnassigned),
+    left_unassigned: leftUnassigned,
+    processor: 'memory_extract',
   })
 })
