@@ -107,7 +107,14 @@
   color:#c7c4d6;
   overflow:hidden;
 }
-.novel-writing-assist>summary{
+.novel-writing-assist>.novel-writing-assist__summary{
+  width:100%;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  color:inherit!important;
+  font:inherit;
+  text-align:left;
   cursor:pointer;
   list-style:none;
   display:flex;
@@ -118,14 +125,13 @@
   font-size:13px;
   font-weight:600;
 }
-.novel-writing-assist>summary::-webkit-details-marker{display:none}
-.novel-writing-assist>summary::before{
+.novel-writing-assist>.novel-writing-assist__summary::before{
   content:'▸';
   color:#5e5a7a;
   font-size:11px;
   transition:transform .15s ease;
 }
-.novel-writing-assist[open]>summary::before{transform:rotate(90deg)}
+.novel-writing-assist[data-open='true']>.novel-writing-assist__summary::before{transform:rotate(90deg)}
 .novel-writing-assist__summary-meta{
   margin-left:auto;
   color:#8e8aa4;
@@ -249,7 +255,7 @@
   .novel-writing-memory__head{
     display:grid;
   }
-  .novel-writing-assist>summary{
+  .novel-writing-assist>.novel-writing-assist__summary{
     align-items:flex-start;
     flex-wrap:wrap;
   }
@@ -746,8 +752,8 @@
   color:var(--veyr-ink);
   box-shadow:var(--veyr-paper-shadow);
 }
-.novel-writing-assist>summary{color:var(--veyr-ink)}
-.novel-writing-assist>summary::before{color:var(--veyr-brass)}
+.novel-writing-assist>.novel-writing-assist__summary{color:var(--veyr-ink)}
+.novel-writing-assist>.novel-writing-assist__summary::before{color:var(--veyr-brass)}
 .novel-writing-assist__summary-meta,
 .novel-writing-assist__head p,
 .novel-writing-assist__notice,
@@ -1093,7 +1099,7 @@
   border-radius:12px;
   min-width:0;
 }
-.novel-page--writer>.novel-writing-assist>summary{
+.novel-page--writer>.novel-writing-assist>.novel-writing-assist__summary{
   min-height:34px;
   box-sizing:border-box;
   padding:8px 12px;
@@ -1101,7 +1107,7 @@
   font-weight:500;
   justify-content:flex-start;
 }
-.novel-page--writer>.novel-writing-assist>summary::before{
+.novel-page--writer>.novel-writing-assist>.novel-writing-assist__summary::before{
   font-size:10px;
 }
 .novel-page--writer>.novel-writing-assist .novel-writing-assist__summary-meta{

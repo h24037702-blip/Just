@@ -379,6 +379,7 @@ const NovelPage = ({ user }: { user: User | null }) => {
   const [summaryDraft, setSummaryDraft] = useState('')
   const [assistText, setAssistText] = useState('')
   const [assistQuestion, setAssistQuestion] = useState('')
+  const [writingAssistOpen, setWritingAssistOpen] = useState(false)
   const [assistGenerating, setAssistGenerating] = useState(false)
   const [assistVerificationEnabled, setAssistVerificationEnabled] = useState(false)
   const [assistLiteraryEnabled, setAssistLiteraryEnabled] = useState(false)
@@ -2126,13 +2127,19 @@ const NovelPage = ({ user }: { user: User | null }) => {
       </div>
     </details>
 
-    <details className='novel-writing-assist'>
-    <summary>
+    <section className='novel-writing-assist' data-open={writingAssistOpen ? 'true' : 'false'}>
+    <button
+      type='button'
+      className='novel-writing-assist__summary'
+      aria-expanded={writingAssistOpen}
+      onClick={() => setWritingAssistOpen((current) => !current)}
+    >
     <span>✍️ 写作辅助</span>
     <span className='novel-writing-assist__summary-meta'>
     锁定 {writingAssistMemory.lockedTerms.length} · 偏好 {writingAssistMemory.preferences.length} · 纠正 {writingAssistMemory.corrections.length}
     </span>
-    </summary>
+    </button>
+    {writingAssistOpen ? (
     <div className='novel-writing-assist__body'>
     <div className='novel-writing-assist__head'>
     <p>这里是可选的小工具，不会自动改正文。手机上不用拖选文字：可以直接取本章最后一段、取整章，或在下面手动粘贴。</p>
@@ -2392,7 +2399,8 @@ const NovelPage = ({ user }: { user: User | null }) => {
     </div>
     </section>
     </div>
-    </details>
+    ) : null}
+    </section>
 
     <section className='novel-reader-paper'>
       <div className='novel-reader-toolbar'>
