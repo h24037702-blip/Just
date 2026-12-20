@@ -271,6 +271,68 @@ serve(async (req) => {
     ? Math.trunc(body.limit)
     : DEFAULT_BATCH
   const limit = Math.min(160, Math.max(20, requestedLimit))
+  const action = body.action === 'reset_auto' ? 'reset_auto' : 'maintain'
+
+  if (action === 'reset_auto') {
+    // Rebuild only machine-owned structure. Manual assignments and user-pinned groups
+    // are explicit user decisions and survive the reset.
+    const { data: manualAssignments, error: manualError } = await client
+      .from('veyr_memory_group_assignments')
+      .select('group_id')
+      .eq('user_id', auth.user.id)
+      .eq('assignment_source', 'manual')
+    if (manualError) return json(origin, { ok: false, error: manualError.message }, 503)
+
+    const protectedGroupIds = new Set(
+      ((manualAssignments ?? []) as Array<{ group_id: string | null }>)
+        .map((row) => row.group_id)
+        .filter((id): id is string => Boolean(id)),
+    )
+    const { data: pinnedGroups, error: pinnedError } = await client
+      .from('veyr_memory_groups')
+      .select('id')
+      .eq('user_id', auth.user.id)
+      .eq('is_deleted', false)
+      .eq('is_pinned', true)
+    if (pinnedError) return json(origin, { ok: false, error: pinnedError.message }, 503)
+    for (const group of (pinnedGroups ?? []) as Array<{ id: string }>) protectedGroupIds.add(group.id)
+
+    const { error: deleteAssignmentsError } = await client
+      .from('veyr_memory_group_assignments')
+      .delete()
+      .eq('user_id', auth.user.id)
+      .eq('assignment_source', 'auto')
+    if (deleteAssignmentsError) {
+      return json(origin, { ok: false, error: deleteAssignmentsError.message }, 503)
+    }
+
+    const { data: autoGroups, error: autoGroupsError } = await client
+      .from('veyr_memory_groups')
+      .select('id,title_source')
+      .eq('user_id', auth.user.id)
+      .eq('is_deleted', false)
+      .eq('title_source', 'auto')
+    if (autoGroupsError) return json(origin, { ok: false, error: autoGroupsError.message }, 503)
+
+    let resetGroups = 0
+    for (const group of (autoGroups ?? []) as Array<{ id: string; title_source: string }>) {
+      if (protectedGroupIds.has(group.id)) continue
+      const { error } = await client
+        .from('veyr_memory_groups')
+        .update({ is_deleted: true })
+        .eq('user_id', auth.user.id)
+        .eq('id', group.id)
+        .eq('title_source', 'auto')
+      if (!error) resetGroups += 1
+    }
+
+    return json(origin, {
+      ok: true,
+      action: 'reset_auto',
+      reset_groups: resetGroups,
+      preserved_manual_groups: protectedGroupIds.size,
+    })
+  }
 
   const [
     { data: unassignedRows, error: rowsError },
@@ -446,14 +508,16 @@ serve(async (req) => {
 
     if (!targetGroupId) {
       leftUnassigned += 1
-      if (current?.assignment_source === 'auto') {
-        await client
-          .from('veyr_memory_group_assignments')
-          .delete()
-          .eq('user_id', auth.user.id)
-          .eq('memory_id', planned.memoryId)
-          .eq('assignment_source', 'auto')
-      }
+      await client
+        .from('veyr_memory_group_assignments')
+        .upsert({
+          user_id: auth.user.id,
+          memory_id: planned.memoryId,
+          group_id: null,
+          assignment_source: 'auto',
+          is_landmark: false,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'memory_id' })
       continue
     }
 
@@ -468,6 +532,22 @@ serve(async (req) => {
         updated_at: new Date().toISOString(),
       }, { onConflict: 'memory_id' })
     if (!error) attached += 1
+  }
+
+  const plannedMemoryIds = new Set(plan.assignments.map((assignment) => assignment.memoryId))
+  for (const memory of candidates) {
+    if (plannedMemoryIds.has(memory.memory_id) || manualMemoryIds.has(memory.memory_id)) continue
+    leftUnassigned += 1
+    await client
+      .from('veyr_memory_group_assignments')
+      .upsert({
+        user_id: auth.user.id,
+        memory_id: memory.memory_id,
+        group_id: null,
+        assignment_source: 'auto',
+        is_landmark: false,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'memory_id' })
   }
 
   let repairedGroups = 0
@@ -497,7 +577,8 @@ serve(async (req) => {
     created_groups: created,
     repaired_groups: repairedGroups,
     grouped_memories: attached,
-    remaining_in_batch: Math.max(0, candidates.length - attached - leftUnassigned),
+    remaining_in_batch: candidates.length >= MODEL_BATCH_LIMIT ? 1 : 0,
+    has_more: candidates.length >= MODEL_BATCH_LIMIT,
     left_unassigned: leftUnassigned,
     processor: 'memory_extract',
   })
