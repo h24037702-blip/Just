@@ -3154,6 +3154,9 @@ const App = () => {
             ...(workflowLayers?.tailReminder.trim()
               ? { workflowTailReminder: workflowLayers.tailReminder }
               : {}),
+            ...(workflowLayers?.assistantPrefill?.trim()
+              ? { workflowAssistantPrefill: workflowLayers.assistantPrefill }
+              : {}),
             ...(paramsSnapshot.temperature !== undefined ? { temperature: paramsSnapshot.temperature } : {}),
             ...(paramsSnapshot.top_p !== undefined ? { top_p: paramsSnapshot.top_p } : {}),
             ...(paramsSnapshot.frequency_penalty !== undefined
@@ -5123,7 +5126,9 @@ const App = () => {
         (message) =>
           message.sessionId === sessionId
           && message.content.trim().length > 0
-          && !message.meta?.streaming,
+          && !message.meta?.streaming
+          && message.meta?.generationState !== 'failed'
+          && message.meta?.generationState !== 'interrupted',
       ).length
       const inspectorPinnedPrefixMessageCount = Math.max(
         0,
@@ -5156,6 +5161,9 @@ const App = () => {
           : {}),
         ...(workflowLayers?.tailReminder.trim()
           ? { workflowTailReminder: workflowLayers.tailReminder }
+          : {}),
+        ...(workflowLayers?.assistantPrefill?.trim()
+          ? { workflowAssistantPrefill: workflowLayers.assistantPrefill }
           : {}),
         reasoning: reasoningEnabled ? { effort: activeSettings.chatReasoningEffort } : false,
       })
