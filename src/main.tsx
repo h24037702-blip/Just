@@ -87,17 +87,21 @@ window.setTimeout(() => {
 }, PRELOAD_RECOVERY_WINDOW_MS)
 
 type AppErrorBoundaryProps = { children: ReactNode }
-type AppErrorBoundaryState = { error: Error | null }
+type AppErrorBoundaryState = {
+  error: Error | null
+  componentStack: string | null
+}
 
 class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundaryState> {
-  state: AppErrorBoundaryState = { error: null }
+  state: AppErrorBoundaryState = { error: null, componentStack: null }
 
   static getDerivedStateFromError(error: Error): AppErrorBoundaryState {
-    return { error }
+    return { error, componentStack: null }
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('Veyr frontend render failed:', error, info)
+    this.setState({ componentStack: info.componentStack ?? null })
     try {
       window.sessionStorage.setItem(LAST_RENDER_ERROR_KEY, JSON.stringify({
         message: error.message,
@@ -114,14 +118,33 @@ class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundary
     if (!this.state.error) {
       return this.props.children
     }
+
+    const diagnosticText = JSON.stringify({
+      message: this.state.error.message,
+      stack: this.state.error.stack ?? null,
+      componentStack: this.state.componentStack,
+    }, null, 2)
+
     return (
       <main className="app-crash-shell" role="alert">
         <section className="app-crash-card">
           <h1>页面运行时出了问题</h1>
-          <p>当前内容仍保留。先重新载入一次最新前端；如果问题仍在，这次错误记录会保留供排查。</p>
+          <p>当前内容仍保留。错误记录可以直接在这里展开查看，不需要开发者工具。</p>
           <button type="button" onClick={reloadWithFreshShell}>
             重新载入最新前端
           </button>
+          <details className="app-crash-details">
+            <summary>查看错误记录</summary>
+            <pre>{diagnosticText}</pre>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(diagnosticText)
+              }}
+            >
+              复制错误记录
+            </button>
+          </details>
         </section>
       </main>
     )
