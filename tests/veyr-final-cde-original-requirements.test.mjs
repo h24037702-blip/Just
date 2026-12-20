@@ -170,6 +170,7 @@ test('Novel mobile writer keeps compact drawers above the body and exposes the r
   assert.ok(director >= 0 && assist > director && body > assist)
   assert.doesNotMatch(page, /<details className='novel-writing-assist'/u)
   assert.match(page, /writingAssistOpen/u)
+  assert.match(page, /const \[writingAssistOpen, setWritingAssistOpen\] = useState\(true\)/u)
   assert.match(page, /aria-expanded=\{writingAssistOpen\}/u)
   assert.match(page, /setWritingAssistOpen\(\(current\) => !current\)/u)
   assert.match(page, /取最后一段/u)
