@@ -7,6 +7,7 @@ const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')
 const edge = readFileSync(new URL('../supabase/functions/mingxu-bridge/index.ts', import.meta.url), 'utf8')
 const config = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8')
 const personMigration = readFileSync(new URL('../supabase/migrations/20261217062000_veyr_mingxu_wiki_person_context.sql', import.meta.url), 'utf8')
+const instructionMigration = readFileSync(new URL('../supabase/migrations/20261220234000_veyr_mingxu_instruction_marker.sql', import.meta.url), 'utf8')
 const wikiSocial = readFileSync(new URL('../src/storage/wikiSocialContext.ts', import.meta.url), 'utf8')
 const openrouterChat = readFileSync(new URL('../supabase/functions/openrouter-chat/index.ts', import.meta.url), 'utf8')
 
@@ -35,3 +36,8 @@ assert.match(openrouterChat, /Only the stable[\s\S]*prefix participates in histo
 
 console.log('Mingxu access stays available without injecting relationship context into every Veyr turn.')
 
+
+
+assert.match(page, /【维尔→阿绪\\s*\[·•\]\?\\s*指令】/)
+assert.match(page, /维尔给阿绪 · 指令/)
+assert.match(instructionMigration, /【维尔→阿绪 · 指令】/)
