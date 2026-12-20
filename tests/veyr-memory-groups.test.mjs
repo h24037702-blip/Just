@@ -33,7 +33,7 @@ test('Memory provenance stores source ranges without making source messages a de
   assert.match(extract, /provenance write failed; memory rows remain valid/u)
 })
 
-test('Memory extraction stays write-time independent and leaves grouping to bounded Vault maintenance', () => {
+test('Memory extraction stays write-time independent and Vault grouping uses the configured memory processor', () => {
   const extract = read('supabase/functions/memory-extract/index.ts')
   const page = read('src/pages/MemoryVaultPage.tsx')
   const maintenance = read('supabase/functions/memory-group-maintenance/index.ts')
@@ -44,18 +44,26 @@ test('Memory extraction stays write-time independent and leaves grouping to boun
   assert.match(page, /runMemoryGroupMaintenance/u)
   assert.match(page, /groupMaintenanceStarted/u)
   assert.match(maintenance, /veyr_memory_list_unassigned/u)
-  assert.match(maintenance, /ATTACH_MARGIN/u)
+  assert.match(maintenance, /role', 'memory_extract'/u)
+  assert.match(maintenance, /callProviderChat/u)
+  assert.match(maintenance, /GROUPING_PROMPT/u)
+  assert.match(maintenance, /A group is a durable category/u)
+  assert.match(maintenance, /Do not group items merely because they repeatedly mention/u)
+  assert.doesNotMatch(maintenance, /const doorplate|const bigrams|ATTACH_THRESHOLD|CLUSTER_THRESHOLD/u)
 })
 
-test('Chat recall uses contextual queries, best-effort Top1 and group-scoped continuation', () => {
+test('Chat recall keeps global Memory retrieval and adds independent group-first routing', () => {
   const chat = read('supabase/functions/openrouter-chat/index.ts')
   assert.match(chat, /shouldUseContextualMemoryQuery/u)
   assert.match(chat, /previousUserText/u)
   assert.match(chat, /return \[\.\.\.new Set\(\[current, `\$\{previous\}\\n\$\{current\}`\]\)\]/u)
   assert.match(chat, /veyr_memory_best_effort_text/u)
-  assert.match(chat, /No generic recency fallback for non-empty Chat queries/u)
+  assert.match(chat, /The first line remains the ordinary full-corpus semantic retrieval/u)
+  assert.match(chat, /selectFocusedGroupRoutes/u)
+  assert.match(chat, /Second independent line: choose relevant stable group doorplates first/u)
   assert.match(chat, /veyr_memory_search_group_hybrid/u)
-  assert.match(chat, /group_id=\$\{groupId\}/u)
+  assert.match(chat, /selectDualPathFocusedRows/u)
+  assert.match(chat, /Preserve the old useful behaviour too/u)
   assert.match(chat, /Pure-vector neighbours may still be the mandatory/u)
   assert.match(chat, /row\.lexical_rank === null \|\| row\.lexical_score <= 0/u)
 })
@@ -114,13 +122,17 @@ test('Memory Vault can move a wrong auto-group and keep an explicit ungroup lock
   assert.match(storage, /title_source: 'manual'/u)
 })
 
-test('existing Memory gets an automatic bounded backfill path without touching manual locks', () => {
+test('existing Memory gets automatic model-backed backfill and repairs bad auto groups without touching manual locks', () => {
   const sql = read('supabase/migrations/20261214123000_veyr_memory_groups.sql')
   const edge = read('supabase/functions/memory-group-maintenance/index.ts')
   const page = read('src/pages/MemoryVaultPage.tsx')
   assert.match(sql, /veyr_memory_list_unassigned/u)
   assert.match(sql, /not exists \([\s\S]*?veyr_memory_group_assignments/u)
-  assert.match(edge, /ATTACH_MARGIN/u)
+  assert.match(edge, /manualMemoryIds/u)
+  assert.match(edge, /suspiciousAutoGroupIds/u)
+  assert.match(edge, /looksLikeStableGroupTitle/u)
+  assert.match(edge, /assignment_source === 'manual'/u)
+  assert.match(edge, /assignmentCount < 2/u)
   assert.match(edge, /veyr_memory_list_unassigned/u)
   assert.match(page, /runMemoryGroupMaintenance/u)
   assert.match(page, /groupMaintenanceStarted/u)
