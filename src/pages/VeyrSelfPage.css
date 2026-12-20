@@ -38,6 +38,31 @@
 .veyr-self-page textarea{resize:vertical;line-height:1.55}
 .veyr-self-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
 .veyr-self-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.veyr-self-reference-field{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  margin:10px 0;
+}
+.veyr-self-reference-field>span{
+  color:var(--text-secondary,#a9aaa4);
+  font-size:12px;
+}
+.veyr-self-reference-actions{
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.veyr-self-reference-advanced{
+  margin-top:2px;
+}
+.veyr-self-reference-advanced summary{
+  cursor:pointer;
+  color:var(--text-secondary,#a9aaa4);
+  font-size:11px;
+  margin-bottom:6px;
+}
+
 .veyr-self-actions{display:flex;justify-content:flex-end;margin-top:12px}
 .veyr-self-primary{
   border:1px solid rgba(201,205,192,.26);
