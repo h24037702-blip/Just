@@ -807,7 +807,7 @@ const MemoryVaultPage = ({
         </div>
         {groupLayerAvailable ? (
           <>
-            <p className="tips">机器会自己归组和新建门牌。看到放错的卡片时，在卡片下面换组即可；手动选择会覆盖后续自动归组。</p>
+            <p className="tips">记忆处理模型会把未分组或明显异常的自动组整理成稳定门牌；人工改组和人工门牌始终优先。没有明确归属的 Memory 会保持未分组，普通检索仍可找到。</p>
             {memoryGroups.length === 0 ? <p className="tips">暂时还没有形成明确的记忆组。</p> : null}
             <div className="memory-group-chip-list">
               {memoryGroups.map((group) => (
