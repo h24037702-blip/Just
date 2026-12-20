@@ -961,6 +961,137 @@ const extractOpenRouterContent = (payload: Record<string, unknown>): string => {
 }
 
 
+const restoreAssistantPrefillInPayload = (
+  payload: Record<string, unknown>,
+  prefill: string | null | undefined,
+) => {
+  const prefix = normalizeAssistantPrefill(prefill)
+  if (!prefix) return payload
+  const choices = Array.isArray(payload.choices) ? payload.choices : []
+  const first = choices[0]
+  if (!first || typeof first !== 'object' || Array.isArray(first)) return payload
+  const choice = first as Record<string, unknown>
+  const message = choice.message
+  if (!message || typeof message !== 'object' || Array.isArray(message)) return payload
+  const row = message as Record<string, unknown>
+  if (typeof row.content !== 'string') return payload
+  if (!row.content.startsWith(prefix)) row.content = prefix + row.content
+  return payload
+}
+
+const sseDeltaText = (payload: Record<string, unknown>) => {
+  const choice = (Array.isArray(payload.choices) ? payload.choices[0] : null) as Record<string, unknown> | null
+  const delta = choice?.delta
+  if (!delta || typeof delta !== 'object' || Array.isArray(delta)) return ''
+  const content = (delta as Record<string, unknown>).content
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.map((part) => {
+    if (!part || typeof part !== 'object' || Array.isArray(part)) return ''
+    const text = (part as Record<string, unknown>).text
+    return typeof text === 'string' ? text : ''
+  }).join('')
+}
+
+const restoreAssistantPrefillInSse = (
+  upstream: ReadableStream<Uint8Array>,
+  prefill: string | null | undefined,
+  model: string,
+): ReadableStream<Uint8Array> => {
+  const prefix = normalizeAssistantPrefill(prefill)
+  if (!prefix) return upstream
+
+  const reader = upstream.getReader()
+  const decoder = new TextDecoder()
+  const encoder = new TextEncoder()
+  let carry = ''
+  let decided = false
+  let observedText = ''
+  let heldEvents: string[] = []
+
+  const synthetic = () => `data: ${JSON.stringify({
+    model,
+    choices: [{ delta: { content: prefix }, finish_reason: null }],
+  })}\n\n`
+
+  const processEvent = (
+    rawEvent: string,
+    controller: ReadableStreamDefaultController<Uint8Array>,
+  ) => {
+    const event = rawEvent.trim()
+    if (!event) return
+    const dataLines = event.split(/\r?\n/u)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trim())
+    const data = dataLines.join('\n')
+    let visible = ''
+    if (data && data !== '[DONE]') {
+      try {
+        visible = sseDeltaText(JSON.parse(data) as Record<string, unknown>)
+      } catch {
+        visible = ''
+      }
+    }
+
+    if (decided) {
+      controller.enqueue(encoder.encode(rawEvent + '\n\n'))
+      return
+    }
+
+    heldEvents.push(rawEvent)
+    if (visible) observedText += visible
+
+    if (observedText && !prefix.startsWith(observedText) && !observedText.startsWith(prefix)) {
+      controller.enqueue(encoder.encode(synthetic()))
+      decided = true
+    } else if (observedText.length >= prefix.length) {
+      if (!observedText.startsWith(prefix)) controller.enqueue(encoder.encode(synthetic()))
+      decided = true
+    } else if (data === '[DONE]') {
+      controller.enqueue(encoder.encode(synthetic()))
+      decided = true
+    }
+
+    if (decided) {
+      for (const held of heldEvents) controller.enqueue(encoder.encode(held + '\n\n'))
+      heldEvents = []
+    }
+  }
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        while (true) {
+          const match = /\r?\n\r?\n/u.exec(carry)
+          if (match?.index !== undefined) {
+            const rawEvent = carry.slice(0, match.index)
+            carry = carry.slice(match.index + match[0].length)
+            processEvent(rawEvent, controller)
+            return
+          }
+          const step = await reader.read()
+          if (step.done) {
+            if (carry.trim()) processEvent(carry, controller)
+            if (!decided) {
+              controller.enqueue(encoder.encode(synthetic()))
+              for (const held of heldEvents) controller.enqueue(encoder.encode(held + '\n\n'))
+            }
+            controller.close()
+            return
+          }
+          carry += decoder.decode(step.value, { stream: true })
+        }
+      } catch (error) {
+        controller.error(error)
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason)
+    },
+  })
+}
+
+
 
 const buildUpstreamHeaders = (
   provider: RuntimeProviderConfig,
@@ -5624,9 +5755,14 @@ serve(async (req) => {
         })
       }
 
-      const responseBody = providerResult.protocol === 'responses'
+      const normalizedStreamBody = providerResult.protocol === 'responses'
         ? transformResponsesSseToChat(upstream.body, normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider))
         : upstream.body
+      const responseBody = restoreAssistantPrefillInSse(
+        normalizedStreamBody,
+        effectiveAssistantPrefill?.content ?? null,
+        normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider),
+      )
 
       const traceHeaders = buildProviderTraceHeaders(providerResult.protocol)
       const [clientBody, durableBody] = responseBody.tee()
@@ -5675,10 +5811,13 @@ serve(async (req) => {
     let parsedUpstreamPayload: Record<string, unknown> | null = null
     try {
       const rawPayload = JSON.parse(payloadText) as Record<string, unknown>
-      parsedUpstreamPayload = normalizeProviderPayload(
-        providerResult.protocol,
-        rawPayload,
-        normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider),
+      parsedUpstreamPayload = restoreAssistantPrefillInPayload(
+        normalizeProviderPayload(
+          providerResult.protocol,
+          rawPayload,
+          normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider),
+        ),
+        effectiveAssistantPrefill?.content ?? null,
       )
     } catch {
       parsedUpstreamPayload = null
