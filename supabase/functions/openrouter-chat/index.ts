@@ -1038,6 +1038,14 @@ const restoreAssistantPrefillInSse = (
       return
     }
 
+    // Reasoning/tool/usage events are not evidence that visible output is empty or
+    // refused. Forward them immediately so thinking models stay live while only
+    // the first visible text fragments are held long enough to detect prefix echo.
+    if (!visible && data !== '[DONE]') {
+      controller.enqueue(encoder.encode(rawEvent + '\n\n'))
+      return
+    }
+
     heldEvents.push(rawEvent)
     if (visible) observedText += visible
 
