@@ -161,9 +161,11 @@ if (noFxEnabled) {
 
 const hashRoute = window.location.hash.replace(/^#/, '')
 const pathnameRoute = window.location.pathname.replace(/\/+$/u, '') || '/'
-const mingxuStandalone =
+const fullAppRequested = new URLSearchParams(window.location.search).get('veyrFull') === '1'
+const mingxuStandalone = !fullAppRequested && (
   /^\/mingxu-bridge(?:\?|$)/u.test(hashRoute)
   || pathnameRoute === '/mingxu-bridge'
+)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
