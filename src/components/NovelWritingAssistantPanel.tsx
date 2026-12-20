@@ -43,8 +43,8 @@ type ModelOption = {
 }
 
 type CompanionOption = {
-  id: string
-  displayName: string
+  value: string
+  label: string
 }
 
 type NovelWritingAssistantPanelProps = {
@@ -298,8 +298,8 @@ const NovelWritingAssistantPanel = ({
           <select value={companionId} onChange={(event) => onCompanionChange(event.target.value)}>
             <option value="none">无 · 只看 Writing Assist 结果</option>
             <option value="veyr">Veyr</option>
-            {companionOptions.map((card) => (
-              <option key={card.id} value={`rp:${card.id}`}>RP · {card.displayName}</option>
+            {companionOptions.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
             ))}
           </select>
         </label>

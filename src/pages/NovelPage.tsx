@@ -5,8 +5,9 @@ import { useEnabledModels } from '../hooks/useEnabledModels'
 import { supabase } from '../supabase/client'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import NovelWritingAssistantPanel from '../components/NovelWritingAssistantPanel'
-import type { NovelBook, NovelChapter, NovelCharacterCard, NovelModelConfig, RpNpcCard } from '../types'
-import { createNovelBook, createNovelChapter, fetchRpNpcCards, fetchRpSessions, listNovelBooks, listNovelChaptersByBookId, updateNovelBookMeta, updateNovelBookModelConfig, updateNovelChapter } from '../storage/supabaseSync'
+import WorkflowSurfaceControl from '../components/WorkflowSurfaceControl'
+import type { NovelBook, NovelChapter, NovelCharacterCard, NovelModelConfig, RpNpcCard, WikiEntry } from '../types'
+import { createNovelBook, createNovelChapter, fetchRpNpcCards, fetchRpSessions, listNovelBooks, listNovelChaptersByBookId, listWikiEntries, updateNovelBookMeta, updateNovelBookModelConfig, updateNovelChapter } from '../storage/supabaseSync'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
 import { buildInputDecoderPrompt } from '../lib/inputDecoder'
 import { loadInputDecoderConfig } from '../storage/inputDecoder'
@@ -35,6 +36,7 @@ import {
   type StyleForgeSourceFamily,
 } from '../lib/literaryStyleForge'
 import { resolveWorkflowInstructionLayers, type WorkflowInstructionConfig } from '../lib/workflowInstructions'
+import { buildNovelCharacterCompanionPrompt, buildWikiCompanionPrompt } from '../lib/companionCharacters'
 import './NovelPage.css'
 
 const GLOBAL_CONFIG_TITLE = '__global_config__'
@@ -410,6 +412,7 @@ const NovelPage = ({
   const [assistCompanionId, setAssistCompanionId] = useState('none')
   const [assistCompanionNote, setAssistCompanionNote] = useState('')
   const [assistNpcCards, setAssistNpcCards] = useState<RpNpcCard[]>([])
+  const [assistWikiPeople, setAssistWikiPeople] = useState<WikiEntry[]>([])
   const [assistMarkerDrafts, setAssistMarkerDrafts] = useState<NovelAssistMarker[]>(cloneDefaultWritingAssistMarkers())
   const [newMarkerEmoji, setNewMarkerEmoji] = useState('')
   const [newMarkerLabel, setNewMarkerLabel] = useState('')
@@ -558,23 +561,31 @@ const NovelPage = ({
   useEffect(() => {
     if (!user) {
       setAssistNpcCards([])
+      setAssistWikiPeople([])
       return
     }
     let cancelled = false
     void Promise.all([
       fetchRpSessions(user.id, false),
       fetchRpSessions(user.id, true),
+      listWikiEntries(),
     ])
-      .then(([activeRooms, archivedRooms]) =>
-        Promise.all(
+      .then(async ([activeRooms, archivedRooms, wikiEntries]) => {
+        const groups = await Promise.all(
           [...activeRooms, ...archivedRooms].map((room) => fetchRpNpcCards(room.id, user.id)),
-        ),
-      )
-      .then((groups) => {
+        )
+        return { groups, wikiEntries }
+      })
+      .then(({ groups, wikiEntries }) => {
         if (cancelled) return
         const byId = new Map<string, RpNpcCard>()
         groups.flat().forEach((card) => byId.set(card.id, card))
         setAssistNpcCards([...byId.values()])
+        setAssistWikiPeople(
+          wikiEntries
+            .filter((entry) => entry.entryType === 'person')
+            .sort((a, b) => a.title.localeCompare(b.title)),
+        )
       })
       .catch((error) => console.warn('读取 Writing Assist 陪写角色失败', error))
     return () => {
@@ -583,6 +594,14 @@ const NovelPage = ({
   }, [user])
 
   const modelOptions = enabledModelIds.length > 0 ? enabledModelIds : [globalConfig.writing_model]
+  const assistCompanionOptions = useMemo(() => [
+    ...assistNpcCards.map((card) => ({ value: `rp:${card.id}`, label: `RP · ${card.displayName}` })),
+    ...assistWikiPeople.map((entry) => ({ value: `wiki:${entry.id}`, label: `Wiki · ${entry.title}` })),
+    ...(book?.characters ?? []).map((character, index) => ({
+      value: `novel:${index}`,
+      label: `本书 · ${character.name || `角色 ${index + 1}`}`,
+    })),
+  ], [assistNpcCards, assistWikiPeople, book?.characters])
 
   useEffect(() => {
     if (!settingsOpen) return
@@ -1613,6 +1632,19 @@ const NovelPage = ({
             companionName = card.displayName
             companionPrompt = card.systemPrompt
           }
+        } else if (assistCompanionId.startsWith('wiki:')) {
+          const entry = assistWikiPeople.find((item) => item.id === assistCompanionId.slice(5))
+          if (entry) {
+            companionName = entry.title
+            companionPrompt = buildWikiCompanionPrompt(entry, 'novel')
+          }
+        } else if (assistCompanionId.startsWith('novel:')) {
+          const index = Number(assistCompanionId.slice(6))
+          const character = Number.isInteger(index) ? book.characters?.[index] : undefined
+          if (character) {
+            companionName = character.name || `角色 ${index + 1}`
+            companionPrompt = buildNovelCharacterCompanionPrompt(book.title, character)
+          }
         }
         const optionSummary = items.map((item) =>
           [
@@ -1983,6 +2015,15 @@ const NovelPage = ({
       </button>
     </div>
 
+    {user ? (
+      <WorkflowSurfaceControl
+        userId={user.id}
+        config={workflowInstructionConfig}
+        surfaceKeys={[`surface:novel:${book.id}`, `surface:novel-assist:${book.id}`]}
+        label='小说工作流'
+      />
+    ) : null}
+
     <section className='novel-info-card'>
       <div className='novel-info-card__head'>
         <button className='novel-info-toggle' onClick={() => toggleMetaSection('summary')}>
@@ -2141,6 +2182,15 @@ const NovelPage = ({
       <div className='novel-header-spacer' />
     </div>
 
+    {user ? (
+      <WorkflowSurfaceControl
+        userId={user.id}
+        config={workflowInstructionConfig}
+        surfaceKeys={[`surface:novel:${book.id}`, `surface:novel-assist:${book.id}`]}
+        label='小说工作流'
+      />
+    ) : null}
+
     <details className='novel-director-note'>
       <summary>导演备注 <span className='novel-director-note__count'>{chapter.directorNote ? chapter.directorNote.split('\n').filter(Boolean).length : 0} 条</span></summary>
       <div className='novel-director-note__body'>
@@ -2185,7 +2235,7 @@ const NovelPage = ({
       onSaveMarkers={() => { void saveAssistMarkerDefinitions() }}
       memorySaving={assistMemorySaving}
       companionId={assistCompanionId}
-      companionOptions={assistNpcCards}
+      companionOptions={assistCompanionOptions}
       onCompanionChange={setAssistCompanionId}
       verificationEnabled={assistVerificationEnabled}
       literaryEnabled={assistLiteraryEnabled}

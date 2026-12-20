@@ -7,6 +7,7 @@ import MarkdownRenderer from '../components/MarkdownRenderer'
 import ReasoningPanel from '../components/ReasoningPanel'
 import FileArtifactDialog from '../components/FileArtifactDialog'
 import ReplyQuoteStack from '../components/ReplyQuoteStack'
+import WorkflowSurfaceControl from '../components/WorkflowSurfaceControl'
 import { useEnabledModels } from '../hooks/useEnabledModels'
 import { stripSpeakerPrefix } from '../utils/rpMessage'
 import { extractLlmUsage, logLlmUsage } from '../utils/llmUsage'
@@ -2273,6 +2274,15 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
           ) : null}
         </div>
       </header>
+
+      {user ? (
+        <WorkflowSurfaceControl
+          userId={user.id}
+          config={workflowInstructionConfig}
+          surfaceKeys={[`surface:rp-room:${room.id}`]}
+          label="RP 工作流"
+        />
+      ) : null}
 
       <div className={`rp-room-body ${isDashboardPage ? 'rp-room-body-dashboard' : ''}`}>
         {isDashboardPage ? (
