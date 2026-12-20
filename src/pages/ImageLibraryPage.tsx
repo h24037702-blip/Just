@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ChatAssetGallery from '../components/ChatAssetGallery'
 import { deleteChatAsset, inspectChatAssetDeleteImpact, listChatImageAssets, uploadImageLibraryAsset, type ChatAsset } from '../storage/chatAssets'
+import { setStickerOverrideAssetId } from '../lib/stickerOverrides'
+import { VEYR_STICKERS } from '../lib/veyrStickers'
 import './ImageLibraryPage.css'
 
 type SourceFilter = 'all' | 'upload' | 'generated'
@@ -89,6 +91,20 @@ const ImageLibraryPage = () => {
     navigate('/chat')
   }
 
+  const handleSetSticker = (asset: ChatAsset) => {
+    const options = VEYR_STICKERS.map((sticker, index) => `${index + 1}. ${sticker.name}`).join('\n')
+    const answer = window.prompt(`把这张图设成哪个表情包？\n${options}\n\n输入 1、2 或 3。`, '1')?.trim()
+    if (!answer) return
+    const index = Number(answer) - 1
+    const sticker = Number.isInteger(index) ? VEYR_STICKERS[index] : null
+    if (!sticker) {
+      setDeleteNotice('没有这个表情包槽位。请输入 1、2 或 3。')
+      return
+    }
+    setStickerOverrideAssetId(sticker.id, asset.id)
+    setDeleteNotice(`已把「${sticker.name}」改成这张图库图片。聊天里的同类表情包会优先使用它。`)
+  }
+
   const handleDelete = async (asset: ChatAsset) => {
     if (deletingAssetId) return
     setDeletingAssetId(asset.id)
@@ -172,7 +188,7 @@ const ImageLibraryPage = () => {
         </div>
       ) : null}
       {status === 'ready' && assetIds.length === 0 ? <div className="empty-state">这里还没有图片。</div> : null}
-      {assetIds.length > 0 ? <ChatAssetGallery assetIds={assetIds} onReference={handleReference} onDelete={(asset) => void handleDelete(asset)} deletingAssetId={deletingAssetId} /> : null}
+      {assetIds.length > 0 ? <ChatAssetGallery assetIds={assetIds} onReference={handleReference} onSetSticker={handleSetSticker} onDelete={(asset) => void handleDelete(asset)} deletingAssetId={deletingAssetId} /> : null}
     </main>
   )
 }
