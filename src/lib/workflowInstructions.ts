@@ -161,13 +161,18 @@ export const resolveWorkflowInstructionLayers = (
   sessionId: string,
 ): WorkflowInstructionLayers => {
   const config = normalizeWorkflowInstructionConfig(configInput)
-  const activePresetId = resolveWorkflowPresetId(config, sessionId)
+  const hasSessionOverride = Object.prototype.hasOwnProperty.call(config.sessionPresetIds, sessionId)
+  const sessionPresetId = hasSessionOverride ? config.sessionPresetIds[sessionId] : undefined
+  const explicitlyDisabled = hasSessionOverride && sessionPresetId === null
+  const activePresetId = explicitlyDisabled ? null : resolveWorkflowPresetId(config, sessionId)
   const activePreset = activePresetId
     ? config.presets.find((preset) => preset.id === activePresetId) ?? null
     : null
-  const enabledIds = activePreset
-    ? new Set(activePreset.instructionIds)
-    : new Set(config.items.filter((item) => item.enabled).map((item) => item.id))
+  const enabledIds = explicitlyDisabled
+    ? new Set<string>()
+    : activePreset
+      ? new Set(activePreset.instructionIds)
+      : new Set(config.items.filter((item) => item.enabled).map((item) => item.id))
   const activeItems = config.items.filter((item) => enabledIds.has(item.id))
 
   const prefixMessages = activeItems
