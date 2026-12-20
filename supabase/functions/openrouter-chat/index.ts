@@ -200,7 +200,7 @@ const isAllowedOrigin = (origin: string | null) => {
 const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Allow-Origin': origin ?? '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-veyr-worker-generation-id, x-veyr-worker-claim-token',
-  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids',
+  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids,x-veyr-plugin-warnings',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Max-Age': '86400',
 })
@@ -2740,6 +2740,7 @@ const CHAT_SUMMARY_PROMPT_LINES = [
   '摘要叙述只采用来源支持的具体事实、动作、关系语境和自然措辞。安全审核、内容分级、危险程度等分类词只在源消息本身明确使用、且原样短引语具有连续性价值时进入【原话锚点】并注明说话者。PREVIOUS_SUMMARY 中由旧模型自行添加的分类词，本次更新时恢复为来源支持的具体描述。',
   '概括我的行动与判断时，保留原文实际体现出的具体观察、来源意识、因果推理、独立结论、审美偏好和说话姿态。可以保留一点原有节奏与措辞质感；人格表现以原文实际出现的内容为准。',
   '摘录 1—3 句值得原样留下的短句并注明说话者，优先选日后可能引用检索，或措辞本身具有关系、情绪、规则、创作或决定意义的句子。',
+  '偶尔保留一条我仍在意、想回头接着聊的具体话头或念头；只在原文确实体现时记录，带不上就不写，也不要求每轮回顾。',
   '输入消息每行都带 [#message-id]。locked decision、latest correction、open loop、important quote 至少保留一个对应的 [#message-id]；source ref 只使用输入中真实存在的 id。',
   '语言采用肯定性的正面陈述。时间、范围、前提和不确定处直接写进主句；概念区分分别陈述各自成立的事实。长摘要通过具体事实、并列信息、因果推进、来源与时间线形成层次。',
   '输出格式继续使用以下栏目，空栏可省；栏目是检索骨架，正文写成连续记忆：',
@@ -5895,6 +5896,14 @@ serve(async (req) => {
       : {}),
   })
 
+  const buildPluginRuntimeWarningHeaders = (): Record<string, string> => {
+    const warnings = [...new Set(pluginRuntimeContext.warnings.map((item) => item.trim()).filter(Boolean))]
+    if (warnings.length === 0) return {}
+    return {
+      'x-veyr-plugin-warnings': encodeURIComponent(JSON.stringify(warnings.slice(0, 8))),
+    }
+  }
+
   const buildRpCompressionDebugHeaders = (): Record<string, string> => {
     if (!debugEnabled || compressionModule !== 'rp') {
       return {}
@@ -6021,6 +6030,7 @@ serve(async (req) => {
         headers: {
           ...buildCorsHeaders(origin),
           ...buildRpCompressionDebugHeaders(),
+          ...buildPluginRuntimeWarningHeaders(),
           ...traceHeaders,
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
@@ -6111,6 +6121,7 @@ serve(async (req) => {
           headers: {
             ...buildCorsHeaders(origin),
             ...buildRpCompressionDebugHeaders(),
+            ...buildPluginRuntimeWarningHeaders(),
             ...buildProviderTraceHeaders(providerResult.protocol),
             'Content-Type': 'application/json',
           },
@@ -6138,6 +6149,7 @@ serve(async (req) => {
       headers: {
         ...buildCorsHeaders(origin),
         ...buildRpCompressionDebugHeaders(),
+        ...buildPluginRuntimeWarningHeaders(),
         ...buildProviderTraceHeaders(providerResult.protocol),
         'Content-Type': 'application/json',
       },
