@@ -169,6 +169,17 @@ const formatDateKey = (date: Date) => {
   return `${year}-${month}-${day}`;
 };
 
+const mediaMatches = (query: string, fallback: boolean) => {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return fallback;
+  }
+  try {
+    return window.matchMedia(query).matches;
+  } catch {
+    return fallback;
+  }
+};
+
 const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, mode = "default" }: HomePageProps) => {
   const isSettingsPage = mode === "settings";
   const navigate = useNavigate();
@@ -185,9 +196,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
   const [notice, setNotice] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(() =>
-    typeof window !== "undefined"
-      ? window.matchMedia("(display-mode: standalone)").matches
-      : false,
+    mediaMatches("(display-mode: standalone)", false),
   );
 
   const [activePage, setActivePage] = useState<HomeLayoutPageId>("page1");
@@ -216,9 +225,10 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
   >(null);
   const [backgroundUploading, setBackgroundUploading] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
-    typeof window !== "undefined"
-      ? window.matchMedia("(max-width: 900px)").matches
-      : true,
+    mediaMatches(
+      "(max-width: 900px)",
+      typeof window === "undefined" ? true : window.innerWidth <= 900,
+    ),
   );
   const [appIconImageUrls, setAppIconImageUrls] = useState<
     Record<string, string>
@@ -795,8 +805,12 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
   }, [appIconConfigs]);
 
   useEffect(() => {
-    const standaloneQuery = window.matchMedia("(display-mode: standalone)");
-    const syncStandalone = () => setIsStandalone(standaloneQuery.matches);
+    const standaloneQuery =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(display-mode: standalone)")
+        : null;
+    const syncStandalone = () =>
+      setIsStandalone(standaloneQuery?.matches ?? false);
     const captureInstallPrompt = (event: Event) => {
       event.preventDefault();
       setInstallPrompt(event as BeforeInstallPromptEvent);
@@ -810,11 +824,11 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
     syncStandalone();
     window.addEventListener("beforeinstallprompt", captureInstallPrompt);
     window.addEventListener("appinstalled", installed);
-    standaloneQuery.addEventListener?.("change", syncStandalone);
+    standaloneQuery?.addEventListener?.("change", syncStandalone);
     return () => {
       window.removeEventListener("beforeinstallprompt", captureInstallPrompt);
       window.removeEventListener("appinstalled", installed);
-      standaloneQuery.removeEventListener?.("change", syncStandalone);
+      standaloneQuery?.removeEventListener?.("change", syncStandalone);
     };
   }, []);
 
