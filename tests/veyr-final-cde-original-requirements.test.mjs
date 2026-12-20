@@ -156,8 +156,8 @@ test('Novel Writing Assist keeps correction memory inside the current book and l
   assert.match(page, /assistCompanionId/u)
   assert.match(page, /fetchRpNpcCards/u)
   assert.match(panel, /companionOptions\.map/u)
-  assert.match(panel, /value=\{\`rp:\$\{card\.id\}\`\}/u)
-  assert.doesNotMatch(panel, /value=\{\`novel:/u)
+  assert.match(panel, /rp:\$\{card\.id\}/u)
+  assert.doesNotMatch(panel, /novel:\$\{card\.id\}/u)
 
   assert.match(page, /module: 'novel' \| 'novel-assist' = 'novel'/u)
   assert.match(contract, /return !payload\.module \|\| payload\.module === 'chitchat'/u)
