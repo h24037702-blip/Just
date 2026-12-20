@@ -47,22 +47,66 @@ export const setDataSaverEnabled = (enabled: boolean): void => {
 }
 
 
+const clearFrontendCaches = async (): Promise<void> => {
+  if (!('caches' in window)) return
+  const names = await caches.keys()
+  await Promise.all(
+    names
+      .filter((name) => name.startsWith('veyr-app-shell-') || name.startsWith('veyr-runtime-'))
+      .map((name) => caches.delete(name)),
+  )
+}
+
+const waitForInstallingWorker = async (
+  registration: ServiceWorkerRegistration,
+): Promise<ServiceWorker | null> => {
+  const installing = registration.installing
+  if (!installing) return registration.waiting ?? registration.active ?? null
+  if (installing.state === 'installed' || installing.state === 'activated') return installing
+  return await new Promise<ServiceWorker | null>((resolve) => {
+    const timeout = window.setTimeout(() => resolve(registration.waiting ?? registration.active ?? null), 2500)
+    installing.addEventListener('statechange', () => {
+      if (installing.state !== 'installed' && installing.state !== 'activated') return
+      window.clearTimeout(timeout)
+      resolve(installing)
+    })
+  })
+}
+
 export const requestAppUpdateCheck = async (): Promise<boolean> => {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return false
   const registration = await navigator.serviceWorker.ready
-  const worker = navigator.serviceWorker.controller ?? registration.active
-  if (!worker) return false
 
-  await new Promise<void>((resolve) => {
-    const channel = new MessageChannel()
-    const timeout = window.setTimeout(resolve, 1500)
-    channel.port1.onmessage = () => {
-      window.clearTimeout(timeout)
-      resolve()
-    }
-    worker.postMessage({ type: 'VEYR_CHECK_APP_UPDATE' }, [channel.port2])
+  // Ask the browser for the latest sw.js now instead of waiting for its periodic
+  // update check. This matters for installed PWAs that stay open for long periods.
+  await registration.update().catch((error) => {
+    console.warn('检查最新 Service Worker 失败，继续清理前端缓存', error)
   })
 
-  window.location.reload()
+  const worker = await waitForInstallingWorker(registration)
+    ?? navigator.serviceWorker.controller
+    ?? registration.active
+  if (worker) {
+    await new Promise<void>((resolve) => {
+      const channel = new MessageChannel()
+      const timeout = window.setTimeout(resolve, 1500)
+      channel.port1.onmessage = () => {
+        window.clearTimeout(timeout)
+        resolve()
+      }
+      worker.postMessage({ type: 'VEYR_CHECK_APP_UPDATE' }, [channel.port2])
+    })
+  }
+
+  // Do this in the page too. It makes the update button repair stale lazy chunks
+  // even when the currently controlling worker is an older version that only
+  // understands the legacy update-check message.
+  await clearFrontendCaches().catch((error) => {
+    console.warn('清理旧 Veyr 前端缓存失败，仍继续强制刷新', error)
+  })
+
+  const url = new URL(window.location.href)
+  url.searchParams.set('veyrFreshShell', String(Date.now()))
+  window.location.replace(url.toString())
   return true
 }
