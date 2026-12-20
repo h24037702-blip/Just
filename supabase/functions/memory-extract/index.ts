@@ -908,16 +908,17 @@ ${JSON.stringify(mergeInput)}`,
         extractionRunId,
       )
 
-      const supersededAt = new Date().toISOString()
       const usedOldIds = new Set<string>()
       for (const row of insertedRows) {
         const replacement = replacementForCandidate(row.content, explicitReplacements)
         const target = replacement ? replacementTargets.get(replacement) ?? null : null
         if (!target || usedOldIds.has(target.id) || target.id === row.id) continue
+        // Pending replacements may record lineage, but they do not deactivate the
+        // current fact. Supersession becomes effective only when the replacement is
+        // promoted to confirmed.
         const { error: lineageError } = await supabase
           .from('memory_entries')
           .update({
-            valid_until: supersededAt,
             superseded_by: row.id,
           })
           .eq('id', target.id)
