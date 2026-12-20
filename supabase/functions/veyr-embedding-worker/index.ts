@@ -147,6 +147,7 @@ const fetchMemoryBatch = async (args: {
     .eq('user_id', args.userId)
     .eq('status', 'confirmed')
     .eq('is_deleted', false)
+    .is('valid_until', null)
     .order('id', { ascending: true })
     .limit(args.limit)
   if (args.sourceId) query = query.eq('id', args.sourceId)

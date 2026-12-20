@@ -17,6 +17,7 @@ import { invokeMemoryExtraction } from '../storage/memoryExtraction'
 import {
   listMemoryGroupAssignments,
   listMemoryGroups,
+  rebuildAutomaticMemoryGroups,
   renameMemoryGroup,
   runMemoryGroupMaintenance,
   setMemoryGroupAssignment,
@@ -168,6 +169,8 @@ const MemoryVaultPage = ({
   const [groupAssignments, setGroupAssignments] = useState<MemoryGroupAssignment[]>([])
   const [groupLayerAvailable, setGroupLayerAvailable] = useState(true)
   const [groupSavingMemoryId, setGroupSavingMemoryId] = useState<string | null>(null)
+  const [groupRebuilding, setGroupRebuilding] = useState(false)
+  const [groupRebuildNotice, setGroupRebuildNotice] = useState<string | null>(null)
   const groupMaintenanceStarted = useRef(false)
   const [newMemory, setNewMemory] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -335,9 +338,10 @@ const MemoryVaultPage = ({
   const groupAssignmentByMemoryId = new Map(
     groupAssignments.map((assignment) => [assignment.memoryId, assignment] as const),
   )
+  const activeMemoryIds = new Set([...confirmed, ...pending].map((entry) => entry.id))
   const groupMemberCounts = new Map<string, number>()
   groupAssignments.forEach((assignment) => {
-    if (!assignment.groupId) return
+    if (!assignment.groupId || !activeMemoryIds.has(assignment.memoryId)) return
     groupMemberCounts.set(
       assignment.groupId,
       (groupMemberCounts.get(assignment.groupId) ?? 0) + 1,
@@ -364,6 +368,39 @@ const MemoryVaultPage = ({
     }
   }
 
+
+  const handleRebuildAutomaticGroups = async () => {
+    if (!groupLayerAvailable || groupRebuilding) return
+    const accepted = window.confirm(
+      '重新整理会清空机器自动生成的分组并让记忆处理模型重新归组。人工改组、人工门牌和常驻组会保留。继续吗？',
+    )
+    if (!accepted) return
+
+    setGroupRebuilding(true)
+    setGroupRebuildNotice('正在重整自动分组…')
+    setError(null)
+    try {
+      const result = await rebuildAutomaticMemoryGroups({
+        onProgress: ({ batches, scanned, createdGroups }) => {
+          setGroupRebuildNotice(
+            '正在重整自动分组：已处理 ' + scanned + ' 条 · ' + batches + ' 批 · 新建 ' + createdGroups + ' 组',
+          )
+        },
+      })
+      await loadMemories()
+      setGroupRebuildNotice(
+        '自动分组已重整：处理 ' + result.scanned + ' 条 · 新建 ' + result.createdGroups
+        + ' 组 · 清理旧自动组 ' + result.resetGroups + ' 个。'
+        + (result.incomplete ? ' 记忆量超过本次安全批次上限，仍有条目待下一次继续整理。' : ''),
+      )
+    } catch (rebuildError) {
+      console.warn('重整自动记忆组失败', rebuildError)
+      setError(rebuildError instanceof Error ? rebuildError.message : '重整自动记忆组失败')
+      setGroupRebuildNotice(null)
+    } finally {
+      setGroupRebuilding(false)
+    }
+  }
 
   const handleToggleMemoryLandmark = async (memoryId: string) => {
     if (!groupLayerAvailable || groupSavingMemoryId) return
@@ -415,10 +452,25 @@ const MemoryVaultPage = ({
         <label className="memory-group-picker">
           <span>记忆组</span>
           <select
-            value={groupId ?? ''}
+            value={
+              groupId
+                ?? (assignment?.assignmentSource === 'manual'
+                  ? ''
+                  : assignment
+                    ? '__auto_unassigned__'
+                    : '__unassigned__')
+            }
             disabled={groupSavingMemoryId === entry.id}
-            onChange={(event) => void handleMoveMemoryGroup(entry.id, event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value
+              if (value === '__auto_unassigned__' || value === '__unassigned__') return
+              void handleMoveMemoryGroup(entry.id, value)
+            }}
           >
+            {!assignment ? <option value="__unassigned__" disabled>未分组（尚未整理）</option> : null}
+            {assignment?.assignmentSource === 'auto' && !groupId
+              ? <option value="__auto_unassigned__" disabled>未分组（模型暂不归组）</option>
+              : null}
             <option value="">未分组（手动固定）</option>
             {memoryGroups.map((group) => (
               <option key={group.id} value={group.id}>{group.title}</option>
@@ -804,10 +856,19 @@ const MemoryVaultPage = ({
       <section className="memory-section memory-groups-overview">
         <div className="memory-section-heading">
           <h2 className="ui-title">自动记忆组</h2>
+          <button
+            type="button"
+            className="ghost"
+            disabled={!groupLayerAvailable || groupRebuilding}
+            onClick={() => void handleRebuildAutomaticGroups()}
+          >
+            {groupRebuilding ? '重整中…' : '重置并重新整理自动分组'}
+          </button>
         </div>
         {groupLayerAvailable ? (
           <>
-            <p className="tips">机器会自己归组和新建门牌。看到放错的卡片时，在卡片下面换组即可；手动选择会覆盖后续自动归组。</p>
+            <p className="tips">记忆处理模型会把未分组或明显异常的自动组整理成稳定门牌；人工改组和人工门牌始终优先。没有明确归属的 Memory 会保持未分组，普通检索仍可找到。</p>
+            {groupRebuildNotice ? <p className="tips">{groupRebuildNotice}</p> : null}
             {memoryGroups.length === 0 ? <p className="tips">暂时还没有形成明确的记忆组。</p> : null}
             <div className="memory-group-chip-list">
               {memoryGroups.map((group) => (

@@ -13,6 +13,7 @@ export type DetachedChatRunnerSnapshot = {
   round?: number
   assistantContent?: string
   seenMemoryIds?: string[]
+  usedMemoryIds?: string[]
   toolCallCount?: number
   previousAffect?: Record<string, unknown> | null
   previousResponsePatternState?: Record<string, unknown> | null

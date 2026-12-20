@@ -1256,10 +1256,26 @@ class DetachedWorker:
             for value in snapshot.get("seenMemoryIds", [])
             if isinstance(value, str)
         }
+        used_memory_ids = {
+            str(value)
+            for value in snapshot.get("usedMemoryIds", [])
+            if isinstance(value, str)
+        }
         total_tool_calls = int(snapshot.get("toolCallCount") or 0)
 
         while round_index < DEFAULT_MAX_ROUNDS:
             payload, headers = self.provider_round(job, snapshot, round_index)
+            injected_header = (
+                headers.get("x-veyr-memory-ids")
+                or headers.get("X-Veyr-Memory-Ids")
+                or ""
+            )
+            for memory_id in injected_header.split(","):
+                normalized_memory_id = memory_id.strip()
+                if normalized_memory_id:
+                    # Automatic injection prevents same-turn duplicate tool results,
+                    # but does not count as cross-turn "used" Memory.
+                    seen_memory_ids.add(normalized_memory_id)
             choices = payload.get("choices")
             choice = choices[0] if isinstance(choices, list) and choices else {}
             message = choice.get("message") if isinstance(choice, dict) else {}
@@ -1296,6 +1312,7 @@ class DetachedWorker:
                         **({"inlineActionReceipts": inline_receipts} if inline_receipts else {}),
                         "affectState": affect_state,
                         "affectDiagnostic": affect_diagnostic,
+                        **({"memoryIds": sorted(used_memory_ids)} if used_memory_ids else {}),
                         **(
                             {"responsePatternState": previous_pattern_state}
                             if isinstance(previous_pattern_state, dict)
@@ -1324,6 +1341,28 @@ class DetachedWorker:
                 ok, text = self.execute_tool(
                     job, snapshot, call, seen_memory_ids, round_index
                 )
+                function = call.get("function")
+                function_name = (
+                    str(function.get("name") or "")
+                    if isinstance(function, dict)
+                    else ""
+                )
+                if ok and function_name == "search_memory":
+                    try:
+                        memory_payload = json.loads(text)
+                        memory_items = (
+                            memory_payload.get("items", [])
+                            if isinstance(memory_payload, dict)
+                            else []
+                        )
+                        for memory_item in memory_items if isinstance(memory_items, list) else []:
+                            if not isinstance(memory_item, dict):
+                                continue
+                            memory_id = memory_item.get("memory_id")
+                            if isinstance(memory_id, str) and memory_id:
+                                used_memory_ids.add(memory_id)
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        pass
                 tail.append(
                     {
                         "role": "tool",
@@ -1336,6 +1375,7 @@ class DetachedWorker:
             snapshot["round"] = round_index
             snapshot["assistantContent"] = assistant_content
             snapshot["seenMemoryIds"] = sorted(seen_memory_ids)
+            snapshot["usedMemoryIds"] = sorted(used_memory_ids)
             snapshot["toolCallCount"] = total_tool_calls
             self.checkpoint(job, snapshot, assistant_content, round_index)
 
