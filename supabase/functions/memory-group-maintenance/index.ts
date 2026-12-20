@@ -46,7 +46,6 @@ type PlannedAssignment = {
 const DEFAULT_BATCH = 72
 const MODEL_BATCH_LIMIT = 48
 const MAX_EXISTING_GROUPS_IN_PROMPT = 80
-const SUSPICIOUS_AUTO_GROUP_MEMBER_LIMIT = 28
 const AUTO_GROUP_TITLE_MAX_CHARS = 18
 
 const corsHeaders = {
@@ -88,12 +87,9 @@ const looksLikeStableGroupTitle = (value: string) => {
   return true
 }
 
-const isSuspiciousAutoGroup = (group: GroupRow, memberCount: number) =>
+const isSuspiciousAutoGroup = (group: GroupRow) =>
   group.title_source === 'auto'
-  && (
-    !looksLikeStableGroupTitle(group.title)
-    || memberCount > SUSPICIOUS_AUTO_GROUP_MEMBER_LIMIT
-  )
+  && !looksLikeStableGroupTitle(group.title)
 
 const GROUPING_PROMPT = [
   'You are the memory-organization worker for Veyr. Organize long-term Memory into stable semantic groups.',
@@ -365,15 +361,9 @@ serve(async (req) => {
 
   const groups = (groupsData ?? []) as GroupRow[]
   const assignments = (assignmentsData ?? []) as AssignmentRow[]
-  const memberCounts = new Map<string, number>()
-  for (const assignment of assignments) {
-    if (!assignment.group_id) continue
-    memberCounts.set(assignment.group_id, (memberCounts.get(assignment.group_id) ?? 0) + 1)
-  }
-
   const suspiciousAutoGroupIds = new Set(
     groups
-      .filter((group) => isSuspiciousAutoGroup(group, memberCounts.get(group.id) ?? 0))
+      .filter((group) => isSuspiciousAutoGroup(group))
       .map((group) => group.id),
   )
 
