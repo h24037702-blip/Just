@@ -299,7 +299,13 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
         <button type="button" onClick={() => void refresh(false)} disabled={refreshing}>
           {refreshing ? '刷新中…' : '现在刷新'}
         </button>
-        <button type="button" className="ghost" onClick={() => { window.location.href = '/' }}>
+        <button
+          type="button"
+          className="ghost"
+          onClick={() => {
+            window.location.assign(`${window.location.origin}/?veyrFull=1#/`)
+          }}
+        >
           打开完整 Veyr
         </button>
       </section>
