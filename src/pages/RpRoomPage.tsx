@@ -15,6 +15,7 @@ import { readSkillImportFile } from '../lib/skillImport'
 import { getRpSiblingState, selectRpBranchPath } from '../lib/rpBranching'
 import { appendReplyQuote, buildReplyQuotePrompt, normalizeReplyQuotes } from '../lib/messageReplyQuotes'
 import { callMcpTool, listMcpTools, type McpToolDefinition } from '../lib/mcpTools'
+import { resolveWorkflowInstructionLayers, type WorkflowInstructionConfig } from '../lib/workflowInstructions'
 import { supabase } from '../supabase/client'
 import { fetchRpSummaryStatus, restoreRpSummary, saveRpSummaryText, summarizeRpNow } from '../storage/rpContinuity'
 import { listLibraryFileStatuses, type LibraryFileStatus } from '../storage/libraryFiles'
@@ -41,6 +42,7 @@ type RpRoomPageProps = {
   rpReasoningEnabled: boolean
   rpReasoningEffort: ReasoningEffort
   onDisableRpReasoning: () => Promise<void>
+  workflowInstructionConfig: WorkflowInstructionConfig
 }
 
 type NpcFormState = {
@@ -105,7 +107,7 @@ const readRoomContextTokenLimit = (value: unknown) => {
   return Math.min(Math.max(normalized, RP_ROOM_CONTEXT_TOKEN_LIMIT_MIN), RP_ROOM_CONTEXT_TOKEN_LIMIT_MAX)
 }
 
-const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort, onDisableRpReasoning }: RpRoomPageProps) => {
+const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort, onDisableRpReasoning, workflowInstructionConfig }: RpRoomPageProps) => {
   const { sessionId } = useParams()
   const navigate = useNavigate()
   const [room, setRoom] = useState<RpSession | null>(null)
@@ -874,13 +876,29 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       throw new Error('登录状态异常或环境变量未配置')
     }
 
+    const workflowLayers = resolveWorkflowInstructionLayers(
+      workflowInstructionConfig,
+      `surface:rp-room:${payload.conversationId ?? room?.id ?? sessionId ?? 'unknown'}`,
+    )
+    const workflowMessages = [
+      ...workflowLayers.prefixMessages,
+      ...workflowLayers.exampleMessages,
+      ...payload.messagesPayload,
+    ]
+
     const requestBody: Record<string, unknown> = {
       model: payload.modelId,
       modelId: payload.modelId,
       module: 'rp-room',
       debug: import.meta.env.DEV,
-      messages: payload.messagesPayload,
+      messages: workflowMessages,
       stream: payload.stream ?? true,
+      ...(workflowLayers.tailReminder.trim()
+        ? { workflowTailReminder: workflowLayers.tailReminder }
+        : {}),
+      ...(workflowLayers.assistantPrefill?.trim()
+        ? { workflowAssistantPrefill: workflowLayers.assistantPrefill }
+        : {}),
     }
     if (payload.conversationId) requestBody.conversationId = payload.conversationId
     if (payload.branchTipMessageId) requestBody.branchTipMessageId = payload.branchTipMessageId
