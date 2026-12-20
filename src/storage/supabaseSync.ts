@@ -3070,16 +3070,35 @@ export const fetchPendingMemoryCount = async (userId: string): Promise<number> =
 const finalizeConfirmedMemorySupersessionBestEffort = async (replacementId: string) => {
   if (!supabase) return
   try {
-    const { error } = await supabase
+    const { data: targets, error: targetError } = await supabase
       .from('memory_entries')
-      .update({
-        valid_until: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
+      .select('id')
       .eq('superseded_by', replacementId)
       .eq('is_deleted', false)
       .is('valid_until', null)
+    if (targetError) throw targetError
+    const targetIds = (targets ?? []).map((row) => row.id).filter(Boolean)
+    if (targetIds.length === 0) return
+
+    const now = new Date().toISOString()
+    const { error } = await supabase
+      .from('memory_entries')
+      .update({
+        valid_until: now,
+        updated_at: now,
+      })
+      .in('id', targetIds)
+      .eq('is_deleted', false)
+      .is('valid_until', null)
     if (error) throw error
+
+    const { error: assignmentError } = await supabase
+      .from('veyr_memory_group_assignments')
+      .delete()
+      .in('memory_id', targetIds)
+    if (assignmentError) {
+      console.warn('[memory] superseded Memory stayed in group sidecar; retrieval remains correct', assignmentError)
+    }
   } catch (error) {
     console.warn('[memory] failed to finalize confirmed correction lineage', {
       replacementId,
@@ -3488,6 +3507,13 @@ export const discardMemory = async (id: string): Promise<void> => {
     throw error
   }
   await clearPendingReplacementLineageBestEffort(id)
+  const { error: assignmentError } = await supabase
+    .from('veyr_memory_group_assignments')
+    .delete()
+    .eq('memory_id', id)
+  if (assignmentError) {
+    console.warn('[memory] deleted Memory stayed in group sidecar', assignmentError)
+  }
 }
 
 export const listMemoTags = async (): Promise<MemoTag[]> => {
