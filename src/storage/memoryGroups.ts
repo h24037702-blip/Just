@@ -184,17 +184,18 @@ export const runMemoryGroupMaintenance = async (limit = 120): Promise<MemoryGrou
 
 export const rebuildAutomaticMemoryGroups = async ({
   limit = 120,
-  maxBatches = 24,
+  maxBatches = 100,
   onProgress,
 }: {
   limit?: number
   maxBatches?: number
   onProgress?: (progress: { batches: number; scanned: number; createdGroups: number }) => void
-} = {}): Promise<{ batches: number; scanned: number; createdGroups: number; resetGroups: number }> => {
+} = {}): Promise<{ batches: number; scanned: number; createdGroups: number; resetGroups: number; incomplete: boolean }> => {
   const reset = await callMemoryGroupMaintenance({ action: 'reset_auto' })
   let batches = 0
   let scanned = 0
   let createdGroups = 0
+  let hasMore = false
 
   while (batches < maxBatches) {
     const result = await runMemoryGroupMaintenance(limit)
@@ -203,7 +204,8 @@ export const rebuildAutomaticMemoryGroups = async ({
     createdGroups += result.created_groups ?? 0
     batches += 1
     onProgress?.({ batches, scanned, createdGroups })
-    if (batchScanned === 0 || result.has_more !== true) break
+    hasMore = result.has_more === true
+    if (batchScanned === 0 || !hasMore) break
   }
 
   return {
@@ -211,6 +213,7 @@ export const rebuildAutomaticMemoryGroups = async ({
     scanned,
     createdGroups,
     resetGroups: reset.reset_groups ?? 0,
+    incomplete: hasMore,
   }
 }
 
