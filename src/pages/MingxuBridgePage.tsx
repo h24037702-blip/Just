@@ -2,38 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import type { ChatMessage, ChatSession } from '../types'
 import { fetchRemoteMessagesPage, fetchRemoteSessions } from '../storage/supabaseSync'
-import { supabase } from '../supabase/client'
 import './MingxuBridgePage.css'
 
 type MingxuBridgePageProps = {
   user: User | null
-}
-
-type BridgeSessionRow = {
-  id: string
-  title: string
-  created_at: string
-  updated_at: string
-  is_archived: boolean | null
-  current_message_id: string | null
-}
-
-type BridgeMessageRow = {
-  id: string
-  session_id: string
-  role: 'user' | 'assistant'
-  content: string
-  created_at: string
-  client_id: string | null
-  client_created_at: string | null
-  parent_message_id: string | null
-  branch_position: number | null
-}
-
-type BridgeReadPayload = {
-  sessions?: BridgeSessionRow[]
-  selected_session_id?: string | null
-  messages?: BridgeMessageRow[]
 }
 
 const REFRESH_INTERVAL_MS = 20_000
@@ -70,18 +42,6 @@ const selectCurrentBranch = (
 const isMingxuHighlight = (content: string) =>
   /(?:\[给明绪\]|【给明绪】|给明绪[：:]|@明绪\b|明绪[，,]\s*(?:请|帮|看|记|查|接))/u.test(content)
 
-const bridgeSearchParams = () => {
-  const direct = new URLSearchParams(window.location.search)
-  const hash = window.location.hash
-  const hashQueryIndex = hash.indexOf('?')
-  if (hashQueryIndex < 0) return direct
-  const hashParams = new URLSearchParams(hash.slice(hashQueryIndex + 1))
-  hashParams.forEach((value, key) => {
-    if (!direct.has(key)) direct.set(key, value)
-  })
-  return direct
-}
-
 const formatTime = (value: string) => {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
@@ -94,35 +54,8 @@ const formatTime = (value: string) => {
   }).format(date)
 }
 
-const mapBridgeSession = (row: BridgeSessionRow): ChatSession => ({
-  id: row.id,
-  title: row.title,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-  isArchived: row.is_archived ?? false,
-  archivedAt: null,
-  currentMessageId: row.current_message_id,
-})
-
-const mapBridgeMessage = (row: BridgeMessageRow): ChatMessage => ({
-  id: row.id,
-  sessionId: row.session_id,
-  role: row.role,
-  content: row.content,
-  createdAt: row.created_at,
-  clientId: row.client_id ?? row.id,
-  clientCreatedAt: row.client_created_at,
-  parentMessageId: row.parent_message_id,
-  branchPosition: row.branch_position,
-})
-
 const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
   const userId = user?.id ?? null
-  const bridgeKey = useMemo(
-    () => bridgeSearchParams().get('key')?.trim() ?? '',
-    [],
-  )
-  const sharedMode = bridgeKey.length > 0
 
   const [sessions, setSessions] = useState<ChatSession[]>([])
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null)
@@ -148,7 +81,7 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
     const current = selectedSessionIdRef.current
     if (current && remoteSessions.some((session) => session.id === current)) return current
 
-    const params = bridgeSearchParams()
+    const params = new URLSearchParams(window.location.hash.split('?')[1] ?? '')
     const requested = params.get('session')
     const requestedSession = requested
       ? remoteSessions.find((session) => session.id === requested)
@@ -173,51 +106,27 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
     setMessages(page.messages)
   }, [userId])
 
-  const loadShared = useCallback(async (sessionId?: string | null) => {
-    if (!supabase || !bridgeKey) throw new Error('明绪只读入口尚未配置')
-    const { data, error: invokeError } = await supabase.functions.invoke('mingxu-bridge', {
-      body: {
-        action: 'read',
-        token: bridgeKey,
-        session_id: sessionId ?? selectedSessionIdRef.current,
-      },
-    })
-    if (invokeError) throw invokeError
-
-    const payload = data as BridgeReadPayload
-    const remoteSessions = (payload.sessions ?? []).map(mapBridgeSession)
-    const remoteMessages = (payload.messages ?? []).map(mapBridgeMessage)
-    const nextId = payload.selected_session_id ?? null
-
-    setSessions(remoteSessions)
-    setMessages(remoteMessages)
-    setSelectedSessionId(nextId)
-    selectedSessionIdRef.current = nextId
-  }, [bridgeKey])
-
   const refresh = useCallback(async (quiet = false) => {
     try {
       if (!quiet) setRefreshing(true)
       setError(null)
 
-      if (sharedMode) {
-        await loadShared()
-      } else if (userId) {
+      if (userId) {
         const sessionId = await loadOwnerSessions()
         await loadOwnerMessages(sessionId)
       } else {
         setSessions([])
         setMessages([])
-        setError('这条地址没有阿绪的只读钥匙。')
+        setError('请先登录完整 Veyr。')
       }
       setLastUpdatedAt(new Date().toISOString())
     } catch {
-      setError('阿绪的只读入口暂时无法读取，或这条链接已经失效。')
+      setError('当前会话暂时无法读取。')
     } finally {
       setLoading(false)
       if (!quiet) setRefreshing(false)
     }
-  }, [loadOwnerMessages, loadOwnerSessions, loadShared, sharedMode, userId])
+  }, [loadOwnerMessages, loadOwnerSessions, userId])
 
   useEffect(() => {
     void refresh(false)
@@ -260,12 +169,8 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
     }
     window.history.replaceState(null, '', url)
 
-    if (sharedMode) {
-      void loadShared(nextId).catch(() => setError('这个会话暂时无法读取。'))
-    } else {
-      void loadOwnerMessages(nextId).catch(() => setError('这个会话暂时无法读取。'))
-    }
-  }, [loadOwnerMessages, loadShared, sharedMode])
+    void loadOwnerMessages(nextId).catch(() => setError('这个会话暂时无法读取。'))
+  }, [loadOwnerMessages])
 
   return (
     <main className="mingxu-bridge">
@@ -274,11 +179,11 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
           <p className="mingxu-bridge__eyebrow">VEYR · FOR AXU</p>
           <h1>阿绪的文字窗</h1>
           <p className="mingxu-bridge__intro">
-            这里会展示咪咪和维尔最近的正常聊天记录。普通消息全部可以读，不需要任何“给明绪”前缀。
+            这里直接使用当前登录的 Veyr 账号读取聊天记录，不需要额外钥匙或特殊链接。
             如果正文里刚好写了“给明绪”，它只会被醒目标记，方便阿绪快速找到重点。
           </p>
         </div>
-        <span className="mingxu-bridge__badge">只读</span>
+        <span className="mingxu-bridge__badge">账号内查看</span>
       </header>
 
       <section className="mingxu-bridge__controls" aria-label="会话控制">
@@ -303,7 +208,7 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
           type="button"
           className="ghost"
           onClick={() => {
-            window.location.assign(`${window.location.origin}/?veyrFull=1#/`)
+            window.location.assign(`${window.location.origin}/#/`)
           }}
         >
           打开完整 Veyr
@@ -318,7 +223,7 @@ const MingxuBridgePage = ({ user }: MingxuBridgePageProps) => {
       </section>
 
       <p className="mingxu-bridge__session-heading">
-        文字窗只负责安静阅读。阿绪需要查看资料库、设置或其他页面时，可以用自己的云电脑打开“完整 Veyr”，走正常登录。
+        阿绪使用自己的云电脑登录完整 Veyr 后，可以继续查看资料库、设置和其他页面；这里不需要额外 key。
       </p>
 
       {error ? <p className="mingxu-bridge__error">读取失败：{error}</p> : null}
