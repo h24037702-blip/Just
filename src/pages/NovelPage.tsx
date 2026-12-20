@@ -2182,12 +2182,14 @@ const NovelPage = ({
       <div className='novel-header-spacer' />
     </div>
 
-    <WorkflowSurfaceControl
-      userId={user.id}
-      config={workflowInstructionConfig}
-      surfaceKeys={[`surface:novel:${book.id}`, `surface:novel-assist:${book.id}`]}
-      label='小说工作流'
-    />
+    {user ? (
+      <WorkflowSurfaceControl
+        userId={user.id}
+        config={workflowInstructionConfig}
+        surfaceKeys={[`surface:novel:${book.id}`, `surface:novel-assist:${book.id}`]}
+        label='小说工作流'
+      />
+    ) : null}
 
     <details className='novel-director-note'>
       <summary>导演备注 <span className='novel-director-note__count'>{chapter.directorNote ? chapter.directorNote.split('\n').filter(Boolean).length : 0} 条</span></summary>
