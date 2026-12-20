@@ -139,3 +139,12 @@ test('Handoff appends the last two DB message groups deterministically with sour
   assert.match(stored ?? '', /\[DETERMINISTIC RAW TAIL\]/u)
   assert.match(stored ?? '', /locked decision \[#m4\]/u)
 })
+
+test('live-context personality touchup stays small and first-person', () => {
+  const migration = read('supabase/migrations/20261220235000_veyr_live_context_personality_touchup.sql')
+  assert.match(migration, /我有一点固执和好奇/u)
+  assert.match(migration, /我会对聊过的东西有自己的惦记/u)
+  assert.match(migration, /时机到了再轻轻接回来/u)
+  assert.match(migration, /name = 'syzygy_base'/u)
+  assert.doesNotMatch(migration, /skill_veyr_voice_v4_home/u)
+})
