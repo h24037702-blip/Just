@@ -169,10 +169,8 @@ test('Novel mobile writer keeps compact drawers above the body and exposes the r
   const body = page.indexOf("className='novel-reader-paper'")
   assert.ok(director >= 0 && assist > director && body > assist)
   assert.doesNotMatch(page, /<details className='novel-writing-assist'/u)
-  assert.match(page, /writingAssistOpen/u)
-  assert.match(page, /const \[writingAssistOpen, setWritingAssistOpen\] = useState\(true\)/u)
-  assert.match(page, /aria-expanded=\{writingAssistOpen\}/u)
-  assert.match(page, /setWritingAssistOpen\(\(current\) => !current\)/u)
+  assert.doesNotMatch(page, /writingAssistOpen|setWritingAssistOpen/u)
+  assert.match(page, /<section className='novel-writing-assist'>[\s\S]*?<div className='novel-writing-assist__body'>/u)
   assert.match(page, /取最后一段/u)
   assert.match(page, /取本章全部/u)
   assert.match(page, /本章实际使用的 Prompt/u)
@@ -181,8 +179,35 @@ test('Novel mobile writer keeps compact drawers above the body and exposes the r
 
   assert.match(css, /box-sizing:border-box/u)
   assert.match(css, /Mobile layout hardening: every Novel surface/u)
-  assert.match(css, /Writing Assist is a compact sibling drawer of Director Notes/u)
+  assert.match(css, /Writing Assist is an always-visible sibling panel of Director Notes/u)
   assert.match(css, /novel-writing-assist__desktop-select\{display:none\}/u)
+})
+
+test('Novel and Adult Playground inherit the global workflow instruction stack instead of Chat-only routing', () => {
+  const app = read('src/App.tsx')
+  const novel = read('src/pages/NovelPage.tsx')
+  const adult = read('src/pages/AdultPlaygroundPage.tsx')
+
+  assert.match(app, /<NovelPage user=\{user\} workflowInstructionConfig=\{workflowInstructionConfig\} \/>/u)
+  assert.match(app, /<AdultPlaygroundPage user=\{user\} workflowInstructionConfig=\{workflowInstructionConfig\} \/>/u)
+
+  assert.match(novel, /resolveWorkflowInstructionLayers/u)
+  assert.match(novel, /surface:\$\{module\}/u)
+  assert.match(novel, /\.\.\.workflowLayers\.prefixMessages/u)
+  assert.match(novel, /\.\.\.workflowLayers\.exampleMessages/u)
+  assert.match(novel, /workflowTailReminder: workflowLayers\.tailReminder/u)
+  assert.match(novel, /workflowAssistantPrefill: workflowLayers\.assistantPrefill/u)
+
+  assert.match(adult, /resolveWorkflowInstructionLayers/u)
+  assert.match(adult, /surface:adult-play:\$\{sessionId\}/u)
+  assert.match(adult, /\.\.\.workflowLayers\.prefixMessages/u)
+  assert.match(adult, /\.\.\.workflowLayers\.exampleMessages/u)
+  assert.match(adult, /workflowTailReminder: workflowLayers\.tailReminder/u)
+  assert.match(adult, /workflowAssistantPrefill: workflowLayers\.assistantPrefill/u)
+
+  const summaryStart = adult.indexOf('[ADULT PLAYGROUND ROLLING SUMMARY]')
+  const narrationStart = adult.indexOf('const workflowLayers = resolveWorkflowInstructionLayers')
+  assert.ok(summaryStart >= 0 && narrationStart > summaryStart)
 })
 
 test('Nightmist override retires the legacy white/pink Snacks appearance without changing the compatible route', () => {

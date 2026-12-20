@@ -36,6 +36,7 @@ import { loadActiveRuntimePrompts } from '../storage/runtimePrompts'
 import { listSkillTemplates, type SkillTemplate } from '../storage/skills'
 import { fetchRpNpcCards, fetchRpSessions } from '../storage/supabaseSync'
 import { applyAdultPlayRegexScripts, mergeAdultPlayRegexScripts, normalizeAdultPlayRegexScripts, parseAdultPlayRegexImport, type AdultPlayRegexScript } from '../lib/adultPlayRegex'
+import { resolveWorkflowInstructionLayers, type WorkflowInstructionConfig } from '../lib/workflowInstructions'
 import './AdultPlaygroundPage.css'
 
 const ADULT_PLAY_PREFERENCE_CATEGORIES = new Set([
@@ -217,7 +218,13 @@ const preferenceContextLine = (item: {
 }) =>
   `- ${item.category}/${item.preferenceKey}: ${item.value} | stance=${item.stance} | confidence=${item.confidence.toFixed(2)}`
 
-const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
+const AdultPlaygroundPage = ({
+  user,
+  workflowInstructionConfig,
+}: {
+  user: User | null
+  workflowInstructionConfig: WorkflowInstructionConfig
+}) => {
   const navigate = useNavigate()
   const { enabledModelOptions, allEnabledModelRecords, defaultModelId } = useEnabledModels(user)
   const [sessions, setSessions] = useState<AdultPlaySessionRecord[]>([])
@@ -792,6 +799,11 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
         '[/ADULT PLAYGROUND NARRATION]',
       ].filter(Boolean).join('\n')
 
+      const workflowLayers = resolveWorkflowInstructionLayers(
+        workflowInstructionConfig,
+        `surface:adult-play:${sessionId}`,
+      )
+
       const requestNarration = async (extraSystemPrompt = '') => fetch(baseUrl.replace(/\/+$/u, '') + '/functions/v1/openrouter-chat', {
         method: 'POST',
         headers: {
@@ -807,11 +819,19 @@ const AdultPlaygroundPage = ({ user }: { user: User | null }) => {
           stream: false,
           messages: [
             { role: 'system', content: ADULT_PLAY_RUNTIME_GUARD },
+            ...workflowLayers.prefixMessages,
+            ...workflowLayers.exampleMessages,
             ...(extraSystemPrompt ? [{ role: 'system', content: extraSystemPrompt }] : []),
             ...(sessionSystemPrompt.trim() ? [{ role: 'system', content: sessionSystemPrompt.trim() }] : []),
             ...(skillPrompt ? [{ role: 'system', content: skillPrompt }] : []),
             { role: 'user', content: prompt },
           ],
+          ...(workflowLayers.tailReminder.trim()
+            ? { workflowTailReminder: workflowLayers.tailReminder }
+            : {}),
+          ...(workflowLayers.assistantPrefill?.trim()
+            ? { workflowAssistantPrefill: workflowLayers.assistantPrefill }
+            : {}),
         }),
       })
 
