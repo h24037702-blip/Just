@@ -161,9 +161,7 @@ if (noFxEnabled) {
 const normalizeLegacyMingxuUrlToFullApp = () => {
   const url = new URL(window.location.href)
   const pathnameRoute = url.pathname.replace(/\/+$/u, '') || '/'
-  const hashRoute = url.hash.replace(/^#/, '')
-
-  if (pathnameRoute !== '/mingxu-bridge' && !/^\/mingxu-bridge(?:\?|$)/u.test(hashRoute)) {
+  if (pathnameRoute !== '/mingxu-bridge') {
     return
   }
 
