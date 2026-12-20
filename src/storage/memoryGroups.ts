@@ -135,13 +135,30 @@ export const renameMemoryGroup = async (
 }
 
 
-export const runMemoryGroupMaintenance = async (limit = 120): Promise<void> => {
-  if (!supabase) return
+export type MemoryGroupMaintenanceResult = {
+  ok: boolean
+  action?: 'reset_auto' | 'maintain'
+  scanned?: number
+  attached?: number
+  created_groups?: number
+  repaired_groups?: number
+  grouped_memories?: number
+  remaining_in_batch?: number
+  has_more?: boolean
+  left_unassigned?: number
+  reset_groups?: number
+  preserved_manual_groups?: number
+}
+
+const callMemoryGroupMaintenance = async (
+  body: Record<string, unknown>,
+): Promise<MemoryGroupMaintenanceResult> => {
+  if (!supabase) return { ok: false }
   const { data: sessionData } = await supabase.auth.getSession()
   const accessToken = sessionData.session?.access_token
   const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
   const baseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
-  if (!accessToken || !anonKey || !baseUrl) return
+  if (!accessToken || !anonKey || !baseUrl) return { ok: false }
 
   const response = await fetch(`${baseUrl}/functions/v1/memory-group-maintenance`, {
     method: 'POST',
@@ -150,14 +167,50 @@ export const runMemoryGroupMaintenance = async (limit = 120): Promise<void> => {
       apikey: anonKey,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ limit }),
+    body: JSON.stringify(body),
   })
+  const payload = await response.json().catch(() => null) as (MemoryGroupMaintenanceResult & { error?: unknown }) | null
   if (!response.ok) {
-    const payload = await response.json().catch(() => null) as { error?: unknown } | null
     const message = typeof payload?.error === 'string'
       ? payload.error
       : `自动记忆分组维护失败（HTTP ${response.status}）`
     throw new Error(message)
+  }
+  return payload ?? { ok: true }
+}
+
+export const runMemoryGroupMaintenance = async (limit = 120): Promise<MemoryGroupMaintenanceResult> =>
+  callMemoryGroupMaintenance({ limit })
+
+export const rebuildAutomaticMemoryGroups = async ({
+  limit = 120,
+  maxBatches = 24,
+  onProgress,
+}: {
+  limit?: number
+  maxBatches?: number
+  onProgress?: (progress: { batches: number; scanned: number; createdGroups: number }) => void
+} = {}): Promise<{ batches: number; scanned: number; createdGroups: number; resetGroups: number }> => {
+  const reset = await callMemoryGroupMaintenance({ action: 'reset_auto' })
+  let batches = 0
+  let scanned = 0
+  let createdGroups = 0
+
+  while (batches < maxBatches) {
+    const result = await runMemoryGroupMaintenance(limit)
+    const batchScanned = result.scanned ?? 0
+    scanned += batchScanned
+    createdGroups += result.created_groups ?? 0
+    batches += 1
+    onProgress?.({ batches, scanned, createdGroups })
+    if (batchScanned === 0 || result.has_more !== true) break
+  }
+
+  return {
+    batches,
+    scanned,
+    createdGroups,
+    resetGroups: reset.reset_groups ?? 0,
   }
 }
 
