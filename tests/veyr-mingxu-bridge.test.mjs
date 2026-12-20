@@ -39,6 +39,7 @@ console.log('Mingxu access stays available without injecting relationship contex
 
 
 
-assert.match(page, /【维尔→阿绪\\s*\[·•\]\?\\s*指令】/)
+assert.match(page, /const isMingxuInstruction/u)
+assert.match(page, /维尔→阿绪/u)
 assert.match(page, /维尔给阿绪 · 指令/)
 assert.match(instructionMigration, /【维尔→阿绪 · 指令】/)
