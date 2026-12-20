@@ -55,3 +55,9 @@ assert.equal(
   false,
   'Muse direct-path shape /mingxu-bridge#/ must rely on pathname routing instead of hash routing',
 )
+
+
+assert.match(main, /mingxuReadOnlyRequested/u)
+assert.match(main, /mingxuRead/u)
+assert.match(main, /Boolean\(directSearchParams\.get\('key'\) \|\| hashSearchParams\.get\('key'\)\)/u)
+assert.match(main, /!fullAppRequested && mingxuReadOnlyRequested/u)
