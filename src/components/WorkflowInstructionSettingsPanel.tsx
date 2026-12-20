@@ -20,12 +20,16 @@ type WorkflowInstructionSettingsPanelProps = {
 const makeId = (prefix: string) =>
   `${prefix}-${crypto.randomUUID()}`
 
-const newInstruction = (title = '新规范', content = ''): WorkflowInstructionItem => ({
+const newInstruction = (
+  title = '新规范',
+  content = '',
+  mount: WorkflowInstructionItem['mount'] = 'prefix',
+): WorkflowInstructionItem => ({
   id: makeId('instruction'),
   title,
   content,
   enabled: true,
-  mount: 'prefix',
+  mount,
   role: 'system',
   examples: [],
 })
@@ -159,9 +163,17 @@ const WorkflowInstructionSettingsPanel = ({ userId }: WorkflowInstructionSetting
         throw new Error('这里只接收 .md 或 .txt 规范文档')
       }
       const content = await file.text()
+      const prefillFile = /(?:^|[-_.])(assistant[-_.]?)?prefill(?:[-_.]|$)/iu.test(file.name)
       mutate((current) => ({
         ...current,
-        items: [...current.items, newInstruction(stripKnownExtension(file.name), content)],
+        items: [
+          ...current.items,
+          newInstruction(
+            stripKnownExtension(file.name),
+            content,
+            prefillFile ? 'prefill' : 'prefix',
+          ),
+        ],
       }))
     } catch (importError) {
       setError(importError instanceof Error ? importError.message : '导入规范失败')
@@ -289,6 +301,9 @@ const WorkflowInstructionSettingsPanel = ({ userId }: WorkflowInstructionSetting
           导出配置 JSON
         </button>
       </div>
+      <p className="workflow-instructions-status">
+        拼装规则：Prompt / 示例 / 尾部提醒可以并列；Assistant Prefill 是单槽位。导入文件名含 prefill 的 .md/.txt 会自动放进 Prefill 槽。
+      </p>
 
       <div className="workflow-default-preset">
         <label htmlFor="workflow-default-preset">新会话默认方案</label>
@@ -325,7 +340,13 @@ const WorkflowInstructionSettingsPanel = ({ userId }: WorkflowInstructionSetting
                 />
                 <strong>{item.title}</strong>
                 <small>
-                  {item.mount === 'prefix' ? `顶部前置 · ${item.role}` : item.mount === 'examples' ? '固定流程示范' : '当前轮次尾部'}
+                  {item.mount === 'prefix'
+                    ? `顶部前置 · ${item.role}`
+                    : item.mount === 'examples'
+                      ? '固定流程示范'
+                      : item.mount === 'prefill'
+                        ? 'Assistant Prefill'
+                        : '当前轮次尾部'}
                 </small>
               </span>
               <span className="workflow-order-actions" onClick={(event) => event.preventDefault()}>
@@ -353,6 +374,7 @@ const WorkflowInstructionSettingsPanel = ({ userId }: WorkflowInstructionSetting
                   <option value="prefix">顶部前置规范</option>
                   <option value="examples">固定流程示范</option>
                   <option value="tail">当前轮次尾部提醒</option>
+                  <option value="prefill">Assistant Prefill · Provider 前最后追加</option>
                 </select>
               </label>
 
@@ -372,7 +394,20 @@ const WorkflowInstructionSettingsPanel = ({ userId }: WorkflowInstructionSetting
                 </label>
               ) : null}
 
-              {item.mount === 'examples' ? (
+              {item.mount === 'prefill' ? (
+                <label>
+                  Assistant Prefill
+                  <textarea
+                    rows={5}
+                    value={item.content}
+                    onChange={(event) => updateInstruction(item.id, { content: event.target.value })}
+                  />
+                  <span className="workflow-field-hint">
+                    只在真实 Provider 请求的最后一刻作为 assistant 前缀使用，不写进聊天历史、摘要或记忆。
+                    同一方案若启用多个 Prefill，列表中更靠后的一个生效，其余只保留为可见配置。
+                  </span>
+                </label>
+              ) : item.mount === 'examples' ? (
                 <div className="workflow-example-list">
                   {item.examples.map((example, exampleIndex) => (
                     <div className="workflow-example-pair" key={example.id}>
