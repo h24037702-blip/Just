@@ -6550,7 +6550,7 @@ const App = () => {
           path="/snacks"
           element={
             <RequireAuth ready={authReady} user={user}>
-              <SnacksPage user={user} snackAiConfig={snackAiConfig} />
+              <SnacksPage user={user} snackAiConfig={snackAiConfig} workflowInstructionConfig={workflowInstructionConfig} />
             </RequireAuth>
           }
         />
