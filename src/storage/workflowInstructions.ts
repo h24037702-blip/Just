@@ -113,10 +113,39 @@ export const setSessionWorkflowPreset = async (
   const current = await ensureWorkflowInstructionConfig(userId)
   const next = normalizeWorkflowInstructionConfig(current)
   const sessionPresetIds = { ...next.sessionPresetIds }
+  const sessionDisabled = { ...next.sessionDisabled }
+  delete sessionDisabled[sessionId]
   if (presetId === undefined) {
     delete sessionPresetIds[sessionId]
   } else {
     sessionPresetIds[sessionId] = presetId
   }
-  return saveWorkflowInstructionConfig(userId, { ...next, sessionPresetIds })
+  return saveWorkflowInstructionConfig(userId, { ...next, sessionPresetIds, sessionDisabled })
+}
+
+export const setSurfaceWorkflowSelection = async (
+  userId: string,
+  surfaceKeys: string[],
+  selection: 'inherit' | 'off' | { presetId: string },
+): Promise<WorkflowInstructionConfig> => {
+  const current = await ensureWorkflowInstructionConfig(userId)
+  const next = normalizeWorkflowInstructionConfig(current)
+  const sessionPresetIds = { ...next.sessionPresetIds }
+  const sessionDisabled = { ...next.sessionDisabled }
+
+  for (const key of surfaceKeys) {
+    if (!key) continue
+    if (selection === 'off') {
+      sessionDisabled[key] = true
+      continue
+    }
+    delete sessionDisabled[key]
+    if (selection === 'inherit') {
+      delete sessionPresetIds[key]
+    } else {
+      sessionPresetIds[key] = selection.presetId
+    }
+  }
+
+  return saveWorkflowInstructionConfig(userId, { ...next, sessionPresetIds, sessionDisabled })
 }
