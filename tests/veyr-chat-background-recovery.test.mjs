@@ -64,11 +64,16 @@ test('virtual generation error cards are locally dismissible and cannot resurrec
   assert.match(app, /messagesRef\.current\.filter\([\s\S]{0,220}message\.id !== messageId/u)
 })
 
-test('legacy failed generation placeholders are scrubbed from cached snapshots on load and merge', () => {
+test('only silent legacy failed placeholders are scrubbed; real partial replies and reasons survive', () => {
   const app = read('src/App.tsx')
+  const page = read('src/pages/ChatPage.tsx')
   assert.match(app, /const isLegacyFailedGenerationGhost/u)
   assert.match(app, /message\.meta\?\.generationState === 'failed'/u)
   assert.match(app, /message\.id === message\.clientId/u)
+  assert.match(app, /message\.content\.trim\(\)\.length === 0/u)
+  assert.match(app, /!message\.meta\?\.generationError\?\.trim\(\)/u)
   assert.match(app, /messages: sanitizeGenerationArtifacts\(loadedInitialSnapshot\.messages\)/u)
   assert.match(app, /sortMessages\(sanitizeGenerationArtifacts\(nextMessages\)\)/u)
+  assert.match(page, /本轮生成失败/u)
+  assert.match(page, /message\.meta\.generationError/u)
 })
