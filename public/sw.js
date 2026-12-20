@@ -102,23 +102,6 @@ self.addEventListener('install', (event) => {
   )
 })
 
-const refreshOpenAppClients = async () => {
-  const appClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-  await Promise.all(
-    appClients.map(async (client) => {
-      if (!('navigate' in client)) return
-      try {
-        const clientUrl = new URL(client.url)
-        if (!clientUrl.href.startsWith(self.registration.scope)) return
-        clientUrl.searchParams.set('veyrFreshShell', String(Date.now()))
-        await client.navigate(clientUrl.href)
-      } catch {
-        // A closed or no-longer-navigable client must not block worker activation.
-      }
-    }),
-  )
-}
-
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
@@ -130,8 +113,7 @@ self.addEventListener('activate', (event) => {
             .map((key) => caches.delete(key)),
         ),
       )
-      .then(() => self.clients.claim())
-      .then(() => refreshOpenAppClients()),
+      .then(() => self.clients.claim()),
   )
 })
 
