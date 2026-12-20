@@ -141,7 +141,6 @@ const CURRENT_VEYR_MIGRATIONS = [
   '20261216190000_veyr_letters_to_veyr.sql',
   '20261217043500_veyr_mingxu_dual_access.sql',
   '20261217062000_veyr_mingxu_wiki_person_context.sql',
-  '20261217070000_veyr_mingxu_instruction_marker.sql',
   '20261217091500_veyr_self_groups.sql',
   '20261218054500_veyr_chat_generation_retention.sql',
   '20261218061000_veyr_chat_generation_retention_hardening.sql',
