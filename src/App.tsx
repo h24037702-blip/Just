@@ -3754,8 +3754,11 @@ const App = () => {
                 .map((id) => id.trim())
                 .filter(Boolean)
                 .forEach((id) => {
+                  // Automatic injection counts as "already present in this turn" so an
+                  // active search_memory call does not immediately duplicate it. It is
+                  // NOT persisted into next-turn cooldown: only Memory the model
+                  // explicitly fetched/used through search_memory earns that signal.
                   seenMemoryIds.add(id)
-                  currentTurnMemoryIds.add(id)
                 })
             }
 
