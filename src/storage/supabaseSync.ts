@@ -3023,6 +3023,7 @@ export const fetchAllMemoryEntries = async (): Promise<MemoryEntry[]> => {
     .select('id,user_id,content,source,status,created_at,updated_at,is_deleted')
     .eq('user_id', userId)
     .eq('is_deleted', false)
+    .is('valid_until', null)
     .order('created_at', { ascending: true })
   if (error) {
     throw error
@@ -3041,6 +3042,7 @@ export const listMemories = async (status: MemoryStatus): Promise<MemoryEntry[]>
     .eq('user_id', userId)
     .eq('status', status)
     .eq('is_deleted', false)
+    .is('valid_until', null)
     .order('created_at', { ascending: false })
   if (error) {
     throw error
@@ -3058,10 +3060,28 @@ export const fetchPendingMemoryCount = async (userId: string): Promise<number> =
     .eq('user_id', userId)
     .eq('status', 'pending')
     .eq('is_deleted', false)
+    .is('valid_until', null)
   if (error) {
     throw error
   }
   return count ?? 0
+}
+
+const clearAutomaticMemoryGroupAssignmentBestEffort = async (memoryId: string) => {
+  if (!supabase) return
+  try {
+    const { error } = await supabase
+      .from('veyr_memory_group_assignments')
+      .delete()
+      .eq('memory_id', memoryId)
+      .eq('assignment_source', 'auto')
+    if (error) throw error
+  } catch (error) {
+    console.warn('[memory] failed to clear stale automatic group assignment after content change', {
+      memoryId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
 }
 
 const scheduleConfirmedMemoryEmbeddingBestEffort = async (entry: MemoryEntry) => {
@@ -3120,6 +3140,7 @@ export const updateMemory = async (id: string, content: string): Promise<MemoryE
     throw error ?? new Error('更新记忆失败')
   }
   const entry = mapMemoryEntryRow(data as MemoryEntryRow)
+  await clearAutomaticMemoryGroupAssignmentBestEffort(entry.id)
   await scheduleConfirmedMemoryEmbeddingBestEffort(entry)
   return entry
 }
@@ -3148,6 +3169,9 @@ export const confirmMemory = async (id: string, content?: string): Promise<Memor
     throw error ?? new Error('确认记忆失败')
   }
   const entry = mapMemoryEntryRow(data as MemoryEntryRow)
+  if (typeof content === 'string') {
+    await clearAutomaticMemoryGroupAssignmentBestEffort(entry.id)
+  }
   await scheduleConfirmedMemoryEmbeddingBestEffort(entry)
   return entry
 }
