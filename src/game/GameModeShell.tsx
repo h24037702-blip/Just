@@ -26,6 +26,7 @@ import { buildMemoInjectionBlock } from "../utils/memoRetrieval";
 import { maybeInjectTimelineContext } from "../utils/timelineAutoInject";
 import { extractLlmUsage, logLlmUsage } from "../utils/llmUsage";
 import type { VeyrBaseSurfaceSetting } from "../storage/veyrBaseInheritance";
+import type { WorkflowInstructionConfig } from "../lib/workflowInstructions";
 import "./gameHud.css";
 
 const SnacksPage = lazy(() => import("../pages/SnacksPage"));
@@ -67,6 +68,7 @@ type GameModeShellProps = {
   snackAiConfig: LanguagePracticeAiConfig;
   syzygyAiConfig: SharedSnackAiConfig;
   bubbleChatConfig: BubbleChatConfig;
+  workflowInstructionConfig: WorkflowInstructionConfig;
 };
 
 type ActiveNpcMenu = OpenNpcActionsPayload;
@@ -101,6 +103,7 @@ const GameModeShell = ({
   snackAiConfig,
   syzygyAiConfig,
   bubbleChatConfig,
+  workflowInstructionConfig,
 }: GameModeShellProps) => {
   const [activeNpcMenu, setActiveNpcMenu] = useState<ActiveNpcMenu | null>(
     null,
@@ -673,6 +676,7 @@ const GameModeShell = ({
                   <SnacksPage
                     user={user}
                     snackAiConfig={snackAiConfig}
+                    workflowInstructionConfig={workflowInstructionConfig}
                     entryMode="game"
                   />
                 ) : null}
