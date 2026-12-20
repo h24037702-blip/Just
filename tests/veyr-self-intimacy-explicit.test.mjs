@@ -168,11 +168,12 @@ test('Veyr Self groups are durable, backfilled, editable, and separate from cate
 test('Novel Explicit stays book-scoped and feeds the existing director workflow', () => {
   const helper = read('src/lib/novelExplicitAssist.ts')
   const page = read('src/pages/NovelPage.tsx')
+  const panel = read('src/components/NovelWritingAssistantPanel.tsx')
 
   assert.match(helper, /只服务当前小说，不读取作者与 Veyr 的 relationship 情色偏好/u)
   assert.match(helper, /阴茎、龟头、包皮、睾丸、精液/u)
   assert.match(helper, /bookAdultPreferences/u)
-  assert.match(page, /🔥 Explicit/u)
+  assert.match(panel, /🔥 Explicit/u)
   assert.match(page, /explicit_provider_id/u)
   assert.match(page, /explicit_model/u)
   assert.match(page, /effectiveExplicitProviderId/u)
