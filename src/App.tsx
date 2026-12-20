@@ -6225,6 +6225,7 @@ const App = () => {
             snackAiConfig={snackAiConfig}
             syzygyAiConfig={syzygyAiConfig}
             bubbleChatConfig={bubbleChatConfig}
+            workflowInstructionConfig={workflowInstructionConfig}
           />
         </Suspense>
       </>
