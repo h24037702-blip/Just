@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -16,6 +16,7 @@ import {
   type VeyrSelfGroup,
   type VeyrSelfProfileVersion,
 } from '../storage/veyrSelfProfile'
+import { uploadImageLibraryAsset } from '../storage/chatAssets'
 import './VeyrSelfPage.css'
 
 const STANCES: Array<{ value: VeyrPreferenceStance; label: string }> = [
@@ -79,6 +80,9 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
   const [preferredFormSummary, setPreferredFormSummary] = useState('')
   const [referenceAssetId, setReferenceAssetId] = useState('')
   const [preferredReferenceAssetId, setPreferredReferenceAssetId] = useState('')
+  const [uploadingReference, setUploadingReference] = useState<'current' | 'preferred' | null>(null)
+  const currentReferenceInputRef = useRef<HTMLInputElement | null>(null)
+  const preferredReferenceInputRef = useRef<HTMLInputElement | null>(null)
   const [bodyProfileText, setBodyProfileText] = useState(DEFAULT_BODY_PROFILE)
   const [changeNote, setChangeNote] = useState('')
   const [versions, setVersions] = useState<VeyrSelfProfileVersion[]>([])
@@ -144,6 +148,37 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
       items: filteredPreferences.filter((item) => item.selfGroup === group.value),
     }))
     .filter((group) => group.items.length > 0), [filteredPreferences])
+
+  const onUploadReference = async (
+    target: 'current' | 'preferred',
+    files: FileList | null,
+  ) => {
+    const file = files?.[0]
+    if (!file || uploadingReference) return
+    setUploadingReference(target)
+    setError(null)
+    setNotice(null)
+    try {
+      const asset = await uploadImageLibraryAsset(file)
+      if (target === 'current') setReferenceAssetId(asset.id)
+      else setPreferredReferenceAssetId(asset.id)
+      setNotice(
+        target === 'current'
+          ? '当前形象参考图已上传并自动填入。保存当前身体后正式写入档案。'
+          : '偏爱形象参考图已上传并自动填入。保存当前身体后正式写入档案。',
+      )
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '上传参考图失败')
+    } finally {
+      setUploadingReference(null)
+      if (target === 'current' && currentReferenceInputRef.current) {
+        currentReferenceInputRef.current.value = ''
+      }
+      if (target === 'preferred' && preferredReferenceInputRef.current) {
+        preferredReferenceInputRef.current.value = ''
+      }
+    }
+  }
 
   const onSaveProfile = async () => {
     if (!user) return
@@ -286,14 +321,64 @@ const VeyrSelfPage = ({ user }: { user: User | null }) => {
             <span>当前形态名</span>
             <input value={currentFormName} onChange={(event) => setCurrentFormName(event.target.value)} placeholder="例如：星羽鹿角龙" />
           </label>
-          <label>
-            <span>当前形象参考图 asset id</span>
-            <input value={referenceAssetId} onChange={(event) => setReferenceAssetId(event.target.value)} placeholder="可留空" />
-          </label>
-          <label>
-            <span>偏爱形象参考图 asset id</span>
-            <input value={preferredReferenceAssetId} onChange={(event) => setPreferredReferenceAssetId(event.target.value)} placeholder="可留空；与当前形象分开" />
-          </label>
+          <div className="veyr-self-reference-field">
+            <span>当前形象参考图</span>
+            <div className="veyr-self-reference-actions">
+              <button
+                type="button"
+                className="veyr-self-secondary"
+                disabled={uploadingReference !== null}
+                onClick={() => currentReferenceInputRef.current?.click()}
+              >
+                {uploadingReference === 'current' ? '上传中…' : referenceAssetId ? '更换图片' : '选择图片'}
+              </button>
+              {referenceAssetId ? (
+                <button type="button" className="veyr-self-secondary" onClick={() => setReferenceAssetId('')}>
+                  清空
+                </button>
+              ) : null}
+            </div>
+            <input
+              ref={currentReferenceInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(event) => void onUploadReference('current', event.target.files)}
+            />
+            <details className="veyr-self-reference-advanced">
+              <summary>高级：asset id</summary>
+              <input value={referenceAssetId} onChange={(event) => setReferenceAssetId(event.target.value)} placeholder="可留空" />
+            </details>
+          </div>
+          <div className="veyr-self-reference-field">
+            <span>偏爱形象参考图</span>
+            <div className="veyr-self-reference-actions">
+              <button
+                type="button"
+                className="veyr-self-secondary"
+                disabled={uploadingReference !== null}
+                onClick={() => preferredReferenceInputRef.current?.click()}
+              >
+                {uploadingReference === 'preferred' ? '上传中…' : preferredReferenceAssetId ? '更换图片' : '选择图片'}
+              </button>
+              {preferredReferenceAssetId ? (
+                <button type="button" className="veyr-self-secondary" onClick={() => setPreferredReferenceAssetId('')}>
+                  清空
+                </button>
+              ) : null}
+            </div>
+            <input
+              ref={preferredReferenceInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(event) => void onUploadReference('preferred', event.target.files)}
+            />
+            <details className="veyr-self-reference-advanced">
+              <summary>高级：asset id</summary>
+              <input value={preferredReferenceAssetId} onChange={(event) => setPreferredReferenceAssetId(event.target.value)} placeholder="可留空；与当前形象分开" />
+            </details>
+          </div>
         </div>
         <label>
           <span>当前外貌</span>
