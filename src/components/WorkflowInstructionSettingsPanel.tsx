@@ -158,23 +158,32 @@ const WorkflowInstructionSettingsPanel = ({ userId }: WorkflowInstructionSetting
 
   const handleImportInstruction = async (file: File | null) => {
     if (!file) return
+    setStatus('saving')
+    setError(null)
     try {
       if (!/\.(?:md|txt)$/i.test(file.name)) {
         throw new Error('这里只接收 .md 或 .txt 规范文档')
       }
       const content = await file.text()
       const prefillFile = /(?:^|[-_.])(assistant[-_.]?)?prefill(?:[-_.]|$)/iu.test(file.name)
-      mutate((current) => ({
-        ...current,
+      const next = normalizeWorkflowInstructionConfig({
+        ...config,
         items: [
-          ...current.items,
+          ...config.items,
           newInstruction(
             stripKnownExtension(file.name),
             content,
             prefillFile ? 'prefill' : 'prefix',
           ),
         ],
-      }))
+      })
+      // Import is a destructive boundary on mobile: Android may recreate the PWA
+      // after the system file picker returns. Persist immediately so a reload
+      // cannot erase the newly imported block before the user presses Save.
+      const saved = await saveWorkflowInstructionConfig(userId, next)
+      setConfig(saved)
+      setDirty(false)
+      setStatus('saved')
     } catch (importError) {
       setError(importError instanceof Error ? importError.message : '导入规范失败')
       setStatus('error')
@@ -325,7 +334,7 @@ const WorkflowInstructionSettingsPanel = ({ userId }: WorkflowInstructionSetting
 
       <div className="workflow-instruction-list">
         {config.items.length === 0 ? (
-          <p className="workflow-empty">还没有外部规范。可以直接导入 Markdown / TXT，文件名会成为标题。</p>
+          <p className="workflow-empty">还没有外部规范。可以直接导入 Markdown / TXT，文件名会成为标题；导入后立即保存，不需要再点一次保存。</p>
         ) : null}
         {config.items.map((item, index) => (
           <details className="workflow-instruction-card" key={item.id} open>
