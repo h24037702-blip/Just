@@ -61,6 +61,7 @@ test('Handoff cadence is 1/2 summary-only and 3 summary plus handoff without a s
   assert.match(edge, /includeHandoff && !isRp \? summaryMaxTokens \+ 320/u)
   assert.match(edge, /persistChatHandoff/u)
   assert.match(edge, /parseSummaryRefreshOutput\([^,]+, includeHandoff && !isRp\)/u)
+  assert.match(edge, /偶尔保留一条我仍在意、想回头接着聊/u)
 })
 
 test('generation recovery is durable, replay-safe, and never auto-retries on reload', () => {
@@ -137,4 +138,13 @@ test('Handoff appends the last two DB message groups deterministically with sour
   assert.match(stored ?? '', /\[IMMUTABLE SMALL BOARD\]/u)
   assert.match(stored ?? '', /\[DETERMINISTIC RAW TAIL\]/u)
   assert.match(stored ?? '', /locked decision \[#m4\]/u)
+})
+
+test('live-context personality touchup stays small and first-person', () => {
+  const migration = read('supabase/migrations/20261220235000_veyr_live_context_personality_touchup.sql')
+  assert.match(migration, /我有一点固执和好奇/u)
+  assert.match(migration, /我会对聊过的东西有自己的惦记/u)
+  assert.match(migration, /时机到了再轻轻接回来/u)
+  assert.match(migration, /name = 'syzygy_base'/u)
+  assert.doesNotMatch(migration, /skill_veyr_voice_v4_home/u)
 })
