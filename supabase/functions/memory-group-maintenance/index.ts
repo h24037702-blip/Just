@@ -541,22 +541,22 @@ serve(async (req) => {
   }
 
   let repairedGroups = 0
-  for (const groupId of suspiciousAutoGroupIds) {
+  for (const group of groups) {
+    if (group.title_source !== 'auto' || group.is_pinned) continue
     const { count } = await client
       .from('veyr_memory_group_assignments')
       .select('memory_id', { count: 'exact', head: true })
       .eq('user_id', auth.user.id)
-      .eq('group_id', groupId)
+      .eq('group_id', group.id)
     if ((count ?? 0) > 0) continue
 
-    const group = groups.find((item) => item.id === groupId)
-    if (!group || group.title_source !== 'auto' || group.is_pinned) continue
     const { error } = await client
       .from('veyr_memory_groups')
       .update({ is_deleted: true })
       .eq('user_id', auth.user.id)
-      .eq('id', groupId)
+      .eq('id', group.id)
       .eq('title_source', 'auto')
+      .eq('is_pinned', false)
     if (!error) repairedGroups += 1
   }
 
