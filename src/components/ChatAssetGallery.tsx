@@ -13,10 +13,11 @@ type Props = {
   assetIds: string[]
   onReference?: (asset: ChatAsset) => void
   onDelete?: (asset: ChatAsset) => void
+  onSetSticker?: (asset: ChatAsset) => void
   deletingAssetId?: string | null
 }
 
-const LazyAsset = ({ asset, onReference, onDelete, deleting, promoted, promoting, onPromote }: { asset: ChatAsset; onReference?: (asset: ChatAsset) => void; onDelete?: (asset: ChatAsset) => void; deleting: boolean; promoted: boolean; promoting: boolean; onPromote: (asset: ChatAsset) => void }) => {
+const LazyAsset = ({ asset, onReference, onDelete, onSetSticker, deleting, promoted, promoting, onPromote }: { asset: ChatAsset; onReference?: (asset: ChatAsset) => void; onDelete?: (asset: ChatAsset) => void; onSetSticker?: (asset: ChatAsset) => void; deleting: boolean; promoted: boolean; promoting: boolean; onPromote: (asset: ChatAsset) => void }) => {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [visible, setVisible] = useState(() => typeof IntersectionObserver !== 'function')
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -94,6 +95,7 @@ const LazyAsset = ({ asset, onReference, onDelete, deleting, promoted, promoting
       <div className="chat-asset-actions">
         <span>{asset.source === 'generated' ? '生成图' : asset.filename}</span>
         {onReference ? <button type="button" onClick={() => onReference(asset)}>引用</button> : null}
+        {asset.kind === 'image' && onSetSticker ? <button type="button" onClick={() => onSetSticker(asset)}>设为表情包</button> : null}
         {onDelete ? <button type="button" disabled={deleting} onClick={() => onDelete(asset)}>{deleting ? '删除中…' : '删除'}</button> : null}
         {asset.kind === 'file' ? (
           <button type="button" disabled={promoted || promoting} onClick={() => onPromote(asset)}>
@@ -105,7 +107,7 @@ const LazyAsset = ({ asset, onReference, onDelete, deleting, promoted, promoting
   )
 }
 
-const ChatAssetGallery = ({ assetIds, onReference, onDelete, deletingAssetId = null }: Props) => {
+const ChatAssetGallery = ({ assetIds, onReference, onDelete, onSetSticker, deletingAssetId = null }: Props) => {
   const [assets, setAssets] = useState<ChatAsset[]>([])
   const [promotedIds, setPromotedIds] = useState<Set<string>>(new Set())
   const [promotingId, setPromotingId] = useState<string | null>(null)
@@ -149,6 +151,7 @@ const ChatAssetGallery = ({ assetIds, onReference, onDelete, deletingAssetId = n
           asset={asset}
           onReference={onReference}
           onDelete={onDelete}
+          onSetSticker={onSetSticker}
           deleting={deletingAssetId === asset.id}
           promoted={promotedIds.has(asset.id)}
           promoting={promotingId === asset.id}
