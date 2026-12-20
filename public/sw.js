@@ -1,5 +1,5 @@
-const APP_SHELL_CACHE = 'veyr-app-shell-v22'
-const RUNTIME_CACHE = 'veyr-runtime-v22'
+const APP_SHELL_CACHE = 'veyr-app-shell-v23'
+const RUNTIME_CACHE = 'veyr-runtime-v23'
 const META_CACHE = 'veyr-meta-v1'
 const LAST_NAVIGATION_CHECK_URL = './__veyr_meta__/last-navigation-check'
 const LETTERS_HASH = '#/letters'
@@ -25,8 +25,12 @@ self.addEventListener('message', (event) => {
   }
   if (payload?.type === 'VEYR_CHECK_APP_UPDATE') {
     event.waitUntil(
-      caches.open(META_CACHE)
-        .then((cache) => cache.delete(LAST_NAVIGATION_CHECK_URL))
+      Promise.all([
+        caches.delete(APP_SHELL_CACHE),
+        caches.delete(RUNTIME_CACHE),
+        caches.open(META_CACHE).then((cache) => cache.delete(LAST_NAVIGATION_CHECK_URL)),
+      ])
+        .then(() => self.skipWaiting())
         .then(() => event.ports?.[0]?.postMessage({ ok: true }))
         .catch(() => event.ports?.[0]?.postMessage({ ok: false })),
     )
