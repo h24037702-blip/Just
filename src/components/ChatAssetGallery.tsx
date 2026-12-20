@@ -27,6 +27,12 @@ const LazyAsset = ({ asset, onReference, onDelete, deleting, promoted, promoting
   useEffect(() => {
     const node = hostRef.current
     if (!node) return
+    if (typeof IntersectionObserver !== 'function') {
+      // Cloud/automation browsers may omit IntersectionObserver. The gallery is
+      // still fully usable; eager visibility is safer than crashing Chat.
+      setVisible(true)
+      return
+    }
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
         setVisible(true)
