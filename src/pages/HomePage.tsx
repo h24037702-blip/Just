@@ -433,11 +433,15 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
   );
 
   useEffect(() => {
+    if (typeof window.matchMedia !== "function") {
+      setIsMobileViewport(window.innerWidth <= 900);
+      return;
+    }
     const media = window.matchMedia("(max-width: 900px)");
     const update = () => setIsMobileViewport(media.matches);
     update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
+    media.addEventListener?.("change", update);
+    return () => media.removeEventListener?.("change", update);
   }, []);
 
   useEffect(() => {
@@ -516,10 +520,14 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
         safeIconOrder.length > 0 ? safeIconOrder : [...fallbackOrder];
 
       const safeWidgets = (page?.widgets ?? []).filter(
-        (widget) =>
-          widget.type === "image" ||
-          widget.type === "text" ||
-          widget.type === "spacer",
+        (widget): widget is DecorativeWidget =>
+          Boolean(widget) &&
+          typeof widget === "object" &&
+          (
+            widget.type === "image" ||
+            widget.type === "text" ||
+            widget.type === "spacer"
+          ),
       );
       const widgetIds = safeWidgets.map((widget) => widget.id);
       const restoredOrder = (page?.widgetOrder ?? []).filter(
@@ -578,7 +586,6 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
           events: defaultAppIconConfigs.events,
           diary: defaultAppIconConfigs.diary,
           stash: defaultAppIconConfigs.stash,
-          travel: defaultAppIconConfigs.travel,
         },
         false,
       ),
@@ -729,7 +736,7 @@ const HomePage = ({ user, onOpenChat, onOpenCottage, hasUnreadLetters = false, m
   useEffect(() => {
     const iconEntries = Object.entries(appIconConfigs).flatMap(
       ([id, config]) =>
-        config.type === "image"
+        config?.type === "image"
           ? [
               {
                 id,
