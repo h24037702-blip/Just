@@ -6227,6 +6227,7 @@ const App = () => {
             snackAiConfig={snackAiConfig}
             syzygyAiConfig={syzygyAiConfig}
             bubbleChatConfig={bubbleChatConfig}
+            workflowInstructionConfig={workflowInstructionConfig}
           />
         </Suspense>
       </>
@@ -6552,7 +6553,7 @@ const App = () => {
           path="/snacks"
           element={
             <RequireAuth ready={authReady} user={user}>
-              <SnacksPage user={user} snackAiConfig={snackAiConfig} />
+              <SnacksPage user={user} snackAiConfig={snackAiConfig} workflowInstructionConfig={workflowInstructionConfig} />
             </RequireAuth>
           }
         />
