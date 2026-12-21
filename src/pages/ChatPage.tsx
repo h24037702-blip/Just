@@ -232,7 +232,7 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
     `Keep recent: ${result.compression.keepRecentMessages ?? '—'}`,
     `Trigger limit: ${result.compression.triggerLimit ?? '—'}`,
     `Reasoning: ${result.reasoning.enabled ? `${result.reasoning.requestedEffort ?? 'auto'} -> ${result.reasoning.resolvedEffort ?? 'provider default'}` : 'off'}`,
-    `Veyr Base: ${result.veyrBase?.enabled ? `${result.veyrBase.applied ? 'applied' : 'not applied'} · depth ${result.veyrBase.requestedDepth ?? '—'} -> ${result.veyrBase.resolvedDepth ?? '—'} · role ${result.veyrBase.preferredRole ?? '—'} -> ${result.veyrBase.resolvedRole ?? '—'}` : 'off'}`,
+    `额外 Veyr Base 继承: ${result.veyrBase?.enabled ? `${result.veyrBase.applied ? 'applied' : 'not applied'} · depth ${result.veyrBase.requestedDepth ?? '—'} -> ${result.veyrBase.resolvedDepth ?? '—'} · role ${result.veyrBase.preferredRole ?? '—'} -> ${result.veyrBase.resolvedRole ?? '—'}` : (result.runtime?.profileKey === 'app_chat' || result.runtime?.profileKey === 'app_chat_minimal') ? 'off（完整 Chat 已含 Core）' : 'off'}`,
     `Profile: ${result.runtime?.profileKey ?? '—'}`,
     ...(result.cacheBreakdown
       ? [
@@ -3262,9 +3262,11 @@ const ChatPage = ({
                         : '关闭'}</span>
                       <span>Profile：{contextInspectorResult.runtime?.profileKey ?? '—'}</span>
                       <span>Stable fingerprint：{contextInspectorResult.runtime?.compositionFingerprint?.slice(0, 16) || '—'}</span>
-                      <span>Veyr Base：{contextInspectorResult.veyrBase?.enabled
+                      <span>额外 Veyr Base 继承：{contextInspectorResult.veyrBase?.enabled
                         ? `${contextInspectorResult.veyrBase.applied ? '已注入' : '未注入'} · depth ${contextInspectorResult.veyrBase.requestedDepth ?? '—'} → ${contextInspectorResult.veyrBase.resolvedDepth ?? '—'} · role ${contextInspectorResult.veyrBase.preferredRole ?? '—'} → ${contextInspectorResult.veyrBase.resolvedRole ?? '—'}`
-                        : '关闭'}</span>
+                        : (contextInspectorResult.runtime?.profileKey === 'app_chat' || contextInspectorResult.runtime?.profileKey === 'app_chat_minimal')
+                          ? '关闭（完整 Chat 已含 Core）'
+                          : '关闭'}</span>
                       <span>Relay Shield：{contextInspectorResult.relayShield?.mode === 'lite'
                         ? `Lite · ${contextInspectorResult.relayShield.applied ? '本轮已包裹' : '当前表面跳过'} · +≈${Math.round(contextInspectorResult.relayShield.estimatedTokens)} tokens`
                         : '关闭'}</span>
