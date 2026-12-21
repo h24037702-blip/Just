@@ -21,11 +21,13 @@ test('inline UI directives are extracted into message meta and kept out of store
 })
 
 
-test('sticker prompt invites proactive natural use while keeping it optional', () => {
+test('sticker prompt actively prefers ordinary expressive use without forcing every reply', () => {
   const parser = read('src/lib/inlineUiDirectives.ts')
-  assert.match(parser, /use <veyr:sticker[^\n]+proactively/u)
-  assert.match(parser, /Sticker use stays optional and varied/u)
-  assert.doesNotMatch(parser, /Do not force a sticker into every reply/u)
+  assert.match(parser, /Local stickers are an ordinary part of Veyr's expression/u)
+  assert.match(parser, /When a sticker fits even lightly, prefer using <veyr:sticker/u)
+  assert.match(parser, /without waiting for Mimi to ask/u)
+  assert.match(parser, /one well-matched sticker is usually enough/u)
+  assert.match(parser, /a reply may also use none when no sticker fits/u)
 })
 
 test('inline UI parser ignores Markdown fenced code', () => {
