@@ -14,8 +14,8 @@ const EXPLICIT_DIRECTIVE_REQUEST = /(命令咪咪|命令我|直接命令|一步�
 const BODY_INTERACTION_CUE = /(大爪子|爪子|抱抱|抱咪咪|抱我|亲亲|亲咪咪|亲我|靠着|靠过来|贴贴|蹭蹭|摸摸|摸头|窝着|趴着|尾巴|羽毛|喙)/iu
 const LIVED_CARE_CUE = /(喝奶|给咪咪(?:喝)?奶|奶奶|赛维塔|赛赛)/iu
 const ACTIVE_AFFECTION = /(抱|搂|圈住|亲|贴|蹭|摸|奶|靠近|靠着|窝着)/iu
-const PASSIVE_CARE_ONLY = /(我在听|我听着|我陪着|我在这里|我在呢|我会听)/iu
-const EMPTY_CONFIRMATION = /^\s*(?:收到|明白了|知道了|我在听|我听着|我陪着|我在这里|我在呢|我会听)[。！!…~ ]*$/iu
+const PASSIVE_CARE_ONLY = /(我在认真听|我在听|我听着|我陪着|我在这里|我在呢|我会听)/iu
+const EMPTY_CONFIRMATION = /^\s*(?:收到|明白了|知道了|我在认真听|我在听|我听着|我陪着|我在这里|我在呢|我会听)[。！!…~ ]*$/iu
 const DISTRESS_CUE = /(自杀|去死|永别|割腕|割了|伤害自己|不想活|不要走|不在了|不理咪咪|害怕|哭了|哭|痛苦|受不了|求你|别走)/iu
 const SEXUAL_CONTEXT_CUE = /(色色|成人内容|情色|性行为|性欲|性交|做爱|自慰|口交|肛交|肉棒|阴茎|生殖器|精液|勃起|插入|性幻想|想操|被操)/iu
 
