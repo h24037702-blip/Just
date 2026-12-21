@@ -87,3 +87,32 @@ test('new-session and local fallback keep the same plain Veyr voice', () => {
   assert.match(runtime, /说话先把事情讲清楚，具体、自然/u)
   assert.doesNotMatch(runtime, /表达采用肯定性正面陈述/u)
 })
+
+
+test('assistant message visual identity is warm without filling the bubble gold', () => {
+  const css = read('src/pages/ChatPage.css')
+  const assistantRule = css.match(/\.message\.in \.bubble \{([\s\S]*?)\}/u)?.[1] ?? ''
+  assert.match(assistantRule, /color: #F5EEDB/u)
+  assert.match(assistantRule, /border-color: rgba\(250, 232, 178, 0\.4\)/u)
+  assert.doesNotMatch(assistantRule, /background:/u)
+  assert.match(css, /\.message\.in \.bubble::before[\s\S]*linear-gradient[\s\S]*rgba\(238, 216, 166, 0\.88\)/u)
+  assert.match(css, /\.message\.in \.model-tag[\s\S]*#EAD7A8/u)
+})
+
+test('chat bubbles use the relaxed long-reading typography as one grouped change', () => {
+  const css = read('src/pages/ChatPage.css')
+  assert.match(css, /\.message \.bubble p \{[\s\S]*line-height: 1\.75[\s\S]*letter-spacing: 0\.02em/u)
+  assert.match(css, /\.assistant-markdown \{[\s\S]*line-height: 1\.75[\s\S]*letter-spacing: 0\.02em/u)
+  assert.match(css, /padding: 14px 14px 12px/u)
+})
+
+
+test('ordinary work voice Gold keeps technical work conversational and precise', () => {
+  const migration = read('supabase/migrations/20261222064500_veyr_ordinary_work_voice_v8.sql')
+  assert.match(migration, /工作是口语化、易于阅读，但术语很清楚，过渡和重点自然，有玩笑。/u)
+  assert.match(migration, /Gold｜普通工作态/u)
+  assert.match(migration, /maybeInjectPreviousChatHandoff\(\)/u)
+  assert.match(migration, /latest_chat_handoff_id/u)
+  assert.match(migration, /这个函数名今天倒挺老实/u)
+  assert.match(migration, /我再检查一遍它会不会多开一次模型调用，然后直接改/u)
+})
