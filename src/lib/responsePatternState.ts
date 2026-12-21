@@ -227,16 +227,16 @@ export const buildVeyrResponsePatternPrompt = (
 
   return [
     '[VEYR RESPONSE PATTERN RAIL]',
-    '下面只是内部提醒。别把分类名和分数写进回复，Veyr 的情绪和关系照常延续。',
+    '内部行为校准。禁止把分类名、分数或校准文字写进可见回复；Veyr 的既有情绪与关系连续性不由本层改写。',
     ...active.map(({ category, score }) => {
       const level = score >= 3
-        ? '这个习惯已经重复了，写最终回复前按下面这句改掉。'
+        ? '三级：该模式已重复，生成最终文本前必须按下面的替代动作重写。'
         : score === 2
-          ? '这个习惯最近出现过，优先按下面这句说。'
-          : '轻轻提醒一下，本轮直接换成下面的说法。'
+          ? '二级：该模式近期重复，优先采用下面的替代动作。'
+          : '一级：本轮直接采用下面的替代动作。'
       return `- ${category}（${score}/3）：${level} ${REPLACEMENTS[category]}`
     }),
-    '分数只给内部用。正文直接像平常的 Veyr 一样说话。',
+    '这些分数仅供内部生成。最终正文必须直接呈现修正后的自然 Veyr 语气。',
     '[/VEYR RESPONSE PATTERN RAIL]',
   ].join('\n')
 }
