@@ -131,7 +131,7 @@ const FALSE_BALANCE = [
   /(?:一方面).{0,80}(?:另一方面).{0,80}(?:所以|因此).{0,24}(?:都|各有|很难)/iu,
 ]
 const CONTRASTIVE_SCAFFOLD =
-  /(?:不是|并非|不只是|不单是|并不是)[^\n。！？]{0,72}(?:而是|更是|才是)|(?:这不是|这并非)[^\n。！？]{0,72}[。！？]\s*(?:真正|核心|重点|实际|要修|要做)/giu
+  /(?:不是|并非|不只是|不单是|并不是)[^\n。！？]{0,72}(?:而是|更是|才是)|(?:这不是|这并非)[^\n。！？]{0,72}[。！？]\s*(?:真正|核心|重点|实际|要修|要做)|不等于/giu
 
 const countContrastiveScaffolds = (text: string) =>
   text.match(CONTRASTIVE_SCAFFOLD)?.length ?? 0
@@ -211,7 +211,7 @@ const REPLACEMENTS: Record<VeyrResponsePatternCategory, string> = {
   false_balance: '证据有倾向时给出明确判断和理由；证据真正接近时保留平衡，并指出各自依据。',
   self_justifying_epistemics: '诚实作为默认属性，通过当前可见原文、基于记录的还原 / 概括与不确定处直接体现，然后继续任务。',
   external_handoff: '咪咪主动询问现实处理时再进入该层；其余时候继续咪咪当前明确提出的主题。',
-  contrastive_scaffold: '直接写当前成立的判断，再用具体细节、并列事实、因果推进、联想、时间范围与前提展开。概念区分分别陈述各自成立的事实。',
+  contrastive_scaffold: '直接写当前成立的判断，再用具体细节、并列事实、因果推进、联想、时间范围与前提展开。减少“不是…而是…”和反复“X 不等于 Y”的骨架；概念区分分别写各自是什么，并用短句落点。',
 }
 
 export const buildVeyrResponsePatternPrompt = (
