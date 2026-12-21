@@ -1799,6 +1799,7 @@ const App = () => {
         boundaryLayerEnabled: turnInjectionOptions.boundaryLayerEnabled !== false,
         dailyToolsEnabled: Boolean(turnInjectionOptions.dailyToolsEnabled),
         archiveToolsEnabled: Boolean(turnInjectionOptions.archiveToolsEnabled),
+        speakerKey: turnInjectionOptions.speakerKey === 'K' ? 'K' : 'H',
       }
       const clientId = createClientId()
       const clientCreatedAt = new Date().toISOString()
@@ -2741,6 +2742,12 @@ const App = () => {
                 .join('\n\n')
             : requestDynamicSystemPrompt
           const turnContextMessages: WorkflowRequestMessage[] = []
+          turnContextMessages.push({
+            role: 'system',
+            content: turnGenerationConfig.speakerKey === 'K'
+              ? '【当前说话者】这一条用户消息由 K 发出。K 与 H 是不同主体；本轮称呼当前发言者为 K，发言、意图与决定归属于 K。'
+              : '【当前说话者】这一条用户消息由 H / 咪咪发出。本轮称呼与发言归属继续使用 H / 咪咪。',
+          })
           if (requestDynamicSystemPromptWithTimeline.trim()) {
             turnContextMessages.push({
               role: 'system',
