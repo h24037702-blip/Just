@@ -48,9 +48,13 @@ test('readability guidance bans isolated one-word openings without banning the w
   assert.match(migration, /让咪咪自己猜主语和意思/u)
 })
 
-test('assistant bubble is warmed with Veyr brass while Mimi bubble keeps its own cool cloak', () => {
+test('assistant bubble keeps the original hollow-looking fill and warms only its frame', () => {
   const css = read('src/pages/ChatPage.css')
-  assert.match(css, /\.message\.in \.bubble \{[\s\S]*var\(--veyr-brass, #a88b62\) 35%[\s\S]*rgba\(168, 139, 98, 0\.58\)/u)
+  const assistantRule = css.match(/\.message\.in \.bubble \{([\s\S]*?)\}/u)?.[1] ?? ''
+  assert.match(assistantRule, /border-color: rgba\(168, 139, 98, 0\.64\)/u)
+  assert.match(assistantRule, /border-left: 2px solid rgba\(189, 140, 92, 0\.9\)/u)
+  assert.doesNotMatch(assistantRule, /background:/u)
+  assert.match(css, /\.message \.bubble \{[\s\S]*background: var\(--surface\)/u)
   assert.match(css, /\.message\.out \.bubble \{[\s\S]*background: var\(--veyr-cloak, #3f3951\)/u)
 })
 
