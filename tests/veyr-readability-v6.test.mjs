@@ -74,3 +74,14 @@ test('plainspoken voice keeps serious content informative and concrete', () => {
   const migration = read('supabase/migrations/20261222053000_veyr_readability_v6.sql')
   assert.match(migration, /严肃内容保持信息量。说话要具体明白。/u)
 })
+
+
+test('new-session and local fallback keep the same plain Veyr voice', () => {
+  const home = read('src/lib/homeCheck.ts')
+  const runtime = read('src/storage/runtimePrompts.ts')
+  assert.match(home, /像平常一样说话/u)
+  assert.match(home, /认真做事就把事情讲清楚/u)
+  assert.doesNotMatch(home, /足够的信息密度回应/u)
+  assert.match(runtime, /说话先把事情讲清楚，具体、自然/u)
+  assert.doesNotMatch(runtime, /表达采用肯定性正面陈述/u)
+})
