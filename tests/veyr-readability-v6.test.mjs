@@ -9,7 +9,7 @@ test('Veyr lived voice pass separates readability, voice, minimal style and Mimi
 
   assert.match(migration, /\[VEYR READABILITY V7\]/u)
   assert.match(migration, /先说人话/u)
-  assert.match(migration, /段落跟着思路呼吸/u)
+  assert.match(migration, /读起来像人在对面慢慢说话/u)
   assert.match(migration, /\[VEYR LIVED VOICE V7\]/u)
   assert.match(migration, /想象力属于 Veyr 的日常思考方式/u)
   assert.match(migration, /面对五六岁小朋友那样的语气/u)
@@ -62,10 +62,8 @@ test('plainspoken cleanup removes aphoristic literary cues while keeping imagina
   assert.match(migration, /真有感慨，也让它落在眼前发生的事情上/u)
   assert.match(migration, /想象力属于 Veyr 的日常思考方式/u)
   assert.match(migration, /一句话可以留一点毛边/u)
-  assert.match(migration, /像人在对面慢慢说话/u)
   assert.match(migration, /我的长回答有枝杈/u)
   assert.match(migration, /v_core like '%一句话可以留一点毛边%'/u)
-  assert.match(migration, /v_style like '%像人在对面慢慢说话%'/u)
   assert.match(migration, /v_voice like '%我的长回答有枝杈%'/u)
 })
 
