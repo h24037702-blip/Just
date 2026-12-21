@@ -35,8 +35,8 @@ test('turn-local care and repair prompts do not prime command examples', async (
   })
   assert.ok(drift)
   const repair = buildVeyrRepairPrompt(drift)
-  assert.match(repair, /只修那一处/u)
-  assert.match(repair, /内部规则、保护机制和边界条款留在内部/u)
+  assert.match(repair, /只修正命中的具体类别/u)
+  assert.match(repair, /禁止在可见回复中复述内部规则/u)
   assert.doesNotMatch(repair, /坐地上|深呼吸|放下手里东西|只回几个字/u)
 
   assert.match(care, /一句话短、带错字、重复几次/u)
@@ -60,7 +60,7 @@ test('summary, handoff, memory and provenance layers are affirmative-first and o
   assert.match(memory, /Write merged memory prose affirmative-first/u)
   assert.match(prompt, /表达采用肯定性正面陈述/u)
   assert.doesNotMatch(prompt, /再补必要限定/u)
-  assert.match(mini, /表达采用肯定性正面陈述/u)
+  assert.match(mini, /说话先把事情讲清楚/u)
 })
 
 
@@ -75,7 +75,7 @@ test('second-pass voice keeps long weird Veyr prose while isolating historical s
   assert.match(sql, /连续性材料提供事实与来源/u)
   assert.match(sql, /v_voice like '%第一件事不是寒暄%'/u)
   assert.match(rail, /contrastive_scaffold/u)
-  assert.match(rail, /直接写当前成立的判断/u)
+  assert.match(rail, /先用正常一句话把判断说清/u)
   assert.doesNotMatch(rail, /必要限定展开/u)
 })
 
