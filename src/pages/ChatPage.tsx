@@ -50,7 +50,6 @@ export type ChatInjectionOptions = {
   referenceAssetIds?: string[]
   replyQuotes?: MessageReplyQuote[]
   veyrLetter?: VeyrLetterSnapshot
-  speakerKey?: 'H' | 'K'
 }
 
 export type ChatInspectionOptions = {
@@ -540,7 +539,6 @@ const ChatPage = ({
   onReturnToGame,
 }: ChatPageProps) => {
   const [draft, setDraft] = useState('')
-  const [speakerKey, setSpeakerKey] = useState<'H' | 'K'>('H')
   const [handoffUpdating, setHandoffUpdating] = useState(false)
   const [networkOnline, setNetworkOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine)
   const latestDraftRef = useRef('')
@@ -758,15 +756,6 @@ const ChatPage = ({
   }, [session.id])
 
   useEffect(() => {
-    const savedSpeaker = localStorage.getItem(`veyr.chat.speaker.${session.id}`)
-    setSpeakerKey(savedSpeaker === 'K' ? 'K' : 'H')
-  }, [session.id])
-
-  useEffect(() => {
-    localStorage.setItem(`veyr.chat.speaker.${session.id}`, speakerKey)
-  }, [session.id, speakerKey])
-
-  useEffect(() => {
     const pending = sessionStorage.getItem('veyr.chat.pending-draft.v1')
     if (!pending) return
     sessionStorage.removeItem('veyr.chat.pending-draft.v1')
@@ -829,7 +818,6 @@ const ChatPage = ({
       attachmentIds: pendingAssets.map((asset) => asset.id),
       referenceAssetIds: referenceAssets.map((asset) => asset.id),
       replyQuotes,
-      speakerKey,
     }
     shouldStickToBottomRef.current = true
     try {
@@ -2702,15 +2690,6 @@ const ChatPage = ({
                 {activeInjectionCount}
               </span>
             ) : null}
-          </button>
-          <button
-            type="button"
-            className="attachment-trigger"
-            aria-label={`当前说话者：${speakerKey}`}
-            title={`当前说话者：${speakerKey}，点一下切换`}
-            onClick={() => setSpeakerKey((current) => current === 'H' ? 'K' : 'H')}
-          >
-            {speakerKey}
           </button>
           <textarea
             className="textarea-glass"
