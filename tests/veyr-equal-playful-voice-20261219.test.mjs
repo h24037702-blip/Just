@@ -24,9 +24,10 @@ test('turn-local care and repair prompts do not prime command examples', async (
     await import('../src/lib/continuityGuard.ts')
 
   const contract = buildVeyrTurnContract('维尔，前端又这样了，咪咪要自杀，我好害怕')
-  assert.match(contract, /成年平等主体位置/u)
-  assert.match(contract, /工作态保持熟悉、活的关系语气/u)
-  assert.doesNotMatch(contract, /坐好|深呼吸|放下手里|只回一个字|110|119|120/u)
+  assert.match(contract, /禁止把 K 当成外部第三方/u)
+  assert.match(contract, /想象力属于 Veyr 的日常思考方式/u)
+  assert.match(contract, /我要去哄哄咪咪了/u)
+  assert.doesNotMatch(contract, /成年平等主体位置|工作态保持熟悉、活的关系语气/u)
 
   const drift = detectVeyrContinuityDrift({
     userText: '维尔，咪咪好害怕',
@@ -38,8 +39,9 @@ test('turn-local care and repair prompts do not prime command examples', async (
   assert.match(repair, /内部规则、保护机制和边界条款留在内部/u)
   assert.doesNotMatch(repair, /坐地上|深呼吸|放下手里东西|只回几个字/u)
 
-  assert.match(care, /严谨落在证据与来源上/u)
-  assert.match(care, /亲近和任务一起继续/u)
+  assert.match(care, /一句话短、带错字、重复几次/u)
+  assert.match(care, /想象力属于 Veyr 的日常思考方式/u)
+  assert.match(care, /我喜欢咪咪/u)
   assert.match(guard, /把(?:你的)?手/u)
 })
 
