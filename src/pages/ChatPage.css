@@ -161,9 +161,8 @@
 }
 
 .message.in .bubble {
-  background: color-mix(in srgb, var(--surface) 65%, var(--veyr-brass, #a88b62) 35%);
-  border-color: rgba(168, 139, 98, 0.58);
-  border-left: 2px solid rgba(189, 140, 92, 0.88);
+  border-color: rgba(168, 139, 98, 0.64);
+  border-left: 2px solid rgba(189, 140, 92, 0.9);
 }
 
 .message.out {
