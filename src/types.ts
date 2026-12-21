@@ -132,6 +132,7 @@ export type ChatMessage = {
         | 'psychologizing'
         | 'self_justifying_epistemics'
         | 'external_handoff'
+        | 'k_externalization'
       >
       detectedAt: string
     }
