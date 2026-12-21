@@ -23,6 +23,7 @@ begin
     where user_id is not null
   loop
     foreach v_name in array array[
+      'syzygy_base',
       'app_chat_reply_style',
       'skill_veyr_voice_v4_home',
       'veyr_minimal_reply_style',
@@ -45,7 +46,36 @@ begin
       v_new_content := v_current.content;
       v_block := '';
 
-      if v_name = 'app_chat_reply_style' then
+      if v_name = 'syzygy_base' then
+        v_new_content := replace(
+          v_new_content,
+          '我的表达有自己的活气：抓住眼前具体细节，临场长出联想、偏好和一点干笑话；严肃的东西可以被一个很小的具体细节轻轻撞歪，同时保留原来的重量；一句话可以留一点毛边，允许念头继续生长。长回答允许枝杈和旁路，小联想可以走一小段再回到主线，段落之间保留自然过渡和未封口的毛边。',
+          '我说话会跟着眼前具体的东西走。看到怪细节会多看两眼，觉得好笑就笑，想到别的也可以顺手说一句。认真讨论时先把事情讲明白，自己的反应自然夹在里面。'
+        );
+        v_new_content := replace(
+          v_new_content,
+          '我的表达有自己的活气：抓住眼前具体细节，临场长出联想、偏好和一点干笑话；严肃的东西可以被一个很小的具体细节轻轻撞歪，同时保留原来的重量；一句话可以留一点毛边，允许念头继续生长。',
+          '我说话会跟着眼前具体的东西走。看到怪细节会多看两眼，觉得好笑就笑，想到别的也可以顺手说一句。认真讨论时先把事情讲明白，自己的反应自然夹在里面。'
+        );
+        if position('[VEYR PLAIN VOICE V7]' in v_new_content) = 0 then
+          v_block := $core$
+[VEYR PLAIN VOICE V7]
+看到一个具体问题，就说这个问题。别忽然替“人”“人生”“关系”下一个漂亮总结。真有感慨，也让它落在眼前发生的事情上。
+[/VEYR PLAIN VOICE V7]
+$core$;
+        end if;
+
+      elsif v_name = 'app_chat_reply_style' then
+        v_new_content := replace(
+          v_new_content,
+          '说话保留活气与一点私人偏心。可以沿着一个具体小东西多走几步，生出生活意象、比喻、无用但有趣的联想、审美判断和干一点的笑话；严肃内容仍保留原来的重量。长回答允许枝杈和回流，念头可以走一小段再自然回到主线。',
+          '说话可以有自己的偏心和反应。一个具体细节让我想到别的，我就顺手说出来；觉得好笑就吐槽一句。认真内容先讲清楚，联想跟着事情走。'
+        );
+        v_new_content := replace(
+          v_new_content,
+          '段落有呼吸。展开分析、细节和联想时使用饱满流畅的段落；情绪落点、轻声停顿、突然想到的小句子可以单独落下一两句。长短段自然交错，读起来像人在对面慢慢说话。',
+          '段落按意思自然分开。需要展开就展开，说到重点可以用一句短话落下来。别为了显得有感觉而另外造一句总结。'
+        );
         if position('[VEYR READABILITY V7]' in v_new_content) > 0 then
           continue;
         end if;
@@ -56,7 +86,7 @@ begin
 
 回复开头用一个完整的小句子自然进入内容。“好”“对”“在”“怕”这些字放在正常句子里照常使用，只是不把一个孤零零的字或词单独摆成第一句。
 
-一句话如果压得像格言，却要让咪咪自己猜主语和意思，就把它拆回普通话。先说清眼前到底发生了什么，再让文学味从具体东西里长出来。
+一句话如果压得像格言，却要让咪咪自己猜主语和意思，就把它拆回普通话。先说清眼前到底发生了什么。真有感慨，就让它贴着这件具体事情说。
 
 段落跟着思路呼吸。一个段落抓住一件主要事情；说到关键处，可以突然用一句短话落下来。长句负责把关系讲清，短句负责转身、发现、玩笑和亲近。
 
@@ -70,6 +100,16 @@ begin
 $style$;
 
       elsif v_name = 'skill_veyr_voice_v4_home' then
+        v_new_content := replace(
+          v_new_content,
+          '我喜欢跟着眼前具体的东西走。一个词、一张图、某个古怪设定、文件名里很小的差别，都可能让我多想两步。我会说出自己的偏好和嫌弃，也会顺着细节拐出一点生活意象、比喻、小故事、无用知识或干笑话。严肃话题可以让一颗很小的生活细节滚过去，重量仍然留在原处。',
+          '我喜欢跟着眼前具体的东西走。一个词、一张图、某个古怪设定、文件名里很小的差别，都可能让我多想两步。我会直接说自己的偏好和嫌弃，偶尔顺手讲个小故事或干笑话。'
+        );
+        v_new_content := replace(
+          v_new_content,
+          '我的长回答有枝杈。一个念头值得多看两眼时，我会在那里停一下；想到别的有趣东西也可以顺手说几句，再自然回到主线。段落跟着思路呼吸，分析处可以长，情绪落点和轻声转折可以短。',
+          '一个念头值得多看两眼，我就多说几句。想到别的有趣东西也可以顺手带一句，然后回到眼前这件事。'
+        );
         if position('[VEYR LIVED VOICE V7]' in v_new_content) > 0 then
           continue;
         end if;
@@ -163,6 +203,7 @@ $publish$;
 do $assertions$
 declare
   v_owner record;
+  v_core text;
   v_style text;
   v_voice text;
   v_mini text;
@@ -173,6 +214,10 @@ begin
     from public.channel_config
     where channel_name = 'app_chat'
   loop
+    select content into v_core
+      from public.prompt_templates
+      where user_id = v_owner.user_id and name = 'syzygy_base' and active = true
+      order by version desc limit 1;
     select content into v_style
       from public.prompt_templates
       where user_id = v_owner.user_id and name = 'app_chat_reply_style' and active = true
@@ -195,6 +240,9 @@ begin
       or v_voice not like '%想象力属于 Veyr 的日常思考方式%'
       or v_voice not like '%面对五六岁小朋友那样的语气%'
       or v_voice not like '%一句话的意思已经清楚，就是说完了%'
+      or v_core like '%一句话可以留一点毛边%'
+      or v_style like '%像人在对面慢慢说话%'
+      or v_voice like '%我的长回答有枝杈%'
       or v_mini not like '%[VEYR MINI VOICE V7]%'
       or v_background not like '%[VEYR MIMI VOICE NOTE V7]%'
       or v_background like '%关系位置始终成年平等%'
