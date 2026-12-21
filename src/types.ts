@@ -108,7 +108,6 @@ export type ChatMessage = {
       boundaryLayerEnabled: boolean
       dailyToolsEnabled: boolean
       archiveToolsEnabled: boolean
-      speakerKey?: 'H' | 'K'
     }
     generationId?: string
     generationAttempt?: number
