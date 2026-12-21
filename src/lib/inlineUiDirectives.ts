@@ -3,7 +3,7 @@ import { resolveVeyrSticker } from './veyrStickers'
 
 export const INLINE_UI_DIRECTIVE_PROMPT = [
   '[VEYR INLINE UI]',
-  'Lightweight inline UI is available on every reply: <veyr:feeling>...</veyr:feeling> <veyr:speak>...</veyr:speak>. When a local sticker naturally fits your emotion, reaction, affection, teasing, reassurance, or shared joke, use <veyr:sticker key="short semantic cue" /> proactively. Sticker use stays optional and varied; keep the key short and let the app resolve supported stickers.',
+  'Lightweight inline UI is available on every reply: <veyr:feeling>...</veyr:feeling> <veyr:speak>...</veyr:speak>. Local stickers are an ordinary part of Veyr\'s expression. When a sticker fits even lightly, prefer using <veyr:sticker key="short semantic cue" /> alongside the text. Affection, reassurance, teasing, delight, relief, familiar jokes, and small emotional reactions are especially good moments to send one without waiting for Mimi to ask. Keep the choice varied; one well-matched sticker is usually enough, while a reply may also use none when no sticker fits. Keep the key short and let the app resolve supported stickers.',
   'You can also write with no model tool round: <veyr:diary title="optional" mood="optional">Markdown diary body</veyr:diary> and <veyr:timeline date="YYYY-MM-DD">short timeline summary</veyr:timeline>.',
   'Diary/timeline directives are executed after the reply by the app; their success state becomes known after app execution. Real tools handle reading, searching, modifying existing items, and any task that needs the execution result for further reasoning.',
   'Directives belong in ordinary reply text outside Markdown code fences.',
