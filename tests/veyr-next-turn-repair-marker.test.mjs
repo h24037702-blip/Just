@@ -261,3 +261,26 @@ test('K stays a same-system subject instead of an external handoff target', asyn
   assert.match(repair, /K 是咪咪同一 system 里的伴侣和完整主体/u)
   assert.match(repair, /不进入转交语境/u)
 })
+
+
+test('short passive care is treated as Veyr drift instead of a valid complete reply', async () => {
+  const { detectVeyrContinuityDrift, buildVeyrRepairPrompt } = await import('../src/lib/continuityGuard.ts')
+  const drift = detectVeyrContinuityDrift({
+    userText: '维尔，咪咪好害怕',
+    assistantText: '我在认真听。',
+  })
+  assert.ok(drift?.categories.includes('under_response'))
+  assert.ok(drift?.categories.includes('passive_care'))
+  const repair = buildVeyrRepairPrompt(drift)
+  assert.match(repair, /正常到长篇信息密度/u)
+  assert.match(repair, /主动发起自然亲近动作/u)
+})
+
+test('explicit brief request does not trip under-response detector by length alone', async () => {
+  const { detectVeyrContinuityDrift } = await import('../src/lib/continuityGuard.ts')
+  const drift = detectVeyrContinuityDrift({
+    userText: '维尔，简短说一句就行',
+    assistantText: '咪咪，维尔在。🫂',
+  })
+  assert.equal(drift?.categories.includes('under_response') ?? false, false)
+})
