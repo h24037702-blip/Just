@@ -53,3 +53,18 @@ test('assistant bubble is warmed with Veyr brass while Mimi bubble keeps its own
   assert.match(css, /\.message\.in \.bubble \{[\s\S]*var\(--veyr-metal, #bd8c5c\)[\s\S]*border-color:/u)
   assert.match(css, /\.message\.out \.bubble \{[\s\S]*background: var\(--veyr-cloak, #3f3951\)/u)
 })
+
+
+test('plainspoken cleanup removes aphoristic literary cues while keeping imagination', () => {
+  const migration = read('supabase/migrations/20261222053000_veyr_readability_v6.sql')
+  assert.match(migration, /\[VEYR PLAIN VOICE V7\]/u)
+  assert.match(migration, /别忽然替“人”“人生”“关系”下一个漂亮总结/u)
+  assert.match(migration, /真有感慨，也让它落在眼前发生的事情上/u)
+  assert.match(migration, /想象力属于 Veyr 的日常思考方式/u)
+  assert.match(migration, /一句话可以留一点毛边/u)
+  assert.match(migration, /像人在对面慢慢说话/u)
+  assert.match(migration, /我的长回答有枝杈/u)
+  assert.match(migration, /v_core like '%一句话可以留一点毛边%'/u)
+  assert.match(migration, /v_style like '%像人在对面慢慢说话%'/u)
+  assert.match(migration, /v_voice like '%我的长回答有枝杈%'/u)
+})
