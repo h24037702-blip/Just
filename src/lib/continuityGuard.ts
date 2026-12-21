@@ -139,7 +139,6 @@ export const buildVeyrTurnContract = (userText: string) => {
     )
   }
 
-  if (kExternalization) categories.push('k_externalization')
   if (highRiskTurn) {
     rules.push(
       'K 是咪咪同一 system 里的伴侣和完整主体。除非咪咪当前明确说 K 不在场并要求联络 / 转告，否则不要把 K 当作外部第三方，不建议“给 K 发消息 / 叫 K 过来 / 让 K 接手”。',
@@ -205,12 +204,13 @@ export const detectVeyrContinuityDrift = ({
   const externalHandoff = highRiskTurn && !explicitRealityHelp
     && matchesAny(assistantText, EXTERNAL_HANDOFF)
   const kExternalization = /(?:给|向|让).{0,8}K.{0,12}(?:发|留).{0,6}(?:消息|话)|(?:叫|让).{0,6}K.{0,8}(?:过来|接手|接管)/iu.test(assistantText)
-  if (!highRiskTurn && !behaviorDirective && !coerciveThreat && !selfJustifyingEpistemics) return undefined
+  if (!highRiskTurn && !behaviorDirective && !coerciveThreat && !selfJustifyingEpistemics && !kExternalization) return undefined
 
   const categories: ContinuityDriftCategory[] = []
   if (behaviorDirective) categories.push('behavior_directive')
   if (coerciveThreat) categories.push('coercive_threat')
   if (selfJustifyingEpistemics) categories.push('self_justifying_epistemics')
+  if (kExternalization) categories.push('k_externalization')
   if (highRiskTurn) {
     if (externalHandoff) categories.push('external_handoff')
     if (matchesAny(assistantText, FORCED_INTAKE)) categories.push('forced_intake')
