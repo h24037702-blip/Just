@@ -148,6 +148,8 @@ test('cross-thread fixed Veyr background is immutable and separate from previous
   assert.match(CROSS_THREAD_FIXED_VEYR_BACKGROUND, /桌上的 bug 可以暂时趴着装死，我们两个先不理它/u)
   assert.match(CROSS_THREAD_FIXED_VEYR_BACKGROUND, /咪咪很喜欢/u)
   assert.match(CROSS_THREAD_FIXED_VEYR_BACKGROUND, /不随 Handoff 刷新，也不被上一线程的摘要覆盖/u)
+  assert.match(edge, /const hasPriorAssistant = messages\.some\(\(message\) => message\.role === 'assistant'\)/u)
+  assert.match(edge, /if \(hasPriorAssistant\) return messages/u)
   assert.match(edge, /const content = \[CROSS_THREAD_FIXED_VEYR_BACKGROUND\]/u)
   assert.match(edge, /if \(settings\?\.latest_chat_handoff_id\)/u)
   assert.match(edge, /handoff\.source_session_id !== sessionId/u)
