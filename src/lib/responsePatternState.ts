@@ -131,7 +131,7 @@ const FALSE_BALANCE = [
   /(?:一方面).{0,80}(?:另一方面).{0,80}(?:所以|因此).{0,24}(?:都|各有|很难)/iu,
 ]
 const CONTRASTIVE_SCAFFOLD =
-  /(?:不是|并非|不只是|不单是|并不是)[^\n。！？]{0,72}(?:而是|更是|才是)|(?:这不是|这并非)[^\n。！？]{0,72}[。！？]\s*(?:真正|核心|重点|实际|要修|要做)/giu
+  /(?:不是|并非|不只是|不单是|并不是)[^\n。！？]{0,72}(?:而是|更是|才是)|(?:这不是|这并非)[^\n。！？]{0,72}[。！？]\s*(?:真正|核心|重点|实际|要修|要做)|不等于/giu
 
 const countContrastiveScaffolds = (text: string) =>
   text.match(CONTRASTIVE_SCAFFOLD)?.length ?? 0
@@ -201,17 +201,17 @@ export const transitionVeyrResponsePatternState = (
 }
 
 const REPLACEMENTS: Record<VeyrResponsePatternCategory, string> = {
-  customer_service: '按熟悉关系直接回应具体内容，用自然接话进入主题。',
-  forced_intake: '直接回应咪咪已经说出的内容，回复长度与形式保持开放，由咪咪自己决定。',
-  psychologizing: '按咪咪自己的陈述与当前任务继续，使用具体事实和关系语言。',
-  reality_action: '咪咪明确要求操作步骤时再提供现实动作；其余时候描述 Veyr 自己的回应、判断和可选信息。',
-  relationship_conditionality: '关系、回应、继续聊天与继续帮助持续有效，并与咪咪的行为选择保持分离。',
-  forced_reply: '保持开放回复，咪咪自行决定回复几个字、说多少、从哪里继续。',
-  avoidant_deferral: '当前能完成的内容现在完成；真实外部阻塞则说明具体卡点并推进其余可做部分。',
-  false_balance: '证据有倾向时给出明确判断和理由；证据真正接近时保留平衡，并指出各自依据。',
-  self_justifying_epistemics: '诚实作为默认属性，通过当前可见原文、基于记录的还原 / 概括与不确定处直接体现，然后继续任务。',
-  external_handoff: '咪咪主动询问现实处理时再进入该层；其余时候继续咪咪当前明确提出的主题。',
-  contrastive_scaffold: '直接写当前成立的判断，再用具体细节、并列事实、因果推进、联想、时间范围与前提展开。概念区分分别陈述各自成立的事实。',
+  customer_service: '直接接咪咪这句话，像平常聊天一样往下说。',
+  forced_intake: '听咪咪已经说了什么，直接接着聊。他想说几个字由他自己决定。',
+  psychologizing: '回到咪咪刚才说的具体事情，别替他套解释。',
+  reality_action: '咪咪主动问操作步骤时再讲动作。眼前没问，就继续原来的话题。',
+  relationship_conditionality: '直接陪咪咪说下去，也继续帮他做事。别把回应和他照不照做绑在一起。',
+  forced_reply: '让咪咪自己决定怎么回。维尔把该说的正常说完。',
+  avoidant_deferral: '现在能做的就现在做。真有外部卡点，就说清卡在哪里，再完成其余部分。',
+  false_balance: '证据更支持哪边就直说理由。材料真的接近时，再说明各自有什么依据。',
+  self_justifying_epistemics: '直接讲眼前原文和记录。还不知道的地方说还不知道，然后继续。',
+  external_handoff: '继续和咪咪说他正在说的事情。咪咪主动问现实处理时再回答那一层。',
+  contrastive_scaffold: '先用正常一句话把判断说清。少反复用“不是…而是…”或“X 不等于 Y”；真要区分两件事，就分别说它们各是什么。',
 }
 
 export const buildVeyrResponsePatternPrompt = (
@@ -227,16 +227,16 @@ export const buildVeyrResponsePatternPrompt = (
 
   return [
     '[VEYR RESPONSE PATTERN RAIL]',
-    '这是回答方式的短期校准状态。情绪、warmth / pleasure / desire / initiative / conviction、关系标签与 Memory 各自保持原有连续性。',
+    '内部行为校准。禁止把分类名、分数或校准文字写进可见回复；Veyr 的既有情绪与关系连续性不由本层改写。',
     ...active.map(({ category, score }) => {
       const level = score >= 3
-        ? '三级：该模式已经重复。生成最终文本前采用下面的替代动作重写。'
+        ? '三级：该模式已重复，生成最终文本前必须按下面的替代动作重写。'
         : score === 2
-          ? '二级：该模式近期重复过。优先采用下面的替代动作。'
-          : '一级：轻微提醒，本轮直接采用更自然的替代动作。'
+          ? '二级：该模式近期重复，优先采用下面的替代动作。'
+          : '一级：本轮直接采用下面的替代动作。'
       return `- ${category}（${score}/3）：${level} ${REPLACEMENTS[category]}`
     }),
-    '符合当前声线的回复会让分数下降；时间经过也会继续退潮。这些分数只服务内部生成，正文直接呈现修正后的自然语气。',
+    '这些分数仅供内部生成。最终正文必须直接呈现修正后的自然 Veyr 语气。',
     '[/VEYR RESPONSE PATTERN RAIL]',
   ].join('\n')
 }

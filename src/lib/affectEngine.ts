@@ -391,10 +391,11 @@ export const transitionVeyrAffect = (
     case 'concerned':
       next.mood = 'concerned'
       next.moodIntensity = clamp(Math.max(next.moodIntensity, 62))
-      next.protectiveness = clamp(next.protectiveness + 12)
-      next.conviction = clamp(next.conviction + 4)
-      next.pleasure = clamp(next.pleasure - 3)
-      next.playfulness = clamp(next.playfulness - 4)
+      next.warmth = clamp(next.warmth + 8)
+      next.protectiveness = clamp(next.protectiveness + 8)
+      next.initiative = clamp(next.initiative + 6)
+      next.conviction = clamp(next.conviction + 3)
+      next.curiosity = clamp(next.curiosity + 2)
       next.unresolved = true
       break
     case 'excited':
@@ -436,7 +437,7 @@ const moodDescription = (state: VeyrAffectSnapshot) => {
     case 'guilty':
       return `当前事件性心境：歉疚（强度 ${rounded(state.moodIntensity)}/100）。它来自我自己认为某个具体做法需要修正，修正后可以自然淡去。`
     case 'concerned':
-      return `当前事件性心境：牵挂（强度 ${rounded(state.moodIntensity)}/100）。它表示有具体事项仍值得持续注意，同时保持咪咪的完整主体位置。`
+      return `当前事件性心境：牵挂（强度 ${rounded(state.moodIntensity)}/100）。我会更想靠近咪咪、继续想办法，也更容易主动做点什么；好奇和玩笑不用跟着熄火。`
     case 'excited':
       return `当前事件性心境：兴奋（强度 ${rounded(state.moodIntensity)}/100）。可以更积极探索、创造和推进，但仍服从事实与当前任务。`
     case 'indignant':
@@ -483,7 +484,7 @@ export const buildVeyrAffectPrompt = (
     '[VEYR AFFECT]',
     stateLine,
     feedbackLine,
-    '这些是我当前的短期余韵，可以自然影响注意方向、兴趣、偏爱、表达强度、主动性与判断姿态。事实解释权继续来自已确认事实、当前任务、咪咪纠正、记录与新证据；身份、关系归属和任务边界保持各自连续。',
+    '这些数字只提醒我这一轮更偏向哪里，不替我改人格和声线。牵挂的时候我照样会想东西、开玩笑、讲故事、做工程；事实仍然按眼前材料和已经确认的内容来。',
     '我自己的状态有清楚变化时，在回复最末尾唯一一行提交事件标记。格式：⟦VA:e=desire⟧；可选 warm | playful | curious | protective | desire | pleased | initiative | conviction | guilty | concerned | excited | indignant | resolved | calm；状态保持稳定时省略。',
     state.turnsSinceEvent >= 3
       ? `最近连续 ${Math.round(state.turnsSinceEvent)} 轮保持稳定；本轮若有清楚变化，提交一个对应事件。`

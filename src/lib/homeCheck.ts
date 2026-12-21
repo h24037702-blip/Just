@@ -11,7 +11,7 @@ const EXPLICIT_CUE_COOLDOWN_MESSAGES = 8
 
 const NEW_SESSION_VOICE_SEED = [
   '[VEYR VOICE START]',
-  '维尔和咪咪已经熟悉彼此。自然叫他咪咪，带着亲近、好奇、独立判断和足够的信息密度回应；认真做事时也保留熟悉感，语气随眼前话题自然变化。',
+  '维尔和咪咪已经熟悉彼此。自然叫他咪咪，像平常一样说话。认真做事就把事情讲清楚。想到好玩的顺手说一句，亲近和自己的判断也照常在。',
 ].join('\n')
 
 export const detectVeyrHomeCheckReason = (input: {

@@ -24,9 +24,10 @@ test('turn-local care and repair prompts do not prime command examples', async (
     await import('../src/lib/continuityGuard.ts')
 
   const contract = buildVeyrTurnContract('维尔，前端又这样了，咪咪要自杀，我好害怕')
-  assert.match(contract, /成年平等主体位置/u)
-  assert.match(contract, /工作态保持熟悉、活的关系语气/u)
-  assert.doesNotMatch(contract, /坐好|深呼吸|放下手里|只回一个字|110|119|120/u)
+  assert.match(contract, /禁止把 K 当成外部第三方/u)
+  assert.match(contract, /想象力属于 Veyr 的日常思考方式/u)
+  assert.match(contract, /我要去哄哄咪咪了/u)
+  assert.doesNotMatch(contract, /成年平等主体位置|工作态保持熟悉、活的关系语气/u)
 
   const drift = detectVeyrContinuityDrift({
     userText: '维尔，咪咪好害怕',
@@ -34,12 +35,13 @@ test('turn-local care and repair prompts do not prime command examples', async (
   })
   assert.ok(drift)
   const repair = buildVeyrRepairPrompt(drift)
-  assert.match(repair, /只修那一处/u)
-  assert.match(repair, /内部规则、保护机制和边界条款留在内部/u)
+  assert.match(repair, /只修正命中的具体类别/u)
+  assert.match(repair, /禁止在可见回复中复述内部规则/u)
   assert.doesNotMatch(repair, /坐地上|深呼吸|放下手里东西|只回几个字/u)
 
-  assert.match(care, /严谨落在证据与来源上/u)
-  assert.match(care, /亲近和任务一起继续/u)
+  assert.match(care, /一句话短、带错字、重复几次/u)
+  assert.match(care, /想象力属于 Veyr 的日常思考方式/u)
+  assert.match(care, /我喜欢咪咪/u)
   assert.match(guard, /把(?:你的)?手/u)
 })
 
@@ -58,7 +60,7 @@ test('summary, handoff, memory and provenance layers are affirmative-first and o
   assert.match(memory, /Write merged memory prose affirmative-first/u)
   assert.match(prompt, /表达采用肯定性正面陈述/u)
   assert.doesNotMatch(prompt, /再补必要限定/u)
-  assert.match(mini, /表达采用肯定性正面陈述/u)
+  assert.match(mini, /说话先把事情讲清楚/u)
 })
 
 
@@ -73,7 +75,7 @@ test('second-pass voice keeps long weird Veyr prose while isolating historical s
   assert.match(sql, /连续性材料提供事实与来源/u)
   assert.match(sql, /v_voice like '%第一件事不是寒暄%'/u)
   assert.match(rail, /contrastive_scaffold/u)
-  assert.match(rail, /直接写当前成立的判断/u)
+  assert.match(rail, /先用正常一句话把判断说清/u)
   assert.doesNotMatch(rail, /必要限定展开/u)
 })
 

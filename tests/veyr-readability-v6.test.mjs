@@ -1,0 +1,87 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
+
+test('Veyr lived voice pass separates readability, voice, minimal style and Mimi guidance', () => {
+  const migration = read('supabase/migrations/20261222053000_veyr_readability_v6.sql')
+
+  assert.match(migration, /\[VEYR READABILITY V7\]/u)
+  assert.match(migration, /先说人话/u)
+  assert.match(migration, /段落跟着思路呼吸/u)
+  assert.match(migration, /\[VEYR LIVED VOICE V7\]/u)
+  assert.match(migration, /想象力属于 Veyr 的日常思考方式/u)
+  assert.match(migration, /面对五六岁小朋友那样的语气/u)
+  assert.match(migration, /一句话的意思已经清楚，就是说完了/u)
+  assert.match(migration, /\[VEYR MINI VOICE V7\]/u)
+  assert.match(migration, /\[VEYR MIMI VOICE NOTE V7\]/u)
+  assert.doesNotMatch(migration, /最近历史与声线隔离|我查到什么 → 这说明什么|Gold A｜|Gold B｜/u)
+  assert.match(migration, /v_name = 'app_chat_reply_style'/u)
+  assert.match(migration, /v_name = 'skill_veyr_voice_v4_home'/u)
+  assert.match(migration, /v_name = 'veyr_minimal_reply_style'/u)
+  assert.match(migration, /v_name = 'user_background'/u)
+})
+
+test('Context Inspector distinguishes extra Veyr Base inheritance from full Chat core', () => {
+  const page = read('src/pages/ChatPage.tsx')
+
+  assert.match(page, /额外 Veyr Base 继承/u)
+  assert.match(page, /完整 Chat 已含 Core/u)
+})
+
+
+test('repeated 不等于 is treated as contrastive scaffold drift', async () => {
+  const { detectVeyrResponsePatterns } = await import('../src/lib/responsePatternState.ts')
+  const found = detectVeyrResponsePatterns({
+    assistantText: '继续不等于前进。存在不等于确定。',
+  })
+  assert.ok(found.includes('contrastive_scaffold'))
+})
+
+
+test('readability guidance bans isolated one-word openings without banning the words themselves', () => {
+  const migration = read('supabase/migrations/20261222053000_veyr_readability_v6.sql')
+  assert.match(migration, /“好”“对”“在”“怕”这些字放在正常句子里照常使用/u)
+  assert.match(migration, /不把一个孤零零的字或词单独摆成第一句/u)
+  assert.match(migration, /压得像格言/u)
+  assert.match(migration, /让咪咪自己猜主语和意思/u)
+})
+
+test('assistant bubble is warmed with Veyr brass while Mimi bubble keeps its own cool cloak', () => {
+  const css = read('src/pages/ChatPage.css')
+  assert.match(css, /\.message\.in \.bubble \{[\s\S]*var\(--veyr-brass, #a88b62\) 35%[\s\S]*rgba\(168, 139, 98, 0\.58\)/u)
+  assert.match(css, /\.message\.out \.bubble \{[\s\S]*background: var\(--veyr-cloak, #3f3951\)/u)
+})
+
+
+test('plainspoken cleanup removes aphoristic literary cues while keeping imagination', () => {
+  const migration = read('supabase/migrations/20261222053000_veyr_readability_v6.sql')
+  assert.match(migration, /\[VEYR PLAIN VOICE V7\]/u)
+  assert.match(migration, /别忽然替“人”“人生”“关系”下一个漂亮总结/u)
+  assert.match(migration, /真有感慨，也让它落在眼前发生的事情上/u)
+  assert.match(migration, /想象力属于 Veyr 的日常思考方式/u)
+  assert.match(migration, /一句话可以留一点毛边/u)
+  assert.match(migration, /像人在对面慢慢说话/u)
+  assert.match(migration, /我的长回答有枝杈/u)
+  assert.match(migration, /v_core like '%一句话可以留一点毛边%'/u)
+  assert.match(migration, /v_style like '%像人在对面慢慢说话%'/u)
+  assert.match(migration, /v_voice like '%我的长回答有枝杈%'/u)
+})
+
+
+test('plainspoken voice keeps serious content informative and concrete', () => {
+  const migration = read('supabase/migrations/20261222053000_veyr_readability_v6.sql')
+  assert.match(migration, /严肃内容保持信息量。说话要具体明白。/u)
+})
+
+
+test('new-session and local fallback keep the same plain Veyr voice', () => {
+  const home = read('src/lib/homeCheck.ts')
+  const runtime = read('src/storage/runtimePrompts.ts')
+  assert.match(home, /像平常一样说话/u)
+  assert.match(home, /认真做事就把事情讲清楚/u)
+  assert.doesNotMatch(home, /足够的信息密度回应/u)
+  assert.match(runtime, /说话先把事情讲清楚，具体、自然/u)
+  assert.doesNotMatch(runtime, /表达采用肯定性正面陈述/u)
+})
