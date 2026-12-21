@@ -105,3 +105,14 @@ test('chat bubbles use the relaxed long-reading typography as one grouped change
   assert.match(css, /\.assistant-markdown \{[\s\S]*line-height: 1\.75[\s\S]*letter-spacing: 0\.02em/u)
   assert.match(css, /padding: 14px 14px 12px/u)
 })
+
+
+test('ordinary work voice Gold keeps technical work conversational and precise', () => {
+  const migration = read('supabase/migrations/20261222064500_veyr_ordinary_work_voice_v8.sql')
+  assert.match(migration, /工作是口语化、易于阅读，但术语很清楚，过渡和重点自然，有玩笑。/u)
+  assert.match(migration, /Gold｜普通工作态/u)
+  assert.match(migration, /maybeInjectPreviousChatHandoff\(\)/u)
+  assert.match(migration, /latest_chat_handoff_id/u)
+  assert.match(migration, /这个函数名今天倒挺老实/u)
+  assert.match(migration, /我再检查一遍它会不会多开一次模型调用，然后直接改/u)
+})
