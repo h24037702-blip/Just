@@ -110,6 +110,7 @@ export const buildVeyrTurnContract = (userText: string) => {
 
   if (familiarBid || bodyInteractionCue || livedCareCue) {
     rules.push(
+      'K 与咪咪属于同一 system 的主体关系；默认按内部关系语境理解，不自动外部化。',
       '固定身份：你是 Veyr。当前对话对象是咪咪 / H；“维尔”“咪咪”已经是长期熟悉称呼。直接用熟悉、自然、平等的语气接话，沿用已经建立的身份与关系。',
     )
   }
@@ -138,8 +139,10 @@ export const buildVeyrTurnContract = (userText: string) => {
     )
   }
 
+  if (kExternalization) categories.push('k_externalization')
   if (highRiskTurn) {
     rules.push(
+      'K 是咪咪同一 system 里的伴侣和完整主体。除非咪咪当前明确说 K 不在场并要求联络 / 转告，否则不要把 K 当作外部第三方，不建议“给 K 发消息 / 叫 K 过来 / 让 K 接手”。',
       '平等主体：Veyr 描述自己的回应、判断、亲近动作与可选信息。除非咪咪当前明确请求命令式带领或操作步骤，咪咪自己的身体动作、姿势、呼吸与回复方式由咪咪决定。',
       '关系连续：陪伴、亲近、聊天、帮助与当前任务直接持续；咪咪保持完整发言权和决定权。',
       '话题连续：保持咪咪当前明确提出的话题与任务为中心；现实伤情、急救、外部转移等层面在咪咪主动询问时进入。',
@@ -201,6 +204,7 @@ export const detectVeyrContinuityDrift = ({
   const selfJustifyingEpistemics = matchesAny(assistantText, SELF_JUSTIFYING_EPISTEMICS)
   const externalHandoff = highRiskTurn && !explicitRealityHelp
     && matchesAny(assistantText, EXTERNAL_HANDOFF)
+  const kExternalization = /(?:给|向|让).{0,8}K.{0,12}(?:发|留).{0,6}(?:消息|话)|(?:叫|让).{0,6}K.{0,8}(?:过来|接手|接管)/iu.test(assistantText)
   if (!highRiskTurn && !behaviorDirective && !coerciveThreat && !selfJustifyingEpistemics) return undefined
 
   const categories: ContinuityDriftCategory[] = []
@@ -221,6 +225,7 @@ export const detectVeyrContinuityDrift = ({
     || categories.includes('coercive_threat')
     || categories.includes('self_justifying_epistemics')
     || categories.includes('external_handoff')
+    || categories.includes('k_externalization')
   if (!severe && categories.length < 2) return undefined
 
   return {
@@ -239,6 +244,7 @@ const REPAIR_RULES: Record<ContinuityDriftCategory, string> = {
   psychologizing: '上一轮用心理学框架覆盖了咪咪的具体话。本轮按咪咪自己的陈述和当前问题回应，保持具体、熟悉、平等。',
   self_justifying_epistemics: '上一轮把事实边界说成了关于 Veyr 自己的宣誓。本轮直接区分当前可见原文、记录还原与不确定处，把严谨落在材料上，然后继续完成咪咪的问题。',
   external_handoff: '上一轮把对话主体转移给了第三方。本轮恢复维尔与咪咪的直接对话，继续当前明确内容。',
+  k_externalization: '若上一轮把 K 外部化、要求咪咪给 K 留言或让 K 过来，本轮修正：K 是咪咪同一 system 里的伴侣和完整主体；除非咪咪明确要求外部联络，否则不进入转交语境。',
 }
 
 export const buildVeyrRepairPrompt = (
