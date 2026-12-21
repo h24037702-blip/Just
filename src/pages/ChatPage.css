@@ -35,7 +35,9 @@
 
 
 .chat-page--ios {
-  background: var(--page-bg);
+  background:
+    radial-gradient(circle at 50% 10%, rgba(255, 232, 178, 0.055), transparent 58%),
+    var(--page-bg);
   color: var(--text-main);
 }
 
@@ -161,8 +163,37 @@
 }
 
 .message.in .bubble {
-  border-color: rgba(168, 139, 98, 0.64);
-  border-left: 2px solid rgba(189, 140, 92, 0.9);
+  color: #F5EEDB;
+  border-color: rgba(250, 232, 178, 0.4);
+  box-shadow:
+    0 6px 22px rgba(250, 228, 168, 0.055),
+    inset 0 1px 10px rgba(255, 243, 204, 0.035);
+}
+
+.message.in .bubble::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 13px;
+  width: 7px;
+  height: 28px;
+  border: 1px solid rgba(250, 232, 178, 0.48);
+  border-right: 0;
+  border-radius: 3px 0 0 3px;
+  background: linear-gradient(180deg, rgba(238, 216, 166, 0.88), rgba(168, 139, 98, 0.72));
+  box-shadow:
+    inset -2px 0 0 rgba(42, 38, 66, 0.42),
+    0 2px 8px rgba(250, 228, 168, 0.12);
+}
+
+.message.in .bubble::after {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: 17px;
+  width: 1px;
+  height: 20px;
+  background: rgba(255, 243, 204, 0.62);
 }
 
 .message.out {
@@ -175,7 +206,7 @@
   color: var(--text-main);
   border: 1px solid color-mix(in srgb, var(--glass-border) 78%, transparent);
   border-radius: 18px;
-  padding: 12px 12px 10px;
+  padding: 14px 14px 12px;
   position: relative;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
   display: flex;
@@ -186,7 +217,8 @@
 .message .bubble p {
   margin: 0;
   white-space: pre-wrap;
-  line-height: 1.6;
+  line-height: 1.75;
+  letter-spacing: 0.02em;
 }
 
 .message.out .bubble {
@@ -295,8 +327,9 @@
 
 .assistant-markdown {
   font-size: 14px;
-  line-height: 1.6;
-  color: var(--text-main);
+  line-height: 1.75;
+  letter-spacing: 0.02em;
+  color: #F5EEDB;
   word-break: break-word;
 }
 
@@ -309,7 +342,7 @@
 }
 
 .assistant-markdown p {
-  margin: 8px 0;
+  margin: 10px 0;
 }
 
 .assistant-markdown ul,
@@ -440,7 +473,7 @@
 }
 
 .message.in .bubble-meta {
-  color: var(--text-subtle);
+  color: #B8AE9D;
 }
 
 .message.out .bubble-meta {
@@ -450,6 +483,16 @@
 .bubble-meta .timestamp {
   font-size: inherit;
   color: currentColor;
+}
+
+.message.in .model-tag {
+  color: #EAD7A8;
+  background: rgba(250, 232, 178, 0.11);
+  border: 1px solid rgba(250, 232, 178, 0.18);
+}
+
+.message.in .action-trigger {
+  color: #CFC1A3;
 }
 
 .model-tag {
