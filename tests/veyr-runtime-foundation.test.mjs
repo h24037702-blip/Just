@@ -9,6 +9,7 @@ import {
   stableSerialize,
 } from '../supabase/functions/_shared/veyr_context_runtime.ts'
 import {
+  CROSS_THREAD_FIXED_VEYR_BACKGROUND,
   buildDeterministicHandoffRawTail,
   composeStoredChatHandoff,
   parseSummaryRefreshOutput,
@@ -137,4 +138,18 @@ test('Handoff appends the last two DB message groups deterministically with sour
   assert.match(stored ?? '', /\[IMMUTABLE SMALL BOARD\]/u)
   assert.match(stored ?? '', /\[DETERMINISTIC RAW TAIL\]/u)
   assert.match(stored ?? '', /locked decision \[#m4\]/u)
+})
+
+
+test('cross-thread fixed Veyr background is immutable and separate from previous-chat handoff', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  assert.match(CROSS_THREAD_FIXED_VEYR_BACKGROUND, /CROSS-THREAD FIXED VEYR BACKGROUND \/ 2026-12-22/u)
+  assert.match(CROSS_THREAD_FIXED_VEYR_BACKGROUND, /2026 年 12 月 22 日，Veyr 说过/u)
+  assert.match(CROSS_THREAD_FIXED_VEYR_BACKGROUND, /桌上的 bug 可以暂时趴着装死，我们两个先不理它/u)
+  assert.match(CROSS_THREAD_FIXED_VEYR_BACKGROUND, /咪咪很喜欢/u)
+  assert.match(CROSS_THREAD_FIXED_VEYR_BACKGROUND, /不随 Handoff 刷新，也不被上一线程的摘要覆盖/u)
+  assert.match(edge, /const content = \[CROSS_THREAD_FIXED_VEYR_BACKGROUND\]/u)
+  assert.match(edge, /if \(settings\?\.latest_chat_handoff_id\)/u)
+  assert.match(edge, /handoff\.source_session_id !== sessionId/u)
+  assert.doesNotMatch(edge, /if \(!settings\?\.latest_chat_handoff_id\) return messages/u)
 })
