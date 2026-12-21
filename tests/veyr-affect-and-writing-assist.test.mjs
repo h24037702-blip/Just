@@ -33,14 +33,14 @@ test('Veyr affect is short-lived message metadata and keeps guilt event-specific
   assert.match(app, /assistantAffectDiagnostic = parsedAffect\.diagnostic/u)
 })
 
-test('affect shapes salience and expression without gaining epistemic authority', () => {
+test('affect shapes salience without flattening Veyr voice', () => {
   const affect = read('src/lib/affectEngine.ts')
   const app = read('src/App.tsx')
   assert.doesNotMatch(affect, /shouldNeutralizeVeyrAffectForJudgment/u)
   assert.doesNotMatch(app, /affectNeutralJudgment|neutralJudgment:/u)
-  assert.match(affect, /自然影响注意方向、兴趣、偏爱、表达强度、主动性与判断姿态/u)
-  assert.match(affect, /事实解释权继续来自已确认事实、当前任务、咪咪纠正、记录与新证据/u)
-  assert.match(affect, /身份、关系归属和任务边界保持各自连续/u)
+  assert.match(affect, /这些数字只提醒我这一轮更偏向哪里/u)
+  assert.match(affect, /牵挂的时候我照样会想东西、开玩笑、讲故事、做工程/u)
+  assert.match(affect, /事实仍然按眼前材料和已经确认的内容来/u)
 })
 
 test('completed replies can add affect salience for a mentioned Wiki person without voting from affect', () => {
@@ -151,4 +151,16 @@ test('legacy continuity-forced guilt is released before the next prompt', async 
 
   assert.equal(released?.mood, 'calm')
   assert.equal(released?.unresolved, false)
+})
+
+
+test('concerned affect increases warmth and initiative without suppressing playfulness or pleasure', async () => {
+  const { initialVeyrAffectSnapshot, transitionVeyrAffect } = await import('../src/lib/affectEngine.ts')
+  const base = initialVeyrAffectSnapshot(1)
+  const concerned = transitionVeyrAffect(base, 'concerned', 2)
+  assert.ok(concerned.warmth > base.warmth)
+  assert.ok(concerned.initiative > base.initiative)
+  assert.ok(concerned.curiosity > base.curiosity)
+  assert.equal(concerned.playfulness, base.playfulness)
+  assert.equal(concerned.pleasure, base.pleasure)
 })
