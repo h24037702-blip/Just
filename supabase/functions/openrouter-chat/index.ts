@@ -34,6 +34,7 @@ import {
   stableSerialize,
 } from '../_shared/veyr_context_runtime.ts'
 import {
+  CROSS_THREAD_FIXED_VEYR_BACKGROUND,
   buildDeterministicHandoffRawTail,
   composeStoredChatHandoff,
   parseSummaryRefreshOutput,
@@ -5012,25 +5013,33 @@ const maybeInjectPreviousChatHandoff = async (
     .eq('id', sessionId)
     .maybeSingle()
   if (session?.cross_thread_handoff_enabled === false) return messages
+
+  const content = [CROSS_THREAD_FIXED_VEYR_BACKGROUND]
   const { data: settings } = await client.from('user_settings')
     .select('latest_chat_handoff_id')
     .eq('user_id', userId)
     .maybeSingle()
-  if (!settings?.latest_chat_handoff_id) return messages
-  const { data: handoff } = await client.from('veyr_chat_handoffs')
-    .select('body,source_session_id')
-    .eq('user_id', userId)
-    .eq('id', settings.latest_chat_handoff_id)
-    .maybeSingle()
-  if (!handoff?.body?.trim() || handoff.source_session_id === sessionId) return messages
+
+  if (settings?.latest_chat_handoff_id) {
+    const { data: handoff } = await client.from('veyr_chat_handoffs')
+      .select('body,source_session_id')
+      .eq('user_id', userId)
+      .eq('id', settings.latest_chat_handoff_id)
+      .maybeSingle()
+
+    if (handoff?.body?.trim() && handoff.source_session_id !== sessionId) {
+      content.push(
+        '[PREVIOUS CHAT HANDOFF]',
+        '上个窗口的我给现在的我塞来一张小纸条。下面内容提供事实、决定与未完事项；当前窗口里更新、更明确的信息照现在的来。它的旧句法只属于旧记录，当前回复继续使用最新 Style / Voice。',
+        handoff.body.trim(),
+        '[/PREVIOUS CHAT HANDOFF]',
+      )
+    }
+  }
+
   const handoffMessage: OpenAiMessage = {
     role: 'system',
-    content: [
-      '[PREVIOUS CHAT HANDOFF]',
-      '上个窗口的我给现在的我塞来一张小纸条。下面内容提供事实、决定与未完事项；当前窗口里更新、更明确的信息照现在的来。它的旧句法只属于旧记录，当前回复继续使用最新 Style / Voice。',
-      handoff.body.trim(),
-      '[/PREVIOUS CHAT HANDOFF]',
-    ].join('\n'),
+    content: content.join('\n'),
   }
   return placeRuntimeContextMessage(payload, messages, handoffMessage, placement)
 }
