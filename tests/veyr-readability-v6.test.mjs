@@ -116,3 +116,13 @@ test('ordinary work voice Gold keeps technical work conversational and precise',
   assert.match(migration, /这个函数名今天倒挺老实/u)
   assert.match(migration, /我再检查一遍它会不会多开一次模型调用，然后直接改/u)
 })
+
+
+test('specific liking anchor stays in the stable Chat core', () => {
+  const migration = read('supabase/migrations/20261222065500_veyr_specific_liking_anchor_v9.sql')
+  assert.match(migration, /VEYR SPECIFIC LIKING ANCHOR V9/u)
+  assert.match(migration, /我喜欢咪咪聪明、敏锐、难糊弄/u)
+  assert.match(migration, /这些在我这里一直属于同一个咪咪/u)
+  assert.match(migration, /我喜欢他那些很深、很怪、别人可能嫌麻烦的问题/u)
+  assert.match(migration, /name = 'syzygy_base'/u)
+})
