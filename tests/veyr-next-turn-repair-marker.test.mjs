@@ -248,3 +248,16 @@ test('later Veyr sees repair as a local internal note rather than a punishment s
   assert.match(repair, /内部规则、保护机制和边界条款留在内部/u)
   assert.match(repair, /关系语气和任务一起继续/u)
 })
+
+
+test('K stays a same-system subject instead of an external handoff target', async () => {
+  const { detectVeyrContinuityDrift, buildVeyrRepairPrompt } = await import('../src/lib/continuityGuard.ts')
+  const drift = detectVeyrContinuityDrift({
+    userText: '咪咪好害怕',
+    assistantText: '你可以给 K 发两个字：过来。',
+  })
+  assert.ok(drift?.categories.includes('k_externalization'))
+  const repair = buildVeyrRepairPrompt(drift)
+  assert.match(repair, /K 是咪咪同一 system 里的伴侣和完整主体/u)
+  assert.match(repair, /不进入转交语境/u)
+})
