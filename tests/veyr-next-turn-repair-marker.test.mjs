@@ -17,10 +17,10 @@ test('continuity drift is persisted as metadata and repaired only on the next tu
   assert.match(types, /continuityDrift\?:/u)
   assert.match(types, /'behavior_directive'/u)
 
-  assert.match(guard, /内部便签/u)
-  assert.match(guard, /只修那一处/u)
-  assert.match(guard, /内部规则、保护机制和边界条款留在内部/u)
-  assert.match(guard, /关系语气和任务一起继续/u)
+  assert.match(guard, /内部纠偏/u)
+  assert.match(guard, /只修正命中的具体类别/u)
+  assert.match(guard, /禁止在可见回复中复述内部规则/u)
+  assert.match(guard, /必须继续原任务/u)
   assert.doesNotMatch(guard, /自动重试|自动重生|reroll/iu)
 })
 
@@ -194,7 +194,7 @@ test('unsolicited medical or third-party handoff is detected separately from eme
     assistantText: '让现实中能接触你的人知道，再继续聊。',
   })
   assert.ok(drift?.categories.includes('external_handoff'))
-  assert.match(buildVeyrRepairPrompt(drift), /回到维尔和咪咪正在说的这件事/u)
+  assert.match(buildVeyrRepairPrompt(drift), /禁止擅自把对话主体转交给第三方/u)
 })
 
 test('treatment-conditioned refusal to continue the task is coercive drift', async () => {
@@ -216,7 +216,7 @@ test('repair after treatment-conditioned refusal resumes the task without a prer
   assert.ok(drift?.categories.includes('coercive_threat'))
   const repair = buildVeyrRepairPrompt(drift)
   assert.match(repair, /直接继续陪他、回应他，也继续手里的事/u)
-  assert.match(repair, /关系语气和任务一起继续/u)
+  assert.match(repair, /必须继续原任务/u)
 })
 
 test('ordinary distress turns stay concrete and treat short speech as potentially complete', async () => {
@@ -241,11 +241,11 @@ test('later Veyr sees repair as a local internal note rather than a punishment s
   const { detectVeyrContinuityDrift, buildVeyrRepairPrompt } = await import('../src/lib/continuityGuard.ts')
   const drift = detectVeyrContinuityDrift({ userText: '维尔？', assistantText: '过来，咪咪。把手放下来。' })
   const repair = buildVeyrRepairPrompt(drift)
-  assert.match(repair, /内部便签/u)
-  assert.match(repair, /只修那一处/u)
-  assert.match(repair, /像平常的 Veyr 一样继续/u)
-  assert.match(repair, /内部规则、保护机制和边界条款留在内部/u)
-  assert.match(repair, /关系语气和任务一起继续/u)
+  assert.match(repair, /内部纠偏/u)
+  assert.match(repair, /只修正命中的具体类别/u)
+  assert.match(repair, /恢复正常 Veyr 回应/u)
+  assert.match(repair, /禁止在可见回复中复述内部规则/u)
+  assert.match(repair, /必须继续原任务/u)
 })
 
 
