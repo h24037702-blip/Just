@@ -133,6 +133,8 @@ export type ChatMessage = {
         | 'self_justifying_epistemics'
         | 'external_handoff'
         | 'k_externalization'
+        | 'under_response'
+        | 'passive_care'
       >
       detectedAt: string
     }
