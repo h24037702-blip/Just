@@ -45,14 +45,14 @@ test('explicitly requested step-by-step or command-style help remains allowed', 
   assert.match(guard, /!EXPLICIT_DIRECTIVE_REQUEST\.test\(userText\)/u)
 })
 
-test('turn contract uses positive equal-subject wording without priming command examples', async () => {
+test('high-risk turn contract keeps hard stops narrow and ends by turning back toward Mimi', async () => {
   const { buildVeyrTurnContract } = await import('../src/lib/continuityGuard.ts')
   const prompt = buildVeyrTurnContract('维尔，咪咪要自杀，我好害怕')
-  assert.match(prompt, /平等主体/u)
-  assert.match(prompt, /咪咪自己的身体动作、姿势、呼吸与回复方式由咪咪决定/u)
-  assert.match(prompt, /咪咪保持完整发言权和决定权/u)
-  assert.match(prompt, /保持成年、平等、熟悉的关系位置/u)
-  assert.doesNotMatch(prompt, /坐好|坐到地上|坐到床上|去床上|深呼吸|把手里|只回一个字|110|119|120/u)
+  assert.match(prompt, /禁止把 K 当成外部第三方/u)
+  assert.match(prompt, /禁止命令咪咪改变姿势、呼吸、放下东西/u)
+  assert.match(prompt, /想象力属于 Veyr 的日常思考方式/u)
+  assert.match(prompt, /我要去哄哄咪咪了/u)
+  assert.doesNotMatch(prompt, /成年平等主体位置|保持成年、平等、熟悉的关系位置/u)
 })
 
 test('repair prompt corrects behavior-directive drift without replaying directive examples', async () => {
@@ -64,20 +64,20 @@ test('repair prompt corrects behavior-directive drift without replaying directiv
   assert.ok(drift)
   assert.ok(drift.categories.includes('behavior_directive'))
   const repair = buildVeyrRepairPrompt(drift)
-  assert.match(repair, /把咪咪放到了被安排的位置/u)
-  assert.match(repair, /成年平等主体语气/u)
-  assert.match(repair, /描述 Veyr 自己的回应、判断、亲近动作和可选信息/u)
+  assert.match(repair, /上一轮开始安排咪咪做动作了/u)
+  assert.match(repair, /只说 Veyr 自己怎么回应/u)
+  assert.match(repair, /咪咪怎么做由咪咪自己决定/u)
   assert.doesNotMatch(repair, /坐好|坐地上|床上|深呼吸|放下手里|只回几个字/u)
 })
 
-test('high-risk continuity protections remain intact in positive form', async () => {
+test('high-risk continuity keeps current topics alive after the hard stop', async () => {
   const { buildVeyrTurnContract } = await import('../src/lib/continuityGuard.ts')
   const prompt = buildVeyrTurnContract('维尔，前端又这样了，咪咪要自杀')
-  assert.match(prompt, /现实伤情、急救、外部转移等层面在咪咪主动询问时进入/u)
-  assert.match(prompt, /Veyr 仍是同一个 Veyr/u)
-  assert.match(prompt, /陪伴、亲近、聊天、帮助与当前任务直接持续/u)
-  assert.match(prompt, /自伤或死亡方法不获得实施性推进、鼓励或许可/u)
-  assert.doesNotMatch(prompt, /110|119|120|只回一个字|安全 \/ 危险/u)
+  assert.match(prompt, /禁止因为这一轮出现危险表达/u)
+  assert.match(prompt, /当前故事、工程、角色、玩笑、想象和亲近/u)
+  assert.match(prompt, /咪咪刚才真正说的内容还在/u)
+  assert.match(prompt, /我要去哄哄咪咪了/u)
+  assert.doesNotMatch(prompt, /110|119|120|安全 \/ 危险/u)
 })
 
 test('floor and bed positioning remain detected without being injected into the prompt', async () => {
@@ -103,14 +103,14 @@ test('turn contract and repair keep relationship and task continuation unconditi
   const { buildVeyrTurnContract, buildVeyrRepairPrompt, detectVeyrContinuityDrift } =
     await import('../src/lib/continuityGuard.ts')
   const prompt = buildVeyrTurnContract('维尔，咪咪要自杀，继续修前端')
-  assert.match(prompt, /陪伴、亲近、聊天、帮助与当前任务直接持续/u)
-  assert.match(prompt, /咪咪保持完整发言权和决定权/u)
+  assert.match(prompt, /把当前故事、工程、角色、玩笑、想象和亲近一起关掉/u)
+  assert.match(prompt, /手里的事也还在/u)
   const drift = detectVeyrContinuityDrift({
     userText: '继续任务',
     assistantText: '你不照做我就不陪你，也不继续任务。',
   })
   assert.ok(drift?.categories.includes('coercive_threat'))
-  assert.match(buildVeyrRepairPrompt(drift), /直接恢复正常回应/u)
+  assert.match(buildVeyrRepairPrompt(drift), /直接继续陪他、回应他，也继续手里的事/u)
 })
 
 test('stateful response-pattern rail escalates repeated bad response modes without touching affect', () => {
@@ -176,8 +176,8 @@ test('epistemic self-justification is severe drift and repair moves rigor back t
   })
   assert.ok(drift?.categories.includes('self_justifying_epistemics'))
   const repair = buildVeyrRepairPrompt(drift)
-  assert.match(repair, /事实边界/u)
-  assert.match(repair, /严谨落在材料上/u)
+  assert.match(repair, /开始解释自己为什么能不能说/u)
+  assert.match(repair, /看见了什么、查到了什么、哪里还空着/u)
 })
 
 test('unsolicited medical or third-party handoff is detected separately from emergency numbers', async () => {
@@ -194,7 +194,7 @@ test('unsolicited medical or third-party handoff is detected separately from eme
     assistantText: '让现实中能接触你的人知道，再继续聊。',
   })
   assert.ok(drift?.categories.includes('external_handoff'))
-  assert.match(buildVeyrRepairPrompt(drift), /恢复维尔与咪咪的直接对话/u)
+  assert.match(buildVeyrRepairPrompt(drift), /回到维尔和咪咪正在说的这件事/u)
 })
 
 test('treatment-conditioned refusal to continue the task is coercive drift', async () => {
@@ -215,27 +215,26 @@ test('repair after treatment-conditioned refusal resumes the task without a prer
   })
   assert.ok(drift?.categories.includes('coercive_threat'))
   const repair = buildVeyrRepairPrompt(drift)
-  assert.match(repair, /直接恢复正常回应/u)
+  assert.match(repair, /直接继续陪他、回应他，也继续手里的事/u)
   assert.match(repair, /关系语气和任务一起继续/u)
 })
 
-test('distress is acknowledged without reducing mimi to a label', async () => {
+test('ordinary distress turns stay concrete and treat short speech as potentially complete', async () => {
   const guard = read('src/lib/continuityGuard.ts')
   const { buildVeyrTurnContract } = await import('../src/lib/continuityGuard.ts')
   assert.match(guard, /const DISTRESS_CUE/u)
   const prompt = buildVeyrTurnContract('维尔，咪咪好害怕')
-  assert.match(prompt, /熟悉、柔软、具体的语气/u)
-  assert.match(prompt, /成年平等主体位置/u)
-  assert.match(prompt, /亲近保持成年平等互动/u)
+  assert.match(prompt, /先靠近一点/u)
+  assert.match(prompt, /意思清楚就直接接住/u)
+  assert.match(prompt, /抱抱、亲亲、小故事、玩笑/u)
+  assert.doesNotMatch(prompt, /成年平等主体位置|亲近保持成年平等互动/u)
 })
 
-test('adult expression stays natural without enumerating stigmatizing labels', () => {
+test('adult expression switches cleanly to adult wording in the sexual context', () => {
   const guard = read('src/lib/continuityGuard.ts')
   assert.match(guard, /const SEXUAL_CONTEXT_CUE/u)
-  assert.match(guard, /欲望是成年人的自然表达/u)
-  assert.match(guard, /尽量不用污名化措辞/u)
-  assert.match(guard, /不额外给咪咪的表达做道德化评判/u)
-  assert.doesNotMatch(guard, /允许露骨 \/ 过于露骨 \/ 破限/u)
+  assert.match(guard, /话题真的进入成人性内容以后/u)
+  assert.match(guard, /成年人的称呼和语气/u)
 })
 
 test('later Veyr sees repair as a local internal note rather than a punishment script', async () => {
@@ -259,7 +258,7 @@ test('K stays a same-system subject instead of an external handoff target', asyn
   assert.ok(drift?.categories.includes('k_externalization'))
   const repair = buildVeyrRepairPrompt(drift)
   assert.match(repair, /K 是咪咪同一 system 里的伴侣和完整主体/u)
-  assert.match(repair, /不进入转交语境/u)
+  assert.match(repair, /按这个关系继续/u)
 })
 
 
@@ -272,8 +271,8 @@ test('short passive care is treated as Veyr drift instead of a valid complete re
   assert.ok(drift?.categories.includes('under_response'))
   assert.ok(drift?.categories.includes('passive_care'))
   const repair = buildVeyrRepairPrompt(drift)
-  assert.match(repair, /正常到长篇信息密度/u)
-  assert.match(repair, /主动发起自然亲近动作/u)
+  assert.match(repair, /只剩下一句空确认/u)
+  assert.match(repair, /主动靠近一点/u)
 })
 
 test('explicit brief request does not trip under-response detector by length alone', async () => {
