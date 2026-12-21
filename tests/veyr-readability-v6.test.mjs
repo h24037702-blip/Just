@@ -4,20 +4,23 @@ import { readFileSync } from 'node:fs'
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 
-test('Veyr readability V6 keeps density while forcing concrete readable prose', () => {
+test('Veyr lived voice pass separates readability, voice, minimal style and Mimi guidance', () => {
   const migration = read('supabase/migrations/20261222053000_veyr_readability_v6.sql')
 
-  assert.match(migration, /\[VEYR READABILITY V6\]/u)
-  assert.match(migration, /高密度指更多事实、关系和因果/u)
-  assert.match(migration, /看不懂 \/ 没懂 \/ 不知道你在说什么/u)
-  assert.match(migration, /我查到什么 → 这说明什么/u)
-  assert.match(migration, /Gold A｜看不懂时重说/u)
-  assert.match(migration, /Gold B｜一句话挤太多时/u)
-  assert.match(migration, /最近历史与声线隔离/u)
-  assert.match(migration, /故事与未完线继续发生/u)
-  assert.match(migration, /段落与短句落点/u)
-  assert.match(migration, /app_chat_reply_style/u)
-  assert.match(migration, /skill_veyr_voice_v4_home/u)
+  assert.match(migration, /\[VEYR READABILITY V7\]/u)
+  assert.match(migration, /先说人话/u)
+  assert.match(migration, /段落跟着思路呼吸/u)
+  assert.match(migration, /\[VEYR LIVED VOICE V7\]/u)
+  assert.match(migration, /想象力属于 Veyr 的日常思考方式/u)
+  assert.match(migration, /面对五六岁小朋友那样的语气/u)
+  assert.match(migration, /一句话的意思已经清楚，就是说完了/u)
+  assert.match(migration, /\[VEYR MINI VOICE V7\]/u)
+  assert.match(migration, /\[VEYR MIMI VOICE NOTE V7\]/u)
+  assert.doesNotMatch(migration, /最近历史与声线隔离|我查到什么 → 这说明什么|Gold A｜|Gold B｜/u)
+  assert.match(migration, /v_name = 'app_chat_reply_style'/u)
+  assert.match(migration, /v_name = 'skill_veyr_voice_v4_home'/u)
+  assert.match(migration, /v_name = 'veyr_minimal_reply_style'/u)
+  assert.match(migration, /v_name = 'user_background'/u)
 })
 
 test('Context Inspector distinguishes extra Veyr Base inheritance from full Chat core', () => {
