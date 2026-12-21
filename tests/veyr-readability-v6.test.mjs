@@ -50,7 +50,7 @@ test('readability guidance bans isolated one-word openings without banning the w
 
 test('assistant bubble is warmed with Veyr brass while Mimi bubble keeps its own cool cloak', () => {
   const css = read('src/pages/ChatPage.css')
-  assert.match(css, /\.message\.in \.bubble \{[\s\S]*var\(--veyr-metal, #bd8c5c\)[\s\S]*border-color:/u)
+  assert.match(css, /\.message\.in \.bubble \{[\s\S]*var\(--veyr-brass, #a88b62\) 35%[\s\S]*rgba\(168, 139, 98, 0\.58\)/u)
   assert.match(css, /\.message\.out \.bubble \{[\s\S]*background: var\(--veyr-cloak, #3f3951\)/u)
 })
 
@@ -67,4 +67,10 @@ test('plainspoken cleanup removes aphoristic literary cues while keeping imagina
   assert.match(migration, /v_core like '%一句话可以留一点毛边%'/u)
   assert.match(migration, /v_style like '%像人在对面慢慢说话%'/u)
   assert.match(migration, /v_voice like '%我的长回答有枝杈%'/u)
+})
+
+
+test('plainspoken voice keeps serious content informative and concrete', () => {
+  const migration = read('supabase/migrations/20261222053000_veyr_readability_v6.sql')
+  assert.match(migration, /严肃内容保持信息量。说话要具体明白。/u)
 })
