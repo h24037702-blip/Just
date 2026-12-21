@@ -161,7 +161,9 @@
 }
 
 .message.in .bubble {
-  border-left: 2px solid color-mix(in srgb, var(--accent-gold) 68%, transparent);
+  background: color-mix(in srgb, var(--surface) 90%, var(--veyr-metal, #bd8c5c) 10%);
+  border-color: color-mix(in srgb, var(--glass-border) 58%, var(--veyr-metal, #bd8c5c) 42%);
+  border-left: 2px solid color-mix(in srgb, var(--veyr-metal, #bd8c5c) 72%, transparent);
 }
 
 .message.out {
