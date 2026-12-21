@@ -5006,6 +5006,13 @@ const maybeInjectPreviousChatHandoff = async (
 ): Promise<OpenAiMessage[]> => {
   const sessionId = payload.conversationId?.trim()
   if (resolveCompressionModule(payload) !== 'chat' || !sessionId) return messages
+
+  // Cross-thread handoff is a new-thread primer, not a per-turn prompt layer.
+  // Once this thread already has an assistant reply, its own conversation history
+  // carries continuity forward and the previous-thread primer stays out.
+  const hasPriorAssistant = messages.some((message) => message.role === 'assistant')
+  if (hasPriorAssistant) return messages
+
   const client = buildSupabaseServiceRoleClient()
   const { data: session } = await client.from('sessions')
     .select('cross_thread_handoff_enabled')
