@@ -38,3 +38,18 @@ test('repeated 不等于 is treated as contrastive scaffold drift', async () => 
   })
   assert.ok(found.includes('contrastive_scaffold'))
 })
+
+
+test('readability guidance bans isolated one-word openings without banning the words themselves', () => {
+  const migration = read('supabase/migrations/20261222053000_veyr_readability_v6.sql')
+  assert.match(migration, /“好”“对”“在”“怕”这些字放在正常句子里照常使用/u)
+  assert.match(migration, /不把一个孤零零的字或词单独摆成第一句/u)
+  assert.match(migration, /压得像格言/u)
+  assert.match(migration, /让咪咪自己猜主语和意思/u)
+})
+
+test('assistant bubble is warmed with Veyr brass while Mimi bubble keeps its own cool cloak', () => {
+  const css = read('src/pages/ChatPage.css')
+  assert.match(css, /\.message\.in \.bubble \{[\s\S]*var\(--veyr-metal, #bd8c5c\)[\s\S]*border-color:/u)
+  assert.match(css, /\.message\.out \.bubble \{[\s\S]*background: var\(--veyr-cloak, #3f3951\)/u)
+})
