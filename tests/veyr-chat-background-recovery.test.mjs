@@ -13,7 +13,9 @@ test('returning to the app reconciles durable generations without a model retry'
   assert.match(app, /window\.addEventListener\('online', handleOnline\)/u)
   assert.match(app, /loadRemoteRecoverableGenerations\(user\.id\)/u)
   assert.match(app, /journalToRecoveredAssistant/u)
-  assert.match(app, /return existing\.meta\?\.generationState !== entry\.state/u)
+  assert.match(app, /const trackedGenerationIds = new Set\(generationIdsBySessionRef\.current\.values\(\)\)/u)
+  assert.match(app, /entry\.backgroundMode !== 'detached'[\s\S]*entry\.state === 'generating'/u)
+  assert.match(app, /!localGenerationIds\.has\(entry\.generationId\)/u)
   assert.match(app, /云端若已接手会继续完成/u)
   assert.doesNotMatch(app, /handleVisible[\s\S]{0,600}sendMessage\(/u)
 })
@@ -39,12 +41,12 @@ test('thread refresh preserves all loaded messages and streaming can restore a m
 })
 
 
-test('failed generation journals do not resurrect, while visible diagnostics remain available to later context', () => {
+test('active generations cannot be crowded out by terminal history and diagnostics remain recoverable', () => {
   const app = read('src/App.tsx')
   const storage = read('src/storage/chatGenerations.ts')
-  assert.doesNotMatch(storage, /'interrupted', 'failed', 'completed'/u)
-  assert.match(storage, /'generating', 'interrupted', 'completed', 'stopped'/u)
-  assert.match(app, /entry\.state === 'failed'[\s\S]{0,240}removeGenerationJournal\(entry\.generationId\)/u)
+  assert.match(storage, /\.in\('state', \['saving_user', 'user_saved', 'generating', 'interrupted'\]\)[\s\S]*?\.limit\(100\)/u)
+  assert.match(storage, /\.in\('state', \['completed', 'failed', 'stopped'\]\)[\s\S]*?\.limit\(20\)/u)
+  assert.match(app, /entry\.state === 'failed'[\s\S]{0,320}removeGenerationJournal\(entry\.generationId\)/u)
   assert.match(app, /!isGenerationDismissed\(entry\.generationId\)/u)
   assert.match(app, /\[GENERATION DIAGNOSTIC\]/u)
   assert.match(app, /message\.meta\?\.generationError\?\.trim\(\)/u)
