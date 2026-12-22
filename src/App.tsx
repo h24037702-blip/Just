@@ -1070,7 +1070,11 @@ const App = () => {
   }, [user])
 
   useEffect(() => {
-    window.localStorage.setItem(APP_DISPLAY_MODE_STORAGE_KEY, displayMode)
+    try {
+      window.localStorage.setItem(APP_DISPLAY_MODE_STORAGE_KEY, displayMode)
+    } catch (error) {
+      console.warn('保存应用显示模式失败；继续使用当前内存状态', error)
+    }
   }, [displayMode])
 
 
