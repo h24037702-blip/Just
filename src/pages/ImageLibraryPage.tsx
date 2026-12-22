@@ -87,7 +87,13 @@ const ImageLibraryPage = () => {
   }
 
   const handleReference = (asset: ChatAsset) => {
-    sessionStorage.setItem('veyr.chat.pending-reference-assets.v1', JSON.stringify([asset.id]))
+    try {
+      sessionStorage.setItem('veyr.chat.pending-reference-assets.v1', JSON.stringify([asset.id]))
+    } catch (storageError) {
+      console.warn('暂存图库引用失败', storageError)
+      setDeleteNotice('暂存图片引用失败；图片仍保留在图库中。')
+      return
+    }
     navigate('/chat')
   }
 
