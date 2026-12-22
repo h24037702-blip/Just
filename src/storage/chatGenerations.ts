@@ -106,7 +106,7 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
   ])
   if (activeResult.error) throw activeResult.error
   if (terminalResult.error) throw terminalResult.error
-  const rowsById = new Map<string, (typeof activeResult.data)[number]>()
+  const rowsById = new Map<string, NonNullable<typeof activeResult.data>[number]>()
   for (const row of [...(activeResult.data ?? []), ...(terminalResult.data ?? [])]) {
     if (!rowsById.has(row.id)) rowsById.set(row.id, row)
   }
