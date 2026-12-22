@@ -1273,7 +1273,7 @@ const App = () => {
                   generationState: entry.state,
                   ...(entry.error ? { generationError: entry.error } : {}),
                 },
-                { parentMessageId: entry.userMessageId, useCurrentParent: false },
+                { parentMessageId: entry.userMessageId, useCurrentParent: false, guardStaleParentTip: true },
               )
               entry.assistantMessageId = saved.message.id
               await upsertRemoteGeneration(entry)
@@ -1336,7 +1336,7 @@ const App = () => {
                   entry.assistantClientId,
                   entry.createdAt,
                   recoveredMeta,
-                  { parentMessageId: entry.userMessageId, useCurrentParent: false },
+                  { parentMessageId: entry.userMessageId, useCurrentParent: false, guardStaleParentTip: true },
                 )
                 recoveredMessage = saved.message
               }
