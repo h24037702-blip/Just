@@ -87,14 +87,31 @@ export const upsertRemoteGeneration = async (entry: ChatGenerationJournalEntry) 
 
 export const loadRemoteRecoverableGenerations = async (userId: string): Promise<ChatGenerationJournalEntry[]> => {
   if (!supabase) return []
-  const { data, error } = await supabase
-    .from('veyr_chat_generations')
-    .select('id,user_id,session_id,user_message_id,assistant_message_id,assistant_client_id,attempt,state,background_mode,worker_state,request_snapshot,partial_content,model,error_message,created_at,updated_at')
-    .eq('user_id', userId)
-    .in('state', ['saving_user', 'user_saved', 'generating', 'interrupted', 'completed', 'failed', 'stopped'])
-    .order('updated_at', { ascending: false })
-    .limit(20)
-  if (error) throw error
+  const fields = 'id,user_id,session_id,user_message_id,assistant_message_id,assistant_client_id,attempt,state,background_mode,worker_state,request_snapshot,partial_content,model,error_message,created_at,updated_at'
+  const [activeResult, terminalResult] = await Promise.all([
+    supabase
+      .from('veyr_chat_generations')
+      .select(fields)
+      .eq('user_id', userId)
+      .in('state', ['saving_user', 'user_saved', 'generating', 'interrupted'])
+      .order('updated_at', { ascending: false })
+      .limit(100),
+    supabase
+      .from('veyr_chat_generations')
+      .select(fields)
+      .eq('user_id', userId)
+      .in('state', ['completed', 'failed', 'stopped'])
+      .order('updated_at', { ascending: false })
+      .limit(20),
+  ])
+  if (activeResult.error) throw activeResult.error
+  if (terminalResult.error) throw terminalResult.error
+  const rowsById = new Map<string, (typeof activeResult.data)[number]>()
+  for (const row of [...(activeResult.data ?? []), ...(terminalResult.data ?? [])]) {
+    if (!rowsById.has(row.id)) rowsById.set(row.id, row)
+  }
+  const data = [...rowsById.values()]
+    .sort((left, right) => String(right.updated_at).localeCompare(String(left.updated_at)))
   const canonicalMessageIds = [...new Set(
     (data ?? []).flatMap((row) => [row.user_message_id, row.assistant_message_id])
       .filter((id): id is string => Boolean(id)),
