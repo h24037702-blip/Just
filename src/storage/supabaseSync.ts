@@ -1971,6 +1971,7 @@ export const addRemoteMessage = async (
   options?: {
     parentMessageId?: string | null
     useCurrentParent?: boolean
+    guardStaleParentTip?: boolean
   },
 ): Promise<{ message: ChatMessage; updatedAt: string }> => {
   if (!supabase) {
@@ -1988,7 +1989,9 @@ export const addRemoteMessage = async (
     p_content: content,
     p_client_id: clientId,
     p_client_created_at: clientCreatedAt,
-    p_meta: meta ?? {},
+    p_meta: options?.guardStaleParentTip
+      ? { ...(meta ?? {}), __veyr_guard_stale_parent_tip: true }
+      : meta ?? {},
     p_parent_message_id: options?.parentMessageId ?? null,
     p_use_current_parent: options?.useCurrentParent ?? options?.parentMessageId === undefined,
   })
