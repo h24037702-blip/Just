@@ -4,22 +4,14 @@ import test from 'node:test'
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
-test('ordinary chat hands compatible turns to detached worker without full-history upload', () => {
+test('ordinary chat stays on foreground streaming instead of silently auto-detaching', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /isDetachedChatWorkerAvailable\(\)/u)
-  assert.match(app, /enqueueDetachedChatGeneration\(generationId/u)
-  assert.match(app, /requestBody:\s*detachedRequestBody/u)
-  assert.match(app, /messages:\s*firstRoundMessages/u)
-  assert.match(app, /branchTipMessageId:\s*savedUserMessageId/u)
-  assert.match(app, /snapshotMcpToolRoutes/u)
-  assert.match(app, /DETACHED_CHAT_UNSUPPORTED_TOOL_NAMES/u)
-  assert.match(app, /detachedPassiveUnsupportedToolNames/u)
-  assert.match(app, /detachedTools = \(mcpTools \?\? \[\]\)\.filter/u)
-  assert.match(app, /detachedPassiveUnsupportedToolNames\.has\(name\) && !imageToolRequested/u)
-  assert.match(app, /detachedTools\.length > 0 \? \{ tools: detachedTools \}/u)
-  assert.match(app, /!libraryFileScopeLocked/u)
-  assert.match(app, /detachedAccepted = true/u)
-  assert.doesNotMatch(app, /detachedRequestBody[\s\S]{0,1200}messages:\s*messagesPayload/u)
+  assert.match(app, /const CHAT_AUTO_DETACH_ENABLED = false/u)
+  assert.match(app, /if \(CHAT_AUTO_DETACH_ENABLED && detachedEligible && await isDetachedChatWorkerAvailable\(\)\)/u)
+  assert.match(app, /const postChatRound = \(body: Record<string, unknown>\) =>[\s\S]*?fetch\(/u)
+  assert.match(app, /updateGenerationJournal\(\{ assistantText: assistantContent, state: 'generating' \}\)/u)
+  assert.match(app, /document\.visibilityState === 'hidden'[\s\S]*?flushGenerationJournalNow\(\)/u)
+  assert.match(app, /window\.addEventListener\('pagehide', handleGenerationPageHide\)/u)
 })
 
 test('detached stop is explicit and ordinary navigation is not a stop request', () => {
@@ -42,10 +34,10 @@ test('worker follow-up rounds keep canonical reconstruction plus a bounded gener
   assert.doesNotMatch(worker, /full.*history/iu)
 })
 
-test('worker offline remains a foreground fail-soft path', () => {
+test('legacy detached worker remains gated behind explicit disabled auto-handoff', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /if \(detachedEligible && await isDetachedChatWorkerAvailable\(\)\)/u)
-  assert.match(app, /Fail-soft: no fresh worker heartbeat/u)
+  assert.match(app, /const CHAT_AUTO_DETACH_ENABLED = false/u)
+  assert.match(app, /if \(CHAT_AUTO_DETACH_ENABLED && detachedEligible && await isDetachedChatWorkerAvailable\(\)\)/u)
   assert.match(app, /acceptSend\(\)[\s\S]{0,600}const postChatRound/u)
 })
 
