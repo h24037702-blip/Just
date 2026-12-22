@@ -28,7 +28,12 @@ export const getStickerOverrideAssetId = (stickerId: string): string | null =>
 export const setStickerOverrideAssetId = (stickerId: string, assetId: string) => {
   if (typeof window === 'undefined') return
   const next = { ...readStickerOverrides(), [stickerId]: assetId }
-  window.localStorage.setItem(STICKER_OVERRIDE_STORAGE_KEY, JSON.stringify(next))
+  try {
+    window.localStorage.setItem(STICKER_OVERRIDE_STORAGE_KEY, JSON.stringify(next))
+  } catch (error) {
+    console.warn('保存表情包覆盖失败；原表情包设置保持不变', error)
+    return
+  }
   window.dispatchEvent(new CustomEvent('veyr:sticker-overrides-changed'))
 }
 
@@ -36,6 +41,11 @@ export const clearStickerOverrideAssetId = (stickerId: string) => {
   if (typeof window === 'undefined') return
   const next = { ...readStickerOverrides() }
   delete next[stickerId]
-  window.localStorage.setItem(STICKER_OVERRIDE_STORAGE_KEY, JSON.stringify(next))
+  try {
+    window.localStorage.setItem(STICKER_OVERRIDE_STORAGE_KEY, JSON.stringify(next))
+  } catch (error) {
+    console.warn('清除表情包覆盖失败；原表情包设置保持不变', error)
+    return
+  }
   window.dispatchEvent(new CustomEvent('veyr:sticker-overrides-changed'))
 }
