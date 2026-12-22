@@ -21,6 +21,7 @@ const SAFE_MODE_STORAGE_KEY = 'veyr.plugin-safe-mode.v1'
 
 let safeModeMemory: boolean | null = null
 let safeModeLoadedUserId: string | null = null
+let safeModeCanonicalLoaded = false
 let safeModeLoadPromise: Promise<boolean> | null = null
 
 export const isPluginSafeModeLocallyEnabled = () => {
@@ -46,11 +47,23 @@ const storeLocalSafeMode = (enabled: boolean) => {
 
 export const ensurePluginSafeModeLoaded = async (userId: string): Promise<boolean> => {
   if (!userId) return isPluginSafeModeLocallyEnabled()
-  if (safeModeLoadedUserId === userId && safeModeMemory !== null) return safeModeMemory
+  if (safeModeLoadedUserId === userId && safeModeCanonicalLoaded && safeModeMemory !== null) {
+    return safeModeMemory
+  }
   if (safeModeLoadPromise && safeModeLoadedUserId === userId) return safeModeLoadPromise
 
+  if (safeModeLoadedUserId !== userId) {
+    safeModeMemory = null
+    safeModeCanonicalLoaded = false
+  }
   safeModeLoadedUserId = userId
   safeModeLoadPromise = loadPluginSafeMode(userId)
+    .catch((error) => {
+      // Unknown canonical state must fail closed for this runtime, but remains retryable.
+      safeModeMemory = true
+      safeModeCanonicalLoaded = false
+      throw error
+    })
     .finally(() => {
       safeModeLoadPromise = null
     })
@@ -67,6 +80,7 @@ export const loadPluginSafeMode = async (userId: string): Promise<boolean> => {
   if (error) throw error
   const enabled = data?.plugin_safe_mode === true
   safeModeLoadedUserId = userId
+  safeModeCanonicalLoaded = true
   storeLocalSafeMode(enabled)
   return enabled
 }
@@ -102,6 +116,7 @@ export const savePluginSafeMode = async (
     .eq('user_id', userId)
   if (error) throw error
   safeModeLoadedUserId = userId
+  safeModeCanonicalLoaded = true
   storeLocalSafeMode(enabled)
   await insertSecurityRows([{
     user_id: userId,
