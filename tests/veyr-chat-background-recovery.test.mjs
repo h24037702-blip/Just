@@ -87,3 +87,15 @@ test('failed or interrupted assistant remains visible and advances the branch ti
   assert.match(app, /currentMessageId: assistantClientId/u)
   assert.match(app, /applySnapshot\(failedSessions, failedMessages\)/u)
 })
+
+
+test('chat failures stay out of model history but remain visibly diagnostic', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const formatChatGenerationFailure/u)
+  assert.match(app, /余额或额度不足/u)
+  assert.match(app, /上游限流或请求过于频繁/u)
+  assert.match(app, /连接授权或密钥被上游拒绝/u)
+  assert.match(app, /window\.alert\(formatChatGenerationFailure\(replyErrorDetail, networkFailure\)\)/u)
+  assert.match(app, /message\.meta\?\.generationState !== 'failed'/u)
+  assert.match(app, /message\.meta\?\.generationState !== 'interrupted'/u)
+})
