@@ -289,6 +289,7 @@ export const installPluginPackage = async (
   if (upload.error) throw upload.error
 
   let packageId: string | null = null
+  let newlyLinkedMcpServerIds: string[] = []
   try {
     const inserted = await supabase
       .from('veyr_plugin_packages')
@@ -309,6 +310,7 @@ export const installPluginPackage = async (
     packageId = inserted.data.id
 
     const linkedMcpServerIds = await registerRemoteMcpServers(ir)
+    newlyLinkedMcpServerIds = Object.values(linkedMcpServerIds)
     const runtimeConfig: PluginPackageRecord['runtimeConfig'] = {
       ...ir.runtimeConfig,
       linkedMcpServerIds,
@@ -323,6 +325,16 @@ export const installPluginPackage = async (
       })
     if (configInsert.error) throw configInsert.error
   } catch (error) {
+    for (const serverId of newlyLinkedMcpServerIds) {
+      try {
+        await deleteExternalMcpServer(serverId)
+      } catch (cleanupError) {
+        console.warn('[plugin-host] install rollback left an inert linked MCP entry', {
+          serverId,
+          error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+        })
+      }
+    }
     if (packageId) {
       await supabase.from('veyr_plugin_packages').delete().eq('id', packageId).eq('user_id', userId)
     }
