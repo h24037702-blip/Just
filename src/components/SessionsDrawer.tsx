@@ -191,10 +191,14 @@ const SessionsDrawer = ({
     setDraftTitle('')
   }, [])
 
-  const handleDelete = useCallback(() => {
-    if (pendingDeleteId) {
-      onDeleteSession(pendingDeleteId)
+  const handleDelete = useCallback(async () => {
+    if (!pendingDeleteId) return
+    try {
+      await onDeleteSession(pendingDeleteId)
       setPendingDeleteId(null)
+    } catch (error) {
+      console.warn('删除会话失败，当前会话仍保留', error)
+      window.alert(error instanceof Error ? error.message : '删除会话失败，当前会话仍保留。')
     }
   }, [onDeleteSession, pendingDeleteId])
 
