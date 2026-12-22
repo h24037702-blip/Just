@@ -76,7 +76,11 @@ export const saveBilibiliPurificationSettings = (
 ) => {
   const normalized = normalizeBilibiliPurificationSettings(settings)
   if (typeof window !== 'undefined') {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized))
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized))
+    } catch (error) {
+      console.warn('保存 B 站净化设置失败；当前调用继续使用本次设置', error)
+    }
   }
   return normalized
 }
