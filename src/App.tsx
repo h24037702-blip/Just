@@ -49,6 +49,7 @@ import {
   fetchRemoteSessionSyncHead,
   fetchRemoteBranchSegment,
   switchRemoteChatSibling,
+  setRemoteCurrentBranch,
   setRemoteMessageContextExcluded,
   updateRemoteMessageContent,
   updateRemoteMessageMeta,
@@ -1567,6 +1568,7 @@ const App = () => {
 
       let refreshedMessages = branchPage.messages
       let refreshedHasMore = branchPage.hasMore
+      let repairedCurrentMessageId: string | null = null
       const expectedWindowSize = knownRemoteCount > 0 ? Math.min(knownRemoteCount, 50) : 0
       const branchTip = session?.currentMessageId
         ? branchPage.messages.find((message) => message.id === session.currentMessageId)
@@ -1591,13 +1593,33 @@ const App = () => {
         refreshedMessages = mergeMessages(fullSessionMessages, branchPage.messages)
         refreshedHasMore = fullSessionMessages.length < knownRemoteCount
       } else if (branchTipIsHistoricalRecovery) {
-        // Repair visibility for sessions already affected before the tip guard shipped.
-        // Recovery rows have an old logical client time even when their database insert
-        // happened later, so read the recent chronological rows and let branch selection
-        // fail open when logically newer saved messages exist outside this recovered tip.
+        // Repair visibility for sessions already affected before the client-side recovery
+        // guard shipped. A recovered historical row keeps its original client timestamp,
+        // so any logically newer persisted message is evidence that the session tip was
+        // rewound. Restore both visibility and the canonical branch pointer with the
+        // existing branch-switch RPC; no new database migration is required.
         const chronologicalPage = await fetchRemoteMessagesPage(user.id, sessionId, { limit: 200 })
         refreshedMessages = mergeMessages(chronologicalPage.messages, branchPage.messages)
         refreshedHasMore = chronologicalPage.hasMore || branchPage.hasMore
+        if (branchTip && session?.currentMessageId) {
+          const branchTipLogicalTime = logicalChatMessageTime(branchTip)
+          const repairTip = sortMessagesByLogicalTime(chronologicalPage.messages)
+            .filter((message) =>
+              message.id !== session.currentMessageId
+              && logicalChatMessageTime(message) > branchTipLogicalTime
+            )
+            .at(-1)
+          if (repairTip) {
+            try {
+              await setRemoteCurrentBranch(sessionId, repairTip.id)
+              repairedCurrentMessageId = repairTip.id
+            } catch (error) {
+              // Visibility rescue still succeeds even if the canonical pointer repair
+              // cannot be written during a transient auth/network failure.
+              console.warn('修复历史 recovery 造成的会话分支指针失败；先保留消息可见性', error)
+            }
+          }
+        }
       } else if (branchChainLooksBroken) {
         // If the count RPC is unavailable, a short chain that never reaches the
         // known root is still enough evidence to recover chronological history.
@@ -1629,7 +1651,14 @@ const App = () => {
         ...current,
         [sessionId]: refreshedHasMore || (current[sessionId] ?? false),
       }))
-      applySnapshot(sessionsRef.current, [...otherSessionMessages, ...nextSessionMessages])
+      const repairedSessions = repairedCurrentMessageId
+        ? sessionsRef.current.map((item) =>
+            item.id === sessionId
+              ? { ...item, currentMessageId: repairedCurrentMessageId }
+              : item
+          )
+        : sessionsRef.current
+      applySnapshot(repairedSessions, [...otherSessionMessages, ...nextSessionMessages])
     } catch (error) {
       console.warn('无法加载 Supabase 会话消息数据', error)
     } finally {

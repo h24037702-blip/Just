@@ -100,7 +100,7 @@ test('late generation recovery cannot rewind the active chat branch tip', () => 
   assert.doesNotMatch(sync, /guardStaleParentTip|__veyr_guard_stale_parent_tip/u)
 })
 
-test('sessions already rewound by historical recovery expose logically newer saved rows', () => {
+test('sessions already rewound by historical recovery expose newer rows and repair the canonical tip', () => {
   const app = read('src/App.tsx')
   assert.match(app, /const isHistoricalRecoveryMessage/u)
   assert.match(app, /recovered-diagnostic/u)
@@ -109,4 +109,7 @@ test('sessions already rewound by historical recovery expose logically newer sav
   assert.match(app, /sortMessagesByLogicalTime\(sessionMessages\)/u)
   assert.match(app, /branchTipIsHistoricalRecovery/u)
   assert.match(app, /fetchRemoteMessagesPage\(user\.id, sessionId, \{ limit: 200 \}\)/u)
+  assert.match(app, /await setRemoteCurrentBranch\(sessionId, repairTip\.id\)/u)
+  assert.match(app, /repairedCurrentMessageId = repairTip\.id/u)
+  assert.match(app, /currentMessageId: repairedCurrentMessageId/u)
 })
