@@ -5,10 +5,12 @@ import test from 'node:test'
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
 const sync = readFileSync(new URL('../src/storage/supabaseSync.ts', import.meta.url), 'utf8')
 
-test('app startup/session activation no longer fetches all chat bodies for every thread', () => {
-  assert.doesNotMatch(app, /fetchRemoteMessages\(user\.id\)/)
+test('app startup avoids all-thread body fetches while allowing one-session full rescue', () => {
+  assert.doesNotMatch(app, /fetchRemoteMessages\(user\.id\)\s*[,)]/)
   assert.match(app, /fetchRemoteMessageCounts\(\)/)
   assert.match(app, /fetchRemoteMessagesPage\(user\.id, sessionId, \{ limit: 50 \}\)/)
+  assert.match(app, /shouldRunFullHistoryRescue/u)
+  assert.match(app, /fetchRemoteMessages\(user\.id, sessionId\)/u)
 })
 
 test('branch-aware sessions load parent-chain segments instead of timestamp-mixing siblings', () => {
@@ -16,9 +18,11 @@ test('branch-aware sessions load parent-chain segments instead of timestamp-mixi
   assert.match(sync, /veyr_chat_branch_segment/)
 })
 
-test('older chat loading is explicitly bounded', () => {
+test('older chat loading is explicitly bounded and falls back when the parent chain is broken', () => {
   assert.match(sync, /Math\.min\(Math\.max\(options\?\.limit \?\? 100, 1\), 200\)/)
   assert.match(app, /fetchRemoteBranchSegment\(sessionId, oldest\.parentMessageId, 100\)/)
+  assert.match(app, /oldest && oldest\.parentMessageId && page\.messages\.length === 0/u)
+  assert.match(app, /beforeCreatedAt: oldest\.createdAt/u)
 })
 
 
