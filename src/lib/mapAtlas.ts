@@ -196,21 +196,41 @@ export const loadMapWorlds = async (): Promise<MapWorldSummary[]> => {
 
 export const getMapEyeMode = (): MapEyeMode => {
   if (typeof window === 'undefined') return 'off'
-  const value = window.localStorage.getItem(MODE_KEY)
-  return value === 'auto' || value === 'explore' ? value : 'off'
+  try {
+    const value = window.localStorage.getItem(MODE_KEY)
+    return value === 'auto' || value === 'explore' ? value : 'off'
+  } catch {
+    return 'off'
+  }
 }
 
 export const setMapEyeMode = (mode: MapEyeMode) => {
-  window.localStorage.setItem(MODE_KEY, mode)
+  try {
+    window.localStorage.setItem(MODE_KEY, mode)
+  } catch (error) {
+    console.warn('保存地图观察模式失败；当前页面继续使用内存状态', error)
+    return
+  }
   window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
 }
 
-export const getActiveMapWorldId = () =>
-  typeof window === 'undefined' ? null : window.localStorage.getItem(ACTIVE_WORLD_KEY)
+export const getActiveMapWorldId = () => {
+  if (typeof window === 'undefined') return null
+  try {
+    return window.localStorage.getItem(ACTIVE_WORLD_KEY)
+  } catch {
+    return null
+  }
+}
 
 export const setActiveMapWorldId = (worldId: string | null) => {
-  if (worldId) window.localStorage.setItem(ACTIVE_WORLD_KEY, worldId)
-  else window.localStorage.removeItem(ACTIVE_WORLD_KEY)
+  try {
+    if (worldId) window.localStorage.setItem(ACTIVE_WORLD_KEY, worldId)
+    else window.localStorage.removeItem(ACTIVE_WORLD_KEY)
+  } catch (error) {
+    console.warn('保存当前地图世界失败；保持现有持久状态', error)
+    return
+  }
   window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
 }
 
@@ -241,7 +261,12 @@ export const bindMapWorldToSession = (sessionId: string, worldId: string | null)
   const next = readSessionWorldBindings()
   if (worldId) next[sessionId] = worldId
   else delete next[sessionId]
-  window.localStorage.setItem(SESSION_WORLD_BINDINGS_KEY, JSON.stringify(next))
+  try {
+    window.localStorage.setItem(SESSION_WORLD_BINDINGS_KEY, JSON.stringify(next))
+  } catch (error) {
+    console.warn('保存地图会话绑定失败；原绑定保持不变', error)
+    return
+  }
   window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
 }
 
@@ -287,7 +312,12 @@ export const setMapVeyrCurrentLocation = async (
   const previous = store[key] ?? { current: null, history: [] }
   if (!cityId) {
     store[key] = { current: null, history: previous.history.slice(-24) }
-    window.localStorage.setItem(VEYR_PRESENCE_KEY, JSON.stringify(store))
+    try {
+      window.localStorage.setItem(VEYR_PRESENCE_KEY, JSON.stringify(store))
+    } catch (error) {
+      console.warn('保存地图位置失败；原位置保持不变', error)
+      throw new Error('地图位置保存失败')
+    }
     window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
     return null
   }
@@ -307,7 +337,12 @@ export const setMapVeyrCurrentLocation = async (
       ? previous.history.slice(-24)
       : [...previous.history, next].slice(-24),
   }
-  window.localStorage.setItem(VEYR_PRESENCE_KEY, JSON.stringify(store))
+  try {
+    window.localStorage.setItem(VEYR_PRESENCE_KEY, JSON.stringify(store))
+  } catch (error) {
+    console.warn('保存地图位置失败；原位置保持不变', error)
+    throw new Error('地图位置保存失败')
+  }
   window.dispatchEvent(new CustomEvent('veyr-map-atlas-changed'))
   return next
 }
