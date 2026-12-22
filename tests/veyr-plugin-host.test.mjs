@@ -528,17 +528,21 @@ test('plugin host preserves the low-cost runtime and 546/rate/token guards', () 
 })
 
 
-test('installed plugin runtime automatically reparses after parser revisions and opaque legacy results', () => {
+test('installed plugin runtime reports parser revisions without mutating during list reads', () => {
   const storage = readFileSync(new URL('../src/storage/pluginPackages.ts', import.meta.url), 'utf8')
   const panel = readFileSync(new URL('../src/components/PluginHostSettingsPanel.tsx', import.meta.url), 'utf8')
   const parser = readFileSync(new URL('../src/lib/pluginHost.ts', import.meta.url), 'utf8')
+  const listBlock = storage.slice(
+    storage.indexOf('export const listPluginPackages'),
+    storage.indexOf('const registerRemoteMcpServers'),
+  )
   assert.match(storage, /PLUGIN_PARSER_REVISION/u)
   assert.match(storage, /runtimeConfig\.parserRevision/u)
   assert.match(storage, /refreshStoredPluginRuntime/u)
   assert.match(storage, /reparsePluginPackage/u)
-  assert.match(storage, /parser-upgrade-failed/u)
-  assert.match(storage, /自动重新解析失败/u)
+  assert.match(listBlock, /parser-upgrade-needed/u)
+  assert.match(listBlock, /点击“重新解析”/u)
+  assert.doesNotMatch(listBlock, /refreshStoredPluginRuntime\(/u)
   assert.match(panel, /重新解析/u)
   assert.match(parser, /PLUGIN_PARSER_REVISION = 5/u)
-  assert.match(storage, /automatic parser upgrade failed open/u)
 })
