@@ -1905,7 +1905,8 @@ const App = () => {
           applySnapshot(nextSessions, messagesRef.current)
           return
         } catch (error) {
-          console.warn('更新云端会话失败，已切换本地存储', error)
+          console.warn('更新云端会话失败；保留当前会话标题', error)
+          return
         }
       }
       const updated = renameSession(sessionId, title)
@@ -1931,7 +1932,8 @@ const App = () => {
           applySnapshot(nextSessions, messagesRef.current)
           return
         } catch (error) {
-          console.warn('更新云端会话模型失败，已切换本地存储', error)
+          console.warn('更新云端会话模型失败；保留当前模型设置', error)
+          return
         }
       }
       const updated = updateSessionOverride(sessionId, normalized)
@@ -1957,7 +1959,8 @@ const App = () => {
           applySnapshot(nextSessions, messagesRef.current)
           return
         } catch (error) {
-          console.warn('更新云端 Prompt 套装失败，已切换本地存储', error)
+          console.warn('更新云端 Prompt 套装失败；保留当前 Prompt 套装', error)
+          return
         }
       }
       const updated = updateSessionConversationProfile(sessionId, normalized)
@@ -1983,7 +1986,8 @@ const App = () => {
           applySnapshot(nextSessions, messagesRef.current)
           return
         } catch (error) {
-          console.warn('更新云端会话思考链失败，已切换本地存储', error)
+          console.warn('更新云端会话思考链失败；保留当前思考链设置', error)
+          return
         }
       }
       const updated = updateSessionReasoningOverride(sessionId, overrideReasoning)
@@ -2008,7 +2012,8 @@ const App = () => {
           applySnapshot(nextSessions, messagesRef.current)
           return
         } catch (error) {
-          console.warn('更新云端会话抽屉状态失败，已切换本地存储', error)
+          console.warn('更新云端会话抽屉状态失败；保留当前归档状态', error)
+          return
         }
       }
       const updated = setSessionArchiveState(sessionId, isArchived)
