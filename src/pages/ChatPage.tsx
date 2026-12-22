@@ -590,9 +590,15 @@ const ChatPage = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.id, visibleImageJobKey])
   useEffect(() => {
-    const raw = sessionStorage.getItem('veyr.chat.pending-reference-assets.v1')
+    let raw: string | null = null
+    try {
+      raw = sessionStorage.getItem('veyr.chat.pending-reference-assets.v1')
+      if (raw) sessionStorage.removeItem('veyr.chat.pending-reference-assets.v1')
+    } catch (error) {
+      console.warn('读取待引用图片现场失败；聊天继续可用', error)
+      return
+    }
     if (!raw) return
-    sessionStorage.removeItem('veyr.chat.pending-reference-assets.v1')
     let ids: string[] = []
     try {
       const parsed = JSON.parse(raw)
@@ -756,16 +762,24 @@ const ChatPage = ({
   }, [session.id])
 
   useEffect(() => {
-    const pending = sessionStorage.getItem('veyr.chat.pending-draft.v1')
-    if (!pending) return
-    sessionStorage.removeItem('veyr.chat.pending-draft.v1')
-    setDraft((current) => current.trim() ? `${current}\n\n${pending}` : pending)
+    try {
+      const pending = sessionStorage.getItem('veyr.chat.pending-draft.v1')
+      if (!pending) return
+      sessionStorage.removeItem('veyr.chat.pending-draft.v1')
+      setDraft((current) => current.trim() ? `${current}\n\n${pending}` : pending)
+    } catch (error) {
+      console.warn('读取待发送草稿失败；保留当前输入框', error)
+    }
   }, [session.id])
 
   useEffect(() => {
     const key = `veyr.chat.draft.${session.id}`
-    const saved = localStorage.getItem(key)
-    if (saved) setDraft((current) => current.trim() ? current : saved)
+    try {
+      const saved = localStorage.getItem(key)
+      if (saved) setDraft((current) => current.trim() ? current : saved)
+    } catch (error) {
+      console.warn('读取聊天草稿失败；保留当前输入框', error)
+    }
   }, [session.id])
 
   useEffect(() => {
@@ -776,8 +790,12 @@ const ChatPage = ({
     draftPersistTimerRef.current = window.setTimeout(() => {
       const key = `veyr.chat.draft.${session.id}`
       const current = latestDraftRef.current
-      if (current.trim()) localStorage.setItem(key, current)
-      else localStorage.removeItem(key)
+      try {
+        if (current.trim()) localStorage.setItem(key, current)
+        else localStorage.removeItem(key)
+      } catch (error) {
+        console.warn('保存聊天草稿失败；输入框内容仍保留在内存中', error)
+      }
       draftPersistTimerRef.current = null
     }, 350)
     return () => {
@@ -793,8 +811,12 @@ const ChatPage = ({
     return () => {
       const key = `veyr.chat.draft.${sessionId}`
       const current = latestDraftRef.current
-      if (current.trim()) localStorage.setItem(key, current)
-      else localStorage.removeItem(key)
+      try {
+        if (current.trim()) localStorage.setItem(key, current)
+        else localStorage.removeItem(key)
+      } catch (error) {
+        console.warn('切换会话时保存草稿失败；不影响聊天页面继续运行', error)
+      }
     }
   }, [session.id])
 
@@ -835,7 +857,11 @@ const ChatPage = ({
     setDailyToolsToggle(false)
     setArchiveToolsToggle(false)
     latestDraftRef.current = ''
-    localStorage.removeItem(`veyr.chat.draft.${session.id}`)
+    try {
+      localStorage.removeItem(`veyr.chat.draft.${session.id}`)
+    } catch (error) {
+      console.warn('清理已发送草稿缓存失败', error)
+    }
     setDraft('')
     setPendingAssets([])
     setReferenceAssets([])
@@ -1009,12 +1035,15 @@ const ChatPage = ({
     await onSwitchBranch(message.id, direction)
   }
 
-  const handleConfirmDelete = () => {
-    if (!pendingDelete) {
-      return
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return
+    try {
+      await onDeleteMessage(pendingDelete.id)
+      setPendingDelete(null)
+    } catch (error) {
+      console.warn('删除消息失败，当前消息仍保留', error)
+      window.alert(error instanceof Error ? error.message : '删除消息失败，当前消息仍保留。')
     }
-    onDeleteMessage(pendingDelete.id)
-    setPendingDelete(null)
   }
 
   const handleRequestBranchDelete = async (message: ChatMessage) => {
