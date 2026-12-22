@@ -1076,14 +1076,24 @@ const App = () => {
     try {
         const localEntries = loadGenerationJournals()
         for (const entry of localEntries) {
-          if (entry.state === 'failed') {
-            // Failed generation metadata is diagnostic state, not a chat message.
-            // Remove legacy journals so old replay errors cannot reappear forever.
+          if (
+            entry.state === 'failed'
+            && !entry.assistantText.trim()
+            && !entry.error?.trim()
+          ) {
+            // Scrub only truly empty legacy ghosts. A failed generation with
+            // partial text or an error reason is user-visible diagnostic history.
             removeGenerationJournal(entry.generationId)
           }
         }
         const local = localEntries.filter(
-          (entry) => entry.state !== 'failed' && !isGenerationDismissed(entry.generationId),
+          (entry) =>
+            !isGenerationDismissed(entry.generationId)
+            && !(
+              entry.state === 'failed'
+              && !entry.assistantText.trim()
+              && !entry.error?.trim()
+            ),
         )
         let remote: ChatGenerationJournalEntry[] = []
         if (user) {
@@ -1125,6 +1135,50 @@ const App = () => {
           })
         const recovered: ChatMessage[] = []
         for (const entry of recoverableEntries) {
+          if (
+            (entry.state === 'failed' || entry.state === 'interrupted')
+            && user
+            && entry.userMessageId
+            && (entry.assistantText.trim() || entry.error?.trim())
+          ) {
+            try {
+              const existingCanonical = messagesRef.current.find(
+                (message) =>
+                  message.clientId === entry.assistantClientId
+                  && message.id !== entry.assistantClientId,
+              )
+              if (existingCanonical) {
+                recovered.push({ ...existingCanonical, pending: false })
+                removeGenerationJournal(entry.generationId)
+                continue
+              }
+              const saved = await addRemoteMessage(
+                entry.sessionId,
+                user.id,
+                'assistant',
+                entry.assistantText,
+                entry.assistantClientId,
+                entry.createdAt,
+                {
+                  model: entry.model,
+                  provider: 'recovered-diagnostic',
+                  streaming: false,
+                  generationId: entry.generationId,
+                  generationAttempt: entry.attempt,
+                  generationState: entry.state,
+                  ...(entry.error ? { generationError: entry.error } : {}),
+                },
+                { parentMessageId: entry.userMessageId, useCurrentParent: false },
+              )
+              entry.assistantMessageId = saved.message.id
+              await upsertRemoteGeneration(entry)
+              recovered.push({ ...saved.message, pending: false })
+              removeGenerationJournal(entry.generationId)
+              continue
+            } catch (error) {
+              console.warn('诊断消息暂未写入云端；保留本地现场等待下次恢复', error)
+            }
+          }
           if (entry.state === 'completed' && user && entry.userMessageId && entry.assistantText.trim()) {
             try {
               const session = sessionsRef.current.find((item) => item.id === entry.sessionId)
@@ -4960,6 +5014,7 @@ const App = () => {
             // Keep the original error text when the Edge Function returns plain text.
           }
           const visibleFailureDiagnostic = formatChatGenerationFailure(replyErrorDetail, networkFailure)
+          const terminalGenerationState = networkFailure ? 'interrupted' : 'failed'
           const failedMessages = updateMessage(messagesRef.current, {
             id: assistantClientId,
             sessionId,
@@ -4970,7 +5025,7 @@ const App = () => {
             clientCreatedAt: assistantClientCreatedAt,
             meta: {
               ...buildAssistantMeta(false),
-              generationState: networkFailure ? 'interrupted' : 'failed',
+              generationState: terminalGenerationState,
               generationError: visibleFailureDiagnostic,
             },
             pending: false,
@@ -4984,12 +5039,53 @@ const App = () => {
                 }
               : session,
           )
+          // Local snapshot + journal are written first, so even a network failure
+          // cannot erase a partial reply or its diagnostic reason.
           applySnapshot(failedSessions, failedMessages)
           updateGenerationJournal({
             assistantText: assistantContent,
-            state: networkFailure ? 'interrupted' : 'failed',
+            state: terminalGenerationState,
             error: visibleFailureDiagnostic,
           })
+
+          if (savedUserMessageId) {
+            try {
+              const saved = await addRemoteMessage(
+                sessionId,
+                user.id,
+                'assistant',
+                assistantContent,
+                assistantClientId,
+                assistantClientCreatedAt,
+                {
+                  ...buildAssistantMeta(false),
+                  generationState: terminalGenerationState,
+                  generationError: visibleFailureDiagnostic,
+                },
+                { parentMessageId: savedUserMessageId, useCurrentParent: false },
+              )
+              updateGenerationJournal({
+                assistantMessageId: saved.message.id,
+                assistantText: assistantContent,
+                state: terminalGenerationState,
+                error: visibleFailureDiagnostic,
+              })
+              await upsertRemoteGeneration(generationJournal)
+              const canonicalMessages = updateMessage(messagesRef.current, {
+                ...saved.message,
+                pending: false,
+              })
+              const canonicalSessions = sessionsRef.current.map((session) =>
+                session.id === sessionId
+                  ? { ...session, updatedAt: saved.updatedAt, currentMessageId: saved.message.id }
+                  : session,
+              )
+              applySnapshot(canonicalSessions, canonicalMessages)
+              removeGenerationJournal(generationId)
+            } catch (persistDiagnosticError) {
+              console.warn('诊断消息暂未写入云端；本地内容与错误原因已保留', persistDiagnosticError)
+            }
+          }
         } finally {
           if (!acceptedSettled) acceptSend()
           if (controller && streamingControllersRef.current.get(sessionId) === controller) {
@@ -5767,14 +5863,14 @@ const App = () => {
       )
       const targetGenerationId = targetMessage?.meta?.generationId
       const targetGenerationState = targetMessage?.meta?.generationState
+      const isTerminalGenerationDiagnostic =
+        targetGenerationState === 'failed' || targetGenerationState === 'interrupted'
       const isVirtualGenerationMessage = Boolean(
         targetMessage
         && targetGenerationId
         && (
           targetMessage.pending
           || targetMessage.id === targetMessage.clientId
-          || targetGenerationState === 'failed'
-          || targetGenerationState === 'interrupted'
         ),
       )
       if (isVirtualGenerationMessage && targetMessage && targetGenerationId) {
@@ -5792,6 +5888,11 @@ const App = () => {
         )
         applySnapshot(sessionsRef.current, nextMessages)
         return
+      }
+      if (targetMessage && targetGenerationId && isTerminalGenerationDiagnostic) {
+        // Persisted diagnostic messages are real chat history. Mark the generation
+        // dismissed as well so deleting the message cannot be undone by recovery.
+        dismissGenerationJournal(targetGenerationId)
       }
       if (targetMessage?.pending) {
         const nextMessages = messagesRef.current.filter(
