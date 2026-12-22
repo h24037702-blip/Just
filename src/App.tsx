@@ -573,6 +573,10 @@ const formatChatGenerationFailure = (detail: string, networkFailure: boolean) =>
 }
 
 const defaultOpenRouterModel = 'openrouter/auto'
+// Ordinary Chat stays on the foreground streaming path. The legacy detached
+// worker remains available for future explicit use, but must not silently take
+// over normal chat turns and replace visible streaming with stream:false.
+const CHAT_AUTO_DETACH_ENABLED = false
 const APP_DISPLAY_MODE_STORAGE_KEY = 'veyr.app.display-mode.v1'
 const LEGACY_APP_DISPLAY_MODE_STORAGE_KEY = 'hamster-app-display-mode'
 type AppDisplayMode = 'phone' | 'game'
@@ -2243,6 +2247,23 @@ const App = () => {
           return
         }
 
+        const flushGenerationJournalNow = () => {
+          saveGenerationJournal(generationJournal)
+          void upsertRemoteGeneration(generationJournal).catch((error) => {
+            console.warn('切到后台时持久化 generation 现场失败，本地现场仍保留', error)
+          })
+        }
+        const handleGenerationVisibilityChange = () => {
+          if (document.visibilityState === 'hidden') {
+            flushGenerationJournalNow()
+          }
+        }
+        const handleGenerationPageHide = () => {
+          flushGenerationJournalNow()
+        }
+        document.addEventListener('visibilitychange', handleGenerationVisibilityChange)
+        window.addEventListener('pagehide', handleGenerationPageHide)
+
         try {
           if (!reusedUserMessage) {
             const { message: savedUserMessage, updatedAt } = await addRemoteMessage(
@@ -3763,7 +3784,7 @@ const App = () => {
             && !detachedHasUnsupportedTool
             && !detachedHasUnknownRoute
 
-          if (detachedEligible && await isDetachedChatWorkerAvailable()) {
+          if (CHAT_AUTO_DETACH_ENABLED && detachedEligible && await isDetachedChatWorkerAvailable()) {
             const detachedRequestBody: Record<string, unknown> = {
               ...requestBody,
               ...(detachedTools.length > 0 ? { tools: detachedTools } : {}),
@@ -5178,6 +5199,8 @@ const App = () => {
             }
           }
         } finally {
+          document.removeEventListener('visibilitychange', handleGenerationVisibilityChange)
+          window.removeEventListener('pagehide', handleGenerationPageHide)
           if (!acceptedSettled) acceptSend()
           if (controller && streamingControllersRef.current.get(sessionId) === controller) {
             streamingControllersRef.current.delete(sessionId)
