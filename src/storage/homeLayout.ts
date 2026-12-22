@@ -456,16 +456,24 @@ const parseHomeSettings = (raw: string | null): HomeSettingsState | null => {
 }
 
 export const loadHomeSettings = (): HomeSettingsState | null => {
-  const current = parseHomeSettings(localStorage.getItem(HOME_SETTINGS_STORAGE_KEY))
-  if (current) {
-    return current
-  }
+  try {
+    const current = parseHomeSettings(localStorage.getItem(HOME_SETTINGS_STORAGE_KEY))
+    if (current) {
+      return current
+    }
 
-  for (const legacyKey of LEGACY_HOME_SETTINGS_STORAGE_KEYS) {
-    const legacy = parseHomeSettings(localStorage.getItem(legacyKey))
-    if (!legacy) continue
-    localStorage.setItem(HOME_SETTINGS_STORAGE_KEY, JSON.stringify(legacy))
-    return legacy
+    for (const legacyKey of LEGACY_HOME_SETTINGS_STORAGE_KEYS) {
+      const legacy = parseHomeSettings(localStorage.getItem(legacyKey))
+      if (!legacy) continue
+      try {
+        localStorage.setItem(HOME_SETTINGS_STORAGE_KEY, JSON.stringify(legacy))
+      } catch {
+        // The migrated layout remains usable for this render even if persistence is denied.
+      }
+      return legacy
+    }
+  } catch (error) {
+    console.warn('读取 Home 配置失败；使用默认布局', error)
   }
   return null
 }
@@ -529,7 +537,12 @@ export const saveHomeSettings = (state: HomeSettingsState) => {
       },
     },
   }
-  localStorage.setItem(HOME_SETTINGS_STORAGE_KEY, JSON.stringify(nextState))
+  try {
+    localStorage.setItem(HOME_SETTINGS_STORAGE_KEY, JSON.stringify(nextState))
+  } catch (error) {
+    console.warn('保存 Home 配置失败；保留当前页面内存状态', error)
+    return
+  }
   window.dispatchEvent(new Event('veyr-home-settings-changed'))
   // Legacy event keeps old open tabs/extensions in sync during migration.
   window.dispatchEvent(new Event('hamster-home-settings-changed'))
