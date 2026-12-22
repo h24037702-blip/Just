@@ -1157,7 +1157,36 @@ const App = () => {
             console.warn('读取可恢复 generation 状态失败，继续使用本地现场', error)
           }
         }
-        const byId = new Map([...local, ...remote].map((entry) => [entry.generationId, entry]))
+        const byId = new Map<string, ChatGenerationJournalEntry>()
+        const terminalGenerationStates = new Set(['completed', 'failed', 'interrupted', 'stopped'])
+        for (const entry of [...local, ...remote]) {
+          const existing = byId.get(entry.generationId)
+          if (!existing) {
+            byId.set(entry.generationId, entry)
+            continue
+          }
+          const existingTerminal = terminalGenerationStates.has(existing.state)
+          const entryTerminal = terminalGenerationStates.has(entry.state)
+          const existingUpdatedAt = Date.parse(existing.updatedAt) || 0
+          const entryUpdatedAt = Date.parse(entry.updatedAt) || 0
+          let selected =
+            entryTerminal !== existingTerminal
+              ? (entryTerminal ? entry : existing)
+              : entryUpdatedAt >= existingUpdatedAt
+                ? entry
+                : existing
+          const alternate = selected === entry ? existing : entry
+          if (
+            selected.state !== 'completed'
+            && alternate.assistantText.length > selected.assistantText.length
+          ) {
+            selected = { ...selected, assistantText: alternate.assistantText }
+          }
+          if (!selected.error && alternate.error) {
+            selected = { ...selected, error: alternate.error }
+          }
+          byId.set(entry.generationId, selected)
+        }
         const sessionIds = new Set(sessionsRef.current.map((session) => session.id))
         const localGenerationIds = new Set(local.map((entry) => entry.generationId))
         const recoverableEntries = [...byId.values()]
@@ -1465,6 +1494,12 @@ const App = () => {
       let refreshedHasMore = branchPage.hasMore
       const expectedWindowSize = knownRemoteCount > 0 ? Math.min(knownRemoteCount, 50) : 0
 
+      const branchChainLooksBroken = Boolean(
+        session?.currentMessageId
+        && session.rootMessageId
+        && branchPage.messages.length < 50
+        && !branchPage.messages.some((message) => message.id === session.rootMessageId),
+      )
       const shouldRunFullHistoryRescue =
         knownRemoteCount > 0
         && knownRemoteCount <= 300
@@ -1476,6 +1511,12 @@ const App = () => {
         const fullSessionMessages = await fetchRemoteMessages(user.id, sessionId)
         refreshedMessages = mergeMessages(fullSessionMessages, branchPage.messages)
         refreshedHasMore = fullSessionMessages.length < knownRemoteCount
+      } else if (branchChainLooksBroken) {
+        // If the count RPC is unavailable, a short chain that never reaches the
+        // known root is still enough evidence to recover chronological history.
+        const chronologicalPage = await fetchRemoteMessagesPage(user.id, sessionId, { limit: 200 })
+        refreshedMessages = mergeMessages(chronologicalPage.messages, branchPage.messages)
+        refreshedHasMore = chronologicalPage.hasMore || branchPage.hasMore
       } else if (
         session?.currentMessageId
         && expectedWindowSize > 0
@@ -1520,13 +1561,19 @@ const App = () => {
     setLoadingOlderSessionId(sessionId)
     try {
       const session = sessionsRef.current.find((item) => item.id === sessionId)
-      const page = oldest
+      let page = oldest
         ? session?.currentMessageId && oldest.parentMessageId
           ? await fetchRemoteBranchSegment(sessionId, oldest.parentMessageId, 100)
           : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100, beforeCreatedAt: oldest.createdAt })
         : session?.currentMessageId
           ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 50)
           : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 50 })
+      if (oldest && oldest.parentMessageId && page.messages.length === 0) {
+        page = await fetchRemoteMessagesPage(user.id, sessionId, {
+          limit: 100,
+          beforeCreatedAt: oldest.createdAt,
+        })
+      }
       const currentSessionMessages = messagesRef.current.filter((message) => message.sessionId === sessionId)
       const otherSessionMessages = messagesRef.current.filter(
         (message) => message.sessionId !== sessionId,
@@ -2137,6 +2184,29 @@ const App = () => {
         updatedAt: assistantClientCreatedAt,
       }
       let lastGenerationJournalWriteAt = 0
+      let remoteGenerationPersistChain: Promise<void> = Promise.resolve()
+      const queueRemoteGenerationPersist = (
+        entry: ChatGenerationJournalEntry,
+        failureLabel: string,
+      ) => {
+        const snapshot: ChatGenerationJournalEntry = {
+          ...entry,
+          attachmentIds: [...entry.attachmentIds],
+          referenceAssetIds: [...entry.referenceAssetIds],
+          skillPolicy: {
+            required: [...entry.skillPolicy.required],
+            optional: [...entry.skillPolicy.optional],
+          },
+          injectionOptions: { ...entry.injectionOptions },
+        }
+        remoteGenerationPersistChain = remoteGenerationPersistChain
+          .catch(() => undefined)
+          .then(() => upsertRemoteGeneration(snapshot))
+          .catch((error) => {
+            console.warn(failureLabel, error)
+          })
+        return remoteGenerationPersistChain
+      }
       const updateGenerationJournal = (
         patch: Partial<ChatGenerationJournalEntry>,
       ) => {
@@ -2151,14 +2221,16 @@ const App = () => {
         if (partialOnly && now - lastGenerationJournalWriteAt < 500) return
         lastGenerationJournalWriteAt = now
         saveGenerationJournal(generationJournal)
-        void upsertRemoteGeneration(generationJournal).catch((error) => {
-          console.warn('持久化 generation 状态失败，本地恢复现场仍保留', error)
-        })
+        void queueRemoteGenerationPersist(
+          generationJournal,
+          '持久化 generation 状态失败，本地恢复现场仍保留',
+        )
       }
       saveGenerationJournal(generationJournal)
-      void upsertRemoteGeneration(generationJournal).catch((error) => {
-        console.warn('创建 generation 状态失败，本地恢复现场仍保留', error)
-      })
+      void queueRemoteGenerationPersist(
+        generationJournal,
+        '创建 generation 状态失败，本地恢复现场仍保留',
+      )
       const optimisticAssistant: ChatMessage = {
         id: assistantClientId,
         sessionId,
@@ -2249,9 +2321,10 @@ const App = () => {
 
         const flushGenerationJournalNow = () => {
           saveGenerationJournal(generationJournal)
-          void upsertRemoteGeneration(generationJournal).catch((error) => {
-            console.warn('切到后台时持久化 generation 现场失败，本地现场仍保留', error)
-          })
+          void queueRemoteGenerationPersist(
+            generationJournal,
+            '切到后台时持久化 generation 现场失败，本地现场仍保留',
+          )
         }
         const handleGenerationVisibilityChange = () => {
           if (document.visibilityState === 'hidden') {
@@ -2322,7 +2395,7 @@ const App = () => {
         }
 
         updateGenerationJournal({ state: 'generating', userMessageId: savedUserMessageId })
-        await upsertRemoteGeneration(generationJournal)
+        await remoteGenerationPersistChain
 
         let assistantContent = ''
         let adultGenericRefusalRepairRetries = 0
@@ -5182,7 +5255,7 @@ const App = () => {
                 state: terminalGenerationState,
                 error: visibleFailureDiagnostic,
               })
-              await upsertRemoteGeneration(generationJournal)
+              await remoteGenerationPersistChain
               const canonicalMessages = updateMessage(messagesRef.current, {
                 ...saved.message,
                 pending: false,
@@ -6003,11 +6076,6 @@ const App = () => {
         applySnapshot(sessionsRef.current, nextMessages)
         return
       }
-      if (targetMessage && targetGenerationId && isTerminalGenerationDiagnostic) {
-        // Persisted diagnostic messages are real chat history. Mark the generation
-        // dismissed as well so deleting the message cannot be undone by recovery.
-        dismissGenerationJournal(targetGenerationId)
-      }
       if (targetMessage?.pending) {
         const nextMessages = messagesRef.current.filter(
           (message) => message.id !== messageId && message.clientId !== messageId,
@@ -6030,11 +6098,18 @@ const App = () => {
               ? { ...session, currentMessageId: result.currentMessageId, rootMessageId: result.rootMessageId }
               : session,
           )
+          if (targetGenerationId && isTerminalGenerationDiagnostic) {
+            dismissGenerationJournal(targetGenerationId)
+          }
           applySnapshot(nextSessions, nextMessages)
           return
         } catch (error) {
-          console.warn('删除云端消息失败，已切换本地存储', error)
+          console.warn('删除云端消息失败；保留当前消息，避免刷新后复活', error)
+          throw error
         }
+      }
+      if (targetGenerationId && isTerminalGenerationDiagnostic) {
+        dismissGenerationJournal(targetGenerationId)
       }
       deleteMessage(messageId)
       setMessages((prev) =>
@@ -6148,10 +6223,10 @@ const App = () => {
           console.warn('[plugin-host] SessionEnd failed open', hookError)
         }
       }
-      delete pluginTurnRuntimeRef.current[sessionId]
       if (user && supabase) {
         try {
           await deleteRemoteSession(sessionId)
+          delete pluginTurnRuntimeRef.current[sessionId]
           const nextSessions = sessionsRef.current.filter(
             (session) => session.id !== sessionId,
           )
@@ -6161,9 +6236,11 @@ const App = () => {
           applySnapshot(nextSessions, nextMessages)
           return
         } catch (error) {
-          console.warn('删除云端会话失败，已切换本地存储', error)
+          console.warn('删除云端会话失败；保留当前会话，避免刷新后复活', error)
+          throw error
         }
       }
+      delete pluginTurnRuntimeRef.current[sessionId]
       deleteSession(sessionId)
       setSessions((prev) => prev.filter((session) => session.id !== sessionId))
       setMessages((prev) => prev.filter((message) => message.sessionId !== sessionId))
