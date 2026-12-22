@@ -1158,23 +1158,22 @@ const App = () => {
           }
         }
         const byId = new Map<string, ChatGenerationJournalEntry>()
-        const terminalGenerationStates = new Set(['completed', 'failed', 'interrupted', 'stopped'])
         for (const entry of [...local, ...remote]) {
           const existing = byId.get(entry.generationId)
           if (!existing) {
             byId.set(entry.generationId, entry)
             continue
           }
-          const existingTerminal = terminalGenerationStates.has(existing.state)
-          const entryTerminal = terminalGenerationStates.has(entry.state)
           const existingUpdatedAt = Date.parse(existing.updatedAt) || 0
           const entryUpdatedAt = Date.parse(entry.updatedAt) || 0
           let selected =
-            entryTerminal !== existingTerminal
-              ? (entryTerminal ? entry : existing)
-              : entryUpdatedAt >= existingUpdatedAt
+            existing.state === 'completed' && entry.state !== 'completed'
+              ? existing
+              : entry.state === 'completed' && existing.state !== 'completed'
                 ? entry
-                : existing
+                : entryUpdatedAt >= existingUpdatedAt
+                  ? entry
+                  : existing
           const alternate = selected === entry ? existing : entry
           if (
             selected.state !== 'completed'
@@ -1189,7 +1188,20 @@ const App = () => {
         }
         const sessionIds = new Set(sessionsRef.current.map((session) => session.id))
         const localGenerationIds = new Set(local.map((entry) => entry.generationId))
+        const trackedGenerationIds = new Set(generationIdsBySessionRef.current.values())
         const recoverableEntries = [...byId.values()]
+          .map((entry) =>
+            entry.backgroundMode !== 'detached'
+            && entry.state === 'generating'
+            && !localGenerationIds.has(entry.generationId)
+            && !trackedGenerationIds.has(entry.generationId)
+              ? {
+                  ...entry,
+                  state: 'interrupted' as const,
+                  error: entry.error ?? '前台生成现场已中断；已保留此前持久化的回复内容。',
+                }
+              : entry
+          )
           .filter((entry) => sessionIds.has(entry.sessionId))
           .filter((entry) => {
             const existing = messagesRef.current.find(
