@@ -189,9 +189,7 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
         : row.background_mode === 'detached'
           && ['queued', 'running', 'retry'].includes(String(row.worker_state ?? ''))
           ? 'generating'
-          : row.state === 'generating'
-            ? 'interrupted'
-            : row.state as ChatGenerationJournalEntry['state'],
+          : row.state as ChatGenerationJournalEntry['state'],
       error: row.error_message,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
