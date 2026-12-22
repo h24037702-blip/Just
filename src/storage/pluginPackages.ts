@@ -352,20 +352,33 @@ export const setLinkedMcpEnabled = async (
   const ids = new Set(Object.values(plugin.runtimeConfig.linkedMcpServerIds ?? {}))
   if (ids.size === 0) return
   const servers = await listExternalMcpServers()
-  await Promise.all(
-    servers
-      .filter((server) => ids.has(server.id) && server.enabled !== enabled)
-      .map((server) => saveExternalMcpServer({
-        id: server.id,
-        name: server.name,
-        slug: server.slug,
-        endpointUrl: server.endpointUrl,
-        enabled,
-      })),
-  )
+  const linkedServers = servers.filter((server) => ids.has(server.id))
+
+  if (enabled && linkedServers.length !== ids.size) {
+    const missingCount = ids.size - linkedServers.length
+    throw new Error(`插件「${plugin.displayName}」有 ${missingCount} 个关联 MCP 已缺失；保持插件停用，重新解析或修复关联后再启用。`)
+  }
+
+  const pending = linkedServers
+    .filter((server) => server.enabled !== enabled)
+    .map((server) => saveExternalMcpServer({
+      id: server.id,
+      name: server.name,
+      slug: server.slug,
+      endpointUrl: server.endpointUrl,
+      enabled,
+    }))
+  const results = await Promise.allSettled(pending)
+  const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+  if (failures.length > 0) {
+    const detail = failures
+      .map((result) => result.reason instanceof Error ? result.reason.message : String(result.reason))
+      .join('；')
+    throw new Error(`关联 MCP 状态同步失败（${failures.length} 项）：${detail}`)
+  }
 }
 
-export const setPluginEnabled = async (
+const updatePluginEnabledFlag = async (
   plugin: PluginPackageRecord,
   enabled: boolean,
 ): Promise<void> => {
@@ -376,10 +389,39 @@ export const setPluginEnabled = async (
     .eq('id', plugin.id)
     .eq('user_id', plugin.userId)
   if (error) throw error
+}
+
+export const setPluginEnabled = async (
+  plugin: PluginPackageRecord,
+  enabled: boolean,
+): Promise<void> => {
+  if (!enabled) {
+    // Fail closed: linked MCPs must be off before the package can claim to be disabled.
+    await setLinkedMcpEnabled(plugin, false)
+    await updatePluginEnabledFlag(plugin, false)
+    return
+  }
+
+  await updatePluginEnabledFlag(plugin, true)
   try {
-    await setLinkedMcpEnabled(plugin, enabled && !isPluginSafeModeLocallyEnabled())
+    await setLinkedMcpEnabled(plugin, !isPluginSafeModeLocallyEnabled())
   } catch (mcpError) {
-    console.warn('[plugin-host] package toggle succeeded but linked MCP toggle degraded', mcpError)
+    const rollbackErrors: string[] = []
+    try {
+      await updatePluginEnabledFlag(plugin, false)
+    } catch (rollbackError) {
+      rollbackErrors.push(`插件状态回滚失败：${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`)
+    }
+    try {
+      await setLinkedMcpEnabled(plugin, false)
+    } catch (rollbackError) {
+      rollbackErrors.push(`关联 MCP 回滚失败：${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`)
+    }
+    const original = mcpError instanceof Error ? mcpError.message : String(mcpError)
+    throw new Error([
+      `启用插件失败：${original}`,
+      ...rollbackErrors,
+    ].join('；'))
   }
 }
 
@@ -388,18 +430,42 @@ export const setPluginSafeMode = async (
   plugins: PluginPackageRecord[],
   enabled: boolean,
 ): Promise<void> => {
-  await savePluginSafeMode(userId, enabled)
-  await Promise.all(
-    plugins.map((plugin) =>
-      setLinkedMcpEnabled(plugin, enabled ? false : plugin.enabled)
-        .catch((error) => {
-          console.warn('[plugin-host] linked MCP safe-mode sync degraded', {
-            plugin: plugin.displayName,
-            error: error instanceof Error ? error.message : String(error),
-          })
-        }),
-    ),
+  if (enabled) {
+    // Drop the local/runtime gate first, then close every linked MCP.
+    await savePluginSafeMode(userId, true)
+    const results = await Promise.allSettled(
+      plugins.map((plugin) => setLinkedMcpEnabled(plugin, false)),
+    )
+    const failures = results
+      .map((result, index) => ({ result, plugin: plugins[index] }))
+      .filter((item): item is { result: PromiseRejectedResult; plugin: PluginPackageRecord } =>
+        item.result.status === 'rejected')
+    if (failures.length > 0) {
+      const detail = failures
+        .map(({ result, plugin }) =>
+          `${plugin.displayName}：${result.reason instanceof Error ? result.reason.message : String(result.reason)}`)
+        .join('；')
+      throw new Error(`紧急暂停已经开启，但有 ${failures.length} 个插件的关联 MCP 未确认关闭：${detail}`)
+    }
+    return
+  }
+
+  // Keep safe mode active until every linked MCP is restored to its package state.
+  const results = await Promise.allSettled(
+    plugins.map((plugin) => setLinkedMcpEnabled(plugin, plugin.enabled)),
   )
+  const failures = results
+    .map((result, index) => ({ result, plugin: plugins[index] }))
+    .filter((item): item is { result: PromiseRejectedResult; plugin: PluginPackageRecord } =>
+      item.result.status === 'rejected')
+  if (failures.length > 0) {
+    const detail = failures
+      .map(({ result, plugin }) =>
+        `${plugin.displayName}：${result.reason instanceof Error ? result.reason.message : String(result.reason)}`)
+      .join('；')
+    throw new Error(`仍保持紧急暂停；有 ${failures.length} 个插件的关联 MCP 恢复失败：${detail}`)
+  }
+  await savePluginSafeMode(userId, false)
 }
 
 export const updatePluginActivation = async (
@@ -426,18 +492,30 @@ export const deletePluginPackage = async (
   plugin: PluginPackageRecord,
 ): Promise<void> => {
   if (!supabase) throw new Error('Supabase 客户端未配置')
+
+  // A failed delete must leave a visible, retryable package instead of an orphan live MCP.
+  if (plugin.enabled) {
+    await setPluginEnabled(plugin, false)
+  } else {
+    await setLinkedMcpEnabled(plugin, false)
+  }
+
   const linkedIds = new Set(Object.values(plugin.runtimeConfig.linkedMcpServerIds ?? {}))
   if (linkedIds.size > 0) {
     const servers = await listExternalMcpServers()
-    for (const server of servers) {
-      if (!linkedIds.has(server.id)) continue
-      try {
-        await deleteExternalMcpServer(server.id)
-      } catch (error) {
-        console.warn('[plugin-host] failed to remove linked MCP server', error)
-      }
+    const linkedServers = servers.filter((server) => linkedIds.has(server.id))
+    const results = await Promise.allSettled(
+      linkedServers.map((server) => deleteExternalMcpServer(server.id)),
+    )
+    const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+    if (failures.length > 0) {
+      const detail = failures
+        .map((result) => result.reason instanceof Error ? result.reason.message : String(result.reason))
+        .join('；')
+      throw new Error(`插件已停用，但有 ${failures.length} 个关联 MCP 删除失败；插件记录仍保留，可直接重试删除：${detail}`)
     }
   }
+
   const { error } = await supabase
     .from('veyr_plugin_packages')
     .delete()
