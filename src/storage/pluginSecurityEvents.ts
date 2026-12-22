@@ -19,22 +19,42 @@ export type PluginSecurityEvent = {
 
 const SAFE_MODE_STORAGE_KEY = 'veyr.plugin-safe-mode.v1'
 
+let safeModeMemory: boolean | null = null
+let safeModeLoadedUserId: string | null = null
+let safeModeLoadPromise: Promise<boolean> | null = null
+
 export const isPluginSafeModeLocallyEnabled = () => {
+  if (safeModeMemory !== null) return safeModeMemory
   if (typeof window === 'undefined') return false
   try {
-    return window.localStorage.getItem(SAFE_MODE_STORAGE_KEY) === '1'
+    safeModeMemory = window.localStorage.getItem(SAFE_MODE_STORAGE_KEY) === '1'
+    return safeModeMemory
   } catch {
     return false
   }
 }
 
 const storeLocalSafeMode = (enabled: boolean) => {
+  safeModeMemory = enabled
   if (typeof window === 'undefined') return
   try {
     window.localStorage.setItem(SAFE_MODE_STORAGE_KEY, enabled ? '1' : '0')
   } catch {
-    // Server-side setting remains authoritative for the settings panel.
+    // In-memory state still protects this runtime when browser storage is denied.
   }
+}
+
+export const ensurePluginSafeModeLoaded = async (userId: string): Promise<boolean> => {
+  if (!userId) return isPluginSafeModeLocallyEnabled()
+  if (safeModeLoadedUserId === userId && safeModeMemory !== null) return safeModeMemory
+  if (safeModeLoadPromise && safeModeLoadedUserId === userId) return safeModeLoadPromise
+
+  safeModeLoadedUserId = userId
+  safeModeLoadPromise = loadPluginSafeMode(userId)
+    .finally(() => {
+      safeModeLoadPromise = null
+    })
+  return safeModeLoadPromise
 }
 
 export const loadPluginSafeMode = async (userId: string): Promise<boolean> => {
@@ -46,6 +66,7 @@ export const loadPluginSafeMode = async (userId: string): Promise<boolean> => {
     .maybeSingle()
   if (error) throw error
   const enabled = data?.plugin_safe_mode === true
+  safeModeLoadedUserId = userId
   storeLocalSafeMode(enabled)
   return enabled
 }
@@ -80,6 +101,7 @@ export const savePluginSafeMode = async (
     .update({ plugin_safe_mode: enabled, updated_at: new Date().toISOString() })
     .eq('user_id', userId)
   if (error) throw error
+  safeModeLoadedUserId = userId
   storeLocalSafeMode(enabled)
   await insertSecurityRows([{
     user_id: userId,
@@ -91,7 +113,9 @@ export const savePluginSafeMode = async (
     source_path: null,
     domain: null,
     detail: enabled ? '插件安全模式已打开；第三方插件运行时暂时跳过。' : '插件安全模式已关闭；恢复按原配置运行。',
-  }])
+  }]).catch((logError) => {
+    console.warn('[plugin-host] safe-mode security log degraded', logError)
+  })
 }
 
 export const recordPluginSecurityFindings = async (args: {
