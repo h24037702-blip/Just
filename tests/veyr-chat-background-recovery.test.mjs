@@ -77,3 +77,13 @@ test('only silent legacy failed placeholders are scrubbed; real partial replies 
   assert.match(page, /本轮生成失败/u)
   assert.match(page, /message\.meta\.generationError/u)
 })
+
+
+test('failed or interrupted assistant remains visible and advances the branch tip', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const byId = new Map<string, ChatMessage>\(\)/u)
+  assert.match(app, /if \(message\.clientId\) byId\.set\(message\.clientId, message\)/u)
+  assert.match(app, /terminalVirtualStates = new Set\(\['failed', 'interrupted', 'stopped'\]\)/u)
+  assert.match(app, /currentMessageId: assistantClientId/u)
+  assert.match(app, /applySnapshot\(failedSessions, failedMessages\)/u)
+})
