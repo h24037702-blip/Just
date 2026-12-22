@@ -34,18 +34,18 @@ const readSnapshot = (): StorageSnapshot => {
   if (typeof localStorage === 'undefined') {
     return { sessions: [], messages: [] }
   }
-  const raw = localStorage.getItem(STORAGE_KEY)
-  if (!raw) {
-    return { sessions: [], messages: [] }
-  }
   try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) {
+      return { sessions: [], messages: [] }
+    }
     const parsed = JSON.parse(raw) as StorageSnapshot
     return {
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       messages: Array.isArray(parsed.messages) ? parsed.messages : [],
     }
   } catch (error) {
-    console.warn('Failed to parse chat storage', error)
+    console.warn('Failed to read chat storage; continuing with remote recovery', error)
     return { sessions: [], messages: [] }
   }
 }
@@ -53,21 +53,29 @@ const readSnapshot = (): StorageSnapshot => {
 const snapshot: StorageSnapshot = readSnapshot()
 let pendingWrite: ReturnType<typeof setTimeout> | null = null
 
-const scheduleWrite = () => {
-  if (typeof localStorage === 'undefined') {
-    return
-  }
+const flushWrite = () => {
+  if (typeof localStorage === 'undefined') return
   if (pendingWrite) {
-    return
-  }
-  pendingWrite = setTimeout(() => {
+    clearTimeout(pendingWrite)
     pendingWrite = null
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot))
-    } catch (error) {
-      console.warn('Failed to persist chat storage', error)
-    }
-  }, 150)
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot))
+  } catch (error) {
+    console.warn('Failed to persist chat storage', error)
+  }
+}
+
+const scheduleWrite = () => {
+  if (typeof localStorage === 'undefined' || pendingWrite) return
+  pendingWrite = setTimeout(flushWrite, 150)
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushWrite)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushWrite()
+  })
 }
 
 const sortSessions = (sessions: ChatSession[]) =>
@@ -200,7 +208,9 @@ export const editMessageContent = (messageId: string, content: string): ChatMess
 }
 
 export const deleteMessage = (messageId: string) => {
-  snapshot.messages = snapshot.messages.filter((message) => message.id !== messageId)
+  snapshot.messages = snapshot.messages.filter(
+    (message) => message.id !== messageId && message.clientId !== messageId,
+  )
   scheduleWrite()
 }
 
