@@ -82,20 +82,22 @@ export const saveWorkflowInstructionConfig = async (
   input: WorkflowInstructionConfig,
 ): Promise<WorkflowInstructionConfig> => {
   const config = normalizeWorkflowInstructionConfig(input)
-  writeLocal(userId, config)
 
-  const { error } = await db()
-    .from('workflow_instruction_configs')
-    .upsert({
-      user_id: userId,
-      config,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'user_id' })
+  if (supabase) {
+    const { error } = await supabase
+      .from('workflow_instruction_configs')
+      .upsert({
+        user_id: userId,
+        config,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id' })
 
-  if (error) {
-    throw error
+    if (error) {
+      throw error
+    }
   }
 
+  writeLocal(userId, config)
   hydratedUsers.add(userId)
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(WORKFLOW_INSTRUCTIONS_UPDATED_EVENT, {
