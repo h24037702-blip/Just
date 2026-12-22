@@ -44,6 +44,7 @@ import {
   previewRemoteChatBranchDelete,
   deleteRemoteSession,
   fetchRemoteMessageCounts,
+  fetchRemoteMessages,
   fetchRemoteMessagesPage,
   fetchRemoteSessionSyncHead,
   fetchRemoteBranchSegment,
@@ -1459,14 +1460,24 @@ const App = () => {
       let refreshedMessages = branchPage.messages
       let refreshedHasMore = branchPage.hasMore
       const expectedWindowSize = knownRemoteCount > 0 ? Math.min(knownRemoteCount, 50) : 0
-      if (
+
+      const shouldRunFullHistoryRescue =
+        knownRemoteCount > 0
+        && knownRemoteCount <= 300
+        && loadedForSession.length < knownRemoteCount
+
+      if (shouldRunFullHistoryRescue) {
+        // One-shot authenticated rescue: read the real message rows for this
+        // session instead of trusting branch metadata or a truncated local cache.
+        const fullSessionMessages = await fetchRemoteMessages(user.id, sessionId)
+        refreshedMessages = mergeMessages(fullSessionMessages, branchPage.messages)
+        refreshedHasMore = fullSessionMessages.length < knownRemoteCount
+      } else if (
         session?.currentMessageId
         && expectedWindowSize > 0
         && branchPage.messages.length < expectedWindowSize
       ) {
         // A short parent chain can be caused by damaged/legacy branch metadata.
-        // Recover the chronological recent window once so visible history is not
-        // silently reduced to the surviving tail.
         const chronologicalPage = await fetchRemoteMessagesPage(user.id, sessionId, { limit: 50 })
         refreshedMessages = mergeMessages(chronologicalPage.messages, branchPage.messages)
         refreshedHasMore =
