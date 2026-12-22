@@ -93,18 +93,12 @@ test('authenticated session creation never falls back to a local shadow thread',
 test('late generation recovery cannot rewind the active chat branch tip', () => {
   const app = read('src/App.tsx')
   const sync = read('src/storage/supabaseSync.ts')
-  const migration = read('supabase/migrations/20261222193000_veyr_chat_recovery_tip_guard.sql')
-  const release = read('scripts/veyr-remote-release.sh')
 
-  assert.match(app, /guardStaleParentTip: true/u)
-  assert.match(sync, /guardStaleParentTip\?: boolean/u)
-  assert.match(sync, /__veyr_guard_stale_parent_tip/u)
-  assert.match(migration, /v_guard_stale_parent_tip/u)
-  assert.match(migration, /v_parent is not distinct from v_session_current/u)
-  assert.match(migration, /v_persisted_meta/u)
-  assert.match(release, /20261222193000_veyr_chat_recovery_tip_guard\.sql/u)
+  assert.match(app, /const currentSessionTip = sessionsRef\.current\.find/u)
+  assert.match(app, /currentSessionTip && currentSessionTip !== entry\.userMessageId/u)
+  assert.match(app, /recovered\.push\(journalToRecoveredAssistant\(entry\)\)[\s\S]{0,120}continue/u)
+  assert.doesNotMatch(sync, /guardStaleParentTip|__veyr_guard_stale_parent_tip/u)
 })
-
 
 test('sessions already rewound by historical recovery expose logically newer saved rows', () => {
   const app = read('src/App.tsx')

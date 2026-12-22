@@ -1287,6 +1287,16 @@ const App = () => {
                 removeGenerationJournal(entry.generationId)
                 continue
               }
+              const currentSessionTip = sessionsRef.current.find(
+                (item) => item.id === entry.sessionId,
+              )?.currentMessageId ?? null
+              if (currentSessionTip && currentSessionTip !== entry.userMessageId) {
+                // The conversation already advanced beyond this historical failed turn.
+                // Keep the diagnostic recoverable/visible without appending a stale child
+                // that would make an older append RPC move the persisted branch tip.
+                recovered.push(journalToRecoveredAssistant(entry))
+                continue
+              }
               const saved = await addRemoteMessage(
                 entry.sessionId,
                 user.id,
@@ -1303,7 +1313,7 @@ const App = () => {
                   generationState: entry.state,
                   ...(entry.error ? { generationError: entry.error } : {}),
                 },
-                { parentMessageId: entry.userMessageId, useCurrentParent: false, guardStaleParentTip: true },
+                { parentMessageId: entry.userMessageId, useCurrentParent: false },
               )
               entry.assistantMessageId = saved.message.id
               await upsertRemoteGeneration(entry)
@@ -1345,6 +1355,18 @@ const App = () => {
               }
 
               let recoveredMessage: ChatMessage
+              if (!entry.assistantMessageId) {
+                const currentSessionTip = sessionsRef.current.find(
+                  (item) => item.id === entry.sessionId,
+                )?.currentMessageId ?? null
+                if (currentSessionTip && currentSessionTip !== entry.userMessageId) {
+                  // Historical completed output can still be displayed from the durable
+                  // generation journal. Do not canonize it onto an old parent after the
+                  // conversation has already advanced.
+                  recovered.push(journalToRecoveredAssistant(entry))
+                  continue
+                }
+              }
               if (entry.assistantMessageId) {
                 const contentUpdated = await updateRemoteMessageContent(
                   entry.assistantMessageId,
@@ -1366,7 +1388,7 @@ const App = () => {
                   entry.assistantClientId,
                   entry.createdAt,
                   recoveredMeta,
-                  { parentMessageId: entry.userMessageId, useCurrentParent: false, guardStaleParentTip: true },
+                  { parentMessageId: entry.userMessageId, useCurrentParent: false },
                 )
                 recoveredMessage = saved.message
               }
