@@ -39,7 +39,11 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
   const [notes, setNotes] = useState('')
   const [webResearchEnabled, setWebResearchEnabled] = useState(() => {
     if (typeof window === 'undefined') return true
-    return window.localStorage.getItem('veyr.improvement.web-research.v1') !== 'off'
+    try {
+      return window.localStorage.getItem('veyr.improvement.web-research.v1') !== 'off'
+    } catch {
+      return true
+    }
   })
   const [fileTask, setFileTask] = useState('')
   const [fileName, setFileName] = useState('Veyr-产物')
@@ -272,7 +276,13 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
       diagnosticsSummary,
       notes.trim() ? `\n【咪咪这次想讨论】\n${notes.trim()}` : '\n【咪咪这次想讨论】\n请从当前状态里挑一个最值得改进、且证据最充分的问题开始调查。',
     ].join('\n')
-    sessionStorage.setItem('veyr.chat.pending-draft.v1', prompt)
+    try {
+      sessionStorage.setItem('veyr.chat.pending-draft.v1', prompt)
+    } catch (storageError) {
+      console.warn('暂存改进室聊天草稿失败', storageError)
+      setFileStatus('暂存到聊天失败；当前内容仍保留在改进室。')
+      return
+    }
     navigate('/chat')
   }
 
@@ -287,7 +297,13 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
       '',
       '完成后我会直接使用消息菜单里的「保存为文件」把你的回复下载或送入资料库。',
     ].join('\n')
-    sessionStorage.setItem('veyr.chat.pending-draft.v1', prompt)
+    try {
+      sessionStorage.setItem('veyr.chat.pending-draft.v1', prompt)
+    } catch (storageError) {
+      console.warn('暂存改进室聊天草稿失败', storageError)
+      setFileStatus('暂存到聊天失败；当前内容仍保留在改进室。')
+      return
+    }
     navigate('/chat')
   }
 
@@ -363,7 +379,11 @@ const ImprovementRoomPage = ({ user }: { user: User | null }) => {
               onChange={(event) => {
                 const next = event.target.checked
                 setWebResearchEnabled(next)
-                window.localStorage.setItem('veyr.improvement.web-research.v1', next ? 'on' : 'off')
+                try {
+                  window.localStorage.setItem('veyr.improvement.web-research.v1', next ? 'on' : 'off')
+                } catch (storageError) {
+                  console.warn('保存改进室外部研究偏好失败；当前页面设置仍然有效', storageError)
+                }
               }}
             />
             <span>{webResearchEnabled ? '🌐 外部研究默认开启' : '🌐 外部研究已关闭'}</span>
