@@ -20,8 +20,11 @@ const db = () => {
 
 const writeLocal = (userId: string, config: WorkflowInstructionConfig) => {
   memoryCache.set(userId, config)
-  if (typeof window !== 'undefined') {
+  if (typeof window === 'undefined') return
+  try {
     window.localStorage.setItem(storageKey(userId), JSON.stringify(config))
+  } catch (error) {
+    console.warn('工作流规范本地缓存写入失败；继续使用内存副本', error)
   }
 }
 
@@ -29,15 +32,23 @@ export const readCachedWorkflowInstructionConfig = (userId: string): WorkflowIns
   const cached = memoryCache.get(userId)
   if (cached) return cached
   if (typeof window !== 'undefined') {
-    const raw = window.localStorage.getItem(storageKey(userId))
-    if (raw) {
-      try {
-        const config = normalizeWorkflowInstructionConfig(JSON.parse(raw))
-        memoryCache.set(userId, config)
-        return config
-      } catch {
-        window.localStorage.removeItem(storageKey(userId))
+    try {
+      const raw = window.localStorage.getItem(storageKey(userId))
+      if (raw) {
+        try {
+          const config = normalizeWorkflowInstructionConfig(JSON.parse(raw))
+          memoryCache.set(userId, config)
+          return config
+        } catch {
+          try {
+            window.localStorage.removeItem(storageKey(userId))
+          } catch {
+            // Corrupt local cache can be ignored when storage is restricted.
+          }
+        }
       }
+    } catch {
+      // Storage access can be denied in privacy-restricted WebViews.
     }
   }
   const fallback = createDefaultWorkflowInstructionConfig()
