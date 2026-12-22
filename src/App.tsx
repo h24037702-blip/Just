@@ -425,7 +425,11 @@ const selectCurrentBranchMessages = (
     return sessionMessages
   }
 
-  const byId = new Map(sessionMessages.map((message) => [message.id, message]))
+  const byId = new Map<string, ChatMessage>()
+  for (const message of sessionMessages) {
+    byId.set(message.id, message)
+    if (message.clientId) byId.set(message.clientId, message)
+  }
   let cursor = byId.get(session.currentMessageId)
   if (!cursor) {
     return sessionMessages
@@ -437,6 +441,34 @@ const selectCurrentBranchMessages = (
     selected.unshift(cursor)
     visibleIds.add(cursor.id)
     cursor = cursor.parentMessageId ? byId.get(cursor.parentMessageId) : undefined
+  }
+
+  // A terminal virtual assistant can exist even when an older buggy send left the
+  // persisted session tip on its user parent. Surface that diagnostic child so a
+  // failed/interrupted reply cannot disappear from the visible branch.
+  const terminalVirtualStates = new Set(['failed', 'interrupted', 'stopped'])
+  const visibleUserIds = selected
+    .filter((message) => message.role === 'user')
+    .map((message) => message.id)
+  for (const userId of visibleUserIds) {
+    const alreadyHasVisibleAssistant = selected.some(
+      (message) => message.role === 'assistant' && message.parentMessageId === userId,
+    )
+    if (alreadyHasVisibleAssistant) continue
+    const terminalChild = [...sessionMessages]
+      .reverse()
+      .find((message) =>
+        message.role === 'assistant'
+        && message.parentMessageId === userId
+        && !message.pending
+        && Boolean(message.clientId)
+        && message.id === message.clientId
+        && terminalVirtualStates.has(message.meta?.generationState ?? ''),
+      )
+    if (terminalChild && !visibleIds.has(terminalChild.id)) {
+      selected.push(terminalChild)
+      visibleIds.add(terminalChild.id)
+    }
   }
 
   // Optimistic user/assistant nodes are not the persisted session tip yet.
@@ -4911,7 +4943,16 @@ const App = () => {
             },
             pending: false,
           })
-          applySnapshot(sessionsRef.current, failedMessages)
+          const failedSessions = sessionsRef.current.map((session) =>
+            session.id === sessionId
+              ? {
+                  ...session,
+                  updatedAt: new Date().toISOString(),
+                  currentMessageId: assistantClientId,
+                }
+              : session,
+          )
+          applySnapshot(failedSessions, failedMessages)
           updateGenerationJournal({
             assistantText: assistantContent,
             state: networkFailure ? 'interrupted' : 'failed',
