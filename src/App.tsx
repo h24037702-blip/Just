@@ -290,13 +290,26 @@ const sortSessions = (sessions: ChatSession[]) =>
 const isVeyrModelId = (modelId: string | null | undefined) =>
   /(?:^|\/)gpt-5\.6-sol$/iu.test(modelId?.trim() ?? '')
 
+const logicalChatMessageTime = (message: ChatMessage) =>
+  new Date(message.clientCreatedAt ?? message.createdAt).getTime()
+
 const sortMessages = (messages: ChatMessage[]) =>
   [...messages].sort(
     (a, b) =>
       new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
-      new Date(a.clientCreatedAt ?? a.createdAt).getTime() -
-        new Date(b.clientCreatedAt ?? b.createdAt).getTime(),
+      logicalChatMessageTime(a) - logicalChatMessageTime(b),
   )
+
+const sortMessagesByLogicalTime = (messages: ChatMessage[]) =>
+  [...messages].sort(
+    (a, b) =>
+      logicalChatMessageTime(a) - logicalChatMessageTime(b) ||
+      new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+  )
+
+const isHistoricalRecoveryMessage = (message: ChatMessage | undefined) =>
+  message?.meta?.provider === 'recovered-diagnostic'
+  || message?.meta?.provider === 'durable-replay'
 
 const VISION_CARRY_USER_TURNS = 3
 const VISION_CARRY_MAX_ASSETS = 4
@@ -486,6 +499,23 @@ const selectCurrentBranchMessages = (
         visibleIds.add(message.id)
         addedPending = true
       }
+    }
+  }
+
+  const currentTip = byId.get(session.currentMessageId)
+  if (isHistoricalRecoveryMessage(currentTip)) {
+    const selectedIds = new Set(selected.map((message) => message.id))
+    const tipLogicalTime = logicalChatMessageTime(currentTip!)
+    const hasLogicallyNewerMessagesOutsideRecoveredBranch = sessionMessages.some(
+      (message) =>
+        !selectedIds.has(message.id)
+        && logicalChatMessageTime(message) > tipLogicalTime,
+    )
+    if (hasLogicallyNewerMessagesOutsideRecoveredBranch) {
+      // A late recovery append used to be able to move current_message_id back to an
+      // older user turn. Never hide the logically newer rows that were already saved.
+      // Logical client time puts the recovered historical reply back beside its user turn.
+      return sortMessagesByLogicalTime(sessionMessages)
     }
   }
 
@@ -1516,6 +1546,10 @@ const App = () => {
       let refreshedMessages = branchPage.messages
       let refreshedHasMore = branchPage.hasMore
       const expectedWindowSize = knownRemoteCount > 0 ? Math.min(knownRemoteCount, 50) : 0
+      const branchTip = session?.currentMessageId
+        ? branchPage.messages.find((message) => message.id === session.currentMessageId)
+        : undefined
+      const branchTipIsHistoricalRecovery = isHistoricalRecoveryMessage(branchTip)
 
       const branchChainLooksBroken = Boolean(
         session?.currentMessageId
@@ -1534,6 +1568,14 @@ const App = () => {
         const fullSessionMessages = await fetchRemoteMessages(user.id, sessionId)
         refreshedMessages = mergeMessages(fullSessionMessages, branchPage.messages)
         refreshedHasMore = fullSessionMessages.length < knownRemoteCount
+      } else if (branchTipIsHistoricalRecovery) {
+        // Repair visibility for sessions already affected before the tip guard shipped.
+        // Recovery rows have an old logical client time even when their database insert
+        // happened later, so read the recent chronological rows and let branch selection
+        // fail open when logically newer saved messages exist outside this recovered tip.
+        const chronologicalPage = await fetchRemoteMessagesPage(user.id, sessionId, { limit: 200 })
+        refreshedMessages = mergeMessages(chronologicalPage.messages, branchPage.messages)
+        refreshedHasMore = chronologicalPage.hasMore || branchPage.hasMore
       } else if (branchChainLooksBroken) {
         // If the count RPC is unavailable, a short chain that never reaches the
         // known root is still enough evidence to recover chronological history.
