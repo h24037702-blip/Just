@@ -491,6 +491,54 @@ const selectCurrentBranchMessages = (
   return sortMessages(selected)
 }
 
+const selectVisibleChatMessages = (
+  session: ChatSession | undefined,
+  messages: ChatMessage[],
+): ChatMessage[] => {
+  const sessionMessages = sortMessages(
+    messages.filter((message) => message.sessionId === session?.id),
+  )
+  const branchMessages = selectCurrentBranchMessages(session, messages)
+  if (!session || !session.currentMessageId || branchMessages.length === 0) {
+    return sessionMessages
+  }
+
+  const loadedById = new Map(sessionMessages.map((message) => [message.id, message]))
+  const branchIds = new Set(branchMessages.map((message) => message.id))
+  const firstBranchMessage = branchMessages[0]
+  const loadedRootIsOutsideBranch = Boolean(
+    session.rootMessageId
+    && loadedById.has(session.rootMessageId)
+    && !branchIds.has(session.rootMessageId),
+  )
+  const branchStartsAtMissingParent = Boolean(
+    firstBranchMessage?.parentMessageId
+    && !loadedById.has(firstBranchMessage.parentMessageId),
+  )
+  const hasOlderLoadedHistory = sessionMessages.some(
+    (message) =>
+      !branchIds.has(message.id)
+      && new Date(message.createdAt).getTime()
+        <= new Date(firstBranchMessage?.createdAt ?? message.createdAt).getTime(),
+  )
+  const suspiciouslyShortBranch =
+    branchMessages.length <= 12
+    && sessionMessages.length >= branchMessages.length + 8
+    && hasOlderLoadedHistory
+    && (
+      loadedRootIsOutsideBranch
+      || firstBranchMessage?.parentMessageId === null
+      || branchStartsAtMissingParent
+    )
+
+  // Rendering must fail open: a damaged/incomplete parent chain may affect branch
+  // navigation, but it must never hide already-loaded chat history from the user.
+  if (loadedRootIsOutsideBranch || suspiciouslyShortBranch) {
+    return sessionMessages
+  }
+  return branchMessages
+}
+
 const createClientId = () => {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
   const bytes = new Uint8Array(16)
@@ -7137,7 +7185,7 @@ const ChatRoute = ({
     }
   }, [activeSession?.id, onActiveSessionChange])
   const activeMessages = useMemo(
-    () => selectCurrentBranchMessages(activeSession, messages),
+    () => selectVisibleChatMessages(activeSession, messages),
     [activeSession, messages],
   )
 
