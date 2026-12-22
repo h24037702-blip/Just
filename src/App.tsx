@@ -506,6 +506,23 @@ const createClientId = () => {
   return `${hex.slice(0, 4).join('')}-${hex.slice(4, 6).join('')}-${hex.slice(6, 8).join('')}-${hex.slice(8, 10).join('')}-${hex.slice(10).join('')}`
 }
 
+const formatChatGenerationFailure = (detail: string, networkFailure: boolean) => {
+  const clean = detail.trim() || '未知错误'
+  if (networkFailure) {
+    return `网络连接中断。\n\n${clean}`
+  }
+  if (/(?:^|\D)402(?:\D|$)|payment required|insufficient (?:balance|credit|funds)|余额不足|额度不足/iu.test(clean)) {
+    return `生成失败：余额或额度不足。\n\n${clean}`
+  }
+  if (/(?:^|\D)429(?:\D|$)|rate.?limit|too many requests|限流|请求过于频繁/iu.test(clean)) {
+    return `生成失败：上游限流或请求过于频繁。\n\n${clean}`
+  }
+  if (/(?:^|\D)(?:401|403)(?:\D|$)|unauthori[sz]ed|forbidden|invalid api.?key|鉴权|密钥无效/iu.test(clean)) {
+    return `生成失败：连接授权或密钥被上游拒绝。\n\n${clean}`
+  }
+  return `生成失败。\n\n${clean}`
+}
+
 const defaultOpenRouterModel = 'openrouter/auto'
 const APP_DISPLAY_MODE_STORAGE_KEY = 'veyr.app.display-mode.v1'
 const LEGACY_APP_DISPLAY_MODE_STORAGE_KEY = 'hamster-app-display-mode'
@@ -4958,6 +4975,10 @@ const App = () => {
             state: networkFailure ? 'interrupted' : 'failed',
             error: replyErrorDetail,
           })
+          // Keep diagnostics out of model history, but never hide them from the
+          // person using the app. This restores the pre-durable-generation
+          // behaviour where a failed send immediately explained why.
+          window.alert(formatChatGenerationFailure(replyErrorDetail, networkFailure))
         } finally {
           if (!acceptedSettled) acceptSend()
           if (controller && streamingControllersRef.current.get(sessionId) === controller) {
