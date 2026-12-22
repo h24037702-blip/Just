@@ -104,3 +104,15 @@ test('late generation recovery cannot rewind the active chat branch tip', () => 
   assert.match(migration, /v_persisted_meta/u)
   assert.match(release, /20261222193000_veyr_chat_recovery_tip_guard\.sql/u)
 })
+
+
+test('sessions already rewound by historical recovery expose logically newer saved rows', () => {
+  const app = read('src/App.tsx')
+  assert.match(app, /const isHistoricalRecoveryMessage/u)
+  assert.match(app, /recovered-diagnostic/u)
+  assert.match(app, /durable-replay/u)
+  assert.match(app, /hasLogicallyNewerMessagesOutsideRecoveredBranch/u)
+  assert.match(app, /sortMessagesByLogicalTime\(sessionMessages\)/u)
+  assert.match(app, /branchTipIsHistoricalRecovery/u)
+  assert.match(app, /fetchRemoteMessagesPage\(user\.id, sessionId, \{ limit: 200 \}\)/u)
+})
