@@ -219,6 +219,14 @@ approved_migrations=(
   20261219190000_veyr_equal_playful_voice.sql
   20261219202000_veyr_affirmative_voice_second_pass.sql
   20261219213000_veyr_live_voice_affect.sql
+  20261222053000_veyr_readability_v6.sql
+  20261222064500_veyr_ordinary_work_voice_v8.sql
+  20261222065500_veyr_specific_liking_anchor_v9.sql
+  20261222070500_veyr_gentle_humor_self_correction_v11.sql
+  20261222075500_rollback_unintended_veyr_v12.sql
+  20261222081000_veyr_gold_calibration_v13.sql
+  20261222090000_veyr_voice_final_integrated.sql
+  20261222102000_veyr_voice_perfect_restore.sql
 )
 
 release_dir=".veyr-release"
