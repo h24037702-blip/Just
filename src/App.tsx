@@ -7345,21 +7345,20 @@ const ChatRoute = ({
 
   const handleDeleteSession = useCallback(
     async (id: string) => {
-      let nextSessionId: string | null = null
-      if (activeSession?.id === id) {
-        const remaining = sessions.filter((session) => session.id !== id)
-        if (remaining.length > 0) {
-          nextSessionId = remaining[0].id
-        } else {
-          const newSession = await onCreateSession('新会话')
-          nextSessionId = newSession.id
-        }
-      }
+      const deletingActiveSession = activeSession?.id === id
+      const remaining = sessions.filter((session) => session.id !== id)
 
-      if (nextSessionId) {
-        navigate(`/chat/${nextSessionId}`, { replace: true })
-      }
+      // A failed remote delete must leave the user on the still-existing session.
       await onDeleteSession(id)
+
+      if (!deletingActiveSession) return
+      if (remaining.length > 0) {
+        navigate(`/chat/${remaining[0].id}`, { replace: true })
+        return
+      }
+      const newSession = await onCreateSession('新会话')
+      setPendingCreatedSessionId(newSession.id)
+      navigate(`/chat/${newSession.id}`, { replace: true })
     },
     [activeSession?.id, navigate, onCreateSession, onDeleteSession, sessions],
   )
