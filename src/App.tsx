@@ -700,6 +700,18 @@ const loadInitialDisplayMode = (): AppDisplayMode => {
 
 const buildModelHistoryContent = (message: ChatMessage) => {
   const chunks: string[] = [message.content]
+  if (
+    message.role === 'assistant'
+    && (message.meta?.generationState === 'failed' || message.meta?.generationState === 'interrupted')
+    && message.meta?.generationError?.trim()
+  ) {
+    chunks.push([
+      '[GENERATION DIAGNOSTIC]',
+      message.meta.generationState === 'interrupted' ? '上一轮生成中断。' : '上一轮生成失败。',
+      message.meta.generationError.trim(),
+      '[/GENERATION DIAGNOSTIC]',
+    ].join('\n'))
+  }
   const letter = message.meta?.veyrLetter
   if (letter && message.role === 'user') {
     chunks.push([
@@ -736,10 +748,12 @@ const buildOpenAiMessages = (
         message.sessionId === sessionId &&
         (message.content.trim().length > 0
           || Boolean(message.meta?.veyrLetter)
-          || Boolean(message.meta?.inlineDirectives?.some((directive) => directive.type === 'sticker'))) &&
-        !message.meta?.streaming &&
-        message.meta?.generationState !== 'failed' &&
-        message.meta?.generationState !== 'interrupted',
+          || Boolean(message.meta?.inlineDirectives?.some((directive) => directive.type === 'sticker'))
+          || Boolean(
+            (message.meta?.generationState === 'failed' || message.meta?.generationState === 'interrupted')
+            && message.meta?.generationError?.trim(),
+          )) &&
+        !message.meta?.streaming,
     )
     .map((message) => ({ role: message.role, content: buildModelHistoryContent(message) }))
   const fixedLayers: WorkflowRequestMessage[] = []
@@ -4945,6 +4959,7 @@ const App = () => {
           } catch {
             // Keep the original error text when the Edge Function returns plain text.
           }
+          const visibleFailureDiagnostic = formatChatGenerationFailure(replyErrorDetail, networkFailure)
           const failedMessages = updateMessage(messagesRef.current, {
             id: assistantClientId,
             sessionId,
@@ -4956,7 +4971,7 @@ const App = () => {
             meta: {
               ...buildAssistantMeta(false),
               generationState: networkFailure ? 'interrupted' : 'failed',
-              generationError: replyErrorDetail,
+              generationError: visibleFailureDiagnostic,
             },
             pending: false,
           })
@@ -4973,12 +4988,8 @@ const App = () => {
           updateGenerationJournal({
             assistantText: assistantContent,
             state: networkFailure ? 'interrupted' : 'failed',
-            error: replyErrorDetail,
+            error: visibleFailureDiagnostic,
           })
-          // Keep diagnostics out of model history, but never hide them from the
-          // person using the app. This restores the pre-durable-generation
-          // behaviour where a failed send immediately explained why.
-          window.alert(formatChatGenerationFailure(replyErrorDetail, networkFailure))
         } finally {
           if (!acceptedSettled) acceptSend()
           if (controller && streamingControllersRef.current.get(sessionId) === controller) {
