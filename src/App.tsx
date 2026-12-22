@@ -1376,7 +1376,19 @@ const App = () => {
         (message) => message.sessionId === sessionId,
       )
       const hasPendingForSession = loadedForSession.some((message) => message.pending)
-      if (session && loadedForSession.length > 0 && !hasPendingForSession) {
+      const knownRemoteCount = remoteMessageCounts[sessionId] ?? 0
+      const expectedRecentWindow = knownRemoteCount > 0 ? Math.min(knownRemoteCount, 50) : 0
+      const loadedWindowIsComplete =
+        expectedRecentWindow > 0 && loadedForSession.length >= expectedRecentWindow
+
+      if (knownRemoteCount > loadedForSession.length) {
+        setHasOlderMessagesBySession((current) => ({
+          ...current,
+          [sessionId]: true,
+        }))
+      }
+
+      if (session && loadedForSession.length > 0 && !hasPendingForSession && loadedWindowIsComplete) {
         try {
           const head = await fetchRemoteSessionSyncHead(user.id, sessionId)
           if (
@@ -1412,7 +1424,7 @@ const App = () => {
     } finally {
       setSyncing(false)
     }
-  }, [applySnapshot, user])
+  }, [applySnapshot, remoteMessageCounts, user])
 
   const loadOlderRemoteSessionMessages = useCallback(async (sessionId: string) => {
     if (!user || !supabase || loadingOlderSessionId === sessionId) {
