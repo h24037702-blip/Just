@@ -183,3 +183,12 @@ test('chat visibly streams in adaptive batches and preserves user scroll positio
   assert.match(page, /container\.scrollTop = container\.scrollHeight/u)
   assert.doesNotMatch(page, /bottomRef\.current\?\.scrollIntoView\(\{ behavior: 'smooth' \}\)/u)
 })
+
+
+test('mobile chat shell keeps header and composer reachable while only message history scrolls', () => {
+  const css = read('src/pages/ChatPage.css')
+  assert.match(css, /\.chat-header \{[\s\S]*?flex: 0 0 auto;[\s\S]*?position: relative;/u)
+  assert.match(css, /\.chat-messages \{[\s\S]*?flex: 1 1 0;[\s\S]*?min-height: 0;[\s\S]*?overflow-y: auto;[\s\S]*?touch-action: pan-y;/u)
+  assert.match(css, /\.chat-composer \{[\s\S]*?flex: 0 0 auto;[\s\S]*?position: relative;/u)
+  assert.doesNotMatch(css, /\.chat-composer \{[\s\S]*?position: sticky;/u)
+})
