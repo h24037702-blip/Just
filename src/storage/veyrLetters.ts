@@ -22,7 +22,11 @@ const readLocal = (userId: string): VeyrLetter[] => {
 
 const writeLocal = (userId: string, letters: VeyrLetter[]) => {
   if (typeof window === 'undefined') return
-  window.localStorage.setItem(localKey(userId), JSON.stringify(sortLetters(letters)))
+  try {
+    window.localStorage.setItem(localKey(userId), JSON.stringify(sortLetters(letters)))
+  } catch (error) {
+    console.warn('来信本地缓存写入失败；保留当前页面状态', error)
+  }
 }
 
 const mapRow = (row: {
