@@ -7,9 +7,13 @@ type NavigatorWithConnection = Navigator & {
 
 export const getDataSaverEnabled = (): boolean => {
   if (typeof window === 'undefined') return true
-  const stored = window.localStorage.getItem(DATA_SAVER_STORAGE_KEY)
-  if (stored === '0') return false
-  if (stored === '1') return true
+  try {
+    const stored = window.localStorage.getItem(DATA_SAVER_STORAGE_KEY)
+    if (stored === '0') return false
+    if (stored === '1') return true
+  } catch {
+    // Storage may be unavailable in privacy-restricted Android WebViews.
+  }
 
   if ((navigator as NavigatorWithConnection).connection?.saveData === true) {
     return true
@@ -41,7 +45,11 @@ export const syncDataSaverToServiceWorker = (
 
 export const setDataSaverEnabled = (enabled: boolean): void => {
   if (typeof window === 'undefined') return
-  window.localStorage.setItem(DATA_SAVER_STORAGE_KEY, enabled ? '1' : '0')
+  try {
+    window.localStorage.setItem(DATA_SAVER_STORAGE_KEY, enabled ? '1' : '0')
+  } catch (error) {
+    console.warn('保存低流量模式失败；当前页面仍按本次选择同步到 Service Worker', error)
+  }
   syncDataSaverToServiceWorker()
   window.dispatchEvent(new CustomEvent(DATA_SAVER_CHANGE_EVENT, { detail: { enabled } }))
 }
