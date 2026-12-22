@@ -106,8 +106,12 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
         ? '已进入紧急暂停：第三方 Prompt / Skill / Hook / 插件自动挂载 MCP 暂时跳过；插件包和原启用状态保持不动。'
         : '已退出紧急暂停：按各插件原来的启用状态恢复运行。')
     } catch (error) {
+      const detail = await describeError(error, '切换插件安全模式失败')
+      await reload().catch((reloadError) => {
+        console.warn('[plugin-host] failed to refresh after safe-mode error', reloadError)
+      })
       setStatus('error')
-      setMessage(await describeError(error, '切换插件安全模式失败'))
+      setMessage(detail)
     }
   }
 
@@ -119,8 +123,12 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
       await reload()
       setMessage(`${plugin.displayName} 已${plugin.enabled ? '停用' : '启用'}。`)
     } catch (error) {
+      const detail = await describeError(error, '插件状态更新失败')
+      await reload().catch((reloadError) => {
+        console.warn('[plugin-host] failed to refresh after toggle error', reloadError)
+      })
       setStatus('error')
-      setMessage(await describeError(error, '插件状态更新失败'))
+      setMessage(detail)
     }
   }
 
@@ -166,8 +174,12 @@ const PluginHostSettingsPanel = ({ userId }: Props) => {
       await reload()
       setMessage(`${plugin.displayName} 已删除。`)
     } catch (error) {
+      const detail = await describeError(error, '删除插件失败')
+      await reload().catch((reloadError) => {
+        console.warn('[plugin-host] failed to refresh after delete error', reloadError)
+      })
       setStatus('error')
-      setMessage(await describeError(error, '删除插件失败'))
+      setMessage(detail)
     }
   }
 
