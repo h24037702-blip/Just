@@ -44,6 +44,8 @@
 .chat-header {
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
+  min-height: 46px;
   justify-content: space-between;
   padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
   gap: 8px;
@@ -656,6 +658,7 @@
 
 .chat-composer {
   margin: 0 16px 12px;
+  flex: 0 0 auto;
   padding: 12px 14px calc(16px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
@@ -986,7 +989,7 @@
 
 @media (max-width: 560px) {
   .chat-page {
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    min-height: 0;
   }
 
   .chat-header {
