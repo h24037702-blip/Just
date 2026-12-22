@@ -34,37 +34,59 @@ const storageAvailable = () => typeof localStorage !== 'undefined'
 
 export const saveGenerationJournal = (entry: ChatGenerationJournalEntry) => {
   if (!storageAvailable()) return
-  localStorage.setItem(`${STORAGE_PREFIX}${entry.generationId}`, JSON.stringify(entry))
+  try {
+    localStorage.setItem(`${STORAGE_PREFIX}${entry.generationId}`, JSON.stringify(entry))
+  } catch (error) {
+    // Generation persistence is a safety net. Storage pressure / WebView quirks
+    // must never be allowed to throw through the streaming path itself.
+    console.warn('无法写入本地 generation 现场；继续保留内存中的流式回复', error)
+  }
 }
 
 export const removeGenerationJournal = (generationId: string) => {
   if (!storageAvailable()) return
-  localStorage.removeItem(`${STORAGE_PREFIX}${generationId}`)
+  try {
+    localStorage.removeItem(`${STORAGE_PREFIX}${generationId}`)
+  } catch (error) {
+    console.warn('无法清理本地 generation 现场', error)
+  }
 }
 
 export const dismissGenerationJournal = (generationId: string) => {
   if (!storageAvailable() || !generationId) return
-  localStorage.setItem(`${DISMISSED_PREFIX}${generationId}`, new Date().toISOString())
-  localStorage.removeItem(`${STORAGE_PREFIX}${generationId}`)
+  try {
+    localStorage.setItem(`${DISMISSED_PREFIX}${generationId}`, new Date().toISOString())
+    localStorage.removeItem(`${STORAGE_PREFIX}${generationId}`)
+  } catch (error) {
+    console.warn('无法记录 generation 已删除状态', error)
+  }
 }
 
 export const isGenerationDismissed = (generationId: string) => {
   if (!storageAvailable() || !generationId) return false
-  return localStorage.getItem(`${DISMISSED_PREFIX}${generationId}`) !== null
+  try {
+    return localStorage.getItem(`${DISMISSED_PREFIX}${generationId}`) !== null
+  } catch {
+    return false
+  }
 }
 
 export const loadGenerationJournals = (): ChatGenerationJournalEntry[] => {
   if (!storageAvailable()) return []
   const entries: ChatGenerationJournalEntry[] = []
-  for (let index = 0; index < localStorage.length; index += 1) {
-    const key = localStorage.key(index)
-    if (!key?.startsWith(STORAGE_PREFIX)) continue
-    try {
-      const parsed = JSON.parse(localStorage.getItem(key) ?? 'null') as ChatGenerationJournalEntry | null
-      if (parsed?.version === 1 && parsed.generationId && parsed.sessionId) entries.push(parsed)
-    } catch {
-      localStorage.removeItem(key)
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index)
+      if (!key?.startsWith(STORAGE_PREFIX)) continue
+      try {
+        const parsed = JSON.parse(localStorage.getItem(key) ?? 'null') as ChatGenerationJournalEntry | null
+        if (parsed?.version === 1 && parsed.generationId && parsed.sessionId) entries.push(parsed)
+      } catch {
+        try { localStorage.removeItem(key) } catch { /* keep chat usable */ }
+      }
     }
+  } catch (error) {
+    console.warn('无法读取本地 generation 现场；继续使用远端恢复', error)
   }
   return entries.sort((left, right) => left.createdAt.localeCompare(right.createdAt))
 }
