@@ -39,16 +39,15 @@ test('thread refresh preserves all loaded messages and streaming can restore a m
 })
 
 
-test('failed durable generations never rehydrate as chat messages or poison later context', () => {
+test('failed generation journals do not resurrect, while visible diagnostics remain available to later context', () => {
   const app = read('src/App.tsx')
   const storage = read('src/storage/chatGenerations.ts')
   assert.doesNotMatch(storage, /'interrupted', 'failed', 'completed'/u)
   assert.match(storage, /'generating', 'interrupted', 'completed', 'stopped'/u)
   assert.match(app, /entry\.state === 'failed'[\s\S]{0,240}removeGenerationJournal\(entry\.generationId\)/u)
   assert.match(app, /!isGenerationDismissed\(entry\.generationId\)/u)
-  assert.match(app, /message\.meta\?\.generationState !== 'failed'/u)
-  assert.match(app, /message\.meta\?\.generationState !== 'interrupted'/u)
-  assert.doesNotMatch(app, /content: assistantContent \|\| `回复失败：\$\{replyErrorDetail\}`/u)
+  assert.match(app, /\[GENERATION DIAGNOSTIC\]/u)
+  assert.match(app, /message\.meta\?\.generationError\?\.trim\(\)/u)
 })
 
 test('virtual generation error cards are locally dismissible and cannot resurrect on the next recovery pass', () => {
@@ -89,13 +88,14 @@ test('failed or interrupted assistant remains visible and advances the branch ti
 })
 
 
-test('chat failures stay out of model history but remain visibly diagnostic', () => {
+test('chat failures are persistent screenshot-friendly diagnostics and are included in later context', () => {
   const app = read('src/App.tsx')
   assert.match(app, /const formatChatGenerationFailure/u)
   assert.match(app, /余额或额度不足/u)
   assert.match(app, /上游限流或请求过于频繁/u)
   assert.match(app, /连接授权或密钥被上游拒绝/u)
-  assert.match(app, /window\.alert\(formatChatGenerationFailure\(replyErrorDetail, networkFailure\)\)/u)
-  assert.match(app, /message\.meta\?\.generationState !== 'failed'/u)
-  assert.match(app, /message\.meta\?\.generationState !== 'interrupted'/u)
+  assert.match(app, /visibleFailureDiagnostic = formatChatGenerationFailure/u)
+  assert.match(app, /generationError: visibleFailureDiagnostic/u)
+  assert.match(app, /\[GENERATION DIAGNOSTIC\]/u)
+  assert.doesNotMatch(app, /window\.alert\(formatChatGenerationFailure/u)
 })
