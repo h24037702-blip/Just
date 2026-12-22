@@ -183,15 +183,23 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
 
   useEffect(() => {
     if (!sessionId) return
-    const saved = localStorage.getItem(`veyr.rp.draft.${sessionId}`)
-    if (saved) setDraft((current) => current.trim() ? current : saved)
+    try {
+      const saved = localStorage.getItem(`veyr.rp.draft.${sessionId}`)
+      if (saved) setDraft((current) => current.trim() ? current : saved)
+    } catch (storageError) {
+      console.warn('读取 RP 草稿缓存失败；继续使用当前内存草稿', storageError)
+    }
   }, [sessionId])
 
   useEffect(() => {
     if (!sessionId) return
     const key = `veyr.rp.draft.${sessionId}`
-    if (draft.trim()) localStorage.setItem(key, draft)
-    else localStorage.removeItem(key)
+    try {
+      if (draft.trim()) localStorage.setItem(key, draft)
+      else localStorage.removeItem(key)
+    } catch (storageError) {
+      console.warn('保存 RP 草稿缓存失败；当前编辑内容仍保留在页面中', storageError)
+    }
   }, [draft, sessionId])
 
   useEffect(() => {
@@ -781,7 +789,13 @@ const RpRoomPage = ({ user, mode = 'chat', rpReasoningEnabled, rpReasoningEffort
       '',
       '请把它作为引用材料继续和我讨论，不要自动续写 RP，除非我明确要求。',
     ].join('\n')
-    sessionStorage.setItem('veyr.chat.pending-draft.v1', prompt)
+    try {
+      sessionStorage.setItem('veyr.chat.pending-draft.v1', prompt)
+    } catch (storageError) {
+      console.warn('暂存 RP 讨论内容失败', storageError)
+      setError('无法暂存这段 RP 内容到聊天；当前 RP 页面和消息保持不变。')
+      return
+    }
     setOpenActionsId(null)
     navigate('/chat')
   }
