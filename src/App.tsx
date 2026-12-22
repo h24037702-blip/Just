@@ -194,7 +194,7 @@ import {
   resolveTriggeredPluginClientRuntime,
 } from './storage/pluginPackages'
 import { callPluginHookEvent } from './lib/pluginHookClient'
-import { isPluginSafeModeLocallyEnabled } from './storage/pluginSecurityEvents'
+import { ensurePluginSafeModeLoaded, isPluginSafeModeLocallyEnabled } from './storage/pluginSecurityEvents'
 import {
   DEFAULT_VEYR_BASE_INHERITANCE,
   loadVeyrBaseInheritance,
@@ -1108,6 +1108,13 @@ const App = () => {
   useEffect(() => {
     settingsRef.current = userSettings
   }, [userSettings])
+
+  useEffect(() => {
+    if (!user?.id) return
+    void ensurePluginSafeModeLoaded(user.id).catch((error) => {
+      console.warn('读取插件安全模式失败；本轮继续使用已有本地/内存状态', error)
+    })
+  }, [user?.id])
 
   const applySnapshot = useCallback((nextSessions: ChatSession[], nextMessages: ChatMessage[]) => {
     const orderedSessions = sortSessions(nextSessions)
@@ -2896,6 +2903,9 @@ const App = () => {
             }
           }
           try {
+            if (user?.id) {
+              await ensurePluginSafeModeLoaded(user.id)
+            }
             const pluginRuntime = await resolveTriggeredPluginClientRuntime(content)
             pluginHookEvents = new Set(pluginRuntime.hookEvents)
             pluginRuntimeRequiresForeground =
