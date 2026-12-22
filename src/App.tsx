@@ -1832,7 +1832,8 @@ const App = () => {
           applySnapshot(nextSessions, messagesRef.current)
           return remoteSession
         } catch (error) {
-          console.warn('创建云端会话失败，已切换本地存储', error)
+          console.warn('创建云端会话失败；未创建本地影子会话', error)
+          throw error
         }
       }
       const newSession = createSession(sessionTitle)
@@ -1852,10 +1853,14 @@ const App = () => {
       return
     }
 
-    void createSessionEntry().then((session) => {
-      navigate(`/chat/${session.id}`)
-      setDisplayMode('phone')
-    })
+    void createSessionEntry()
+      .then((session) => {
+        navigate(`/chat/${session.id}`)
+        setDisplayMode('phone')
+      })
+      .catch((error) => {
+        console.warn('从游戏模式创建聊天失败，保持当前页面', error)
+      })
   }, [createSessionEntry, navigate])
 
   const handleReturnToGameFromChat = useCallback(() => {
@@ -7321,18 +7326,28 @@ const ChatRoute = ({
   )
 
   const handleCreateSession = useCallback(async () => {
-    const newSession = await onCreateSession()
-    setPendingCreatedSessionId(newSession.id)
-    navigate(`/chat/${newSession.id}`)
-    onCloseDrawer()
+    try {
+      const newSession = await onCreateSession()
+      setPendingCreatedSessionId(newSession.id)
+      navigate(`/chat/${newSession.id}`)
+      onCloseDrawer()
+    } catch (error) {
+      console.warn('创建会话失败，保留当前会话', error)
+      window.alert(error instanceof Error ? error.message : '创建会话失败，当前会话仍保留。')
+    }
   }, [navigate, onCloseDrawer, onCreateSession])
 
   const handleCreateAdultSession = useCallback(async () => {
-    const newSession = await onCreateSession('成人聊天')
-    await onSetSessionSkills(newSession.id, ['skill_adult_intimacy'], [])
-    setPendingCreatedSessionId(newSession.id)
-    navigate(`/chat/${newSession.id}`)
-    onCloseDrawer()
+    try {
+      const newSession = await onCreateSession('成人聊天')
+      await onSetSessionSkills(newSession.id, ['skill_adult_intimacy'], [])
+      setPendingCreatedSessionId(newSession.id)
+      navigate(`/chat/${newSession.id}`)
+      onCloseDrawer()
+    } catch (error) {
+      console.warn('创建成人聊天失败，保留当前会话', error)
+      window.alert(error instanceof Error ? error.message : '创建成人聊天失败，当前会话仍保留。')
+    }
   }, [navigate, onCloseDrawer, onCreateSession, onSetSessionSkills])
 
   const handleSelectSession = useCallback(
