@@ -11,6 +11,29 @@ const PRELOAD_RECOVERY_KEY = 'veyr.preload-recovery-at.v1'
 const PRELOAD_RECOVERY_WINDOW_MS = 15_000
 const FRESH_SHELL_QUERY_PARAM = 'veyrFreshShell'
 const LAST_RENDER_ERROR_KEY = 'veyr.last-render-error.v1'
+const CHAT_GENERATION_STORAGE_PREFIX = 'veyr.chat.generation.v1.'
+const ACTIVE_GENERATION_RECENCY_MS = 10 * 60 * 1000
+const ACTIVE_GENERATION_STATES = new Set(['saving_user', 'user_saved', 'generating'])
+
+const hasRecentActiveChatGeneration = () => {
+  try {
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index)
+      if (!key?.startsWith(CHAT_GENERATION_STORAGE_PREFIX)) continue
+      const raw = window.localStorage.getItem(key)
+      if (!raw) continue
+      const parsed = JSON.parse(raw) as { state?: unknown; updatedAt?: unknown }
+      if (!ACTIVE_GENERATION_STATES.has(String(parsed.state ?? ''))) continue
+      const updatedAt = Date.parse(String(parsed.updatedAt ?? ''))
+      if (Number.isFinite(updatedAt) && Date.now() - updatedAt <= ACTIVE_GENERATION_RECENCY_MS) {
+        return true
+      }
+    }
+  } catch (error) {
+    console.warn('无法检查聊天生成现场；避免因此阻断页面', error)
+  }
+  return false
+}
 
 const reloadWithFreshShell = () => {
   const url = new URL(window.location.href)
@@ -55,6 +78,15 @@ const readPreloadRecoveryAt = () => {
 }
 
 const recoverFromStalePreload = (event?: Event) => {
+  if (hasRecentActiveChatGeneration()) {
+    // A stale lazy chunk must not turn "open another page while Veyr is replying"
+    // into a full-page reload that kills the foreground stream. Keep the current
+    // chat alive; a later retry can refresh the shell after generation finishes.
+    event?.preventDefault()
+    console.warn('检测到聊天仍在生成，已延后 stale chunk 整页恢复')
+    return false
+  }
+
   const now = Date.now()
   const lastRecoveryAt = readPreloadRecoveryAt()
   if (now - lastRecoveryAt < PRELOAD_RECOVERY_WINDOW_MS) {
