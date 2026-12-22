@@ -171,42 +171,21 @@ export const reparsePluginPackage = async (
 
 export const listPluginPackages = async (): Promise<PluginPackageRecord[]> => {
   const rows = await listPluginPackagesRaw()
-  const stale = rows.filter(pluginNeedsParserRefresh)
-  if (stale.length === 0) return rows
-
-  let refreshed = false
-  const failures = new Map<string, string>()
-  for (const plugin of stale) {
-    try {
-      await refreshStoredPluginRuntime(plugin)
-      refreshed = true
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      failures.set(plugin.id, message)
-      console.warn('[plugin-host] automatic parser upgrade failed open', {
-        plugin: plugin.displayName,
-        error: message,
-      })
-    }
-  }
-  const nextRows = refreshed ? await listPluginPackagesRaw() : rows
-  if (failures.size === 0) return nextRows
-  return nextRows.map((plugin) => {
-    const failure = failures.get(plugin.id)
-    if (!failure) return plugin
+  return rows.map((plugin) => {
+    if (!pluginNeedsParserRefresh(plugin)) return plugin
     const priorItems = plugin.compatibility.items ?? []
     return {
       ...plugin,
       compatibility: {
         ...plugin.compatibility,
         items: [
-          ...priorItems.filter((item) => item.id !== 'parser-upgrade-failed'),
+          ...priorItems.filter((item) => item.id !== 'parser-upgrade-needed'),
           {
-            id: 'parser-upgrade-failed',
+            id: 'parser-upgrade-needed',
             label: 'Parser upgrade',
             sourcePath: null,
-            status: 'unsupported' as const,
-            detail: `自动重新解析失败：${failure}`,
+            status: 'adapted' as const,
+            detail: '解析器版本已更新；当前继续使用已保存配置。请在插件设置中点击“重新解析”后刷新兼容报告。',
           },
         ],
       },
