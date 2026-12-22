@@ -1452,19 +1452,39 @@ const App = () => {
           console.warn('会话增量探针失败，回退到最近分支刷新', error)
         }
       }
-      const page = session?.currentMessageId
+      const branchPage = session?.currentMessageId
         ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 50)
         : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 50 })
+
+      let refreshedMessages = branchPage.messages
+      let refreshedHasMore = branchPage.hasMore
+      const expectedWindowSize = knownRemoteCount > 0 ? Math.min(knownRemoteCount, 50) : 0
+      if (
+        session?.currentMessageId
+        && expectedWindowSize > 0
+        && branchPage.messages.length < expectedWindowSize
+      ) {
+        // A short parent chain can be caused by damaged/legacy branch metadata.
+        // Recover the chronological recent window once so visible history is not
+        // silently reduced to the surviving tail.
+        const chronologicalPage = await fetchRemoteMessagesPage(user.id, sessionId, { limit: 50 })
+        refreshedMessages = mergeMessages(chronologicalPage.messages, branchPage.messages)
+        refreshedHasMore =
+          chronologicalPage.hasMore
+          || branchPage.hasMore
+          || knownRemoteCount > refreshedMessages.length
+      }
+
       // Refreshing metadata or the newest page must not collapse an expanded
       // conversation back to the newest 50 rows. Preserve the loaded window
       // for this session and merge the fresh page into it.
       const otherSessionMessages = messagesRef.current.filter(
         (message) => message.sessionId !== sessionId,
       )
-      const nextSessionMessages = mergeMessages(loadedForSession, page.messages)
+      const nextSessionMessages = mergeMessages(loadedForSession, refreshedMessages)
       setHasOlderMessagesBySession((current) => ({
         ...current,
-        [sessionId]: page.hasMore || (current[sessionId] ?? false),
+        [sessionId]: refreshedHasMore || (current[sessionId] ?? false),
       }))
       applySnapshot(sessionsRef.current, [...otherSessionMessages, ...nextSessionMessages])
     } catch (error) {
