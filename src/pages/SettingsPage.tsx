@@ -327,6 +327,7 @@ const SettingsPage = ({
   const [frequencyPenaltyInput, setFrequencyPenaltyInput] = useState('')
   const [maxTokensInput, setMaxTokensInput] = useState('')
   const [contextOverrideInput, setContextOverrideInput] = useState('')
+  const [contextEditMode, setContextEditMode] = useState<'auto' | 'max' | 'custom'>('auto')
   const [compressionEnabled, setCompressionEnabled] = useState(true)
   const [compressionRatioInput, setCompressionRatioInput] = useState('0.65')
   const [compressionKeepRecentInput, setCompressionKeepRecentInput] = useState('20')
@@ -2242,6 +2243,7 @@ const SettingsPage = ({
   const selectedModelRecord = enabledModelRecords.find((row) => row.modelId === selectedModelId) ?? null
 
   useEffect(() => {
+    setContextEditMode(selectedModelRecord?.contextMode ?? 'auto')
     const value = selectedModelRecord?.contextMode === 'max'
       ? selectedModelRecord.knownMaxContextLength
       : selectedModelRecord?.contextMode === 'custom'
@@ -2255,6 +2257,17 @@ const SettingsPage = ({
     selectedModelRecord?.customContextLength,
     selectedModelRecord?.reportedContextLength,
   ])
+
+  const handleSelectContextMode = (mode: 'auto' | 'max' | 'custom') => {
+    setContextEditMode(mode)
+    setModelError(null)
+    const value = mode === 'max'
+      ? selectedModelRecord?.knownMaxContextLength ?? selectedModelRecord?.reportedContextLength
+      : mode === 'custom'
+        ? selectedModelRecord?.customContextLength ?? selectedModelRecord?.reportedContextLength
+        : selectedModelRecord?.reportedContextLength
+    setContextOverrideInput(value ? String(value) : '')
+  }
 
   const handleSaveContextStrategy = async (mode: 'auto' | 'max' | 'custom') => {
     if (!user || !activeProvider || !selectedModelRecord) return
@@ -3820,41 +3833,41 @@ const SettingsPage = ({
               <div className="provider-key-row">
                 <button
                   type="button"
-                  className={selectedModelRecord?.contextMode === 'auto' ? 'primary small' : 'ghost small'}
-                  aria-pressed={selectedModelRecord?.contextMode === 'auto'}
+                  className={contextEditMode === 'auto' ? 'primary small' : 'ghost small'}
+                  aria-pressed={contextEditMode === 'auto'}
                   disabled={!selectedModelRecord || modelStatus === 'saving'}
-                  onClick={() => void handleSaveContextStrategy('auto')}
+                  onClick={() => void handleSelectContextMode('auto')}
                 >
                   自动
                 </button>
                 <button
                   type="button"
-                  className={selectedModelRecord?.contextMode === 'max' ? 'primary small' : 'ghost small'}
-                  aria-pressed={selectedModelRecord?.contextMode === 'max'}
+                  className={contextEditMode === 'max' ? 'primary small' : 'ghost small'}
+                  aria-pressed={contextEditMode === 'max'}
                   disabled={!selectedModelRecord || modelStatus === 'saving'}
-                  onClick={() => void handleSaveContextStrategy('max')}
+                  onClick={() => void handleSelectContextMode('max')}
                 >
                   Max
                 </button>
                 <button
                   type="button"
-                  className={selectedModelRecord?.contextMode === 'custom' ? 'primary small' : 'ghost small'}
-                  aria-pressed={selectedModelRecord?.contextMode === 'custom'}
+                  className={contextEditMode === 'custom' ? 'primary small' : 'ghost small'}
+                  aria-pressed={contextEditMode === 'custom'}
                   disabled={!selectedModelRecord || modelStatus === 'saving'}
-                  onClick={() => void handleSaveContextStrategy('custom')}
+                  onClick={() => void handleSelectContextMode('custom')}
                 >
                   自定义
                 </button>
               </div>
               <p className="field-hint" aria-live="polite">
-                当前策略：<strong>
-                  {selectedModelRecord?.contextMode === 'max'
+                编辑策略：<strong>
+                  {contextEditMode === 'max'
                     ? 'Max'
-                    : selectedModelRecord?.contextMode === 'custom'
+                    : contextEditMode === 'custom'
                       ? '自定义'
                       : '自动'}
                 </strong>
-                {' · '}当前有效预算：
+                {' · '}已保存有效预算：
                 <strong>{selectedModelRecord?.contextLength?.toLocaleString() ?? '未知'} tokens</strong>
               </p>
               <input
@@ -3862,7 +3875,7 @@ const SettingsPage = ({
                 min="1024"
                 step="1024"
                 value={contextOverrideInput}
-                disabled={!selectedModelRecord || selectedModelRecord.contextMode === 'auto'}
+                disabled={!selectedModelRecord || contextEditMode === 'auto' || modelStatus === 'saving'}
                 onChange={(event) => setContextOverrideInput(event.target.value)}
                 placeholder="例如 1000000"
               />
@@ -3873,12 +3886,12 @@ const SettingsPage = ({
                 {selectedModelRecord?.contextLength?.toLocaleString() ?? '未知'} tokens。
                 自动使用目录值；Max / 自定义允许记录你已知的真实窗口，不会向不认识该参数的 Provider 乱发 context_length。
               </p>
-              {selectedModelRecord?.contextMode !== 'auto' ? (
+              {selectedModelRecord ? (
                 <button
                   type="button"
                   className="ghost small"
                   disabled={!selectedModelRecord || modelStatus === 'saving'}
-                  onClick={() => void handleSaveContextStrategy(selectedModelRecord?.contextMode ?? 'custom')}
+                  onClick={() => void handleSaveContextStrategy(contextEditMode)}
                 >
                   保存上下文上限
                 </button>
