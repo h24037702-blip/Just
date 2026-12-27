@@ -190,5 +190,7 @@ test('mobile chat shell keeps header and composer reachable while only message h
   assert.match(css, /\.chat-header \{[\s\S]*?flex: 0 0 auto;[\s\S]*?position: relative;/u)
   assert.match(css, /\.chat-messages \{[\s\S]*?flex: 1 1 0;[\s\S]*?min-height: 0;[\s\S]*?overflow-y: auto;[\s\S]*?touch-action: pan-y;/u)
   assert.match(css, /\.chat-composer \{[\s\S]*?flex: 0 0 auto;[\s\S]*?position: relative;/u)
-  assert.doesNotMatch(css, /\.chat-composer \{[\s\S]*?position: sticky;/u)
+  const composerRules = [...css.matchAll(/\.chat-composer\s*\{([^}]*)\}/gu)].map((match) => match[1])
+  assert.ok(composerRules.length > 0)
+  for (const rule of composerRules) assert.doesNotMatch(rule, /position:\s*sticky;/u)
 })
