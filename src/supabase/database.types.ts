@@ -4953,8 +4953,10 @@ export type Database = {
           compressed_up_to_message_id: string
           conversation_id: string
           previous_compressed_up_to_message_id: string | null
+          previous_protected_messages: Json
           previous_saved_at: string | null
           previous_summary_text: string | null
+          protected_messages: Json
           summary_paused: boolean
           summary_refresh_count: number
           summary_text: string
@@ -4967,8 +4969,10 @@ export type Database = {
           compressed_up_to_message_id: string
           conversation_id: string
           previous_compressed_up_to_message_id?: string | null
+          previous_protected_messages?: Json
           previous_saved_at?: string | null
           previous_summary_text?: string | null
+          protected_messages?: Json
           summary_paused?: boolean
           summary_refresh_count?: number
           summary_text: string
@@ -4980,8 +4984,10 @@ export type Database = {
           compressed_up_to_message_id?: string
           conversation_id?: string
           previous_compressed_up_to_message_id?: string | null
+          previous_protected_messages?: Json
           previous_saved_at?: string | null
           previous_summary_text?: string | null
+          protected_messages?: Json
           summary_paused?: boolean
           summary_refresh_count?: number
           summary_text?: string
@@ -8821,6 +8827,10 @@ export type Database = {
           id: string
           meta: Json
         }[]
+      }
+      veyr_set_message_summary_protected: {
+        Args: { p_message_id: string; p_protected: boolean }
+        Returns: { id: string; meta: Json }[]
       }
       veyr_set_session_skill_policy: {
         Args: {
