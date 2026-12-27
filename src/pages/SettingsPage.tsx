@@ -327,6 +327,7 @@ const SettingsPage = ({
   const [frequencyPenaltyInput, setFrequencyPenaltyInput] = useState('')
   const [maxTokensInput, setMaxTokensInput] = useState('')
   const [contextOverrideInput, setContextOverrideInput] = useState('')
+  const [contextModeDraft, setContextModeDraft] = useState<'auto' | 'max' | 'custom'>('auto')
   const [compressionEnabled, setCompressionEnabled] = useState(true)
   const [compressionRatioInput, setCompressionRatioInput] = useState('0.65')
   const [compressionKeepRecentInput, setCompressionKeepRecentInput] = useState('20')
@@ -2242,6 +2243,7 @@ const SettingsPage = ({
   const selectedModelRecord = enabledModelRecords.find((row) => row.modelId === selectedModelId) ?? null
 
   useEffect(() => {
+    setContextModeDraft(selectedModelRecord?.contextMode ?? 'auto')
     const value = selectedModelRecord?.contextMode === 'max'
       ? selectedModelRecord.knownMaxContextLength
       : selectedModelRecord?.contextMode === 'custom'
@@ -2249,6 +2251,7 @@ const SettingsPage = ({
         : selectedModelRecord?.reportedContextLength
     setContextOverrideInput(value ? String(value) : '')
   }, [
+    activeProvider?.id,
     selectedModelRecord?.modelId,
     selectedModelRecord?.contextMode,
     selectedModelRecord?.knownMaxContextLength,
@@ -2256,18 +2259,23 @@ const SettingsPage = ({
     selectedModelRecord?.reportedContextLength,
   ])
 
+  const selectContextStrategy = (mode: 'auto' | 'max' | 'custom') => {
+    if (!selectedModelRecord || mode === contextModeDraft) return
+    setContextModeDraft(mode)
+    setModelError(null)
+    const value = mode === 'max'
+      ? selectedModelRecord.knownMaxContextLength ?? selectedModelRecord.reportedContextLength
+      : mode === 'custom'
+        ? selectedModelRecord.customContextLength ?? selectedModelRecord.knownMaxContextLength ?? selectedModelRecord.reportedContextLength
+        : selectedModelRecord.reportedContextLength
+    setContextOverrideInput(value == null ? '' : String(value))
+  }
+
   const handleSaveContextStrategy = async (mode: 'auto' | 'max' | 'custom') => {
     if (!user || !activeProvider || !selectedModelRecord) return
-    const parsed = Number.parseInt(contextOverrideInput, 10)
-    const parsedOverride = Number.isFinite(parsed) && parsed >= 1024 ? parsed : null
-    const maxFallback = selectedModelRecord.knownMaxContextLength
-      ?? selectedModelRecord.reportedContextLength
-      ?? selectedModelRecord.contextLength
-    const resolvedValue = mode === 'auto'
-      ? null
-      : mode === 'max'
-        ? parsedOverride ?? maxFallback
-        : parsedOverride
+    const parsed = Number(contextOverrideInput)
+    const parsedOverride = Number.isSafeInteger(parsed) && parsed >= 1024 && parsed <= 2147483647 ? parsed : null
+    const resolvedValue = mode === 'auto' ? null : parsedOverride
     if (mode !== 'auto' && !resolvedValue) {
       setModelStatus('error')
       setModelError(
@@ -3820,37 +3828,37 @@ const SettingsPage = ({
               <div className="provider-key-row">
                 <button
                   type="button"
-                  className={selectedModelRecord?.contextMode === 'auto' ? 'primary small' : 'ghost small'}
-                  aria-pressed={selectedModelRecord?.contextMode === 'auto'}
+                  className={contextModeDraft === 'auto' ? 'primary small' : 'ghost small'}
+                  aria-pressed={contextModeDraft === 'auto'}
                   disabled={!selectedModelRecord || modelStatus === 'saving'}
-                  onClick={() => void handleSaveContextStrategy('auto')}
+                  onClick={() => selectContextStrategy('auto')}
                 >
                   自动
                 </button>
                 <button
                   type="button"
-                  className={selectedModelRecord?.contextMode === 'max' ? 'primary small' : 'ghost small'}
-                  aria-pressed={selectedModelRecord?.contextMode === 'max'}
+                  className={contextModeDraft === 'max' ? 'primary small' : 'ghost small'}
+                  aria-pressed={contextModeDraft === 'max'}
                   disabled={!selectedModelRecord || modelStatus === 'saving'}
-                  onClick={() => void handleSaveContextStrategy('max')}
+                  onClick={() => selectContextStrategy('max')}
                 >
                   Max
                 </button>
                 <button
                   type="button"
-                  className={selectedModelRecord?.contextMode === 'custom' ? 'primary small' : 'ghost small'}
-                  aria-pressed={selectedModelRecord?.contextMode === 'custom'}
+                  className={contextModeDraft === 'custom' ? 'primary small' : 'ghost small'}
+                  aria-pressed={contextModeDraft === 'custom'}
                   disabled={!selectedModelRecord || modelStatus === 'saving'}
-                  onClick={() => void handleSaveContextStrategy('custom')}
+                  onClick={() => selectContextStrategy('custom')}
                 >
                   自定义
                 </button>
               </div>
               <p className="field-hint" aria-live="polite">
-                当前策略：<strong>
-                  {selectedModelRecord?.contextMode === 'max'
+                待保存策略：<strong>
+                  {contextModeDraft === 'max'
                     ? 'Max'
-                    : selectedModelRecord?.contextMode === 'custom'
+                    : contextModeDraft === 'custom'
                       ? '自定义'
                       : '自动'}
                 </strong>
@@ -3860,9 +3868,9 @@ const SettingsPage = ({
               <input
                 type="number"
                 min="1024"
-                step="1024"
+                step="1"
                 value={contextOverrideInput}
-                disabled={!selectedModelRecord || selectedModelRecord.contextMode === 'auto'}
+                disabled={!selectedModelRecord || contextModeDraft === 'auto'}
                 onChange={(event) => setContextOverrideInput(event.target.value)}
                 placeholder="例如 1000000"
               />
@@ -3871,18 +3879,16 @@ const SettingsPage = ({
                 {selectedModelRecord?.reportedContextLength?.toLocaleString() ?? '未知'}；
                 当前有效预算：
                 {selectedModelRecord?.contextLength?.toLocaleString() ?? '未知'} tokens。
-                自动使用目录值；Max / 自定义允许记录你已知的真实窗口，不会向不认识该参数的 Provider 乱发 context_length。
+                自动使用目录值，未知时由运行时估算；Max / 自定义分别保存手工数值，不会向不认识该参数的 Provider 乱发 context_length。
               </p>
-              {selectedModelRecord?.contextMode !== 'auto' ? (
                 <button
                   type="button"
                   className="ghost small"
                   disabled={!selectedModelRecord || modelStatus === 'saving'}
-                  onClick={() => void handleSaveContextStrategy(selectedModelRecord?.contextMode ?? 'custom')}
+                  onClick={() => void handleSaveContextStrategy(contextModeDraft)}
                 >
                   保存上下文上限
                 </button>
-              ) : null}
             </div>
 
             <div className="section-title nested-prompt-title">
