@@ -34,7 +34,10 @@ test('retired surfaces and Settings panels no longer read eagerly', () => {
   assert.match(settings, /if \(!autoLetterSectionExpanded\)/u)
   assert.match(settings, /if \(\(!syzygySectionExpanded && !letterSectionExpanded\)/u)
   assert.match(settings, /if \(\(!modelSectionExpanded && !functionModelSectionExpanded\) \|\| !user\)/u)
-  assert.match(settings, /if \(!functionModelSectionExpanded \|\| !user\)/u)
+  assert.match(settings, /const needsImageSettings = functionModelSectionExpanded \|\| generationSectionExpanded/u)
+  const imageLoad = settings.slice(settings.indexOf('  useEffect(() => {\n    if (!needsImageSettings'), settings.indexOf('  // The compact image editor'))
+  assert.match(imageLoad, /if \(!needsImageSettings \|\| !imageSettingsUserId\) \{\s*setImageSettingsLoaded\(false\)\s*return/u)
+  assert.match(imageLoad, /fetchImageGenerationSettings\(imageSettingsUserId, \{ force: true \}\)/u)
   assert.match(settings, /\.upsert\(\{[\s\S]*?user_id: user\.id/u)
 })
 
