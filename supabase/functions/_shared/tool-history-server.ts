@@ -1,8 +1,12 @@
-import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { getSupabaseAdminKey } from './supabase_secret.ts'
 import { normalizeToolHistory, attachToolHistoryReplyNotes, TOOL_HISTORY_MIN_TEXT, type ToolHistoryRound } from './tool-history-core.ts'
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(v)
-const admin = () => createClient(Deno.env.get('SUPABASE_URL')!,getSupabaseAdminKey(),{auth:{persistSession:false,autoRefreshToken:false}})
+// Load the Edge-only SDK only when a canonical reply actually needs checking.
+// The API runner is also imported by the repository's Node regression tests.
+const admin = async () => {
+  const { createClient } = await import('jsr:@supabase/supabase-js@2')
+  return createClient(Deno.env.get('SUPABASE_URL')!,getSupabaseAdminKey(),{auth:{persistSession:false,autoRefreshToken:false}})
+}
 export async function toolHistoryBridge(owner:string, body:Record<string,unknown>) {
   if (!uuid(owner)) throw new Error('invalid owner')
   const raw=Deno.env.get('VEYR_LIBRARY_R2_URL')?.trim()
@@ -22,7 +26,7 @@ export async function commitOwnedToolHistory(owner:string,sessionId:string,messa
   if (!draft.calls.length) return {ok:true,skipped:true}
   // Verify the durable canonical reply, rather than trusting client text or
   // provider success claims supplied as part of a cache request.
-  const {data,error}=await admin().from('messages').select('id,content,meta,created_at').eq('user_id',owner).eq('session_id',sessionId).eq('id',messageId).eq('role','assistant').maybeSingle()
+  const {data,error}=await (await admin()).from('messages').select('id,content,meta,created_at').eq('user_id',owner).eq('session_id',sessionId).eq('id',messageId).eq('role','assistant').maybeSingle()
   if (error||!data) return {ok:true,skipped:true}
   const meta=(data.meta??{}) as Record<string,unknown>
   const completed=meta.generationState==='completed'||meta.delivery_state==='completed'
