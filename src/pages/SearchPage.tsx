@@ -56,7 +56,10 @@ const SearchPage = () => {
   const [submittedQuery, setSubmittedQuery] = useState('')
   const activeRequest = useRef<AbortController | null>(null)
   const requestGate = useRef(createLatestRequestGate())
-  useEffect(() => () => { requestGate.current.invalidate(); activeRequest.current?.abort() }, [])
+  useEffect(() => {
+    const gate = requestGate.current
+    return () => { gate.invalidate(); activeRequest.current?.abort() }
+  }, [])
 
   const runSearch = async (event?: FormEvent) => {
     event?.preventDefault()

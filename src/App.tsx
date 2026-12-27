@@ -1675,7 +1675,7 @@ const App = () => {
     }
     const existing = messagesRef.current
       .filter((message) => message.sessionId === sessionId && !message.pending)
-       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.id.localeCompare(b.id))
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.id.localeCompare(b.id))
     const oldest = existing[0] ?? null
     setLoadingOlderSessionId(sessionId)
     try {

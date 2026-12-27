@@ -1192,15 +1192,19 @@ export const fetchRemoteMessageCounts = async (): Promise<Record<string, number>
   if (!supabase) {
     return {}
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabase as any).rpc('veyr_chat_message_counts')
-  if (error) {
-    // Keep older deployments usable before the additive migration is applied.
+  const client = supabase
+  let data: Array<{ session_id: string; message_count: number }>
+  try {
+    data = await readAllPages((from, to, includeCount) => client
+      .rpc('veyr_chat_message_counts', {}, includeCount ? { count: 'exact' } : {})
+      .order('session_id', { ascending: true }).range(from, to), { key: row => row.session_id })
+  } catch (error) {
+    // Count failure must not block ordinary chat startup.
     console.warn('无法读取远端会话消息计数', error)
     return {}
   }
   const counts: Record<string, number> = {}
-  for (const row of (data ?? []) as Array<{ session_id?: string; message_count?: number | string }>) {
+  for (const row of data) {
     if (!row.session_id) continue
     const value = Number(row.message_count ?? 0)
     counts[row.session_id] = Number.isFinite(value) ? value : 0
@@ -1564,26 +1568,25 @@ export const fetchRpMessageCounts = async (
   }
 
   const client = supabase
-  const data = await readAllPages((from, to, includeCount) => {
-    let query = client.from('rp_messages')
-      .select('id,session_id', includeCount ? { count: 'exact' } : {})
-      .eq('user_id', userId)
-      .in('session_id', sessionIds)
-      .order('id', { ascending: true })
-      .range(from, to)
-    if (signal) query = query.abortSignal(signal)
-    return query
-  }, { key: row => row.id })
-  const counts = sessionIds.reduce<Record<string, number>>((accumulator, sessionId) => {
-    accumulator[sessionId] = 0
-    return accumulator
-  }, {})
-
-  const rows = (data ?? []) as Array<{ session_id: string }>
-  rows.forEach((row) => {
-    counts[row.session_id] = (counts[row.session_id] ?? 0) + 1
-  })
-
+  const uniqueIds = [...new Set(sessionIds)]
+  const counts = Object.fromEntries(uniqueIds.map(id => [id, 0])) as Record<string, number>
+  // Keep each PostgREST URL bounded even when the room list itself is large.
+  // Count in batches and retain no message body.
+  for (let start = 0; start < uniqueIds.length; start += 80) {
+    signal?.throwIfAborted()
+    const ids = uniqueIds.slice(start, start + 80)
+    const rows = await readAllPages((from, to, includeCount) => {
+      let query = client.from('rp_messages')
+        .select('id,session_id', includeCount ? { count: 'exact' } : {})
+        .eq('user_id', userId)
+        .in('session_id', ids)
+        .order('id', { ascending: true })
+        .range(from, to)
+      if (signal) query = query.abortSignal(signal)
+      return query
+    }, { key: row => row.id })
+    for (const row of rows) counts[row.session_id] = (counts[row.session_id] ?? 0) + 1
+  }
   return counts
 }
 
@@ -4167,15 +4170,21 @@ export const listStashComments = async (itemIds: string[]): Promise<StashComment
   }
   const userId = await requireAuthenticatedUserId()
   const client = supabase
-  const data = await readAllPages((from, to, includeCount) => client
-    .from('stash_comments')
-    .select(STASH_COMMENT_COLUMNS, includeCount ? { count: 'exact' } : {})
-    .eq('user_id', userId)
-    .in('item_id', itemIds)
-    .order('created_at', { ascending: true })
-    .order('id', { ascending: true })
-    .range(from, to), { key: row => String(row.id) })
-  return (data ?? []).map((row) => mapStashCommentRow(row as StashCommentRow))
+  const uniqueIds = [...new Set(itemIds)]
+  const comments: StashComment[] = []
+  for (let start = 0; start < uniqueIds.length; start += 80) {
+    const ids = uniqueIds.slice(start, start + 80)
+    const data = await readAllPages((from, to, includeCount) => client
+      .from('stash_comments')
+      .select(STASH_COMMENT_COLUMNS, includeCount ? { count: 'exact' } : {})
+      .eq('user_id', userId)
+      .in('item_id', ids)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to), { key: row => String(row.id) })
+    comments.push(...data.map(row => mapStashCommentRow(row as StashCommentRow)))
+  }
+  return comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
 }
 
 // 串串在网页端留言固定署名 chuanchuan；端口的回复走 MCP。

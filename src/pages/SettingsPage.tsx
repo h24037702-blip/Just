@@ -486,7 +486,8 @@ const SettingsPage = ({
   const [imageSettingsOwner, setImageSettingsOwner] = useState<string | null>(null)
   const [imageSettingsRetry, setImageSettingsRetry] = useState(0)
   const needsImageSettings = functionModelSectionExpanded || generationSectionExpanded
-  const imageSettingsReady = imageSettingsLoaded && imageSettingsOwner === user?.id
+  const imageSettingsUserId = user?.id ?? null
+  const imageSettingsReady = imageSettingsLoaded && imageSettingsOwner === imageSettingsUserId
   const [imageEnabled, setImageEnabled] = useState(false)
   const [imageProviderId, setImageProviderId] = useState('')
   const [imageModelId, setImageModelId] = useState('')
@@ -865,7 +866,7 @@ const SettingsPage = ({
   }, [functionModelSectionExpanded, modelSectionExpanded, user])
 
   useEffect(() => {
-    if (!needsImageSettings || !user) {
+    if (!needsImageSettings || !imageSettingsUserId) {
       setImageSettingsLoaded(false)
       return
     }
@@ -874,7 +875,7 @@ const SettingsPage = ({
     setImageSettingsError(null)
     const loadImageSettings = async () => {
       try {
-        const row = await fetchImageGenerationSettings(user.id, { force: true })
+        const row = await fetchImageGenerationSettings(imageSettingsUserId, { force: true })
         if (!active) return
         setImageEnabled(row.enabled)
         setImageProviderId(row.providerId ?? '')
@@ -884,7 +885,7 @@ const SettingsPage = ({
         setImageAspectRatio(row.defaultAspectRatio)
         setImageAllowAutoTool(row.allowAutoTool)
         setImageMaxReferences(row.maxReferenceImages)
-        setImageSettingsOwner(user.id)
+        setImageSettingsOwner(imageSettingsUserId)
         setImageSettingsLoaded(true)
         setImageSettingsStatus('idle')
         setImageSettingsError(null)
@@ -897,7 +898,7 @@ const SettingsPage = ({
     }
     void loadImageSettings()
     return () => { active = false }
-  }, [needsImageSettings, imageSettingsRetry, user])
+  }, [needsImageSettings, imageSettingsRetry, imageSettingsUserId])
 
   // The compact image editor in Generation Settings must also receive enabled
   // models. Other role settings retain their existing lazy-load boundary.
@@ -3666,11 +3667,11 @@ const SettingsPage = ({
                   <span>{imageEnabled ? '生图已开启' : '生图已关闭'}</span>
                 </label>
               </div>
-              <RoleProviderQuickAdd
+              {imageSettingsReady && imageSettingsStatus !== 'saving' ? <RoleProviderQuickAdd
                 userId={user?.id ?? null}
                 roleLabel="生图"
                 onCreated={(provider) => { setProviders((current) => [...current, provider]); setImageProviderId(provider.id); setImageModelId(''); }}
-              />
+              /> : null}
               <div className="field-group">
                 <label htmlFor="imageProtocolQuick">Image Protocol</label>
                 <select
