@@ -40,14 +40,14 @@ test('chat UI exposes a read-only context inspector through the existing header 
 })
 
 
-test('short complete Chat history can bypass a second database history reconstruction', () => {
+test('complete Chat history bypasses database reconstruction only with compression disabled', () => {
   const source = read('supabase/functions/openrouter-chat/index.ts')
   const client = read('src/storage/contextInspector.ts')
   assert.match(client, /clientHistoryComplete\?: boolean/u)
   assert.match(source, /clientHistoryComplete\?: boolean/u)
   assert.match(source, /payload\.clientHistoryComplete === true/u)
-  assert.match(source, /suppliedHistoryCount <= keepRecentMessages/u)
-  assert.match(source, /suppliedTokenEstimate < triggerLimit/u)
+  assert.match(source, /payload\.clientHistoryComplete === true\s*&& !compressionEnabled/u)
+  assert.match(source, /resolveChatCompressionPlan\(\{/u)
   const fastPath = source.indexOf('const canUseCompleteClientHistory')
   const fullFetch = source.indexOf('const fullHistory = compressionModule')
   assert.ok(fastPath >= 0 && fastPath < fullFetch)
