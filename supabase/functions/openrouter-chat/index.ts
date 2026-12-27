@@ -70,6 +70,20 @@ type OpenAiMessage = {
   tool_call_id?: string
 }
 
+import {
+  acceptProtectedSummaries,
+  heldPrefix,
+  planOrdinarySummary,
+  readProtectionMark,
+  readProtectedSnapshots,
+  resolveSummaryThresholds,
+  selectProtectedForCompression,
+  shouldRefreshChatSummary,
+  type ProtectionMark,
+  type ProtectedSelection,
+  type ProtectedSnapshots,
+} from '../_shared/chat_summary_protection.ts'
+
 type OpenRouterPayload = {
   messages: OpenAiMessage[]
   mode?: 'context_inspector' | 'vision_diagnostic' | 'image_diagnostic' | 'rp_summary' | 'chat_summary'
@@ -97,6 +111,7 @@ type OpenRouterPayload = {
   visionDigestAssetIds?: string[]
   pinnedPrefixMessageCount?: number
   turnContextMessages?: OpenAiMessage[]
+  replyQuoteIds?: string[]
   workflowTailReminder?: string
   workflowAssistantPrefill?: string
   generationId?: string
@@ -116,6 +131,7 @@ type StoredMessageRow = {
   id: string
   role: string // RP history also stores character names.
   content: string
+  protection?: ProtectionMark
 }
 
 type CompressionCacheRow = {
@@ -130,6 +146,8 @@ type CompressionCacheRow = {
   previous_compressed_up_to_message_id?: string | null
   previous_saved_at?: string | null
   summary_refresh_count?: number
+  protected_messages?: unknown
+  previous_protected_messages?: unknown
 }
 
 type UserCompressionSettings = {
@@ -170,6 +188,7 @@ type RuntimeCompressionResult = {
   cacheWriteFailed: boolean
   cacheWriteSucceeded: boolean
   cacheWriteErrorMessage: string | null
+  blockedReason?: string
 }
 
 type RuntimeContextInspection = {
@@ -188,6 +207,12 @@ type RuntimeContextInspection = {
     contextLimit: number | null
     triggerLimit: number | null
     compressedUpToMessageId: string | null
+    hardInputLimit?: number
+    importantTriggerLimit?: number
+    protectedMessageCount?: number
+    protectedCompressionCount?: number
+    projectedTokens?: number
+    activeTokens?: number
   }
 }
 
@@ -1343,6 +1368,7 @@ const normalizeConversationRows = (rows: Array<Record<string, unknown>>): Stored
       id: typeof row.id === 'string' ? row.id : '',
       role: row.role === 'assistant' || row.role === 'system' ? row.role : 'user',
       content: typeof row.content === 'string' ? row.content : '',
+      protection: readProtectionMark(row.meta),
     }))
     .filter((row) => row.id && row.content)
 
@@ -2376,7 +2402,7 @@ const fetchCompressionCache = async (
   if (module === 'chat') {
     const { data, error } = await supabase
       .from('veyr_branch_compression_cache')
-      .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,summary_paused,summary_refresh_count,previous_summary_text,previous_compressed_up_to_message_id,previous_saved_at,updated_at')
+      .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,summary_paused,summary_refresh_count,previous_summary_text,previous_compressed_up_to_message_id,previous_saved_at,updated_at,protected_messages,previous_protected_messages')
       .eq('user_id', userId)
       .eq('conversation_id', conversationId)
       .order('updated_at', { ascending: false })
@@ -2553,6 +2579,8 @@ const buildSummarizedMessages = (
   keepRecentMessages: number,
   rpContextTokenLimit: number,
   conversationId: string,
+  protectedSnapshots: ProtectedSnapshots = {},
+  quotedIds: ReadonlySet<string> = new Set(),
 ): { summarizedMessages: OpenAiMessage[]; effectiveKeepRecentMessages: number } => {
   const runtimeSummaryText = sanitizeModelFacingContinuityText(summaryText)
   const summaryMessage: OpenAiMessage = {
@@ -2568,6 +2596,7 @@ const buildSummarizedMessages = (
     compressionModule === 'rp' ? fullRecentHistory.slice(-effectiveKeepRecentMessages) : fullRecentHistory
   let summarizedMessages: OpenAiMessage[] = [
     ...systemMessages,
+    ...(compressionModule === 'chat' ? formatHistoryMessagesForCompression('chat', heldPrefix(fullHistory, compressedUpToIndex, protectedSnapshots, quotedIds)) : []),
     summaryMessage,
     ...formatHistoryMessagesForCompression(compressionModule, recentHistorySlice),
   ]
@@ -2805,7 +2834,8 @@ const summarizeCompressedWindow = async (
   summaryMaxTokens: number,
   rpPromptOverride?: string | null,
   includeHandoff = false,
-): Promise<SummaryRefreshOutput> => {
+  protectedSelection: ProtectedSelection[] = [],
+): Promise<SummaryRefreshOutput & { protectedSnapshots: ProtectedSnapshots }> => {
   const isRp = compressionModule === 'rp'
   const instructionLines = isRp
     ? (rpPromptOverride?.trim() ? [rpPromptOverride.trim(), `场外：${MIMI_PRONOUN_FACT}`] : [...RP_SUMMARY_PROMPT_LINES])
@@ -2824,6 +2854,10 @@ const summarizeCompressedWindow = async (
     previousSummaryBlock,
     compactedBlock,
     recentRawBlock,
+    ...(protectedSelection.length ? [
+      '本次同时整理下列用户标记的重要原文。普通摘要仍按既定栏目输出，独立使用原有摘要预算；重要资料不得混入普通摘要反复压缩。逐条使用指定的预算，保留名称、数值、规则、原话、事实归属、时间线与关键细节。每条在普通摘要及 Handoff 后独立输出 [PROTECTED_SUMMARY 原消息ID]正文[/PROTECTED_SUMMARY]，仅使用下列真实 ID。',
+      ...protectedSelection.map((item) => `原消息ID: ${item.row.id}；独立输出目标 ${item.budget} tokens；说话者：${item.row.role}\n${item.row.content}`),
+    ] : []),
   ].join('\n\n')
 
   const result = await requestProvider(provider, {
@@ -2839,7 +2873,8 @@ const summarizeCompressedWindow = async (
     ],
     temperature: 0.2,
     top_p: undefined,
-    max_tokens: includeHandoff && !isRp ? summaryMaxTokens + 320 : summaryMaxTokens,
+    max_tokens: (includeHandoff && !isRp ? summaryMaxTokens + 320 : summaryMaxTokens)
+      + protectedSelection.reduce((sum, item) => sum + item.budget + 24, 0),
     reasoning: undefined,
     stream: false,
   })
@@ -2853,10 +2888,12 @@ const summarizeCompressedWindow = async (
   if (choice?.finish_reason === 'length' || choice?.native_finish_reason === 'MAX_TOKENS') {
     throw new Error('摘要输出达到上限；保留上一版有效摘要')
   }
-  const parsed = parseSummaryRefreshOutput(typeof message.content === 'string' ? message.content : '', includeHandoff && !isRp)
+  const protectedOutput = acceptProtectedSummaries(typeof message.content === 'string' ? message.content : '', protectedSelection, estimateMessageTokens)
+  const parsed = parseSummaryRefreshOutput(protectedOutput.ordinary, includeHandoff && !isRp)
   return {
     summaryText: sanitizeModelFacingContinuityText(parsed.summaryText),
     handoffText: parsed.handoffText ? sanitizeModelFacingContinuityText(parsed.handoffText) : null,
+    protectedSnapshots: protectedOutput.snapshots,
   }
 }
 
@@ -2872,6 +2909,7 @@ type ChatSummaryControlResult = {
   previousAvailable: boolean
   previousSavedAt: string | null
   refreshMessages: number
+  protectedMessages: Array<{ id: string; role: string; preview: string; compressed: boolean }>
 }
 
 const writeChatSummaryCache = async (args: {
@@ -2885,6 +2923,8 @@ const writeChatSummaryCache = async (args: {
   previousCompressedUpToMessageId?: string | null
   previousSavedAt?: string | null
   summaryRefreshCount?: number
+  protectedSnapshots?: ProtectedSnapshots
+  previousProtectedSnapshots?: ProtectedSnapshots
 }) => {
   const supabase = buildSupabaseServiceRoleClient()
   const payload: Record<string, unknown> = {
@@ -2902,6 +2942,8 @@ const writeChatSummaryCache = async (args: {
   }
   if (args.previousSavedAt !== undefined) payload.previous_saved_at = args.previousSavedAt
   if (args.summaryRefreshCount !== undefined) payload.summary_refresh_count = args.summaryRefreshCount
+  if (args.protectedSnapshots !== undefined) payload.protected_messages = args.protectedSnapshots
+  if (args.previousProtectedSnapshots !== undefined) payload.previous_protected_messages = args.previousProtectedSnapshots
   const { error } = await supabase
     .from('veyr_branch_compression_cache')
     .upsert(payload, { onConflict: 'user_id,conversation_id,branch_tip_message_id' })
@@ -3046,6 +3088,11 @@ const runChatSummaryControl = async (
     ),
     previousSavedAt: currentCache?.previous_saved_at ?? null,
     refreshMessages,
+    protectedMessages: history.filter((row) => row.protection?.active).map((row) => {
+      const snapshot = readProtectedSnapshots(currentCache?.protected_messages)[row.id]
+      return { id: row.id, role: row.role, preview: row.content.slice(0, 120),
+        compressed: snapshot?.key === row.protection?.key && snapshot?.state === 'compressed' }
+    }),
   })
 
   if (action === 'status') {
@@ -3069,6 +3116,8 @@ const runChatSummaryControl = async (
       compressedUpToMessageId: validCache.compressed_up_to_message_id,
       summaryText: validCache.summary_text,
       summaryPaused: nextPaused,
+      protectedSnapshots: readProtectedSnapshots(validCache.protected_messages),
+      previousProtectedSnapshots: readProtectedSnapshots(validCache.previous_protected_messages),
     })
     return result(
       validCache.summary_text,
@@ -3102,6 +3151,8 @@ const runChatSummaryControl = async (
       previousSummaryText: validCache.summary_text,
       previousCompressedUpToMessageId: validCache.compressed_up_to_message_id,
       previousSavedAt: now,
+      protectedSnapshots: readProtectedSnapshots(validCache.previous_protected_messages),
+      previousProtectedSnapshots: readProtectedSnapshots(validCache.protected_messages),
     })
     return result(
       previousText,
@@ -3115,6 +3166,8 @@ const runChatSummaryControl = async (
         previous_summary_text: validCache.summary_text,
         previous_compressed_up_to_message_id: validCache.compressed_up_to_message_id,
         previous_saved_at: now,
+        protected_messages: validCache.previous_protected_messages,
+        previous_protected_messages: validCache.protected_messages,
       },
     )
   }
@@ -3137,6 +3190,8 @@ const runChatSummaryControl = async (
       compressedUpToMessageId: boundaryId,
       summaryText: nextSummary,
       summaryPaused: branchPaused,
+      protectedSnapshots: readProtectedSnapshots(validCache?.protected_messages),
+      previousProtectedSnapshots: readProtectedSnapshots(validCache?.protected_messages),
       previousSummaryText: previousText,
       previousCompressedUpToMessageId: previousBoundary,
       previousSavedAt,
@@ -3200,8 +3255,9 @@ const runChatSummaryControl = async (
   }
 
   const runtime = await resolveSummarizerRuntime(userId, userSettings)
-  const compacted = history.slice(startIndex, targetBoundaryIndex + 1)
-  const recentRaw = history.slice(targetBoundaryIndex + 1)
+  const manualProtection = planOrdinarySummary(history, startIndex - 1, targetBoundaryIndex, readProtectedSnapshots(validCache?.protected_messages))
+  const compacted = manualProtection.ordinary
+  const recentRaw = history.slice(targetBoundaryIndex + 1).filter((row) => !row.protection?.active)
   const summaryRefreshCount = (validCache?.summary_refresh_count ?? 0) + 1
   const includeHandoff = shouldRefreshHandoff(summaryRefreshCount)
   const refreshed = await summarizeCompressedWindow(
@@ -3228,6 +3284,8 @@ const runChatSummaryControl = async (
     compressedUpToMessageId: boundaryId,
     summaryText: refreshed.summaryText,
     summaryPaused: branchPaused,
+    protectedSnapshots: manualProtection.next,
+    previousProtectedSnapshots: readProtectedSnapshots(validCache?.protected_messages),
     previousSummaryText: previousText,
     previousCompressedUpToMessageId: previousBoundary,
     previousSavedAt,
@@ -3257,6 +3315,8 @@ const runChatSummaryControl = async (
         summary_text: refreshed.summaryText,
       }),
       summary_text: refreshed.summaryText,
+      protected_messages: manualProtection.next,
+      previous_protected_messages: validCache?.protected_messages,
       compressed_up_to_message_id: boundaryId,
       previous_summary_text: previousText,
       previous_compressed_up_to_message_id: previousBoundary,
@@ -3536,6 +3596,130 @@ const runRpSummaryControl = async (
 }
 
 
+
+const resolveChatCompressionPlan = (args: {
+  payload: OpenRouterPayload; systemMessages: OpenAiMessage[]; fullHistory: StoredMessageRow[];
+  cache: CompressionCacheRow | null; keepRecentMessages: number; contextLimit: number;
+  hardInputLimit: number; compressionTriggerRatio: number; summaryRefreshMessages: number;
+  summaryBudget: number; conversationId: string
+}) => {
+  const { payload, systemMessages, fullHistory, cache, keepRecentMessages, contextLimit,
+    hardInputLimit, compressionTriggerRatio, summaryRefreshMessages, summaryBudget, conversationId } = args
+  const cacheBoundary = cache?.compressed_up_to_message_id
+    ? fullHistory.findIndex((row) => row.id === cache.compressed_up_to_message_id) : -1
+  const summaryText = cacheBoundary >= 0 ? cache?.summary_text?.trim() ?? '' : ''
+  const boundary = summaryText ? cacheBoundary : -1
+  const snapshots = boundary >= 0 ? readProtectedSnapshots(cache?.protected_messages) : {}
+  const quotedIds = new Set<string>()
+  const quoteText = normalizeTurnContextMessages(payload.turnContextMessages)
+    .filter((message) => chatMessageContentText(message.content).includes('[CURRENT TURN EXPLICIT REPLY QUOTES]'))
+    .map((message) => chatMessageContentText(message.content)).join('\n')
+  if (quoteText && Array.isArray(payload.replyQuoteIds)) {
+    const ids = new Set(payload.replyQuoteIds)
+    for (const row of fullHistory) {
+      if (ids.has(row.id) && quoteText.includes(row.content.trim())) quotedIds.add(row.id)
+    }
+  }
+  const render = (text: string, index: number, protectedState: ProtectedSnapshots) => text
+    ? buildSummarizedMessages('chat', systemMessages, text, fullHistory, index,
+        keepRecentMessages, hardInputLimit, conversationId, protectedState, quotedIds).summarizedMessages
+    : [...systemMessages, ...formatHistoryMessagesForCompression('chat', fullHistory)]
+  const currentMessages = render(summaryText, boundary, snapshots)
+  const turnOverhead = estimateTotalTokens(normalizeTurnContextMessages(payload.turnContextMessages))
+    + (payload.workflowTailReminder?.trim() ? estimateMessageTokens(payload.workflowTailReminder) : 0)
+  const activeTokens = estimateTotalTokens(currentMessages) + turnOverhead
+  const thresholds = resolveSummaryThresholds(contextLimit, hardInputLimit, compressionTriggerRatio)
+  const targetBoundary = Math.max(boundary, fullHistory.length - keepRecentMessages - 1)
+  const paused = cache?.summary_paused === true || summaryRefreshMessages === 0
+  const planned = planOrdinarySummary(fullHistory, boundary, targetBoundary, snapshots)
+  const projectedBase = estimateTotalTokens([
+    ...systemMessages,
+    ...formatHistoryMessagesForCompression('chat', heldPrefix(fullHistory, targetBoundary, planned.next, quotedIds)),
+    ...formatHistoryMessagesForCompression('chat', fullHistory.slice(targetBoundary + 1)),
+  ]) + turnOverhead
+  const summaryAllowance = planned.ordinary.length ? summaryBudget : estimateMessageTokens(summaryText)
+  const projected = projectedBase + summaryAllowance
+    + estimateMessageTokens(CHAT_SUMMARY_MARKER + '\n' + CONTINUITY_STYLE_ANCHOR + '\n' + MIMI_PRONOUN_FACT)
+  const selected = selectProtectedForCompression({
+    rows: fullHistory, boundary: targetBoundary, snapshots: planned.next, quotedIds,
+    projected, importantLimit: thresholds.important, target: thresholds.ordinary,
+    estimate: estimateMessageTokens,
+  })
+  const ordinaryRefresh = shouldRefreshChatSummary({
+    activeTokens, ordinaryLimit: thresholds.ordinary, hardInput: hardInputLimit, paused,
+    existingSummary: Boolean(summaryText), newEligibleCount: targetBoundary - boundary,
+    refreshInterval: summaryRefreshMessages,
+    hasPendingRelease: planned.ordinary.some((row) => fullHistory.slice(0, boundary + 1).some((old) => old.id === row.id)),
+  })
+  const refresh = !paused && targetBoundary >= 0 && activeTokens >= thresholds.ordinary
+    && (ordinaryRefresh || (activeTokens >= thresholds.important && selected.selected.length > 0))
+    && (planned.ordinary.length > 0 || selected.selected.length > 0)
+  return {
+    summaryText, boundary, snapshots, currentMessages, activeTokens, turnOverhead,
+    targetBoundary, paused, ordinary: planned.ordinary, next: planned.next,
+    selected: refresh ? selected.selected : [], projectedTokens: refresh ? selected.projected : activeTokens,
+    thresholds, refresh, render,
+  }
+}
+
+const runPlannedChatCompression = async (args: {
+  payload: OpenRouterPayload; systemMessages: OpenAiMessage[]; fullHistory: StoredMessageRow[];
+  cache: CompressionCacheRow | null; keepRecentMessages: number; contextLimit: number;
+  hardInputLimit: number; compressionTriggerRatio: number; summaryRefreshMessages: number;
+  summaryBudget: number; conversationId: string; branchTipMessageId: string | null; userId: string;
+  summarizerProvider: RuntimeProviderConfig; summarizerModel: string
+}): Promise<RuntimeCompressionResult> => {
+  const plan = resolveChatCompressionPlan(args)
+  const capacityError = (reason: string) => `当前上下文预计超过可用输入上限（${args.hardInputLimit} tokens）：${reason}。已保留原始消息与上一版有效摘要；没有自动追加第二次摘要请求。`
+  const unchanged = (error: string | null = null): RuntimeCompressionResult => ({
+    messages: plan.currentMessages, cacheWriteFailed: Boolean(error), cacheWriteSucceeded: false,
+    cacheWriteErrorMessage: error,
+    ...(plan.activeTokens > args.hardInputLimit ? { blockedReason: capacityError(error ?? (plan.paused ? '自动摘要已暂停' : '目前可压缩内容不足')) } : {}),
+  })
+  if (!plan.refresh) return unchanged()
+  if (!args.branchTipMessageId) return unchanged('无法确定当前分支')
+  if (plan.projectedTokens > args.hardInputLimit) return unchanged('普通及可选择的重要消息预估压缩后仍无法容纳本轮输入')
+  try {
+    const refreshBoundaryId = args.fullHistory[plan.targetBoundary]?.id
+    if (!refreshBoundaryId) return unchanged('无法确定摘要边界')
+    const summaryRefreshCount = (args.cache?.summary_refresh_count ?? 0) + 1
+    const includeHandoff = shouldRefreshHandoff(summaryRefreshCount)
+    const refreshed = await summarizeCompressedWindow(
+      args.summarizerProvider, args.summarizerModel, 'chat', plan.summaryText, plan.ordinary,
+      args.fullHistory.slice(plan.targetBoundary + 1).filter((row) => !row.protection?.active),
+      args.summaryBudget, undefined, includeHandoff, plan.selected,
+    )
+    const summaryText = plan.ordinary.length ? refreshed.summaryText.trim()
+      : plan.summaryText || '【对话摘要】当前摘要范围内的重要资料保留在独立原文或高保真摘要中。'
+    if (!summaryText) throw new Error('Summarizer 返回了空摘要')
+    const next = { ...plan.next, ...refreshed.protectedSnapshots }
+    const finalMessages = plan.render(summaryText, plan.targetBoundary, next)
+    if (estimateTotalTokens(finalMessages) + plan.turnOverhead > args.hardInputLimit) {
+      return unchanged('摘要结果仍超过可用输入上限')
+    }
+    await writeChatSummaryCache({
+      userId: args.userId, conversationId: args.conversationId,
+      branchTipMessageId: args.branchTipMessageId, compressedUpToMessageId: refreshBoundaryId,
+      summaryText, summaryPaused: args.cache?.summary_paused === true,
+      previousSummaryText: plan.summaryText || null,
+      previousCompressedUpToMessageId: plan.boundary >= 0 ? args.fullHistory[plan.boundary].id : null,
+      previousSavedAt: plan.summaryText ? new Date().toISOString() : null,
+      summaryRefreshCount, protectedSnapshots: next, previousProtectedSnapshots: plan.snapshots,
+    })
+    try {
+      await persistChatHandoff({
+        userId: args.userId, sourceSessionId: args.conversationId, sourceBranchTipMessageId: args.branchTipMessageId,
+        summaryRefreshCount, body: refreshed.handoffText, rawMessages: args.fullHistory,
+      })
+    } catch (error) { console.warn('Chat handoff update failed after summary commit', error) }
+    return { messages: finalMessages, cacheWriteFailed: false, cacheWriteSucceeded: true, cacheWriteErrorMessage: null }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    console.error('Chat summary refresh failed; retaining canonical active context', detail)
+    return unchanged(detail)
+  }
+}
+
 const maybeCompressRuntimeContext = async (
   payload: OpenRouterPayload,
   messages: OpenAiMessage[],
@@ -3672,6 +3856,15 @@ const maybeCompressRuntimeContext = async (
         cacheWriteSucceeded,
         cacheWriteErrorMessage,
       }
+    }
+    if (String(compressionModule) === 'chat') {
+      const cache = await fetchCompressionCache('chat', conversationId, userId, branchTipMessageId, fullHistory.map((message) => message.id))
+      return await runPlannedChatCompression({
+        payload, systemMessages, fullHistory, cache, keepRecentMessages,
+        contextLimit: baseContextLimit, hardInputLimit, compressionTriggerRatio, summaryRefreshMessages,
+        summaryBudget: resolveSummaryMaxTokens(userSettings, 'chat'), conversationId, branchTipMessageId, userId,
+        summarizerProvider, summarizerModel,
+      })
     }
     if (totalHistoryMessages <= keepRecentMessages) {
       // The browser intentionally keeps only a bounded page of Chat messages.
@@ -4036,11 +4229,7 @@ const inspectRuntimeContext = async (
   const canUseCompleteClientHistory =
     compressionModule === 'chat'
     && payload.clientHistoryComplete === true
-    && (
-      !compressionEnabled
-      || suppliedHistoryCount <= keepRecentMessages
-      || suppliedTokenEstimate < triggerLimit
-    )
+    && !compressionEnabled
   if (canUseCompleteClientHistory) {
     return {
       exact: true,
@@ -4121,6 +4310,20 @@ const inspectRuntimeContext = async (
   })
 
   if (!compressionEnabled) return buildResult(fullMessages, { exact: true, source: 'full-history' })
+  if (String(compressionModule) === 'chat') {
+    const cache = await fetchCompressionCache('chat', conversationId, userId, branchTipMessageId, fullHistory.map((message) => message.id))
+    const plan = resolveChatCompressionPlan({ payload, systemMessages, fullHistory, cache, keepRecentMessages,
+      contextLimit, hardInputLimit, compressionTriggerRatio, summaryRefreshMessages,
+      summaryBudget: resolveSummaryMaxTokens(userSettings, 'chat'), conversationId })
+    const result = buildResult(plan.currentMessages, {
+      exact: !plan.refresh, source: plan.refresh ? 'would-resummarize' : plan.summaryText ? 'cached-summary' : 'full-history',
+      wouldResummarize: plan.refresh, cachedSummaryUsed: Boolean(plan.summaryText),
+      compressedUpToMessageId: plan.boundary >= 0 ? fullHistory[plan.boundary].id : null,
+    })
+    return { ...result, compression: { ...result.compression, hardInputLimit,
+      importantTriggerLimit: plan.thresholds.important, protectedMessageCount: fullHistory.filter((row) => row.protection?.active).length,
+      protectedCompressionCount: plan.selected.length, projectedTokens: plan.projectedTokens, activeTokens: plan.activeTokens } }
+  }
   if (fullHistory.length <= keepRecentMessages) {
     return buildResult(fullMessages, { exact: true, source: 'full-history' })
   }
@@ -5064,6 +5267,7 @@ const maybeInjectPreviousChatHandoff = async (
     if (handoff?.body?.trim() && handoff.source_session_id !== sessionId) {
       content.push(
         '[PREVIOUS CHAT HANDOFF]',
+        MIMI_PRONOUN_FACT,
         '上个窗口的我给现在的我塞来一张小纸条。下面内容提供事实、决定与未完事项；当前窗口里更新、更明确的信息照现在的来。它的旧句法只属于旧记录，当前回复继续使用最新 Style / Voice。',
         handoff.body.trim(),
         '[/PREVIOUS CHAT HANDOFF]',
@@ -5744,6 +5948,11 @@ serve(async (req) => {
         runtimeProvider,
         userId,
       )
+      if (compressionResult.blockedReason) {
+        return new Response(JSON.stringify({ error: compressionResult.blockedReason, code: 'CHAT_CONTEXT_CAPACITY' }), {
+          status: 422, headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+        })
+      }
       messages = compressionResult.messages
       messages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId, 'turn')
       messages = await maybeInjectMemory(resolvedPayload, messages, userId, injectedMemoryIds, 'turn')
@@ -5779,6 +5988,11 @@ serve(async (req) => {
         runtimeProvider,
         userId,
       )
+      if (compressionResult.blockedReason) {
+        return new Response(JSON.stringify({ error: compressionResult.blockedReason, code: 'CHAT_CONTEXT_CAPACITY' }), {
+          status: 422, headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+        })
+      }
       messages = appendWorkflowTailReminder(
         compressionResult.messages,
         resolvedPayload.workflowTailReminder,
