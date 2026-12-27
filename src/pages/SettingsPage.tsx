@@ -483,6 +483,10 @@ const SettingsPage = ({
   const [summarizerProviderId, setSummarizerProviderId] = useState('')
   const [memoryExtractProviderId, setMemoryExtractProviderId] = useState('')
   const [imageSettingsLoaded, setImageSettingsLoaded] = useState(false)
+  const [imageSettingsOwner, setImageSettingsOwner] = useState<string | null>(null)
+  const [imageSettingsRetry, setImageSettingsRetry] = useState(0)
+  const needsImageSettings = functionModelSectionExpanded || generationSectionExpanded
+  const imageSettingsReady = imageSettingsLoaded && imageSettingsOwner === user?.id
   const [imageEnabled, setImageEnabled] = useState(false)
   const [imageProviderId, setImageProviderId] = useState('')
   const [imageModelId, setImageModelId] = useState('')
@@ -861,11 +865,13 @@ const SettingsPage = ({
   }, [functionModelSectionExpanded, modelSectionExpanded, user])
 
   useEffect(() => {
-    if (!functionModelSectionExpanded || !user) {
+    if (!needsImageSettings || !user) {
       setImageSettingsLoaded(false)
       return
     }
     let active = true
+    setImageSettingsLoaded(false)
+    setImageSettingsError(null)
     const loadImageSettings = async () => {
       try {
         const row = await fetchImageGenerationSettings(user.id, { force: true })
@@ -878,6 +884,8 @@ const SettingsPage = ({
         setImageAspectRatio(row.defaultAspectRatio)
         setImageAllowAutoTool(row.allowAutoTool)
         setImageMaxReferences(row.maxReferenceImages)
+        setImageSettingsOwner(user.id)
+        setImageSettingsLoaded(true)
         setImageSettingsStatus('idle')
         setImageSettingsError(null)
       } catch (error) {
@@ -885,22 +893,31 @@ const SettingsPage = ({
         console.warn('加载生图设置失败', error)
         setImageSettingsStatus('error')
         setImageSettingsError('加载生图设置失败。')
-      } finally {
-        if (active) setImageSettingsLoaded(true)
       }
     }
     void loadImageSettings()
     return () => { active = false }
-  }, [functionModelSectionExpanded, user])
+  }, [needsImageSettings, imageSettingsRetry, user])
+
+  // The compact image editor in Generation Settings must also receive enabled
+  // models. Other role settings retain their existing lazy-load boundary.
+  useEffect(() => {
+    if (!generationSectionExpanded || modelSectionExpanded || functionModelSectionExpanded || !user) return
+    let active = true
+    void fetchEnabledModelsWithProviders(user.id).then(rows => {
+      if (active) setAllEnabledModels(rows)
+    }).catch(error => console.warn('读取生图模型列表失败，可继续使用已保存模型 ID', error))
+    return () => { active = false }
+  }, [generationSectionExpanded, modelSectionExpanded, functionModelSectionExpanded, user])
 
   useEffect(() => {
     const client = supabase
-    if ((!modelSectionExpanded && !functionModelSectionExpanded) || !user || !client) {
+    if ((!modelSectionExpanded && !functionModelSectionExpanded && !generationSectionExpanded) || !user || !client) {
       setRoleProviderCatalogs({})
       return
     }
     const providerIds = Array.from(new Set(
-      [visionProviderId, imageProviderId, summarizerProviderId, memoryExtractProviderId].filter(Boolean),
+      [imageProviderId, ...(modelSectionExpanded || functionModelSectionExpanded ? [visionProviderId, summarizerProviderId, memoryExtractProviderId] : [])].filter(Boolean),
     ))
     if (providerIds.length === 0) return
 
@@ -947,7 +964,7 @@ const SettingsPage = ({
     })
 
     return () => { active = false }
-  }, [functionModelSectionExpanded, imageProviderId, memoryExtractProviderId, modelSectionExpanded, summarizerProviderId, user, visionProviderId])
+  }, [functionModelSectionExpanded, generationSectionExpanded, imageProviderId, memoryExtractProviderId, modelSectionExpanded, summarizerProviderId, user, visionProviderId])
 
   const activeProvider = useMemo(
     () => providers.find((item) => item.active) ?? null,
@@ -1201,14 +1218,14 @@ const SettingsPage = ({
     setModelError(null)
     try {
       await disableModelForProvider(user.id, activeProvider.id, modelId)
-      const nextEnabled = draftEnabledModels.filter((id) => id !== modelId)
-      const nextDefault = draftDefaultModel === modelId ? nextEnabled[0] ?? defaultModelId : draftDefaultModel
-      setDraftEnabledModels(nextEnabled)
-      setEnabledModelRecords((rows) => rows.filter((row) => row.modelId !== modelId))
-      setDraftDefaultModel(nextDefault)
-      if (nextDefault) {
-        await setDefaultModelForProvider(user.id, activeProvider.id, nextDefault)
+      let rows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
+      if (rows.length && !rows.some(row => row.isDefault)) {
+        await setDefaultModelForProvider(user.id, activeProvider.id, rows[0].modelId)
+        rows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
       }
+      setDraftEnabledModels(rows.map(row => row.modelId))
+      setEnabledModelRecords(rows)
+      setDraftDefaultModel(rows.find(row => row.isDefault)?.modelId ?? rows[0]?.modelId ?? defaultModelId)
       setModelStatus('saved')
     } catch (error) {
       console.warn('停用模型失败', error)
@@ -1553,7 +1570,7 @@ const SettingsPage = ({
   }
 
   const handleSaveImageSettings = async () => {
-    if (!user) return
+    if (!user || !imageSettingsReady || imageSettingsStatus === 'saving') return
     if (imageEnabled && (!imageProviderId || !imageModelId.trim())) {
       setImageSettingsStatus('error')
       setImageSettingsError('开启生图时需要选择 Provider 并填写生图模型 ID。')
@@ -1582,6 +1599,7 @@ const SettingsPage = ({
   }
 
   const handleTestImageConnection = async () => {
+    if (!imageSettingsReady) return
     const client = supabase
     if (!client || !supabasePublicConfig) {
       setImageDiagnosticStatus('error')
@@ -3642,7 +3660,7 @@ const SettingsPage = ({
                     id="imageGenerationEnabledQuick"
                     type="checkbox"
                     checked={imageEnabled}
-                    disabled={!imageSettingsLoaded}
+                    disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                     onChange={(event) => { setImageEnabled(event.target.checked); setImageSettingsStatus('idle') }}
                   />
                   <span>{imageEnabled ? '生图已开启' : '生图已关闭'}</span>
@@ -3658,6 +3676,7 @@ const SettingsPage = ({
                 <select
                   id="imageProtocolQuick"
                   value={imageProtocol}
+                  disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                   onChange={(event) => { setImageProtocol(event.target.value as ImageProtocolPreference); setImageSettingsStatus('idle'); setImageDiagnostic(null) }}
                 >
                   <option value="auto">自动</option>
@@ -3676,6 +3695,7 @@ const SettingsPage = ({
                     id="imageProtocolOptionsQuick"
                     className="system-prompt"
                     value={imageProtocolOptionsText}
+                    disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                     onChange={(event) => { setImageProtocolOptionsText(event.target.value); setImageSettingsStatus('idle'); setImageDiagnostic(null) }}
                     placeholder={'{\n  "createPath": "/v1/tasks",\n  "requestTemplate": {\n    "model": "{{model}}",\n    "input": { "prompt": "{{prompt}}", "aspect_ratio": "{{aspect_ratio}}" }\n  },\n  "pollPathTemplate": "/v1/tasks/{task_id}",\n  "resultPaths": ["result.images"]\n}'}
                     rows={12}
@@ -3689,6 +3709,7 @@ const SettingsPage = ({
                 <select
                   id="imageProviderQuick"
                   value={imageProviderId}
+                  disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                   onChange={(event) => { setImageProviderId(event.target.value); setImageModelId(''); setImageSettingsStatus('idle') }}
                 >
                   <option value="">选择 Provider</option>
@@ -3700,6 +3721,7 @@ const SettingsPage = ({
                 <select
                   id="imageModelQuick"
                   value={imageModelId}
+                  disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                   onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
                 >
                   <option value="">从所选 Provider 模型目录选择（可选）</option>
@@ -3710,25 +3732,29 @@ const SettingsPage = ({
                 </select>
                 <input
                   value={imageModelId}
+                  disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                   placeholder="或直接手动填写 Image 模型 ID"
                   onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
                 />
                 <p className="field-hint">生图站没有模型列表接口也能使用，手动填写模型 ID 即可。</p>
               </div>
               <div className="system-prompt-actions">
-                <button type="button" className="primary" onClick={() => void handleSaveImageSettings()} disabled={imageSettingsStatus === 'saving'}>
+                <button type="button" className="primary" onClick={() => void handleSaveImageSettings()} disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}>
                   {imageSettingsStatus === 'saving' ? '保存中…' : '保存生图模型'}
                 </button>
                 <button
                   type="button"
                   className="ghost"
                   onClick={() => void handleTestImageConnection()}
-                  disabled={imageDiagnosticStatus === 'testing' || !imageProviderId || !imageModelId.trim()}
+                  disabled={!imageSettingsReady || imageDiagnosticStatus === 'testing' || !imageProviderId || !imageModelId.trim()}
                 >
                   {imageDiagnosticStatus === 'testing' ? '测试中…' : '测试生图连接'}
                 </button>
                 {imageSettingsStatus === 'saved' ? <span className="system-prompt-status">生图模型已更新</span> : null}
                 {imageSettingsStatus === 'error' && imageSettingsError ? <span className="field-error">{imageSettingsError}</span> : null}
+                {!imageSettingsReady && (imageSettingsError
+                  ? <button type="button" className="ghost small" onClick={() => setImageSettingsRetry(value => value + 1)}>重新读取生图设置</button>
+                  : <span className="field-hint" role="status">正在读取生图设置…</span>)}
               </div>
               <p className="field-hint">OpenAI/OpenRouter 连接测试会发送一个故意缺少 prompt 的验证请求；Task、Gemini、Generic 只做路由/配置检查，不创建可能计费的图片任务。测试不会写入图库或聊天。</p>
               {imageDiagnostic ? (
@@ -3923,7 +3949,7 @@ const SettingsPage = ({
                   id="imageGenerationEnabled"
                   type="checkbox"
                   checked={imageEnabled}
-                  disabled={!imageSettingsLoaded}
+                  disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                   onChange={(event) => { setImageEnabled(event.target.checked); setImageSettingsStatus('idle') }}
                 />
                 <span>{imageEnabled ? '生图已开启' : '生图已关闭'}</span>
@@ -3935,7 +3961,8 @@ const SettingsPage = ({
               <select
                 id="imageProvider"
                 value={imageProviderId}
-                onChange={(event) => { setImageProviderId(event.target.value); setImageSettingsStatus('idle') }}
+                disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
+                onChange={(event) => { setImageProviderId(event.target.value); setImageModelId(''); setImageSettingsStatus('idle') }}
               >
                 <option value="">请选择 Provider</option>
                 {imageProviders.map((provider) => (
@@ -3949,6 +3976,7 @@ const SettingsPage = ({
               <select
                 id="imageModelId"
                 value={imageModelId}
+                disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                 onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
               >
                 <option value="">选择已启用的生图模型</option>
@@ -3964,6 +3992,7 @@ const SettingsPage = ({
                   <p className="field-hint">模型目录暂时没标出 image_output。可以在下面手动填模型 ID 作为兼容兜底。</p>
                   <input
                     value={imageModelId}
+                    disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                     placeholder="手动填写生图模型 ID"
                     onChange={(event) => { setImageModelId(event.target.value); setImageSettingsStatus('idle') }}
                   />
@@ -3975,6 +4004,7 @@ const SettingsPage = ({
               <select
                 id="imageAspectRatio"
                 value={imageAspectRatio}
+                disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                 onChange={(event) => { setImageAspectRatio(event.target.value); setImageSettingsStatus('idle') }}
               >
                 {['1:1','3:2','2:3','4:3','3:4','16:9','9:16','21:9','auto'].map((ratio) => (
@@ -3991,6 +4021,7 @@ const SettingsPage = ({
                 max="5"
                 step="1"
                 value={imageMaxReferences}
+                disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                 onChange={(event) => { setImageMaxReferences(Math.min(5, Math.max(0, Number(event.target.value) || 0))); setImageSettingsStatus('idle') }}
               />
             </div>
@@ -4000,17 +4031,21 @@ const SettingsPage = ({
                   id="imageAutoTool"
                   type="checkbox"
                   checked={imageAllowAutoTool}
+                  disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}
                   onChange={(event) => { setImageAllowAutoTool(event.target.checked); setImageSettingsStatus('idle') }}
                 />
                 <span>{imageAllowAutoTool ? '允许维尔按需调用' : '仅保留配置，不向聊天暴露工具'}</span>
               </label>
             </div>
             <div className="system-prompt-actions">
-              <button type="button" className="primary" onClick={() => void handleSaveImageSettings()} disabled={imageSettingsStatus === 'saving'}>
+              <button type="button" className="primary" onClick={() => void handleSaveImageSettings()} disabled={!imageSettingsReady || imageSettingsStatus === 'saving'}>
                 {imageSettingsStatus === 'saving' ? '保存中…' : '保存生图设置'}
               </button>
               {imageSettingsStatus === 'saved' ? <span className="system-prompt-status">生图设置已保存</span> : null}
               {imageSettingsStatus === 'error' && imageSettingsError ? <span className="field-error">{imageSettingsError}</span> : null}
+                {!imageSettingsReady && (imageSettingsError
+                  ? <button type="button" className="ghost small" onClick={() => setImageSettingsRetry(value => value + 1)}>重新读取生图设置</button>
+                  : <span className="field-hint" role="status">正在读取生图设置…</span>)}
             </div>
           </div>
         ) : null}
