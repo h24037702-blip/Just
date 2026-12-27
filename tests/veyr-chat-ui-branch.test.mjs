@@ -62,12 +62,18 @@ test('switching branches merges the selected branch instead of replacing the mes
   assert.doesNotMatch(block, /\[\.\.\.otherPending, \.\.\.page\.messages\]/)
 })
 
-test('current branch alone is rendered and sent to the model while sibling branches remain stored', () => {
+test('current branch is sent to the model; rendering preserves recovered history when the branch chain is damaged', () => {
   assert.match(app, /const selectCurrentBranchMessages =/)
   assert.match(app, /let cursor = byId\.get\(session\.currentMessageId\)/)
   assert.match(app, /cursor = cursor\.parentMessageId \? byId\.get\(cursor\.parentMessageId\) : undefined/)
   assert.match(app, /const requestBranchMessages = selectCurrentBranchMessages/)
-  assert.match(app, /selectCurrentBranchMessages\(activeSession, messages\)/)
+  assert.match(app, /selectVisibleChatMessages\(activeSession, messages\)/)
+  const visible = app.slice(app.indexOf('const selectVisibleChatMessages ='), app.indexOf('const createClientId ='))
+  assert.match(visible, /const branchMessages = selectCurrentBranchMessages\(session, messages\)/)
+  assert.match(visible, /if \(loadedRootIsOutsideBranch \|\| suspiciouslyShortBranch\) \{\s*return sessionMessages\s*\}/)
+  assert.match(visible, /return branchMessages/)
+  assert.match(app, /buildOpenAiMessages\(\s*sessionId,\s*requestBranchMessages,/)
+  assert.doesNotMatch(app, /buildOpenAiMessages\(\s*sessionId,\s*activeMessages,/)
 })
 
 test('regeneration stays inside the selected branch and does not create a new session', () => {
