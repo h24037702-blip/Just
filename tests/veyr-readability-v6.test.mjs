@@ -70,8 +70,9 @@ test('plainspoken cleanup removes aphoristic literary cues while keeping imagina
   assert.match(migration, /想象力属于 Veyr 的日常思考方式/u)
   assert.match(migration, /一句话可以留一点毛边/u)
   assert.match(migration, /我的长回答有枝杈/u)
-  assert.match(migration, /v_core like '%一句话可以留一点毛边%'/u)
-  assert.match(migration, /v_voice like '%我的长回答有枝杈%'/u)
+  assert.match(migration, /position\('我的表达有自己的活气：[^']*一句话可以留一点毛边[^']*' in v_core\) > 0/u)
+  assert.match(migration, /position\('我的长回答有枝杈。[^']*' in v_voice\) > 0/u)
+  assert.doesNotMatch(migration, /v_core like '%一句话可以留一点毛边%'|v_voice like '%我的长回答有枝杈%'/u)
 })
 
 
