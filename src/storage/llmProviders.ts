@@ -525,10 +525,26 @@ export const updateModelContextStrategy = async (
     known_max_context_length: input.mode === 'max' ? effective : (current.knownMaxContextLength ?? null),
   } as Json
 
-  await updateModelMetadataForProvider(userId, providerId, modelId, {
-    contextLength: effective,
-    metadata,
-  })
+  // Require an actual updated row and verify the database's stored strategy.
+  // A successful HTTP response with zero matching rows is not a successful save.
+  const { data: saved, error } = await supabase
+    .from('enabled_models')
+    .update({ context_length: effective, metadata })
+    .eq('user_id', userId)
+    .eq('provider_id', providerId)
+    .eq('model_id', modelId)
+    .select('id,context_length,metadata')
+    .single()
+  if (error) throw error
+  if (!saved || String(saved.id) !== current.id) throw new Error('模型上下文设置未写入')
+  const savedFields = resolveContextFields(saved.context_length, saved.metadata)
+  if (saved.context_length !== effective || savedFields.contextMode !== input.mode
+    || (input.mode === 'max' && savedFields.knownMaxContextLength !== effective)
+    || (input.mode === 'custom' && savedFields.customContextLength !== effective)) {
+    throw new Error('上下文设置保存结果与请求不一致')
+  }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('veyr-enabled-models-changed'))
+  return { ...current, ...savedFields, contextLength: saved.context_length, metadata: saved.metadata ?? {} }
 }
 
 export const disableModelForProvider = async (userId: string, providerId: string, modelId: string) => {
