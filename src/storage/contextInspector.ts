@@ -127,6 +127,12 @@ export type ContextInspectorResult = {
     contextLimit: number | null
     triggerLimit: number | null
     compressedUpToMessageId: string | null
+    hardInputLimit?: number
+    importantTriggerLimit?: number
+    protectedMessageCount?: number
+    protectedCompressionCount?: number
+    projectedTokens?: number
+    activeTokens?: number
   }
   messages: ContextInspectorMessage[]
 }
