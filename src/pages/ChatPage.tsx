@@ -82,6 +82,7 @@ export type ChatPageProps = {
   onSetSessionSkills: (requiredNames: string[], optionalNames: string[]) => Promise<void>
   onSetSessionHandoffEnabled: (enabled: boolean) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
+  onSetMessageSummaryProtected: (messageId: string, protectedMessage: boolean) => Promise<void>
   onLikeMessage: (messageId: string) => Promise<void>
   onSwitchBranch: (messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => void | Promise<void>
@@ -517,6 +518,7 @@ const ChatPage = ({
   onSetSessionSkills,
   onSetSessionHandoffEnabled,
   onSetMessageContextExcluded,
+  onSetMessageSummaryProtected,
   onLikeMessage,
   onSwitchBranch,
   onDeleteMessage,
@@ -2197,6 +2199,9 @@ const ChatPage = ({
                       ))}
                     </div>
                   ) : null}
+                  {message.meta?.summaryProtection?.active ? (
+                    <div className="message-reference-chip" title="优先保留原文；必要时延迟压缩">◆ 重要消息</div>
+                  ) : null}
                   {message.meta?.contextExcluded ? (
                     <div className="message-context-excluded" title="这条消息保留在聊天历史中，但不会发送给模型">
                       已排除上下文
@@ -2386,6 +2391,21 @@ const ChatPage = ({
                 {messages.find((message) => message.id === openActionsId)?.meta?.contextExcluded
                   ? '恢复到上下文'
                   : '从上下文排除'}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isStreaming || Boolean(messages.find((message) => message.id === openActionsId)?.pending)}
+                onClick={() => {
+                  const target = messages.find((message) => message.id === openActionsId)
+                  setOpenActionsId(null)
+                  setActionsMenuPosition(null)
+                  if (target) void onSetMessageSummaryProtected(target.id, !target.meta?.summaryProtection?.active)
+                    .catch((error) => window.alert(error instanceof Error ? error.message : '重要消息标记保存失败'))
+                }}
+              >
+                {messages.find((message) => message.id === openActionsId)?.meta?.summaryProtection?.active
+                  ? '取消重要消息标记' : '标记重要消息'}
               </button>
               <button
                 type="button"
@@ -2863,6 +2883,23 @@ const ChatPage = ({
                       {chatSummaryStatus.pausedByCadence ? ' · 全局自动刷新已暂停' : ''}
                       {chatSummaryStatus.branchPaused ? ' · 当前分支已暂停' : ''}
                     </p>
+                    <details>
+                      <summary>重要消息（{chatSummaryStatus.protectedMessages?.length ?? 0} 条）</summary>
+                      {(chatSummaryStatus.protectedMessages ?? []).map((item) => (
+                        <div key={item.id} className="tips">
+                          <span>{item.role === 'assistant' ? 'Veyr' : '咪咪'} · {item.compressed ? '高保真摘要' : '原文'} · {item.preview}</span>
+                          <button type="button" className="ghost small" disabled={isStreaming || chatSummarySaving}
+                            onClick={() => {
+                              setChatSummarySaving(true)
+                              void onSetMessageSummaryProtected(item.id, false)
+                                .then(() => fetchChatSummaryStatus(session.id, currentChatBranchTipMessageId))
+                                .then((status) => setChatSummaryStatus(status))
+                                .catch((error) => setChatSummaryError(error instanceof Error ? error.message : '取消标记失败'))
+                                .finally(() => setChatSummarySaving(false))
+                            }}>取消标记</button>
+                        </div>
+                      ))}
+                    </details>
                     <textarea
                       rows={12}
                       value={chatSummaryText}
