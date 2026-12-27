@@ -3648,9 +3648,8 @@ const resolveChatCompressionPlan = (args: {
   })
   const ordinaryRefresh = shouldRefreshChatSummary({
     activeTokens, ordinaryLimit: thresholds.ordinary, hardInput: hardInputLimit, paused,
-    existingSummary: Boolean(summaryText), newEligibleCount: targetBoundary - boundary,
+    existingSummary: Boolean(summaryText), newEligibleCount: targetBoundary - boundary + planned.ordinary.filter((row) => coveredIds.has(row.id)).length,
     refreshInterval: summaryRefreshMessages,
-    hasPendingRelease: planned.ordinary.some((row) => coveredIds.has(row.id)),
   })
   const refresh = !paused && targetBoundary >= 0 && activeTokens >= thresholds.ordinary
     && (ordinaryRefresh || (activeTokens >= thresholds.important && selected.selected.length > 0))
@@ -3677,7 +3676,7 @@ const runPlannedChatCompression = async (args: {
     cacheWriteErrorMessage: error,
     ...(plan.activeTokens > args.hardInputLimit ? { blockedReason: capacityError(error ?? (plan.paused ? '自动摘要已暂停' : '目前可压缩内容不足')) } : {}),
   })
-  if (!plan.refresh) return unchanged()
+  if (!plan.refresh || (args.payload.generationRound ?? 0) > 0) return unchanged()
   if (!args.branchTipMessageId) return unchanged('无法确定当前分支')
   if (plan.projectedTokens > args.hardInputLimit) return unchanged('普通及可选择的重要消息预估压缩后仍无法容纳本轮输入')
   try {
