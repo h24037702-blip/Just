@@ -97,11 +97,14 @@ export const appendToolHistoryCall = (draft: ToolHistoryDraft, raw: unknown): To
   if (!call) return draft
   const next: ToolHistoryDraft = { calls: [...draft.calls, call], omitted: draft.omitted }
   if (bytes(next) <= TOOL_HISTORY_MAX_BYTES) return next
-  const compact = next.calls.map(({ refs, ...entry }) => ({ ...entry, ...(refs?.length ? { refs: refs.map(({ snippet: _s, excerpt: _e, ...ref }) => ref) } : {}) }))
+  const compact = next.calls.map((entry) => {
+    const { refs, ...rest } = entry
+    return { ...rest, ...(refs?.length ? { refs: refs.map(ref => Object.fromEntries(Object.entries(ref).filter(([key]) => key !== 'snippet' && key !== 'excerpt'))) } : {}) }
+  })
   if (bytes({ calls: compact, omitted: next.omitted }) <= TOOL_HISTORY_MAX_BYTES) return { calls: compact, omitted: next.omitted }
-  const queries = compact.map(({ refs: _r, ...entry }) => entry)
+  const queries = compact.map(({ name, status, args }) => ({ name, status, ...(args ? { args } : {}) }))
   if (bytes({ calls: queries, omitted: next.omitted }) <= TOOL_HISTORY_MAX_BYTES) return { calls: queries, omitted: next.omitted }
-  const small = { calls: queries.map(({ args: _a, ...entry }) => entry), omitted: next.omitted + 1 }
+  const small = { calls: queries.map(({ name, status }) => ({ name, status })), omitted: next.omitted + 1 }
   // Keep precise prior queries when possible, and don't silently turn a
   // truncated keyword into a different query.
   const retained = { calls: draft.calls, omitted: draft.omitted + 1 }

@@ -121,7 +121,8 @@ export function startApiConversation(options: {
         try {
           const allowTools = round < MAX_ROUNDS - 1 && callCount < MAX_TOOL_CALLS &&
             definitions.length > 0
-          const { toolHistoryMessageIds: _historyIds, ...modelRequest } = options.request
+          const modelRequest = { ...options.request }
+          delete modelRequest.toolHistoryMessageIds
           const body = {
             ...modelRequest,
             modelId: options.request.model,
