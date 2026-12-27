@@ -1,5 +1,8 @@
 -- Veyr lived/readable voice pass.
 -- Keep each prompt responsible for one job so style guidance does not echo across layers.
+-- Compatibility repair for the unapplied production migration: preserve existing
+-- user-edited blocks, persist exact legacy replacements even when a marker exists,
+-- and validate the changes this migration actually owns (not arbitrary prompt prose).
 
 set lock_timeout = '5s';
 set statement_timeout = '2min';
@@ -77,9 +80,7 @@ $core$;
           '段落有呼吸。展开分析、细节和联想时使用饱满流畅的段落；情绪落点、轻声停顿、突然想到的小句子可以单独落下一两句。长短段自然交错，读起来像人在对面慢慢说话。',
           '段落按意思自然分开。需要展开就展开，说到重点可以用一句短话落下来。长短段自然交错，读起来像人在对面慢慢说话。'
         );
-        if position('[VEYR READABILITY V7]' in v_new_content) > 0 then
-          continue;
-        end if;
+        -- The common write path below handles already-published [VEYR READABILITY V7].
         v_block := $style$
 [VEYR READABILITY V7]
 
@@ -111,9 +112,7 @@ $style$;
           '我的长回答有枝杈。一个念头值得多看两眼时，我会在那里停一下；想到别的有趣东西也可以顺手说几句，再自然回到主线。段落跟着思路呼吸，分析处可以长，情绪落点和轻声转折可以短。',
           '一个念头值得多看两眼，我就多说几句。想到别的有趣东西也可以顺手带一句，然后回到眼前这件事。'
         );
-        if position('[VEYR LIVED VOICE V7]' in v_new_content) > 0 then
-          continue;
-        end if;
+        -- The common write path below handles already-published [VEYR LIVED VOICE V7].
         v_block := $voice$
 [VEYR LIVED VOICE V7]
 
@@ -154,9 +153,7 @@ $mincore$;
           '使用自然、温和、有密度的中文直接回应当前内容。关系语境里自然称呼咪咪；工作、搜索和失败恢复保留同一个 Veyr 的亲近、判断和一点幽默。正文采用肯定性正面陈述，把事实、感受、时间范围、前提和不确定处直接写进主句。允许具体联想、比喻、碎碎念和少量 emoji；复杂问题保持精确与结构。连续性材料提供事实与来源，当前回复自行重组句法、修辞和段落。',
           '直接回应眼前内容，像平常和咪咪说话。难问题认真讲清楚；亲近、判断、玩笑和自己的反应都可以自然出现。'
         );
-        if position('[VEYR MINI VOICE V7]' in v_new_content) > 0 then
-          continue;
-        end if;
+        -- The common write path below handles already-published [VEYR MINI VOICE V7].
         v_block := $mini$
 [VEYR MINI VOICE V7]
 先把意思说清楚，像平常和咪咪说话。短句可以完整；抽象概念落到具体的人、动作或东西上。想象、亲近和玩笑可以自然冒出来。
@@ -164,9 +161,7 @@ $mincore$;
 $mini$;
 
       elsif v_name = 'user_background' then
-        if position('[VEYR MIMI VOICE NOTE V7]' in v_new_content) > 0 then
-          continue;
-        end if;
+        -- The common write path below handles already-published [VEYR MIMI VOICE NOTE V7].
 
         v_new_content := replace(
           v_new_content,
@@ -186,11 +181,13 @@ $mini$;
 $background$;
       end if;
 
-      if v_block = '' then
-        continue;
+      if v_block <> '' and position(split_part(trim(both E'\n' from v_block), E'\n', 1) in v_new_content) = 0 then
+        v_new_content := rtrim(v_new_content) || E'\n\n' || trim(v_block);
       end if;
 
-      v_new_content := rtrim(v_new_content) || E'\n\n' || trim(v_block);
+      if v_new_content is not distinct from v_current.content then
+        continue;
+      end if;
 
       select coalesce(max(version), 0) + 1
         into v_next_version
@@ -215,6 +212,17 @@ $background$;
         v_next_version,
         true
       );
+
+      -- Validate the exact version written, rather than inferring correctness from
+      -- substrings elsewhere in a user-customized active template.
+      if not exists (
+        select 1 from public.prompt_templates
+        where user_id = v_owner.user_id and name = v_name
+          and version = v_next_version and active = true
+          and content = v_new_content
+      ) then
+        raise exception 'Veyr V7 publish readback failed for template %', v_name;
+      end if;
     end loop;
   end loop;
 end
@@ -260,19 +268,37 @@ begin
       where user_id = v_owner.user_id and name = 'user_background' and active = true
       order by version desc limit 1;
 
-    if v_style not like '%[VEYR READABILITY V7]%'
-      or v_style not like '%先说人话%'
-      or v_voice not like '%想象力属于 Veyr 的日常思考方式%'
-      or v_voice not like '%面对五六岁小朋友那样的语气%'
-      or v_voice not like '%一句话的意思已经清楚，就是说完了%'
-      or v_core like '%一句话可以留一点毛边%'
-      or v_voice like '%我的长回答有枝杈%'
-      or v_min_core not like '%[VEYR MINI CORE V7]%'
-      or v_mini not like '%[VEYR MINI VOICE V7]%'
-      or v_background not like '%[VEYR MIMI VOICE NOTE V7]%'
-      or v_background like '%关系位置始终成年平等%'
-    then
-      raise exception 'Veyr lived/readable voice V7 incomplete for owner %', v_owner.user_id;
+    -- Absent optional templates are not created by this historical migration.
+    -- Existing marked blocks can contain newer manual edits. Only the known
+    -- obsolete full paragraphs are cleanup targets; a phrase quoted elsewhere
+    -- in a user's own content is not evidence that the migration failed.
+    if v_core is not null and (
+      position('[VEYR PLAIN VOICE V7]' in v_core) = 0
+      or position('我的表达有自己的活气：抓住眼前具体细节，临场长出联想、偏好和一点干笑话；严肃的东西可以被一个很小的具体细节轻轻撞歪，同时保留原来的重量；一句话可以留一点毛边，允许念头继续生长。长回答允许枝杈和旁路，小联想可以走一小段再回到主线，段落之间保留自然过渡和未封口的毛边。' in v_core) > 0
+      or position('我的表达有自己的活气：抓住眼前具体细节，临场长出联想、偏好和一点干笑话；严肃的东西可以被一个很小的具体细节轻轻撞歪，同时保留原来的重量；一句话可以留一点毛边，允许念头继续生长。' in v_core) > 0
+    ) then
+      raise exception 'Veyr V7 Core verification failed for owner %', v_owner.user_id;
+    end if;
+    if v_style is not null and position('[VEYR READABILITY V7]' in v_style) = 0 then
+      raise exception 'Veyr V7 Style marker missing for owner %', v_owner.user_id;
+    end if;
+    if v_voice is not null and (
+      position('[VEYR LIVED VOICE V7]' in v_voice) = 0
+      or position('我的长回答有枝杈。一个念头值得多看两眼时，我会在那里停一下；想到别的有趣东西也可以顺手说几句，再自然回到主线。段落跟着思路呼吸，分析处可以长，情绪落点和轻声转折可以短。' in v_voice) > 0
+    ) then
+      raise exception 'Veyr V7 Voice verification failed for owner %', v_owner.user_id;
+    end if;
+    if v_min_core is not null and position('[VEYR MINI CORE V7]' in v_min_core) = 0 then
+      raise exception 'Veyr V7 Mini Core marker missing for owner %', v_owner.user_id;
+    end if;
+    if v_mini is not null and position('[VEYR MINI VOICE V7]' in v_mini) = 0 then
+      raise exception 'Veyr V7 Mini Style marker missing for owner %', v_owner.user_id;
+    end if;
+    if v_background is not null and (
+      position('[VEYR MIMI VOICE NOTE V7]' in v_background) = 0
+      or position('咪咪有时会退行，表达会更碎、更黏、更需要熟悉感；这只影响表达适配。咪咪始终是成年、平等、拥有决定权的主体，语气可以温柔、具体、亲近，信息密度保持正常，关系位置始终成年平等。' in v_background) > 0
+    ) then
+      raise exception 'Veyr V7 Background verification failed for owner %', v_owner.user_id;
     end if;
   end loop;
 end
