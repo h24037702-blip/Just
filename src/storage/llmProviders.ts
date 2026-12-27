@@ -142,7 +142,9 @@ const resolveContextFields = (contextLength: unknown, metadataValue: unknown) =>
       ? metadata.context_mode
       : 'auto'
   const storedContext = positiveInteger(contextLength)
-  const reportedContextLength = positiveInteger(metadata.reported_context_length) ?? storedContext
+  const reportedContextLength = Object.prototype.hasOwnProperty.call(metadata, 'reported_context_length')
+    ? positiveInteger(metadata.reported_context_length)
+    : contextMode === 'auto' ? storedContext : null
   const customContextLength = positiveInteger(metadata.custom_context_length)
   const knownMaxContextLength = positiveInteger(metadata.known_max_context_length)
   return { contextMode, reportedContextLength, customContextLength, knownMaxContextLength }
@@ -505,14 +507,14 @@ export const updateModelContextStrategy = async (
   const current = rows.find((row) => row.modelId === modelId)
   if (!current) throw new Error('模型未启用')
 
-  const reported = input.reportedContextLength
-    ?? current.reportedContextLength
-    ?? current.contextLength
+  const reported = input.reportedContextLength === undefined
+    ? current.reportedContextLength
+    : positiveInteger(input.reportedContextLength)
   const requested = positiveInteger(input.value)
   let effective = reported
   if (input.mode === 'max') effective = requested ?? current.knownMaxContextLength ?? reported
   if (input.mode === 'custom') effective = requested ?? current.customContextLength ?? reported
-  if (!effective) throw new Error('请填写有效的上下文上限')
+  if (input.mode !== 'auto' && !effective) throw new Error('请填写有效的上下文上限')
 
   const previous = normalizeModelMetadata(current.metadata)
   const metadata = {
