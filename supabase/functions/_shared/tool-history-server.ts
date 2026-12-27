@@ -27,7 +27,7 @@ export async function commitOwnedToolHistory(owner:string,sessionId:string,messa
   const meta=(data.meta??{}) as Record<string,unknown>
   const completed=meta.generationState==='completed'||meta.delivery_state==='completed'
   if (!completed||meta.streaming===true||meta.outputTruncated===true||meta.outputBlocked===true||Array.from(String(data.content??'').replace(/\s/gu,'')).length<TOOL_HISTORY_MIN_TEXT) return {ok:true,skipped:true}
-  const finish=String(meta.finishReason??'')
+  const finish=String(meta.finishReason||meta.nativeFinishReason||'')
   if (meta.delivery_state!=='completed' && !/^(?:stop|end_turn|eos|eos_token|stop_sequence|completed)$/iu.test(finish)) return {ok:true,skipped:true}
   const generationId=uuid(meta.generationId)?meta.generationId:messageId
   const createdAt=Date.parse(data.created_at)

@@ -838,6 +838,7 @@ const loadConversationRequest = async (
 
   return {
     messages,
+    toolHistoryMessageIds: canonicalMessages.filter(row => row.role === 'assistant').map(row => row.id),
     model: selectedModel,
     reasoning: session.override_reasoning ?? settings.chat_reasoning_enabled,
     temperature: settings.temperature,

@@ -21,7 +21,7 @@ const safeUrl = (value: string) => {
     const url = new URL(value)
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return ''
     for (const key of [...url.searchParams.keys()]) if (/key|token|auth|secret|password|signature|cookie|session|credential/iu.test(key)) url.searchParams.delete(key)
-    return clean(url.href, 400)
+    return url.href.length <= 2048 ? clean(url.href, 2049) : ''
   } catch { return '' }
 }
 const SAFE_ARGS = new Set(['query','queries','q','search','search_query','search_queries','keyword','keywords','source','sources','provider','id','ids','file_id','document_id','message_id','session_id','name','title','url','path','start','end','limit','offset','page','chapter','position','position_start','position_end','start_line','end_line','domain','domains','language','repository','repository_full_name','ref'])
@@ -38,9 +38,9 @@ const safeFields = (value: unknown) => {
   if (!row) return out
   for (const [key, val] of Object.entries(row)) {
     if (!SAFE_ARGS.has(key)) continue
-    if (typeof val === 'string') out[key] = key === 'url' ? safeUrl(val) : clean(val, 1800)
+    if (typeof val === 'string') out[key] = key === 'url' ? safeUrl(val) : clean(val, 2049)
     else if (typeof val === 'number' && Number.isFinite(val) || typeof val === 'boolean') out[key] = val
-    else if (Array.isArray(val)) out[key] = val.filter((item): item is string => typeof item === 'string').slice(0, 12).map(item => clean(item, 700))
+    else if (Array.isArray(val)) out[key] = val.filter((item): item is string => typeof item === 'string').slice(0, 12).map(item => clean(item, 2049))
   }
   return out
 }
@@ -101,7 +101,7 @@ export const appendToolHistoryCall = (draft: ToolHistoryDraft, raw: unknown): To
   if (bytes({ calls: compact, omitted: next.omitted }) <= TOOL_HISTORY_MAX_BYTES) return { calls: compact, omitted: next.omitted }
   const queries = compact.map(({ refs: _r, ...entry }) => entry)
   if (bytes({ calls: queries, omitted: next.omitted }) <= TOOL_HISTORY_MAX_BYTES) return { calls: queries, omitted: next.omitted }
-  const small = { calls: queries.map(({ args: _a, ...entry }) => entry), omitted: next.omitted }
+  const small = { calls: queries.map(({ args: _a, ...entry }) => entry), omitted: next.omitted + 1 }
   // Keep precise prior queries when possible, and don't silently turn a
   // truncated keyword into a different query.
   const retained = { calls: draft.calls, omitted: draft.omitted + 1 }

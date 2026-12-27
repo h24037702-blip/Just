@@ -1,3 +1,5 @@
+import { emptyToolHistory, recordToolHistoryCall, selectToolHistoryRounds, formatToolHistory, TOOL_HISTORY_DEFINITION, TOOL_HISTORY_NAME, readOlderToolHistory, eligibleToolHistoryReply } from '../supabase/functions/_shared/tool-history-core'
+import { requestToolHistory, saveToolHistory, deleteToolHistory } from './storage/toolHistory'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -2539,6 +2541,7 @@ const App = () => {
         let thinkCarry = ''
         let isInThink = false
         const toolStatuses: ChatToolCallStatus[] = []
+        let toolHistoryDraft = emptyToolHistory()
         let toolRounds = 0
         let duplicateToolCallsPrevented = 0
         let searchCalls = 0
@@ -3322,6 +3325,11 @@ const App = () => {
             sessionsRef.current.find((session) => session.id === sessionId),
             messagesRef.current,
           )
+          const toolHistoryAuth = { accessToken, anonKey }
+          const toolHistoryResult = await requestToolHistory(toolHistoryAuth, { action: 'read', sessionId })
+          const toolHistory = selectToolHistoryRounds(toolHistoryResult?.rounds, requestBranchMessages.filter(message => !message.meta?.contextExcluded).map(message => message.id))
+          const recentToolNote = formatToolHistory(toolHistory.recent)
+          if (recentToolNote) turnContextMessages.push({ role: 'user', content: recentToolNote })
           const modelSystemPrompt = [systemPrompt, INLINE_UI_DIRECTIVE_PROMPT]
             .filter((item): item is string => Boolean(item?.trim()))
             .join('\n\n')
@@ -3947,6 +3955,9 @@ const App = () => {
             })
           }
 
+          // Expose only a local read of older history when such entries exist.
+          if (mcpTools && toolHistory.older.length > 0) mcpTools = [...mcpTools, TOOL_HISTORY_DEFINITION]
+
           // Full Veyr keeps several image tools available proactively in foreground chat.
           // Those schemas must not make every ordinary text turn ineligible for cloud
           // handoff. Strip only the passive image-only schemas when this turn did not
@@ -3972,6 +3983,7 @@ const App = () => {
           const detachedLocalToolNames = new Set([
             MEMORY_SEARCH_TOOL_NAME,
             READ_SKILL_TOOL_NAME,
+            TOOL_HISTORY_NAME,
           ])
           const detachedHasUnsupportedTool = detachedToolNames.some(
             (name) =>
@@ -4010,6 +4022,7 @@ const App = () => {
               previousAffect: previousAssistantAffect ?? null,
               previousResponsePatternState: previousResponsePatternState ?? null,
               calmResolutionBlocked,
+              toolHistoryOlder: toolHistory.older,
             })
             if (detachedEnqueued) {
               detachedAccepted = true
@@ -4699,6 +4712,9 @@ const App = () => {
                   // Already executed (for example Web Search) or rejected by a local scope guard.
                 } else if (call.name === 'web_search') {
                   // Already executed or intentionally skipped by the same-query duplicate guard above.
+                } else if (call.name === TOOL_HISTORY_NAME) {
+                  result = { ok: true, text: readOlderToolHistory(toolHistory.older, effectiveArgumentsText) }
+                  if (toolHistory.older.length) await requestToolHistory(toolHistoryAuth, { action: 'touch', sessionId })
                 } else if (call.name === MEMORY_SEARCH_TOOL_NAME) {
                   const memorySearch = await callMemorySearchTool(
                     effectiveArgumentsText,
@@ -5069,6 +5085,7 @@ const App = () => {
                 throw error
               }
               statusEntry.status = result.ok ? 'done' : 'error'
+              toolHistoryDraft = recordToolHistoryCall(toolHistoryDraft, call.name, effectiveArgumentsText, result.ok, result.text)
               const bilibiliFailSoftCompleted =
                 !result.ok
                 && call.name.startsWith('ext_bilibili__')
@@ -5252,6 +5269,9 @@ const App = () => {
           applySnapshot(updatedSessions, updatedMessages)
           updateGenerationJournal({ assistantText: assistantContent, state: 'completed', error: null })
           removeGenerationJournal(generationId)
+          if (toolHistoryDraft.calls.length && eligibleToolHistoryReply(assistantContent, lastFinishReason || lastNativeFinishReason, Boolean(assistantMessage.meta?.outputTruncated || assistantMessage.meta?.outputBlocked))) {
+            await saveToolHistory(toolHistoryAuth, sessionId, assistantMessage.id, toolHistoryDraft)
+          }
           void executeInlineWriteActions(assistantMessage)
         } catch (error) {
           if (flushTimer !== null) {
@@ -6368,6 +6388,7 @@ const App = () => {
       if (user && supabase) {
         try {
           await deleteRemoteSession(sessionId)
+          await deleteToolHistory(sessionId)
           delete pluginTurnRuntimeRef.current[sessionId]
           const nextSessions = sessionsRef.current.filter(
             (session) => session.id !== sessionId,

@@ -42,6 +42,114 @@ EXTERNAL_MCP_RESULT_MAX_CHARS = 2_400
 GITHUB_MCP_RESULT_MAX_CHARS = 100_000
 MAX_TAIL_CHARS = 350_000
 
+TOOL_HISTORY_NAME = "read_recent_tool_history"
+TOOL_HISTORY_MAX_BYTES = 2048
+
+def tool_history_bytes(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+def tool_history_clean(value: str, limit: int = 2049) -> str:
+    value = re.sub(r"(?i)Bearer\s+[A-Za-z0-9._~+/=-]+", "[credential omitted]", value)
+    value = re.sub(r"(?:sb_secret_|sk-|gh[pousr]_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]+", "[credential omitted]", value)
+    return value[:limit]
+
+def tool_history_url(value: str) -> str:
+    try:
+        url = urllib.parse.urlsplit(value)
+        if url.scheme not in ("http", "https") or url.username or url.password:
+            return ""
+        params = [(k, v) for k, v in urllib.parse.parse_qsl(url.query, keep_blank_values=True)
+                  if not re.search(r"key|token|auth|secret|password|signature|cookie|session|credential", k, re.I)]
+        return tool_history_clean(urllib.parse.urlunsplit((url.scheme, url.netloc, url.path, urllib.parse.urlencode(params), "")))
+    except (TypeError, ValueError):
+        return ""
+
+def record_tool_history(snapshot: dict[str, Any], name: str, arguments: Any, ok: bool, result: str) -> None:
+    if name in (TOOL_HISTORY_NAME, "read_skill", "generate_image", "present_asset", "recover_recent_image_jobs") or name.endswith("_router"):
+        return
+    draft = snapshot.get("toolHistoryDraft")
+    if not isinstance(draft, dict):
+        draft = {"calls": [], "omitted": 0}
+    args = parse_tool_args(arguments)
+    allowed = set("query queries q search search_query search_queries keyword keywords source sources provider id ids file_id document_id message_id session_id name title url path start end limit offset page chapter position position_start position_end start_line end_line domain domains language repository repository_full_name ref".split())
+    fields: dict[str, Any] = {}
+    for key, value in args.items():
+        if key not in allowed:
+            continue
+        if isinstance(value, str):
+            fields[key] = tool_history_url(value) if key == "url" else tool_history_clean(value)
+        elif isinstance(value, (bool, int, float)):
+            fields[key] = value
+        elif isinstance(value, list):
+            fields[key] = [tool_history_clean(x) for x in value[:12] if isinstance(x, str)]
+    refs: list[dict[str, Any]] = []
+    status = "success" if ok else "failure"
+    try:
+        data = json.loads(result) if len(result) <= 200000 else None
+        if ok and isinstance(data, dict) and (data.get("count") == 0 or data.get("total") == 0 or any(data.get(k) == [] for k in ("results","items","matches"))):
+            status = "empty"
+        visited = 0
+        def visit(value: Any, depth: int = 0) -> None:
+            nonlocal visited
+            visited += 1
+            if visited > 60 or depth > 4 or len(refs) >= 5:
+                return
+            if isinstance(value, list):
+                for item in value[:12]:
+                    visit(item, depth+1)
+                return
+            if not isinstance(value, dict):
+                return
+            ref = {}
+            for key in ("id","file_id","document_id","memory_id","message_id","result_id","title","name","url","link","source","provider","snippet","excerpt","status","count","total","total_results"):
+                item = value.get(key)
+                if isinstance(item, str):
+                    ref[key] = tool_history_url(item) if key in ("url","link") else tool_history_clean(item, 220)
+                elif isinstance(item, (int,float)) and not isinstance(item,bool):
+                    ref[key] = item
+            if ref:
+                refs.append(ref)
+            for key in ("results","items","sources","references","matches","data","result","content"):
+                if key in value:
+                    visit(value[key],depth+1)
+        visit(data)
+    except (TypeError, ValueError):
+        pass
+    for match in re.finditer(r"https?://[^\s<>\"'\])}]+", result[:16000]):
+        url = tool_history_url(match.group())
+        if url and not any(row.get("url") == url or row.get("link") == url for row in refs):
+            refs.append({"url":url})
+        if len(refs) >= 5:
+            break
+    entry = {"name": name, "status": status}
+    if fields: entry["args"] = fields
+    if refs: entry["refs"] = refs[:5]
+    calls = draft.get("calls", [])
+    candidate = {"calls": calls + [entry], "omitted": draft.get("omitted", 0)}
+    if tool_history_bytes(candidate) > TOOL_HISTORY_MAX_BYTES:
+        candidate["calls"] = [{k:v for k,v in item.items() if k != "refs"} for item in candidate["calls"]]
+    if tool_history_bytes(candidate) > TOOL_HISTORY_MAX_BYTES:
+        if calls:
+            candidate = {"calls": calls, "omitted": draft.get("omitted",0)+1}
+        else:
+            candidate = {"calls": [{"name":name,"status":status}], "omitted":1}
+    while tool_history_bytes(candidate) > TOOL_HISTORY_MAX_BYTES and candidate["calls"]:
+        candidate["calls"].pop()
+        candidate["omitted"] += 1
+    snapshot["toolHistoryDraft"] = candidate
+
+def older_tool_history(snapshot: dict[str, Any], args: dict[str, Any]) -> str:
+    older = snapshot.get("toolHistoryOlder", [])
+    if not isinstance(older, list):
+        older = []
+    older = older[:3]
+    index = args.get("round")
+    if isinstance(index, int) and not isinstance(index, bool) and 4 <= index <= 6:
+        older = older[index-4:index-3]
+    tool = args.get("tool")
+    return json.dumps([{"calls":[call for call in row.get("calls",[]) if not tool or call.get("name")==tool],"omitted":row.get("omitted",0)} for row in older if isinstance(row,dict)],ensure_ascii=False)
+
+
 
 class WorkerError(RuntimeError):
     pass
@@ -1100,7 +1208,13 @@ class DetachedWorker:
             return False, "后台工具执行凭据状态异常，未重复调用。"
 
         try:
-            if name == "search_memory":
+            if name == TOOL_HISTORY_NAME:
+                result = True, older_tool_history(snapshot, args)
+                try:
+                    self.http.request("POST", f"{self.cfg.supabase_url}/functions/v1/veyr-tool-history", {"action":"touch","sessionId":job["session_id"]}, timeout=2)
+                except Exception:
+                    pass
+            elif name == "search_memory":
                 result = self.memory_search(job, args, seen_memory_ids)
             elif name == "read_skill":
                 result = self.read_skill(job, snapshot, args)
@@ -1211,7 +1325,7 @@ class DetachedWorker:
         model: str | None,
         headers: dict[str, str],
         extra_meta: dict[str, Any] | None = None,
-    ) -> None:
+    ) -> str | None:
         if self.current_claim_cancelled.is_set():
             raise JobCancelled("generation stop requested")
         meta = {
@@ -1240,6 +1354,8 @@ class DetachedWorker:
         )
         if isinstance(value, list) and not value:
             raise WorkerError("finalization returned no message")
+        row = value[0] if isinstance(value,list) and value else value
+        return str(row.get("message_id")) if isinstance(row,dict) and row.get("message_id") else None
 
     def process(self, job: dict[str, Any]) -> None:
         snapshot = job.get("runner_snapshot")
@@ -1302,9 +1418,14 @@ class DetachedWorker:
                     snapshot,
                 )
                 previous_pattern_state = snapshot.get("previousResponsePatternState")
-                self.finalize(
+                finish_reason = str(choice.get("finish_reason") or "") if isinstance(choice,dict) else ""
+                native_finish = str(choice.get("native_finish_reason") or "") if isinstance(choice,dict) else ""
+                truncated = bool(re.search(r"length|max[_ -]?tokens|max[_ -]?output[_ -]?tokens|token[_ -]?limit", finish_reason+" "+native_finish,re.I))
+                blocked = bool(re.search(r"content[_ -]?filter|refusal|safety|blocked", finish_reason+" "+native_finish,re.I))
+                visible_final = strip_internal_markup(assistant_content)
+                saved_message_id = self.finalize(
                     job,
-                    strip_internal_markup(assistant_content),
+                    visible_final,
                     final_model,
                     headers,
                     {
@@ -1312,6 +1433,10 @@ class DetachedWorker:
                         **({"inlineActionReceipts": inline_receipts} if inline_receipts else {}),
                         "affectState": affect_state,
                         "affectDiagnostic": affect_diagnostic,
+                        "finishReason": finish_reason,
+                        "nativeFinishReason": native_finish,
+                        "outputTruncated": truncated,
+                        "outputBlocked": blocked,
                         **({"memoryIds": sorted(used_memory_ids)} if used_memory_ids else {}),
                         **(
                             {"responsePatternState": previous_pattern_state}
@@ -1320,6 +1445,12 @@ class DetachedWorker:
                         ),
                     },
                 )
+                draft = snapshot.get("toolHistoryDraft")
+                if saved_message_id and isinstance(draft,dict) and draft.get("calls") and not truncated and not blocked and finish_reason.lower() in ("stop","end_turn","eos","eos_token","stop_sequence","completed") and len(re.sub(r"\s","",visible_final)) >= 80:
+                    try:
+                        self.http.request("POST", f"{self.cfg.supabase_url}/functions/v1/veyr-tool-history", {"action":"append","sessionId":job["session_id"],"messageId":saved_message_id,"draft":draft}, timeout=3)
+                    except Exception:
+                        pass
                 return
 
             normalized_calls = [
@@ -1347,6 +1478,8 @@ class DetachedWorker:
                     if isinstance(function, dict)
                     else ""
                 )
+                if isinstance(function,dict):
+                    record_tool_history(snapshot,function_name,function.get("arguments"),ok,text)
                 if ok and function_name == "search_memory":
                     try:
                         memory_payload = json.loads(text)

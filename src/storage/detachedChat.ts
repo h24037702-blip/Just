@@ -1,5 +1,6 @@
 import { supabase } from '../supabase/client'
 import type { Json } from '../supabase/database.types'
+import type { ToolHistoryRound } from '../../supabase/functions/_shared/tool-history-core'
 
 export type DetachedChatRunnerSnapshot = {
   version: 1
@@ -18,6 +19,7 @@ export type DetachedChatRunnerSnapshot = {
   previousAffect?: Record<string, unknown> | null
   previousResponsePatternState?: Record<string, unknown> | null
   calmResolutionBlocked?: boolean
+  toolHistoryOlder?: ToolHistoryRound[]
 }
 
 export const isDetachedChatWorkerAvailable = async (): Promise<boolean> => {
