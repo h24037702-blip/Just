@@ -24,3 +24,15 @@ The workflow is fail-closed:
 5. only after the smoke test succeeds, write `VEYR_LIBRARY_R2_URL` and `VEYR_LIBRARY_R2_SECRET` into Supabase Edge Function secrets.
 
 If a required secret or Cloudflare R2 permission is missing, the workflow stops before Supabase is switched to R2. Existing Supabase Storage uploads therefore remain the active path.
+
+## Recent tool history (separate private SQLite store)
+
+The existing machine-authenticated bridge also exposes /v1/tool-history. The new
+ToolHistoryLedger Durable Object uses one object per owner; individual threads
+retain six completed tool turns, at most 2 KiB each, with 90-day idle expiration
+and a 1024-thread LRU cap. This endpoint does not read/write Library objects.
+The Supabase Edge proxy verifies the canonical completed reply and owner; no new
+Supabase tables, R2 files, alarm, polling loop, or model request are used.
+The foreground, detached worker and API chat paths share the same contract.
+The existing detached VPS worker must be updated to the new worker.py for
+detached history writes/older reads; the foreground path degrades gracefully.

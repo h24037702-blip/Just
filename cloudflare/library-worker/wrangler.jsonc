@@ -10,5 +10,21 @@
       "binding": "LIBRARY",
       "bucket_name": "veyr-library"
     }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TOOL_HISTORY",
+        "class_name": "ToolHistoryLedger"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "tool-history-v1",
+      "new_sqlite_classes": [
+        "ToolHistoryLedger"
+      ]
+    }
   ]
 }

@@ -1,3 +1,5 @@
+import { emptyToolHistory, recordToolHistoryCall, selectToolHistoryRounds, formatToolHistory, TOOL_HISTORY_NAME, TOOL_HISTORY_DEFINITION, readOlderToolHistory, eligibleToolHistoryReply } from '../_shared/tool-history-core.ts'
+import { commitOwnedToolHistory, toolHistoryBridge } from '../_shared/tool-history-server.ts'
 import { ApiModelStream } from './api-model-stream.ts'
 import {
   type ApiClient,
@@ -29,6 +31,7 @@ export function startApiConversation(options: {
   request: {
     model: string | null
     messages: { role: string; content: string }[]
+    toolHistoryMessageIds?: string[]
     [key: string]: unknown
   }
   persist: (
@@ -78,6 +81,12 @@ export function startApiConversation(options: {
       const messages: Record<string, unknown>[] = options.request.messages.map((message) => ({
         ...message,
       }))
+      let historyDraft = emptyToolHistory()
+      const rawHistory = await toolHistoryBridge(options.userId, {action:'read', sessionId:options.sessionId}).catch(() => null)
+      const history = selectToolHistoryRounds(rawHistory?.rounds, options.request.toolHistoryMessageIds ?? [])
+      const historyNote = formatToolHistory(history.recent)
+      if (historyNote) messages.push({role:'user',content:historyNote})
+      const definitions = history.older.length ? [...tools.definitions, TOOL_HISTORY_DEFINITION] : tools.definitions
       if (tools.definitions.length) {
         const instruction = [
           tools.instructions,
@@ -111,16 +120,18 @@ export function startApiConversation(options: {
         let usageSaveError: unknown = null
         try {
           const allowTools = round < MAX_ROUNDS - 1 && callCount < MAX_TOOL_CALLS &&
-            tools.definitions.length > 0
+            definitions.length > 0
+          const modelRequest = { ...options.request }
+          delete modelRequest.toolHistoryMessageIds
           const body = {
-            ...options.request,
+            ...modelRequest,
             modelId: options.request.model,
             messages,
             module: 'chitchat',
             stream: true,
             // The canonical context is already selected. Do not let the proxy reconstruct
             // history from conversationId and lose in-flight tool/reasoning messages.
-            ...(allowTools ? { tools: tools.definitions } : {}),
+            ...(allowTools ? { tools: definitions } : {}),
           }
           const response = await fetch(options.modelUrl, {
             method: 'POST',
@@ -177,6 +188,9 @@ export function startApiConversation(options: {
         if (!stream.calls.length) {
           if (!content.trim()) throw new Error('模型未返回可用内容')
           await options.persist(content, 'completed', meta())
+          if (historyDraft.calls.length && eligibleToolHistoryReply(content, stream.finishReason)) {
+            await commitOwnedToolHistory(options.userId,options.sessionId,options.replyId,historyDraft).catch(() => null)
+          }
           try {
             await options.completed()
           } catch (error) {
@@ -194,6 +208,8 @@ export function startApiConversation(options: {
           callCount++
           const result = callCount > MAX_TOOL_CALLS
             ? { ok: false, text: '本轮工具调用已达到上限，请直接说明已取得的结果。' }
+            : call.function.name === TOOL_HISTORY_NAME && history.older.length
+            ? (await toolHistoryBridge(options.userId,{action:'touch',sessionId:options.sessionId}).catch(()=>null), {ok:true,text:readOlderToolHistory(history.older,call.function.arguments)})
             : await executeApiTool({
               client: options.client,
               userId: options.userId,
@@ -215,6 +231,7 @@ export function startApiConversation(options: {
                 emit('progress', { reply_id: options.replyId })
               },
             })
+          historyDraft = recordToolHistoryCall(historyDraft, call.function.name, call.function.arguments, result.ok, result.text)
           messages.push({ role: 'tool', tool_call_id: call.id, content: result.text })
         }
         if (content && !content.endsWith('\n')) content += '\n\n'
