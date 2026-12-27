@@ -328,6 +328,10 @@ const SettingsPage = ({
   const [maxTokensInput, setMaxTokensInput] = useState('')
   const [contextOverrideInput, setContextOverrideInput] = useState('')
   const [contextModeDraft, setContextModeDraft] = useState<'auto' | 'max' | 'custom'>('auto')
+  const [contextSaveStatus, setContextSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [contextSaveError, setContextSaveError] = useState<string | null>(null)
+  const [enabledModelLoadError, setEnabledModelLoadError] = useState<string | null>(null)
+  const [enabledModelLoadPending, setEnabledModelLoadPending] = useState(false)
   const [compressionEnabled, setCompressionEnabled] = useState(true)
   const [compressionRatioInput, setCompressionRatioInput] = useState('0.65')
   const [compressionKeepRecentInput, setCompressionKeepRecentInput] = useState('20')
@@ -743,7 +747,7 @@ const SettingsPage = ({
   }, [letterSectionExpanded, syzygySectionExpanded, user])
 
   useEffect(() => {
-    if ((!modelSectionExpanded && !functionModelSectionExpanded) || !user) {
+    if ((!modelSectionExpanded && !functionModelSectionExpanded && !generationSectionExpanded) || !user) {
       return
     }
     let active = true
@@ -774,7 +778,7 @@ const SettingsPage = ({
     return () => {
       active = false
     }
-  }, [functionModelSectionExpanded, modelSectionExpanded, user])
+  }, [functionModelSectionExpanded, generationSectionExpanded, modelSectionExpanded, user])
 
   useEffect(() => {
     if (!modelSectionExpanded || !user) {
@@ -988,67 +992,78 @@ const SettingsPage = ({
     [allEnabledModels, roleProviderCatalogs, imageProviderId],
   )
 
+  const activeModelProviderId = activeProvider?.id ?? null
+  const modelSettingsUserId = user?.id ?? null
+  const needsEnabledModelSettings = modelSectionExpanded || generationSectionExpanded
+
+  // Generation settings must work even if the Model accordion was never opened.
+  // Read the saved model rows independently of the upstream /models catalog.
   useEffect(() => {
-    const client = supabase
-    if (!modelSectionExpanded || !user || !client || !activeProvider) {
-      return
-    }
+    if (!needsEnabledModelSettings || !modelSettingsUserId || !activeModelProviderId) return
     let active = true
-    const cachedAtOpen = settingsModelCatalogCache.get(activeProvider.id)
-    const timer = cachedAtOpen && isFreshSettingsCache(cachedAtOpen.fetchedAt)
-      ? null
-      : window.setTimeout(() => {
-          setCatalogStatus('loading')
-          setCatalogError(null)
-        }, 0)
-
-    const loadCatalogAndEnabled = async () => {
-      const cachedCatalog = settingsModelCatalogCache.get(activeProvider.id)
-      const catalogPromise = cachedCatalog && isFreshSettingsCache(cachedCatalog.fetchedAt)
-        ? Promise.resolve({ cached: true as const, models: cachedCatalog.models })
-        : client.functions.invoke('openrouter-models', { body: { provider_id: activeProvider.id } })
-            .then(({ data, error }) => {
-              if (error) throw error
-              const models = (data?.models ?? []) as OpenRouterModel[]
-              settingsModelCatalogCache.set(activeProvider.id, { models, fetchedAt: Date.now() })
-              return { cached: false as const, models }
-            })
-      const [catalogResult, enabledResult] = await Promise.allSettled([
-        catalogPromise,
-        fetchEnabledModelsForProvider(user.id, activeProvider.id),
-      ])
-      if (!active) return
-
-      if (catalogResult.status === 'fulfilled') {
-        setCatalog(catalogResult.value.models)
-        setCatalogStatus('idle')
-        setCatalogError(null)
-      } else {
-        console.warn('加载模型目录失败', catalogResult.reason)
-        setCatalog([])
-        setCatalogStatus('error')
-        setCatalogError(await describeError(catalogResult.reason, '模型目录加载失败'))
-      }
-
-      if (enabledResult.status === 'fulfilled') {
-        const enabledRows = enabledResult.value
+    setEnabledModelLoadPending(true)
+    setEnabledModelLoadError(null)
+    void fetchEnabledModelsForProvider(modelSettingsUserId, activeModelProviderId)
+      .then((enabledRows) => {
+        if (!active) return
         setDraftEnabledModels(enabledRows.map((row) => row.modelId))
         setEnabledModelRecords(enabledRows)
         setDraftDefaultModel(enabledRows.find((row) => row.isDefault)?.modelId ?? enabledRows[0]?.modelId ?? defaultModelId)
-      } else {
-        console.warn('读取已启用模型失败', enabledResult.reason)
-        setModelStatus('error')
-        setModelError(await describeError(enabledResult.reason, '已启用模型状态读取失败'))
+      })
+      .catch(async (error) => {
+        const detail = await describeError(error, '已启用模型状态读取失败')
+        if (!active) return
+        setEnabledModelLoadError(detail)
+        console.warn('读取已启用模型失败', error)
+      })
+      .finally(() => { if (active) setEnabledModelLoadPending(false) })
+    return () => { active = false }
+  }, [activeModelProviderId, modelSettingsUserId, needsEnabledModelSettings])
+
+  // Provider catalog is only needed in the Model accordion. A slow or absent
+  // catalog endpoint must never lock the separately persisted context editor.
+  useEffect(() => {
+    const client = supabase
+    if (!modelSectionExpanded || !modelSettingsUserId || !client || !activeModelProviderId) return
+    let active = true
+    const cached = settingsModelCatalogCache.get(activeModelProviderId)
+    if (cached && isFreshSettingsCache(cached.fetchedAt)) {
+      setCatalog(cached.models)
+      setCatalogStatus('idle')
+      setCatalogError(null)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      if (!active) return
+      setCatalogStatus('loading')
+      setCatalogError(null)
+    }, 0)
+    const loadCatalog = async () => {
+      try {
+        const { data, error } = await client.functions.invoke('openrouter-models', { body: { provider_id: activeModelProviderId } })
+        if (error) throw error
+        const models = (data?.models ?? []) as OpenRouterModel[]
+        settingsModelCatalogCache.set(activeModelProviderId, { models, fetchedAt: Date.now() })
+        if (!active) return
+        window.clearTimeout(timer)
+        setCatalog(models)
+        setCatalogStatus('idle')
+        setCatalogError(null)
+      } catch (error) {
+        const detail = await describeError(error, '模型目录加载失败')
+        if (!active) return
+        window.clearTimeout(timer)
+        setCatalog([])
+        setCatalogStatus('error')
+        setCatalogError(detail)
       }
     }
-
-    void loadCatalogAndEnabled()
-
+    void loadCatalog()
     return () => {
       active = false
-      if (timer !== null) window.clearTimeout(timer)
+      window.clearTimeout(timer)
     }
-  }, [activeProvider, modelSectionExpanded, user])
+  }, [activeModelProviderId, modelSectionExpanded, modelSettingsUserId])
 
   const catalogMap = useMemo(() => {
     return new Map(catalog.map((model) => [model.id, model.name ?? model.id]))
@@ -2240,7 +2255,12 @@ const SettingsPage = ({
       ? defaultModelId
       : draftEnabledModels[0] ?? draftDefaultModel ?? defaultModelId
 
-  const selectedModelRecord = enabledModelRecords.find((row) => row.modelId === selectedModelId) ?? null
+  const selectedModelRecord = enabledModelRecords.find((row) => row.providerId === activeProvider?.id && row.userId === user?.id && row.modelId === selectedModelId) ?? null
+
+  useEffect(() => {
+    setContextSaveStatus('idle')
+    setContextSaveError(null)
+  }, [activeProvider?.id, selectedModelRecord?.id])
 
   useEffect(() => {
     setContextModeDraft(selectedModelRecord?.contextMode ?? 'auto')
@@ -2262,7 +2282,8 @@ const SettingsPage = ({
   const selectContextStrategy = (mode: 'auto' | 'max' | 'custom') => {
     if (!selectedModelRecord || mode === contextModeDraft) return
     setContextModeDraft(mode)
-    setModelError(null)
+    setContextSaveStatus('idle')
+    setContextSaveError(null)
     const value = mode === 'max'
       ? selectedModelRecord.knownMaxContextLength ?? selectedModelRecord.reportedContextLength
       : mode === 'custom'
@@ -2277,34 +2298,30 @@ const SettingsPage = ({
     const parsedOverride = Number.isSafeInteger(parsed) && parsed >= 1024 && parsed <= 2147483647 ? parsed : null
     const resolvedValue = mode === 'auto' ? null : parsedOverride
     if (mode !== 'auto' && !resolvedValue) {
-      setModelStatus('error')
-      setModelError(
+      setContextSaveStatus('error')
+      setContextSaveError(
         mode === 'max'
           ? '这个模型还没有可用的上下文窗口数值；请填入已知上限后再选 Max。'
           : '自定义上下文至少填写 1024 tokens。',
       )
       return
     }
-    setModelStatus('saving')
-    setModelError(null)
+    setContextSaveStatus('saving')
+    setContextSaveError(null)
     try {
-      await updateModelContextStrategy(user.id, activeProvider.id, selectedModelRecord.modelId, {
+      const saved = await updateModelContextStrategy(user.id, activeProvider.id, selectedModelRecord.modelId, {
         mode,
         value: resolvedValue,
         reportedContextLength: selectedModelRecord.reportedContextLength,
       })
-      const rows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
-      setEnabledModelRecords(rows)
-      setAllEnabledModels((current) => current.map((row) =>
-        row.providerId !== activeProvider.id
-          ? row
-          : rows.find((next) => next.modelId === row.modelId) ?? row,
-      ))
-      setModelStatus('saved')
+      const sameRow = (row: EnabledModelRecord) => row.id === saved.id && row.providerId === saved.providerId && row.userId === saved.userId
+      setEnabledModelRecords((current) => current.map((row) => sameRow(row) ? saved : row))
+      setAllEnabledModels((current) => current.map((row) => sameRow(row) ? saved : row))
+      setContextSaveStatus('saved')
     } catch (error) {
       console.warn('保存模型上下文策略失败', error)
-      setModelStatus('error')
-      setModelError(await describeError(error, '上下文策略保存失败'))
+      setContextSaveStatus('error')
+      setContextSaveError(await describeError(error, '上下文策略保存失败'))
     }
   }
 
@@ -3825,12 +3842,15 @@ const SettingsPage = ({
             </div>
             <div className="field-group">
               <label>模型上下文窗口</label>
+              {selectedModelRecord ? <p className="field-hint">当前模型：{selectedModelRecord.displayName}（{selectedModelRecord.modelId}）</p> : (
+                <p className="field-hint" role="status">{enabledModelLoadError ?? providerError ?? (enabledModelLoadPending || !activeProvider ? '正在读取当前 Provider 与已启用模型…' : '当前 Provider 暂无已启用模型。')}</p>
+              )}
               <div className="provider-key-row">
                 <button
                   type="button"
                   className={contextModeDraft === 'auto' ? 'primary small' : 'ghost small'}
                   aria-pressed={contextModeDraft === 'auto'}
-                  disabled={!selectedModelRecord || modelStatus === 'saving'}
+                  disabled={!selectedModelRecord || contextSaveStatus === 'saving'}
                   onClick={() => selectContextStrategy('auto')}
                 >
                   自动
@@ -3839,7 +3859,7 @@ const SettingsPage = ({
                   type="button"
                   className={contextModeDraft === 'max' ? 'primary small' : 'ghost small'}
                   aria-pressed={contextModeDraft === 'max'}
-                  disabled={!selectedModelRecord || modelStatus === 'saving'}
+                  disabled={!selectedModelRecord || contextSaveStatus === 'saving'}
                   onClick={() => selectContextStrategy('max')}
                 >
                   Max
@@ -3848,7 +3868,7 @@ const SettingsPage = ({
                   type="button"
                   className={contextModeDraft === 'custom' ? 'primary small' : 'ghost small'}
                   aria-pressed={contextModeDraft === 'custom'}
-                  disabled={!selectedModelRecord || modelStatus === 'saving'}
+                  disabled={!selectedModelRecord || contextSaveStatus === 'saving'}
                   onClick={() => selectContextStrategy('custom')}
                 >
                   自定义
@@ -3870,8 +3890,8 @@ const SettingsPage = ({
                 min="1024"
                 step="1"
                 value={contextOverrideInput}
-                disabled={!selectedModelRecord || contextModeDraft === 'auto'}
-                onChange={(event) => setContextOverrideInput(event.target.value)}
+                disabled={!selectedModelRecord || contextModeDraft === 'auto' || contextSaveStatus === 'saving'}
+                onChange={(event) => { setContextOverrideInput(event.target.value); setContextSaveStatus('idle'); setContextSaveError(null) }}
                 placeholder="例如 1000000"
               />
               <p className="field-hint">
@@ -3884,11 +3904,13 @@ const SettingsPage = ({
                 <button
                   type="button"
                   className="ghost small"
-                  disabled={!selectedModelRecord || modelStatus === 'saving'}
+                  disabled={!selectedModelRecord || contextSaveStatus === 'saving'}
                   onClick={() => void handleSaveContextStrategy(contextModeDraft)}
                 >
-                  保存上下文上限
+                  {contextSaveStatus === 'saving' ? '保存中…' : '保存上下文上限'}
                 </button>
+                {contextSaveStatus === 'saved' ? <p className="field-hint" role="status">上下文设置已保存并核对。</p> : null}
+                {contextSaveError ? <p className="field-error" role="alert">{contextSaveError}</p> : null}
             </div>
 
             <div className="section-title nested-prompt-title">
