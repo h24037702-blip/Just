@@ -523,7 +523,7 @@ export const updateModelContextStrategy = async (
     context_mode: input.mode,
     custom_context_length: input.mode === 'custom' ? effective : (current.customContextLength ?? null),
     known_max_context_length: input.mode === 'max' ? effective : (current.knownMaxContextLength ?? null),
-  } as Json
+  } as NonNullable<Json>
 
   // Require an actual updated row and verify the database's stored strategy.
   // A successful HTTP response with zero matching rows is not a successful save.
