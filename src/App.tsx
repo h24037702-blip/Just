@@ -4139,6 +4139,7 @@ const App = () => {
             if (!response.ok && includeTools && [400, 404, 405, 415, 422].includes(response.status)) {
               // 模型或上游不支持 function calling：降级为不带 tools 重发本轮。
               const originalError = await response.text()
+              if (originalError.includes('"CHAT_CONTEXT_CAPACITY"')) throw new Error(originalError)
               console.warn('带 tools 的请求被上游拒绝，尝试降级重试', {
                 model: effectiveModel,
                 status: response.status,
