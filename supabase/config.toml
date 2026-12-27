@@ -32,6 +32,9 @@ verify_jwt = false
 [functions.veyr-context-runtime]
 verify_jwt = false
 
+[functions.veyr-tool-history]
+verify_jwt = false
+
 [functions.openrouter-models]
 verify_jwt = false
 

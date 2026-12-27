@@ -1,3 +1,6 @@
+import { ToolHistoryLedger } from './tool-history-ledger.js'
+export { ToolHistoryLedger }
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const MAX_LIST_LIMIT = 1000
 
@@ -58,6 +61,11 @@ export default {
     const owner = auth.owner
 
     try {
+      if (url.pathname === '/v1/tool-history' && request.method === 'POST') {
+        if (!env.TOOL_HISTORY) return json({ error: 'tool history unavailable' }, 503)
+        const stub = env.TOOL_HISTORY.get(env.TOOL_HISTORY.idFromName(owner))
+        return await stub.fetch(request)
+      }
       if (url.pathname === '/v1/list' && request.method === 'POST') {
         const body = await request.json().catch(() => ({}))
         const rawPrefix = String(body.prefix || '').replace(/^\/+/, '')

@@ -48,6 +48,7 @@
 - `veyr-web-search-mcp`
 - `veyr-library-ingest`
 - `openrouter-chat`
+- `veyr-tool-history` — 私有 Cloudflare SQLite 工具账本代理；不新增 Supabase 表，仅校验已保存正文与所有者身份。
 - `openrouter-models`
 - `conversation-dispatch`
 - `hamster-mcp`（兼容 endpoint 名保留，内部已接 Veyr 生图/资产体系）
