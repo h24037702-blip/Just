@@ -3632,6 +3632,7 @@ const resolveChatCompressionPlan = (args: {
   const targetBoundary = Math.max(boundary, fullHistory.length - keepRecentMessages - 1)
   const paused = cache?.summary_paused === true || summaryRefreshMessages === 0
   const planned = planOrdinarySummary(fullHistory, boundary, targetBoundary, snapshots)
+  const coveredIds = new Set(fullHistory.slice(0, boundary + 1).map((row) => row.id))
   const projectedBase = estimateTotalTokens([
     ...systemMessages,
     ...formatHistoryMessagesForCompression('chat', heldPrefix(fullHistory, targetBoundary, planned.next, quotedIds)),
@@ -3649,7 +3650,7 @@ const resolveChatCompressionPlan = (args: {
     activeTokens, ordinaryLimit: thresholds.ordinary, hardInput: hardInputLimit, paused,
     existingSummary: Boolean(summaryText), newEligibleCount: targetBoundary - boundary,
     refreshInterval: summaryRefreshMessages,
-    hasPendingRelease: planned.ordinary.some((row) => fullHistory.slice(0, boundary + 1).some((old) => old.id === row.id)),
+    hasPendingRelease: planned.ordinary.some((row) => coveredIds.has(row.id)),
   })
   const refresh = !paused && targetBoundary >= 0 && activeTokens >= thresholds.ordinary
     && (ordinaryRefresh || (activeTokens >= thresholds.important && selected.selected.length > 0))
@@ -3741,6 +3742,7 @@ const maybeCompressRuntimeContext = async (
   let cacheWriteFailed = false
   let cacheWriteSucceeded = false
   let cacheWriteErrorMessage: string | null = null
+  let canonicalFallback = messages
   try {
     const userSettings = await fetchUserCompressionSettings(
       origin,
@@ -3846,6 +3848,7 @@ const maybeCompressRuntimeContext = async (
     const totalHistoryMessages = fullHistory.length
     const fullAsMessages: OpenAiMessage[] = formatHistoryMessagesForCompression(compressionModule, fullHistory)
     const fullRuntimeMessages: OpenAiMessage[] = [...systemMessages, ...fullAsMessages]
+    canonicalFallback = fullRuntimeMessages
     // Paging and summarization are separate concerns. Even when the user turns
     // summarization off, Chat must still rebuild the complete selected branch
     // from the database instead of sending only the browser's current page.
@@ -4130,7 +4133,7 @@ const maybeCompressRuntimeContext = async (
     return { messages: summarizedMessages, cacheWriteFailed, cacheWriteSucceeded, cacheWriteErrorMessage }
   } catch (error) {
     console.error('runtime compression failed', error)
-    return { messages, cacheWriteFailed, cacheWriteSucceeded, cacheWriteErrorMessage }
+    return { messages: canonicalFallback, cacheWriteFailed, cacheWriteSucceeded, cacheWriteErrorMessage }
   }
 }
 
@@ -6198,6 +6201,17 @@ serve(async (req) => {
         status: 409,
         headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
       })
+    }
+    if (compressionModule === 'chat' && resolvedPayload.conversationId && runtimeProvider.contextLengthByModel[resolvedModelId]) {
+      const hardLimit = resolveHardInputLimit(runtimeProvider.contextLengthByModel[resolvedModelId], resolvedPayload)
+      const finalEstimate = estimateTotalTokens(messages)
+      if (finalEstimate > hardLimit) {
+        const detail = `最终上下文估算为 ${finalEstimate} tokens，超过当前可用输入上限 ${hardLimit}；已保留原始消息及摘要，未追加第二次摘要。`
+        await persistGenerationRoundFailure(resolvedPayload, userId, detail)
+        return new Response(JSON.stringify({ error: detail, code: 'CHAT_CONTEXT_CAPACITY' }), {
+          status: 422, headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
+        })
+      }
     }
     const providerResult = await requestProvider(runtimeProvider, {
       resolvedModelId,
