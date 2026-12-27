@@ -22,6 +22,7 @@ test('generation settings load saved model rows without opening model catalog', 
 
 function createStorage({rowCount=1, persisted}={}) {
   let savedRequest
+  const events = []
   const row = { id:'id',userId:'u',providerId:'p',modelId:'m',reportedContextLength:null,contextLength:null,contextMode:'auto',knownMaxContextLength:null,customContextLength:null,metadata:{keep:'yes'} }
   const chain = {
     update(value){savedRequest=value;return this},
@@ -33,21 +34,27 @@ function createStorage({rowCount=1, persisted}={}) {
   // Supabase response stub. No network, credentials or model request.
   const helpers = storage.slice(storage.indexOf('const normalizeModelMetadata ='),storage.indexOf('const normalizeCapabilities ='))
   const handler = storage.slice(storage.indexOf('export const updateModelContextStrategy ='),storage.indexOf('export const disableModelForProvider ='))
-  const code = ts.transpileModule(helpers+'\n'+handler.replace('export const','const')+'\nreturn updateModelContextStrategy;', {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText
-  const save = new Function('supabase','fetchEnabledModelsForProvider',code)({from:()=>chain},async()=>[row])
-  return {save,request:()=>savedRequest}
+  const notifier = storage.slice(storage.indexOf('export const notifyEnabledModelsChanged ='), storage.indexOf('export const setActiveProvider ='))
+  const code = ts.transpileModule(helpers+'\n'+notifier.replace('export const','const')+'\n'+handler.replace('export const','const')+'\nreturn updateModelContextStrategy;', {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText
+  const save = new Function('supabase','fetchEnabledModelsForProvider','window',code)({from:()=>chain},async()=>[row],{dispatchEvent:event=>events.push(event.type)})
+  return {save,request:()=>savedRequest,events}
 }
 test('unknown provider context can persist Max, Custom and Auto, and existing metadata survives', async()=>{
   for(const [mode,value] of [['max',200000],['custom',128000],['auto',null]]){
-    const {save,request}=createStorage()
+    const {save,request,events}=createStorage()
     const saved=await save('u','p','m',{mode,value,reportedContextLength:null})
     assert.equal(saved.contextMode,mode)
     assert.equal(saved.contextLength,value)
     assert.equal(request().metadata.keep,'yes')
     assert.equal(request().metadata.reported_context_length,null)
+    assert.deepEqual(events,['veyr-enabled-models-changed'])
   }
 })
 test('zero-row updates and mismatched persisted values do not report success', async()=>{
-  await assert.rejects(createStorage({rowCount:0}).save('u','p','m',{mode:'max',value:200000}),/no matching model row/u)
-  await assert.rejects(createStorage({persisted:{context_length:32000}}).save('u','p','m',{mode:'max',value:200000}),/保存结果与请求不一致/u)
+  const missing = createStorage({rowCount:0})
+  await assert.rejects(missing.save('u','p','m',{mode:'max',value:200000}),/no matching model row/u)
+  assert.deepEqual(missing.events,[])
+  const mismatch = createStorage({persisted:{context_length:32000}})
+  await assert.rejects(mismatch.save('u','p','m',{mode:'max',value:200000}),/保存结果与请求不一致/u)
+  assert.deepEqual(mismatch.events,[])
 })

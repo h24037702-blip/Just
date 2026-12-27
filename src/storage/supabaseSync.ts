@@ -1,3 +1,4 @@
+import { readAllPages } from '../lib/pagedRows'
 import type {
   Archive,
   ArchiveCategory,
@@ -1105,14 +1106,14 @@ export const fetchRemoteSessions = async (userId: string): Promise<ChatSession[]
   if (!supabase) {
     return []
   }
-  const { data, error } = await supabase
+  const client = supabase
+  const data = await readAllPages((from, to, includeCount) => client
     .from('sessions')
-    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key,cross_thread_handoff_enabled')
+    .select('id,user_id,title,created_at,updated_at,override_model,override_reasoning,is_archived,archived_at,import_source,external_conversation_id,current_message_id,root_message_id,skill_prompt_names,optional_skill_prompt_names,conversation_profile_key,cross_thread_handoff_enabled', includeCount ? { count: 'exact' } : {})
     .eq('user_id', userId)
     .order('created_at', { ascending: true })
-  if (error) {
-    throw error
-  }
+    .order('id', { ascending: true })
+    .range(from, to), { key: row => String(row.id) })
   return (data ?? []).map(mapSessionRow)
 }
 
@@ -1149,7 +1150,7 @@ export type RemoteMessagePage = {
 export const fetchRemoteMessagesPage = async (
   userId: string,
   sessionId: string,
-  options?: { limit?: number; beforeCreatedAt?: string | null },
+  options?: { limit?: number; beforeCreatedAt?: string | null; beforeId?: string | null },
 ): Promise<RemoteMessagePage> => {
   if (!supabase) {
     return { messages: [], hasMore: false, oldestCreatedAt: null }
@@ -1161,10 +1162,15 @@ export const fetchRemoteMessagesPage = async (
     .eq('user_id', userId)
     .eq('session_id', sessionId)
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(limit + 1)
 
   if (options?.beforeCreatedAt) {
-    query = query.lt('created_at', options.beforeCreatedAt)
+    if (options.beforeId) {
+      query = query.or(`created_at.lt.${options.beforeCreatedAt},and(created_at.eq.${options.beforeCreatedAt},id.lt.${options.beforeId})`)
+    } else {
+      query = query.lt('created_at', options.beforeCreatedAt)
+    }
   }
 
   const { data, error } = await query
@@ -1186,15 +1192,19 @@ export const fetchRemoteMessageCounts = async (): Promise<Record<string, number>
   if (!supabase) {
     return {}
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabase as any).rpc('veyr_chat_message_counts')
-  if (error) {
-    // Keep older deployments usable before the additive migration is applied.
+  const client = supabase
+  let data: Array<{ session_id: string; message_count: number }>
+  try {
+    data = await readAllPages((from, to, includeCount) => client
+      .rpc('veyr_chat_message_counts', {}, includeCount ? { count: 'exact' } : {})
+      .order('session_id', { ascending: true }).range(from, to), { key: row => row.session_id })
+  } catch (error) {
+    // Count failure must not block ordinary chat startup.
     console.warn('无法读取远端会话消息计数', error)
     return {}
   }
   const counts: Record<string, number> = {}
-  for (const row of (data ?? []) as Array<{ session_id?: string; message_count?: number | string }>) {
+  for (const row of data) {
     if (!row.session_id) continue
     const value = Number(row.message_count ?? 0)
     counts[row.session_id] = Number.isFinite(value) ? value : 0
@@ -1209,19 +1219,15 @@ export const fetchRemoteMessages = async (
   if (!supabase) {
     return []
   }
-  let query = supabase
-    .from('messages')
-    .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta,parent_message_id,branch_position,import_source,external_message_id')
-    .eq('user_id', userId)
-
-  if (sessionId) {
-    query = query.eq('session_id', sessionId)
-  }
-
-  const { data, error } = await query.order('created_at', { ascending: true })
-  if (error) {
-    throw error
-  }
+  const client = supabase
+  const data = await readAllPages((from, to, includeCount) => {
+    let query = client
+      .from('messages')
+      .select('id,session_id,user_id,role,content,created_at,client_id,client_created_at,meta,parent_message_id,branch_position,import_source,external_message_id', includeCount ? { count: 'exact' } : {})
+      .eq('user_id', userId)
+    if (sessionId) query = query.eq('session_id', sessionId)
+    return query.order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to)
+  }, { key: row => row.id, pageSize: 200 })
   return (data ?? []).map(mapMessageRow)
 }
 
@@ -1275,33 +1281,31 @@ export const fetchRpSessions = async (userId: string, isArchived: boolean): Prom
   if (!supabase) {
     return []
   }
-  const query = supabase
-    .from('rp_sessions')
-    .select(RP_SESSION_SELECT_FIELDS)
-    .eq('user_id', userId)
-    .eq('is_archived', isArchived)
-    .order('updated_at', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false })
-  const { data, error } = await query
-  if (error && isMissingTileColorColumnError(error)) {
-    const { data: legacyData, error: legacyError } = await supabase
+  const client = supabase
+  try {
+    const data = await readAllPages((from, to, includeCount) => client
       .from('rp_sessions')
-      .select(RP_SESSION_SELECT_FIELDS_LEGACY)
+      .select(RP_SESSION_SELECT_FIELDS, includeCount ? { count: 'exact' } : {})
       .eq('user_id', userId)
       .eq('is_archived', isArchived)
       .order('updated_at', { ascending: false, nullsFirst: false })
       .order('created_at', { ascending: false })
-
-    if (legacyError) {
-      throw legacyError
-    }
-
-    return (legacyData ?? []).map((row) => mapRpSessionRow({ ...(row as RpSessionRow), tile_color: null }))
+      .order('id', { ascending: true })
+      .range(from, to), { key: row => row.id })
+    return data.map(row => mapRpSessionRow(row as RpSessionRow))
+  } catch (error) {
+    if (!isMissingTileColorColumnError(error)) throw error
   }
-  if (error) {
-    throw error
-  }
-  return (data ?? []).map((row) => mapRpSessionRow(row as RpSessionRow))
+  const legacyData = await readAllPages((from, to, includeCount) => client
+    .from('rp_sessions')
+    .select(RP_SESSION_SELECT_FIELDS_LEGACY, includeCount ? { count: 'exact' } : {})
+    .eq('user_id', userId)
+    .eq('is_archived', isArchived)
+    .order('updated_at', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: true })
+    .range(from, to), { key: row => row.id })
+  return legacyData.map(row => mapRpSessionRow({ ...(row as RpSessionRow), tile_color: null }))
 }
 
 export const updateRpSessionTileColor = async (
@@ -1525,24 +1529,30 @@ const withLegacyRpMessageFields = (
 export const fetchRpMessages = async (sessionId: string, userId: string): Promise<RpMessage[]> => {
   if (!supabase) return []
 
-  const { data, error } = await supabase
+  const client = supabase
+  try {
+    const data = await readAllPages((from, to, includeCount) => client
+      .from('rp_messages')
+      .select(RP_MESSAGE_SELECT_FIELDS, includeCount ? { count: 'exact' } : {})
+      .eq('session_id', sessionId)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to), { key: row => row.id, pageSize: 200 })
+    return data.map((row) => mapRpMessageRow(row as RpMessageRow))
+  } catch (error) {
+    if (!isMissingRpBranchingError(error)) throw error
+  }
+
+  const legacyData = await readAllPages((from, to, includeCount) => client
     .from('rp_messages')
-    .select(RP_MESSAGE_SELECT_FIELDS)
+    .select(RP_MESSAGE_SELECT_FIELDS_LEGACY, includeCount ? { count: 'exact' } : {})
     .eq('session_id', sessionId)
     .eq('user_id', userId)
     .order('created_at', { ascending: true })
-
-  if (!error) return (data ?? []).map((row) => mapRpMessageRow(row as RpMessageRow))
-  if (!isMissingRpBranchingError(error)) throw error
-
-  const { data: legacyData, error: legacyError } = await supabase
-    .from('rp_messages')
-    .select(RP_MESSAGE_SELECT_FIELDS_LEGACY)
-    .eq('session_id', sessionId)
-    .eq('user_id', userId)
-    .order('created_at', { ascending: true })
-  if (legacyError) throw legacyError
-  return (legacyData ?? []).map((row) =>
+    .order('id', { ascending: true })
+    .range(from, to), { key: row => row.id, pageSize: 200 })
+  return legacyData.map((row) =>
     mapRpMessageRow(withLegacyRpMessageFields(
       row as Omit<RpMessageRow, 'parent_message_id' | 'branch_position'>,
     )))
@@ -1557,32 +1567,26 @@ export const fetchRpMessageCounts = async (
     return {}
   }
 
-  let query = supabase
-    .from('rp_messages')
-    .select('session_id')
-    .eq('user_id', userId)
-    .in('session_id', sessionIds)
-
-  if (signal) {
-    query = query.abortSignal(signal)
+  const client = supabase
+  const uniqueIds = [...new Set(sessionIds)]
+  const counts = Object.fromEntries(uniqueIds.map(id => [id, 0])) as Record<string, number>
+  // Keep each PostgREST URL bounded even when the room list itself is large.
+  // Count in batches and retain no message body.
+  for (let start = 0; start < uniqueIds.length; start += 80) {
+    signal?.throwIfAborted()
+    const ids = uniqueIds.slice(start, start + 80)
+    const rows = await readAllPages((from, to, includeCount) => {
+      let query = client.from('rp_messages')
+        .select('id,session_id', includeCount ? { count: 'exact' } : {})
+        .eq('user_id', userId)
+        .in('session_id', ids)
+        .order('id', { ascending: true })
+        .range(from, to)
+      if (signal) query = query.abortSignal(signal)
+      return query
+    }, { key: row => row.id })
+    for (const row of rows) counts[row.session_id] = (counts[row.session_id] ?? 0) + 1
   }
-
-  const { data, error } = await query
-
-  if (error) {
-    throw error
-  }
-
-  const counts = sessionIds.reduce<Record<string, number>>((accumulator, sessionId) => {
-    accumulator[sessionId] = 0
-    return accumulator
-  }, {})
-
-  const rows = (data ?? []) as Array<{ session_id: string }>
-  rows.forEach((row) => {
-    counts[row.session_id] = (counts[row.session_id] ?? 0) + 1
-  })
-
   return counts
 }
 
@@ -3018,16 +3022,16 @@ export const fetchAllMemoryEntries = async (): Promise<MemoryEntry[]> => {
     return []
   }
   const userId = await requireAuthenticatedUserId()
-  const { data, error } = await supabase
+  const client = supabase
+  const data = await readAllPages((from, to, includeCount) => client
     .from('memory_entries')
-    .select('id,user_id,content,source,status,created_at,updated_at,is_deleted')
+    .select('id,user_id,content,source,status,created_at,updated_at,is_deleted', includeCount ? { count: 'exact' } : {})
     .eq('user_id', userId)
     .eq('is_deleted', false)
     .is('valid_until', null)
     .order('created_at', { ascending: true })
-  if (error) {
-    throw error
-  }
+    .order('id', { ascending: true })
+    .range(from, to), { key: row => String(row.id) })
   return (data ?? []).map((row) => mapMemoryEntryRow(row as MemoryEntryRow))
 }
 
@@ -3036,17 +3040,17 @@ export const listMemories = async (status: MemoryStatus): Promise<MemoryEntry[]>
     return []
   }
   const userId = await requireAuthenticatedUserId()
-  const { data, error } = await supabase
+  const client = supabase
+  const data = await readAllPages((from, to, includeCount) => client
     .from('memory_entries')
-    .select('id,user_id,content,source,status,created_at,updated_at,is_deleted')
+    .select('id,user_id,content,source,status,created_at,updated_at,is_deleted', includeCount ? { count: 'exact' } : {})
     .eq('user_id', userId)
     .eq('status', status)
     .eq('is_deleted', false)
     .is('valid_until', null)
     .order('created_at', { ascending: false })
-  if (error) {
-    throw error
-  }
+    .order('id', { ascending: true })
+    .range(from, to), { key: row => String(row.id) })
   return (data ?? []).map((row) => mapMemoryEntryRow(row as MemoryEntryRow))
 }
 
@@ -3975,32 +3979,32 @@ export const listStashFolders = async (): Promise<StashFolder[]> => {
     return []
   }
   const userId = await requireAuthenticatedUserId()
-  const { data, error } = await supabase
+  const client = supabase
+  const data = await readAllPages((from, to, includeCount) => client
     .from('stash_folders')
-    .select(STASH_FOLDER_COLUMNS)
+    .select(STASH_FOLDER_COLUMNS, includeCount ? { count: 'exact' } : {})
     .eq('user_id', userId)
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true })
-  if (error) {
-    throw error
-  }
+    .order('id', { ascending: true })
+    .range(from, to), { key: row => String(row.id) })
   return (data ?? []).map((row) => mapStashFolderRow(row as StashFolderRow))
 }
 
-// 粮食总量不大，一次拉全量：格子的计数、待归仓、搜索都在客户端算。
+// 按页读取完整收藏；格子的计数、待归仓、搜索仍在客户端算。
 export const listStashItems = async (): Promise<StashItem[]> => {
   if (!supabase) {
     return []
   }
   const userId = await requireAuthenticatedUserId()
-  const { data, error } = await supabase
+  const client = supabase
+  const data = await readAllPages((from, to, includeCount) => client
     .from('stash_items')
-    .select(STASH_ITEM_COLUMNS)
+    .select(STASH_ITEM_COLUMNS, includeCount ? { count: 'exact' } : {})
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
-  if (error) {
-    throw error
-  }
+    .order('id', { ascending: true })
+    .range(from, to), { key: row => String(row.id) })
   return (data ?? []).map((row) => mapStashItemRow(row as StashItemRow))
 }
 
@@ -4165,16 +4169,22 @@ export const listStashComments = async (itemIds: string[]): Promise<StashComment
     return []
   }
   const userId = await requireAuthenticatedUserId()
-  const { data, error } = await supabase
-    .from('stash_comments')
-    .select(STASH_COMMENT_COLUMNS)
-    .eq('user_id', userId)
-    .in('item_id', itemIds)
-    .order('created_at', { ascending: true })
-  if (error) {
-    throw error
+  const client = supabase
+  const uniqueIds = [...new Set(itemIds)]
+  const comments: StashComment[] = []
+  for (let start = 0; start < uniqueIds.length; start += 80) {
+    const ids = uniqueIds.slice(start, start + 80)
+    const data = await readAllPages((from, to, includeCount) => client
+      .from('stash_comments')
+      .select(STASH_COMMENT_COLUMNS, includeCount ? { count: 'exact' } : {})
+      .eq('user_id', userId)
+      .in('item_id', ids)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to), { key: row => String(row.id) })
+    comments.push(...data.map(row => mapStashCommentRow(row as StashCommentRow)))
   }
-  return (data ?? []).map((row) => mapStashCommentRow(row as StashCommentRow))
+  return comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
 }
 
 // 串串在网页端留言固定署名 chuanchuan；端口的回复走 MCP。

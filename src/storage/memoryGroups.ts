@@ -1,3 +1,4 @@
+import { readAllPages } from '../lib/pagedRows'
 import { supabase } from '../supabase/client'
 import type { MemoryGroup, MemoryGroupAssignment } from '../types'
 
@@ -11,15 +12,17 @@ const requireUserId = async () => {
 export const listMemoryGroups = async (): Promise<MemoryGroup[]> => {
   if (!supabase) return []
   const userId = await requireUserId()
-  const { data, error } = await supabase
+  const client = supabase
+  const data = await readAllPages((from, to, includeCount) => client
     .from('veyr_memory_groups')
-    .select('id,user_id,title,summary,title_source,summary_source,is_pinned,pin_order,is_deleted,created_at,updated_at')
+    .select('id,user_id,title,summary,title_source,summary_source,is_pinned,pin_order,is_deleted,created_at,updated_at', includeCount ? { count: 'exact' } : {})
     .eq('user_id', userId)
     .eq('is_deleted', false)
     .order('is_pinned', { ascending: false })
     .order('pin_order', { ascending: true })
     .order('updated_at', { ascending: false })
-  if (error) throw error
+    .order('id', { ascending: true })
+    .range(from, to), { key: row => row.id })
   return (data ?? []).map((row) => ({
     id: row.id,
     userId: row.user_id,
@@ -38,11 +41,13 @@ export const listMemoryGroups = async (): Promise<MemoryGroup[]> => {
 export const listMemoryGroupAssignments = async (): Promise<MemoryGroupAssignment[]> => {
   if (!supabase) return []
   const userId = await requireUserId()
-  const { data, error } = await supabase
+  const client = supabase
+  const data = await readAllPages((from, to, includeCount) => client
     .from('veyr_memory_group_assignments')
-    .select('memory_id,user_id,group_id,assignment_source,is_landmark,created_at,updated_at')
+    .select('memory_id,user_id,group_id,assignment_source,is_landmark,created_at,updated_at', includeCount ? { count: 'exact' } : {})
     .eq('user_id', userId)
-  if (error) throw error
+    .order('memory_id', { ascending: true })
+    .range(from, to), { key: row => row.memory_id })
   return (data ?? []).map((row) => ({
     memoryId: row.memory_id,
     userId: row.user_id,

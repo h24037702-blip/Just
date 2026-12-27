@@ -1,3 +1,4 @@
+import { readAllPages } from '../lib/pagedRows'
 import { supabase } from '../supabase/client'
 import type { Database, Json } from '../supabase/database.types'
 
@@ -175,13 +176,14 @@ const mapProvider = (row: Record<string, unknown>): LlmProvider => ({
 
 export const fetchLlmProviders = async (userId: string): Promise<LlmProvider[]> => {
   if (!supabase) return []
-  const { data, error } = await supabase
+  const client = supabase
+  const data = await readAllPages((from, to, includeCount) => client
     .from('llm_providers')
-    .select('id,user_id,name,display_name,base_url,secret_name,api_key,active,priority,relay_shield_mode')
+    .select('id,user_id,name,display_name,base_url,secret_name,api_key,active,priority,relay_shield_mode', includeCount ? { count: 'exact' } : {})
     .eq('user_id', userId)
     .order('priority', { ascending: true })
     .order('created_at', { ascending: true })
-  if (error) throw error
+    .order('id', { ascending: true }).range(from, to), { key: row => row.id })
   return (data ?? []).map((row) => mapProvider(row as Record<string, unknown>))
 }
 
@@ -210,6 +212,7 @@ export const createLlmProvider = async (
   const providers = await fetchLlmProviders(userId)
   const created = providers.find((provider) => provider.id === providerId)
   if (!created) throw new Error('Provider create state did not persist')
+  notifyEnabledModelsChanged()
   return created
 }
 
@@ -237,7 +240,13 @@ export const updateLlmProvider = async (
   const providers = await fetchLlmProviders(userId)
   const updated = providers.find((provider) => provider.id === providerId)
   if (!updated) throw new Error('Provider update state did not persist')
+  notifyEnabledModelsChanged()
   return updated
+}
+
+// Notify mounted chat/model selectors only after a committed mutation.
+export const notifyEnabledModelsChanged = () => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('veyr-enabled-models-changed'))
 }
 
 export const setActiveProvider = async (userId: string, providerId: string) => {
@@ -248,6 +257,7 @@ export const setActiveProvider = async (userId: string, providerId: string) => {
   if (!active.some((provider) => provider.id === providerId && provider.active)) {
     throw new Error('Provider active state did not persist')
   }
+  notifyEnabledModelsChanged()
 }
 
 export const setProviderRelayShieldMode = async (
@@ -268,6 +278,7 @@ export const setProviderRelayShieldMode = async (
   const providers = await fetchLlmProviders(userId)
   const updated = providers.find((provider) => provider.id === providerId)
   if (!updated) throw new Error('Provider Relay Shield state did not persist')
+  notifyEnabledModelsChanged()
   return updated
 }
 
@@ -311,6 +322,7 @@ export const stopUsingProvider = async (
     p_provider_id: providerId,
   })
   if (error) throw error
+  notifyEnabledModelsChanged()
   return mapProviderDependencyReport(data)
 }
 
@@ -325,6 +337,7 @@ export const deleteProviderAndModels = async (userId: string, providerId: string
   if (remaining.some((provider) => provider.id === providerId)) {
     throw new Error('Provider trash state did not persist')
   }
+  notifyEnabledModelsChanged()
   return String(data ?? '')
 }
 
@@ -359,6 +372,7 @@ export const restoreProviderFromTrash = async (
   const providers = await fetchLlmProviders(userId)
   const restored = providers.find((provider) => provider.id === restoredId)
   if (!restored) throw new Error('Provider restore state did not persist')
+  notifyEnabledModelsChanged()
   return restored
 }
 
@@ -372,19 +386,19 @@ export const purgeProviderTrash = async (trashId: string) => {
 
 export const fetchEnabledModelsWithProviders = async (userId: string): Promise<EnabledModelRecord[]> => {
   if (!supabase) return []
-  const { data: providersData, error: providersError } = await supabase
+  const client = supabase
+  const providersData = await readAllPages((from, to, includeCount) => client
     .from('llm_providers')
-    .select('id,display_name')
-    .eq('user_id', userId)
-  if (providersError) throw providersError
+    .select('id,display_name', includeCount ? { count: 'exact' } : {})
+    .eq('user_id', userId).order('id', { ascending: true }).range(from, to), { key: row => row.id })
   const providerMap = new Map((providersData ?? []).map((item) => [String(item.id), String(item.display_name ?? '')]))
 
-  const { data, error } = await supabase
+  const data = await readAllPages((from, to, includeCount) => client
     .from('enabled_models')
-    .select('id,user_id,provider_id,model_id,display_name,is_default,capabilities,context_length,metadata')
+    .select('id,user_id,provider_id,model_id,display_name,is_default,capabilities,context_length,metadata', includeCount ? { count: 'exact' } : {})
     .eq('user_id', userId)
     .order('enabled_at', { ascending: true })
-  if (error) throw error
+    .order('id', { ascending: true }).range(from, to), { key: row => row.id })
 
   return (data ?? []).map((row) => {
     const context = resolveContextFields(row.context_length, row.metadata)
@@ -449,7 +463,10 @@ export const enableModelForProvider = async (
     p_capabilities: metadata.capabilities ?? { text: true },
     p_context_length: metadata.contextLength ?? null,
   })
-  if (!rpcResult.error) return
+  if (!rpcResult.error) {
+    notifyEnabledModelsChanged()
+    return
+  }
   const rpcMessage = String(rpcResult.error?.message ?? '')
   const rpcCode = String(rpcResult.error?.code ?? '')
   const functionMissing = rpcCode === 'PGRST202' || /veyr_enable_model_v2|function.*not found|schema cache/i.test(rpcMessage)
@@ -467,6 +484,7 @@ export const enableModelForProvider = async (
       context_length: metadata.contextLength ?? null,
     }, { onConflict: 'user_id,provider_id,model_id' })
   if (error) throw error
+  notifyEnabledModelsChanged()
 }
 
 export const updateModelMetadataForProvider = async (
@@ -489,7 +507,7 @@ export const updateModelMetadataForProvider = async (
     .eq('provider_id', providerId)
     .eq('model_id', modelId)
   if (error) throw error
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('veyr-enabled-models-changed'))
+  notifyEnabledModelsChanged()
 }
 
 export const updateModelContextStrategy = async (
@@ -543,7 +561,7 @@ export const updateModelContextStrategy = async (
     || (input.mode === 'custom' && savedFields.customContextLength !== effective)) {
     throw new Error('上下文设置保存结果与请求不一致')
   }
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('veyr-enabled-models-changed'))
+  notifyEnabledModelsChanged()
   return { ...current, ...savedFields, contextLength: saved.context_length, metadata: saved.metadata ?? {} }
 }
 
@@ -556,6 +574,7 @@ export const disableModelForProvider = async (userId: string, providerId: string
     .eq('provider_id', providerId)
     .eq('model_id', modelId)
   if (error) throw error
+  notifyEnabledModelsChanged()
 }
 
 export const setDefaultModelForProvider = async (userId: string, providerId: string, modelId: string) => {
@@ -569,4 +588,5 @@ export const setDefaultModelForProvider = async (userId: string, providerId: str
   if (!rows.some((row) => row.modelId === modelId && row.isDefault)) {
     throw new Error('Default model state did not persist')
   }
+  notifyEnabledModelsChanged()
 }

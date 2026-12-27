@@ -1,3 +1,4 @@
+import { createLatestRequestGate } from '../lib/latestRequestGate'
 import { useEffect, useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { fetchEnabledModelsWithProviders, fetchLlmProviders } from '../storage/llmProviders'
@@ -13,23 +14,28 @@ export const useEnabledModels = (user: User | null) => {
   const [enabledModelRecords, setEnabledModelRecords] = useState<Awaited<ReturnType<typeof fetchEnabledModelsWithProviders>>>([])
   const [allEnabledModelRecords, setAllEnabledModelRecords] = useState<Awaited<ReturnType<typeof fetchEnabledModelsWithProviders>>>([])
   const [defaultModelId, setDefaultModelId] = useState<string | null>(null)
+  const [loadedOwnerId, setLoadedOwnerId] = useState<string | null>(null)
+  const userId = user?.id ?? null
 
   useEffect(() => {
     let active = true
-    if (!user) {
+    const requests = createLatestRequestGate()
+    if (!userId) {
       return () => {
         active = false
       }
     }
 
     const load = async () => {
+      const isLatest = requests.begin()
       try {
         const [providers, rows] = await Promise.all([
-          fetchLlmProviders(user.id),
-          fetchEnabledModelsWithProviders(user.id),
+          fetchLlmProviders(userId),
+          fetchEnabledModelsWithProviders(userId),
         ])
         const activeProvider = providers.find((item) => item.active) ?? null
-        if (!active) return
+        if (!active || !isLatest()) return
+        setLoadedOwnerId(userId)
         setAllEnabledModelRecords(rows)
         if (!activeProvider) {
           setEnabledModelIds([])
@@ -46,7 +52,7 @@ export const useEnabledModels = (user: User | null) => {
           label: `${item.displayName || item.modelId} (via ${item.providerDisplayName})`,
         }))
         const defaultRow = scoped.find((item) => item.isDefault) ?? scoped[0] ?? null
-        if (!active) {
+        if (!active || !isLatest()) {
           return
         }
         setEnabledModelIds(ids)
@@ -54,7 +60,7 @@ export const useEnabledModels = (user: User | null) => {
         setEnabledModelRecords(scoped)
         setDefaultModelId(defaultRow?.modelId ?? null)
       } catch (error) {
-        if (!active) {
+        if (!active || !isLatest()) {
           return
         }
         console.warn('读取已启用模型失败，保留最后已知模型状态', error)
@@ -67,15 +73,16 @@ export const useEnabledModels = (user: User | null) => {
 
     return () => {
       active = false
+      requests.invalidate()
       window.removeEventListener('veyr-enabled-models-changed', handleModelsChanged)
     }
-  }, [user])
+  }, [userId])
 
-  const safeEnabledIds = useMemo(() => (user ? enabledModelIds : []), [enabledModelIds, user])
-  const safeEnabledOptions = useMemo(() => (user ? enabledModelOptions : []), [enabledModelOptions, user])
-  const safeEnabledRecords = useMemo(() => (user ? enabledModelRecords : []), [enabledModelRecords, user])
-  const safeAllEnabledRecords = useMemo(() => (user ? allEnabledModelRecords : []), [allEnabledModelRecords, user])
-  const safeDefaultModelId = user ? defaultModelId : null
+  const safeEnabledIds = useMemo(() => (userId && loadedOwnerId === userId ? enabledModelIds : []), [enabledModelIds, userId, loadedOwnerId])
+  const safeEnabledOptions = useMemo(() => (userId && loadedOwnerId === userId ? enabledModelOptions : []), [enabledModelOptions, userId, loadedOwnerId])
+  const safeEnabledRecords = useMemo(() => (userId && loadedOwnerId === userId ? enabledModelRecords : []), [enabledModelRecords, userId, loadedOwnerId])
+  const safeAllEnabledRecords = useMemo(() => (userId && loadedOwnerId === userId ? allEnabledModelRecords : []), [allEnabledModelRecords, userId, loadedOwnerId])
+  const safeDefaultModelId = userId && loadedOwnerId === userId ? defaultModelId : null
 
   return {
     enabledModelIds: safeEnabledIds,

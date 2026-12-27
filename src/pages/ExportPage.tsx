@@ -1,3 +1,4 @@
+import { collectPagedRows, readAllPages } from '../lib/pagedRows'
 import { useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
@@ -27,7 +28,7 @@ type SessionRow = {
 type MessageRow = {
   id: string
   session_id: string
-  role: 'user' | 'assistant'
+  role: string
   content: string
   created_at: string
   client_created_at: string | null
@@ -46,7 +47,7 @@ type SnackPostRow = {
 type SnackReplyRow = {
   id: string
   post_id: string
-  role: 'user' | 'assistant'
+  role: string
   content: string
   created_at: string
   is_deleted: boolean
@@ -63,7 +64,7 @@ type SyzygyPostRow = {
 type SyzygyReplyRow = {
   id: string
   post_id: string
-  author_role: 'user' | 'ai'
+  author_role: string
   content: string
   created_at: string
   is_deleted: boolean
@@ -73,7 +74,7 @@ type MemoryEntryRow = {
   id: string
   content: string
   source: string
-  status: 'confirmed' | 'pending'
+  status: string
   created_at: string
   updated_at: string
   is_deleted: boolean
@@ -373,34 +374,16 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
   }
 
   const fetchMessagesWithCap = async (userId: string) => {
-    if (!supabase) {
-      return { rows: [] as MessageRow[], reachedCap: false }
-    }
-    const rows: MessageRow[] = []
-    let offset = 0
-
-    while (rows.length < MESSAGE_CAP) {
-      const end = Math.min(offset + MESSAGE_BATCH_SIZE - 1, MESSAGE_CAP - 1)
-      const { data, error: loadError } = await supabase
-        .from('messages')
-        .select('id,session_id,role,content,created_at,client_created_at')
-        .eq('user_id', userId)
-        .order('client_created_at', { ascending: true })
-        .order('created_at', { ascending: true })
-        .range(offset, end)
-
-      if (loadError) {
-        throw loadError
-      }
-      const batch = (data ?? []) as MessageRow[]
-      rows.push(...batch)
-      if (batch.length < MESSAGE_BATCH_SIZE) {
-        break
-      }
-      offset += MESSAGE_BATCH_SIZE
-    }
-
-    return { rows, reachedCap: rows.length >= MESSAGE_CAP }
+    if (!supabase) throw new Error('Supabase 客户端未配置')
+    const client = supabase
+    return collectPagedRows<MessageRow>((from, to, includeCount) => client
+      .from('messages')
+      .select('id,session_id,role,content,created_at,client_created_at', includeCount ? { count: 'exact' } : {})
+      .eq('user_id', userId)
+      .order('client_created_at', { ascending: true })
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to), { key: row => row.id, pageSize: MESSAGE_BATCH_SIZE, maxRows: MESSAGE_CAP })
   }
 
   const handleScanChatGptArchive = async () => {
@@ -482,108 +465,81 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
         forumReplies: [],
       }
 
+      const client = supabase
+      let exportWarning: string | null = null
       if (modules.chat) {
-        const { data: sessionsData, error: sessionError } = await supabase
+        baseData.sessions = await readAllPages<SessionRow>((from, to, includeCount) => client
           .from('sessions')
-          .select('id,title,created_at,updated_at,is_archived')
+          .select('id,title,created_at,updated_at,is_archived', includeCount ? { count: 'exact' } : {})
           .eq('user_id', user.id)
-          .order('created_at', { ascending: true })
-        if (sessionError) {
-          throw sessionError
-        }
-        baseData.sessions = (sessionsData ?? []) as SessionRow[]
-
+          .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to), { key: row => row.id })
         const messageResult = await fetchMessagesWithCap(user.id)
         baseData.messages = messageResult.rows
         if (messageResult.reachedCap) {
-          setWarning(`消息超过 ${MESSAGE_CAP} 条，导出已截断到 ${MESSAGE_CAP} 条。`)
+          exportWarning = `消息超过单文件 ${MESSAGE_CAP} 条保护上限，本次导出仅含前 ${MESSAGE_CAP} 条。`
+          setWarning(exportWarning)
         }
       }
 
       if (modules.snacks) {
-        const [{ data: snackPosts, error: snackPostError }, { data: snackReplies, error: snackReplyError }] = await Promise.all([
-          // exercise_mode / assist_type land through an additive migration before generated types refresh.
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (supabase as any)
+        ;[baseData.snackPosts, baseData.snackReplies] = await Promise.all([
+          readAllPages<SnackPostRow>((from, to, includeCount) => client
             .from('snack_posts')
-            .select('id,content,exercise_mode,assist_type,created_at,updated_at,is_deleted')
+            .select('id,content,exercise_mode,assist_type,created_at,updated_at,is_deleted', includeCount ? { count: 'exact' } : {})
             .eq('user_id', user.id)
-            .order('created_at', { ascending: false }),
-          supabase
+            .order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to), { key: row => row.id }),
+          readAllPages<SnackReplyRow>((from, to, includeCount) => client
             .from('snack_replies')
-            .select('id,post_id,role,content,created_at,is_deleted')
+            .select('id,post_id,role,content,created_at,is_deleted', includeCount ? { count: 'exact' } : {})
             .eq('user_id', user.id)
-            .order('created_at', { ascending: true }),
+            .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to), { key: row => row.id }),
         ])
-        if (snackPostError || snackReplyError) {
-          throw snackPostError ?? snackReplyError
-        }
-        baseData.snackPosts = (snackPosts ?? []) as SnackPostRow[]
-        baseData.snackReplies = (snackReplies ?? []) as SnackReplyRow[]
       }
 
       if (modules.syzygy) {
-        const [{ data: syzygyPosts, error: syzygyPostError }, { data: syzygyReplies, error: syzygyReplyError }] = await Promise.all([
-          supabase
+        ;[baseData.syzygyPosts, baseData.syzygyReplies] = await Promise.all([
+          readAllPages<SyzygyPostRow>((from, to, includeCount) => client
             .from('syzygy_posts')
-            .select('id,content,created_at,updated_at,is_deleted')
+            .select('id,content,created_at,updated_at,is_deleted', includeCount ? { count: 'exact' } : {})
             .eq('user_id', user.id)
-            .order('created_at', { ascending: false }),
-          supabase
+            .order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to), { key: row => row.id }),
+          readAllPages<SyzygyReplyRow>((from, to, includeCount) => client
             .from('syzygy_replies')
-            .select('id,post_id,author_role,content,created_at,is_deleted')
+            .select('id,post_id,author_role,content,created_at,is_deleted', includeCount ? { count: 'exact' } : {})
             .eq('user_id', user.id)
-            .order('created_at', { ascending: true }),
+            .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to), { key: row => row.id }),
         ])
-        if (syzygyPostError || syzygyReplyError) {
-          throw syzygyPostError ?? syzygyReplyError
-        }
-        baseData.syzygyPosts = (syzygyPosts ?? []) as SyzygyPostRow[]
-        baseData.syzygyReplies = (syzygyReplies ?? []) as SyzygyReplyRow[]
       }
 
       if (modules.memory) {
-        const { data: memoryRows, error: memoryError } = await supabase
+        baseData.memoryEntries = await readAllPages<MemoryEntryRow>((from, to, includeCount) => client
           .from('memory_entries')
-          .select('id,content,source,status,created_at,updated_at,is_deleted')
+          .select('id,content,source,status,created_at,updated_at,is_deleted', includeCount ? { count: 'exact' } : {})
           .eq('user_id', user.id)
-          .order('created_at', { ascending: false })
-        if (memoryError) {
-          throw memoryError
-        }
-        baseData.memoryEntries = (memoryRows ?? []) as MemoryEntryRow[]
+          .order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to), { key: row => row.id })
       }
 
       if (modules.checkins) {
-        const { data: checkinRows, error: checkinError } = await supabase
+        baseData.checkins = await readAllPages<CheckinRow>((from, to, includeCount) => client
           .from('checkins')
-          .select('id,checkin_date,created_at')
+          .select('id,checkin_date,created_at', includeCount ? { count: 'exact' } : {})
           .eq('user_id', user.id)
-          .order('checkin_date', { ascending: false })
-        if (checkinError) {
-          throw checkinError
-        }
-        baseData.checkins = (checkinRows ?? []) as CheckinRow[]
+          .order('checkin_date', { ascending: false }).order('id', { ascending: true }).range(from, to), { key: row => row.id })
       }
 
       if (modules.forum) {
-        const [{ data: forumThreads, error: forumThreadError }, { data: forumReplies, error: forumReplyError }] = await Promise.all([
-          supabase
+        ;[baseData.forumThreads, baseData.forumReplies] = await Promise.all([
+          readAllPages<ForumThreadRow>((from, to, includeCount) => client
             .from('forum_threads')
-            .select('id,title,body,author_type,author_name,created_at,updated_at')
+            .select('id,title,body,author_type,author_name,created_at,updated_at', includeCount ? { count: 'exact' } : {})
             .eq('user_id', user.id)
-            .order('created_at', { ascending: true }),
-          supabase
+            .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to), { key: row => row.id }),
+          readAllPages<ForumReplyRow>((from, to, includeCount) => client
             .from('forum_replies')
-            .select('id,thread_id,body,author_type,author_name,created_at,parent_id,reply_to_reply_id')
+            .select('id,thread_id,body,author_type,author_name,created_at,parent_id,reply_to_reply_id', includeCount ? { count: 'exact' } : {})
             .eq('user_id', user.id)
-            .order('created_at', { ascending: true }),
+            .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to), { key: row => row.id }),
         ])
-        if (forumThreadError || forumReplyError) {
-          throw forumThreadError ?? forumReplyError
-        }
-        baseData.forumThreads = (forumThreads ?? []) as ForumThreadRow[]
-        baseData.forumReplies = (forumReplies ?? []) as ForumReplyRow[]
       }
 
       let fileContent = ''
@@ -592,14 +548,14 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
         extension = 'json'
         fileContent = JSON.stringify(
           {
-            meta: { exportedAt: exportedAtIso, version: 1, format: 'content-only' },
+            meta: { exportedAt: exportedAtIso, version: 1, format: 'content-only', ...(exportWarning ? { warning: exportWarning, complete: false } : { complete: true }) },
             data: baseData,
           },
           null,
           2,
         )
       } else {
-        fileContent = renderMarkdown(exportedAtIso, modules, baseData)
+        fileContent = (exportWarning ? `> ${exportWarning}\n\n` : '') + renderMarkdown(exportedAtIso, modules, baseData)
         extension = format === 'txt' ? 'txt' : 'md'
       }
 
@@ -617,7 +573,7 @@ const ExportPage = ({ user, entryMode = 'phone' }: { user: User | null; entryMod
       URL.revokeObjectURL(url)
     } catch (exportError) {
       console.warn('导出失败', exportError)
-      setError('导出失败，请稍后重试。')
+      setError(exportError instanceof Error ? `导出失败：${exportError.message}` : '导出失败，请稍后重试。')
     } finally {
       setExporting(false)
     }

@@ -687,12 +687,14 @@ const MemoryVaultPage = ({
       let guard = 0
       while (tip && guard < 200) {
         const page = await fetchRemoteBranchSegment(selectedThread.id, tip, 200)
-        if (page.messages.length === 0) break
+        if (page.messages.length === 0) throw new Error('当前分支历史读取不完整，未开始记忆提取。')
         pages.unshift(page.messages)
-        if (!page.hasMore || !page.olderTipMessageId) break
+        if (!page.hasMore) { tip = null; break }
+        if (!page.olderTipMessageId || page.olderTipMessageId === tip) throw new Error('当前分支分页未能继续，未开始记忆提取。')
         tip = page.olderTipMessageId
         guard += 1
       }
+      if (tip) throw new Error('当前分支超过单次完整读取上限，未开始记忆提取。')
       const unique = new Map<string, ChatMessage>()
       for (const message of pages.flat()) unique.set(message.id, message)
       return [...unique.values()]
@@ -700,15 +702,18 @@ const MemoryVaultPage = ({
 
     const pages: ChatMessage[][] = []
     let before: string | null = null
+    let beforeId: string | null = null
     let guard = 0
     while (guard < 200) {
-      const page = await fetchRemoteMessagesPage(authData.user.id, selectedThread.id, { limit: 200, beforeCreatedAt: before })
+      const page = await fetchRemoteMessagesPage(authData.user.id, selectedThread.id, { limit: 200, beforeCreatedAt: before, beforeId })
       if (page.messages.length === 0) break
       pages.unshift(page.messages)
       if (!page.hasMore || !page.oldestCreatedAt) break
       before = page.oldestCreatedAt
+      beforeId = page.messages[0]?.id ?? null
       guard += 1
     }
+    if (guard >= 200) throw new Error('线程超过单次完整读取上限，未开始记忆提取。')
     const unique = new Map<string, ChatMessage>()
     for (const message of pages.flat()) unique.set(message.id, message)
     return [...unique.values()]

@@ -67,7 +67,14 @@ test('Memory JSON export keeps round-trip metadata used by the importer', () => 
   const page = read('src/pages/ExportPage.tsx')
   assert.match(page, /source: string/u)
   assert.match(page, /updated_at: string/u)
-  assert.match(page, /select\('id,content,source,status,created_at,updated_at,is_deleted'\)/u)
+  const start = page.indexOf('if (modules.memory) {', page.indexOf('const handleExport ='))
+  const end = page.indexOf('if (modules.checkins)', start)
+  assert.ok(start >= 0 && end > start)
+  const loader = page.slice(start, end)
+  assert.match(loader, /readAllPages<MemoryEntryRow>/u)
+  assert.match(loader, /select\('id,content,source,status,created_at,updated_at,is_deleted', includeCount \? \{ count: 'exact' \} : \{\}\)/u)
+  assert.match(loader, /\.eq\('user_id', user.id\)/u)
+  assert.match(loader, /\.range\(from, to\)/u)
 })
 
 test('Memory migration is named for the guarded database sync path', () => {

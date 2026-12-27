@@ -1675,7 +1675,7 @@ const App = () => {
     }
     const existing = messagesRef.current
       .filter((message) => message.sessionId === sessionId && !message.pending)
-      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.id.localeCompare(b.id))
     const oldest = existing[0] ?? null
     setLoadingOlderSessionId(sessionId)
     try {
@@ -1683,14 +1683,14 @@ const App = () => {
       let page = oldest
         ? session?.currentMessageId && oldest.parentMessageId
           ? await fetchRemoteBranchSegment(sessionId, oldest.parentMessageId, 100)
-          : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100, beforeCreatedAt: oldest.createdAt })
+          : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 100, beforeCreatedAt: oldest.createdAt, beforeId: oldest.id })
         : session?.currentMessageId
           ? await fetchRemoteBranchSegment(sessionId, session.currentMessageId, 50)
           : await fetchRemoteMessagesPage(user.id, sessionId, { limit: 50 })
       if (oldest && oldest.parentMessageId && page.messages.length === 0) {
         page = await fetchRemoteMessagesPage(user.id, sessionId, {
           limit: 100,
-          beforeCreatedAt: oldest.createdAt,
+          beforeCreatedAt: oldest.createdAt, beforeId: oldest.id,
         })
       }
       const currentSessionMessages = messagesRef.current.filter((message) => message.sessionId === sessionId)
