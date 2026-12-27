@@ -1,6 +1,6 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { getSupabaseAdminKey } from './supabase_secret.ts'
-import { normalizeToolHistory, TOOL_HISTORY_MIN_TEXT, type ToolHistoryRound } from './tool-history-core.ts'
+import { normalizeToolHistory, attachToolHistoryReplyNotes, TOOL_HISTORY_MIN_TEXT, type ToolHistoryRound } from './tool-history-core.ts'
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(v)
 const admin = () => createClient(Deno.env.get('SUPABASE_URL')!,getSupabaseAdminKey(),{auth:{persistSession:false,autoRefreshToken:false}})
 export async function toolHistoryBridge(owner:string, body:Record<string,unknown>) {
@@ -32,6 +32,6 @@ export async function commitOwnedToolHistory(owner:string,sessionId:string,messa
   const generationId=uuid(meta.generationId)?meta.generationId:messageId
   const createdAt=Date.parse(data.created_at)
   if (!Number.isFinite(createdAt)) return {ok:true,skipped:true}
-  const round:ToolHistoryRound={...draft,messageId,generationId,createdAt}
+  const round:ToolHistoryRound={...attachToolHistoryReplyNotes(draft,String(data.content??'')),messageId,generationId,createdAt}
   return await toolHistoryBridge(owner,{action:'append',sessionId,round})
 }

@@ -7,7 +7,7 @@ export const MAX_DRAFT_BYTES = 2048
 const size = value => new TextEncoder().encode(JSON.stringify(value)).byteLength
 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(value)
 const json = (value, status=200) => Response.json(value,{status,headers:{'Cache-Control':'no-store'}})
-export const validRound = round => round && uuid(round.messageId) && uuid(round.generationId) && Number.isFinite(round.createdAt) && Array.isArray(round.calls) && round.calls.length && size({calls:round.calls,omitted:round.omitted}) <= MAX_DRAFT_BYTES
+export const validRound = round => round && uuid(round.messageId) && uuid(round.generationId) && Number.isFinite(round.createdAt) && Array.isArray(round.calls) && round.calls.length && size({calls:round.calls,omitted:round.omitted,...(round.replyNotes ? {replyNotes:round.replyNotes} : {})}) <= MAX_DRAFT_BYTES
 export const mergeRounds = (existing, round) => [...existing.filter(row => row.messageId !== round.messageId && row.generationId !== round.generationId), round].sort((a,b)=>b.createdAt-a.createdAt || b.messageId.localeCompare(a.messageId)).slice(0,MAX_ROUNDS)
 export class ToolHistoryLedger {
   constructor(ctx) {

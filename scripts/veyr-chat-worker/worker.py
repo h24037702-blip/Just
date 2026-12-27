@@ -147,7 +147,7 @@ def older_tool_history(snapshot: dict[str, Any], args: dict[str, Any]) -> str:
     if isinstance(index, int) and not isinstance(index, bool) and 4 <= index <= 6:
         older = older[index-4:index-3]
     tool = args.get("tool")
-    return json.dumps([{"calls":[call for call in row.get("calls",[]) if not tool or call.get("name")==tool],"omitted":row.get("omitted",0)} for row in older if isinstance(row,dict)],ensure_ascii=False)
+    return json.dumps([{"calls":[call for call in row.get("calls",[]) if not tool or call.get("name")==tool],"omitted":row.get("omitted",0),**({"prior_reply_excerpts":row["replyNotes"]} if row.get("replyNotes") else {})} for row in older if isinstance(row,dict)],ensure_ascii=False)
 
 
 

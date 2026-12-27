@@ -1,5 +1,5 @@
-import { emptyToolHistory, recordToolHistoryCall, selectToolHistoryRounds, formatToolHistory, TOOL_HISTORY_DEFINITION, TOOL_HISTORY_NAME, readOlderToolHistory, eligibleToolHistoryReply } from '../supabase/functions/_shared/tool-history-core'
-import { requestToolHistory, saveToolHistory, deleteToolHistory } from './storage/toolHistory'
+import { emptyToolHistory, recordToolHistoryCall, formatToolHistory, TOOL_HISTORY_DEFINITION, TOOL_HISTORY_NAME, readOlderToolHistory, eligibleToolHistoryReply } from '../supabase/functions/_shared/tool-history-core'
+import { requestToolHistory, saveToolHistory, deleteToolHistory, selectBranchToolHistory } from './storage/toolHistory'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -3327,7 +3327,7 @@ const App = () => {
           )
           const toolHistoryAuth = { accessToken, anonKey }
           const toolHistoryResult = await requestToolHistory(toolHistoryAuth, { action: 'read', sessionId })
-          const toolHistory = selectToolHistoryRounds(toolHistoryResult?.rounds, requestBranchMessages.filter(message => !message.meta?.contextExcluded).map(message => message.id))
+          const toolHistory = await selectBranchToolHistory(toolHistoryResult?.rounds, sessionId, savedUserMessageId ?? null, requestBranchMessages)
           const recentToolNote = formatToolHistory(toolHistory.recent)
           if (recentToolNote) turnContextMessages.push({ role: 'user', content: recentToolNote })
           const modelSystemPrompt = [systemPrompt, INLINE_UI_DIRECTIVE_PROMPT]

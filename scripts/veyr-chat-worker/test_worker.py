@@ -160,5 +160,25 @@ class DetachedWorkerPureTests(unittest.TestCase):
         self.assertEqual(preserved, source)
         self.assertEqual(worker.GITHUB_MCP_RESULT_MAX_CHARS, 100_000)
 
+class ToolHistoryTests(unittest.TestCase):
+    def test_bounded_detached_history_preserves_query_and_omits_secret(self):
+        snapshot={}
+        worker.record_tool_history(snapshot,"web_search",'{"query":"exact query","api_key":"private"}',True,'{"results":[{"title":"Example","url":"https://example.org/a?token=secret"}]}')
+        draft=snapshot["toolHistoryDraft"]
+        self.assertEqual(draft["calls"][0]["args"]["query"],"exact query")
+        self.assertNotIn("private",str(draft))
+        self.assertNotIn("token=secret",str(draft))
+        for i in range(100):
+            worker.record_tool_history(snapshot,"web_search",'{"query":"'+("x"*2000)+'"}',False,"")
+        self.assertLessEqual(worker.tool_history_bytes(snapshot["toolHistoryDraft"]),2048)
+        self.assertGreater(snapshot["toolHistoryDraft"]["omitted"],0)
+
+    def test_older_history_only_and_no_recursive_record(self):
+        snapshot={"toolHistoryOlder":[{"calls":[{"name":"web_search","status":"success"}],"omitted":0},{"calls":[{"name":"library_read","status":"success"}],"omitted":0}]}
+        self.assertIn("library_read",worker.older_tool_history(snapshot,{"round":5}))
+        self.assertNotIn("web_search",worker.older_tool_history(snapshot,{"round":5}))
+        worker.record_tool_history(snapshot,worker.TOOL_HISTORY_NAME,{},True,"old data")
+        self.assertNotIn("toolHistoryDraft",snapshot)
+
 if __name__ == "__main__":
     unittest.main()
