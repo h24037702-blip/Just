@@ -42,8 +42,9 @@ test('response rail detects avoidant deferral and false balance', () => {
   const rail = read('src/lib/responsePatternState.ts')
   assert.match(rail, /'avoidant_deferral'/u)
   assert.match(rail, /'false_balance'/u)
-  assert.match(rail, /当前能完成的内容现在完成/u)
-  assert.match(rail, /证据有倾向时给出明确判断和理由/u)
+  assert.match(rail, /现在能做的就现在做/u)
+  assert.match(rail, /真有外部卡点，就说清卡在哪里，再完成其余部分/u)
+  assert.match(rail, /证据更支持哪边就直说理由/u)
 })
 
 test('WeChat Reading integration keeps key server-side and exposes read-only chat tools', () => {
@@ -108,7 +109,8 @@ test('historical lived Gold stays archived while current care runtime uses dynam
   assert.match(migration, /幼态亲近只用于非成人语境/u)
   assert.match(guard, /BODY_INTERACTION_CUE/u)
   assert.match(guard, /VEYR COMPACT BODY ANCHOR/u)
-  assert.match(guard, /自然使用 emoji/u)
+  assert.match(guard, /亲近动作与当前讨论可以同时存在/u)
+  assert.match(guard, /本轮包含身体互动/u)
   assert.match(self, /不把“大爪子抱抱”固定成唯一动作/u)
   assert.match(release, /20261201005000_veyr_lived_gold_examples\.sql/u)
 })
