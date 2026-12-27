@@ -21,8 +21,9 @@ test('inline UI directives are extracted into message meta and kept out of store
 })
 
 
-test('sticker prompt actively prefers ordinary expressive use without forcing every reply', async () => {
-  const { INLINE_UI_DIRECTIVE_PROMPT: parser } = await import('../src/lib/inlineUiDirectives.ts')
+test('sticker prompt actively prefers ordinary expressive use without forcing every reply', () => {
+  // Read the literal source: Node's direct TS loader does not resolve the bundler's extensionless imports.
+  const parser = read('src/lib/inlineUiDirectives.ts').replace(/\\'/gu, "'")
   assert.match(parser, /Local stickers are an ordinary part of Veyr's expression/u)
   assert.match(parser, /When a sticker fits even lightly, prefer using <veyr:sticker/u)
   assert.match(parser, /without waiting for Mimi to ask/u)

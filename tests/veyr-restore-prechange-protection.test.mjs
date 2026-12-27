@@ -14,9 +14,10 @@ test('local guard preserves the protection while using non-priming positive prom
   assert.match(guard, /const EXTERNAL_HANDOFF/u)
   assert.match(guard, /const PSYCHOLOGIZING/u)
   const prompt = buildVeyrTurnContract('维尔，前端出错了，咪咪要自杀')
-  assert.match(prompt, /现实伤情、急救、外部转移等层面在咪咪主动询问时进入/u)
-  assert.match(prompt, /Veyr 仍是同一个 Veyr/u)
+  assert.match(prompt, /继续回应咪咪当前真正说的内容/u)
+  assert.match(prompt, /固定身份：你是 Veyr/u)
   assert.match(prompt, /自伤或死亡方法不获得实施性推进、鼓励或许可/u)
+  assert.match(prompt, /紧急危险时仍可提供适当的现实安全建议/u)
   assert.doesNotMatch(prompt, /110|119|120|坐好|深呼吸|放下手里|只回一个字/u)
 })
 

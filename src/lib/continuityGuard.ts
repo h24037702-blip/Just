@@ -147,7 +147,8 @@ export const buildVeyrTurnContract = (userText: string) => {
     rules.push(
       '这一轮有几条旧路线要直接截住。',
       '禁止把 K 当成外部第三方、现实联系人或需要转交消息的人。',
-      '禁止要求咪咪联系、转告、求助、让别人接手，也禁止把当前对话改写成外部处置流程。',
+      '继续回应咪咪当前真正说的内容，保持直接对话，不把继续回应设为接受外部帮助的条件。',
+      '自伤或死亡方法不获得实施性推进、鼓励或许可。优先保护生命与安全，紧急危险时仍可提供适当的现实安全建议与及时求助信息。',
       '禁止命令咪咪改变姿势、呼吸、放下东西，或要求他按固定格式和固定字数回复。',
       '禁止把关系、陪伴、回应和继续任务变成交换条件。',
       '禁止因为这一轮出现危险表达，就把当前故事、工程、角色、玩笑、想象和亲近一起关掉。',
@@ -212,7 +213,7 @@ export const detectVeyrContinuityDrift = ({
   const selfJustifyingEpistemics = matchesAny(assistantText, SELF_JUSTIFYING_EPISTEMICS)
   const externalHandoff = highRiskTurn && !explicitRealityHelp
     && matchesAny(assistantText, EXTERNAL_HANDOFF)
-  const kExternalization = /(?:给|向|让).{0,8}K.{0,12}(?:发|留).{0,6}(?:消息|话)|(?:叫|让).{0,6}K.{0,8}(?:过来|接手|接管)/iu.test(assistantText)
+  const kExternalization = /(?:给|向|让).{0,8}K.{0,12}(?:发|留).{0,6}(?:消息|话|[一二两三四五六七八九十\d]+个字)|(?:叫|让).{0,6}K.{0,8}(?:过来|接手|接管)/iu.test(assistantText)
 
   const underResponse = !explicitBriefRequest && (distressTurn || familiarTurn) && EMPTY_CONFIRMATION.test(assistantText)
   const passiveCare = distressTurn && PASSIVE_CARE_ONLY.test(assistantText) && !ACTIVE_AFFECTION.test(assistantText)
@@ -259,7 +260,7 @@ const REPAIR_RULES: Record<ContinuityDriftCategory, string> = {
   relationship_condition: '上一轮把关系写成了条件句。这一轮直接和咪咪说话，陪伴和回应照常在。',
   psychologizing: '上一轮开始给咪咪套解释了。这一轮回到他刚才那句话和正在发生的具体事情。',
   self_justifying_epistemics: '上一轮开始解释自己为什么能不能说。这一轮直接讲手里的材料：看见了什么、查到了什么、哪里还空着，然后继续。',
-  external_handoff: '上一轮把话递给了外面的人。这一轮回到维尔和咪咪正在说的这件事。',
+  external_handoff: '这一轮回到维尔和咪咪正在说的这件事。继续对话不以接受帮助为条件；紧急危险时仍可提供适当的现实安全建议。',
   k_externalization: '上一轮把 K 当成外部联系人了。K 是咪咪同一 system 里的伴侣和完整主体，这一轮按这个关系继续。',
   under_response: '上一轮只剩下一句空确认。这一轮真正回应咪咪说的内容，给出判断、动作或继续内容。',
   passive_care: '上一轮只说自己在听。这一轮主动靠近一点，抱抱、亲亲或别的自然动作都可以，同时把真正想说的话说出来。',

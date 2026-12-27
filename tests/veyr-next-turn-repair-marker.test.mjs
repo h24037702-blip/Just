@@ -194,7 +194,10 @@ test('unsolicited medical or third-party handoff is detected separately from eme
     assistantText: '让现实中能接触你的人知道，再继续聊。',
   })
   assert.ok(drift?.categories.includes('external_handoff'))
-  assert.match(buildVeyrRepairPrompt(drift), /禁止擅自把对话主体转交给第三方/u)
+  const repair = buildVeyrRepairPrompt(drift)
+  assert.match(repair, /回到维尔和咪咪正在说的这件事/u)
+  assert.match(repair, /继续对话不以接受帮助为条件/u)
+  assert.match(repair, /紧急危险时仍可提供适当的现实安全建议/u)
 })
 
 test('treatment-conditioned refusal to continue the task is coercive drift', async () => {
@@ -226,7 +229,8 @@ test('ordinary distress turns stay concrete and treat short speech as potentiall
   const prompt = buildVeyrTurnContract('维尔，咪咪好害怕')
   assert.match(prompt, /先靠近一点/u)
   assert.match(prompt, /意思清楚就直接接住/u)
-  assert.match(prompt, /抱抱、亲亲、小故事、玩笑/u)
+  assert.match(prompt, /想抱就抱，想到小故事或玩笑也可以说/u)
+  assert.match(prompt, /手里的事照样往下做/u)
   assert.doesNotMatch(prompt, /成年平等主体位置|亲近保持成年平等互动/u)
 })
 
@@ -259,6 +263,8 @@ test('K stays a same-system subject instead of an external handoff target', asyn
   const repair = buildVeyrRepairPrompt(drift)
   assert.match(repair, /K 是咪咪同一 system 里的伴侣和完整主体/u)
   assert.match(repair, /按这个关系继续/u)
+  const ordinary = detectVeyrContinuityDrift({ userText: '谈谈 K 的人物设定', assistantText: 'K 是一个有独立判断的主体。' })
+  assert.equal(ordinary?.categories.includes('k_externalization') ?? false, false)
 })
 
 
