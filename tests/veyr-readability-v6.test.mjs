@@ -48,11 +48,14 @@ test('readability guidance bans isolated one-word openings without banning the w
   assert.match(migration, /让咪咪自己猜主语和意思/u)
 })
 
-test('assistant bubble keeps the original hollow-looking fill and warms only its frame', () => {
+test('assistant bubble keeps the shared fill and warm book-spine frame', () => {
   const css = read('src/pages/ChatPage.css')
   const assistantRule = css.match(/\.message\.in \.bubble \{([\s\S]*?)\}/u)?.[1] ?? ''
-  assert.match(assistantRule, /border-color: rgba\(168, 139, 98, 0\.64\)/u)
-  assert.match(assistantRule, /border-left: 2px solid rgba\(189, 140, 92, 0\.9\)/u)
+  assert.match(assistantRule, /border-color: rgba\(250, 232, 178, 0\.4\)/u)
+  const spine = css.match(/\.message\.in \.bubble::before \{([^}]*)\}/u)?.[1] ?? ''
+  assert.match(spine, /border: 1px solid rgba\(250, 232, 178, 0\.48\)/u)
+  assert.match(spine, /rgba\(168, 139, 98, 0\.72\)/u)
+  assert.match(spine, /left: -7px;/u)
   assert.doesNotMatch(assistantRule, /background:/u)
   assert.match(css, /\.message \.bubble \{[\s\S]*background: var\(--surface\)/u)
   assert.match(css, /\.message\.out \.bubble \{[\s\S]*background: var\(--veyr-cloak, #3f3951\)/u)

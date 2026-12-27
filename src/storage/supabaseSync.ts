@@ -6093,3 +6093,24 @@ export const setRemoteMessageContextExcluded = async (
     : null
   return meta?.contextExcluded === true || meta?.context_excluded === true
 }
+
+
+export const setRemoteMessageSummaryProtected = async (
+  messageId: string,
+  protectedMessage: boolean,
+): Promise<{ key: string; active: boolean }> => {
+  if (!supabase) throw new Error('Supabase 客户端未配置')
+  const { data, error } = await supabase.rpc('veyr_set_message_summary_protected', {
+    p_message_id: messageId,
+    p_protected: protectedMessage,
+  })
+  if (error) throw error
+  const row = Array.isArray(data) ? data[0] : data
+  const meta = row?.meta && typeof row.meta === 'object' && !Array.isArray(row.meta)
+    ? row.meta as Record<string, unknown> : null
+  const mark = meta?.summaryProtection as { key?: unknown; active?: unknown } | undefined
+  if (!mark || typeof mark.key !== 'string' || typeof mark.active !== 'boolean') {
+    throw new Error('重要消息标记保存失败')
+  }
+  return { key: mark.key, active: mark.active }
+}

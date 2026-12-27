@@ -95,6 +95,7 @@ export type ChatMessage = {
     replyQuotes?: MessageReplyQuote[]
     veyrLetter?: VeyrLetterSnapshot
     contextExcluded?: boolean
+    summaryProtection?: { key: string; active: boolean }
     skillPolicy?: {
       required: string[]
       optional: string[]

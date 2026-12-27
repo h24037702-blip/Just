@@ -40,5 +40,6 @@ test('Veyr prompt defaults to local file edits and requires explicit full-file i
   assert.match(migration, /定位 → 小范围读取 → 局部修改 → 后台写回/u)
   assert.match(migration, /全文检查/u)
   assert.match(migration, /整份重写/u)
-  assert.match(runtime, /修改已有文件时默认先定位并读取必要片段/u)
+  assert.match(runtime, /修改已有文件时先找到需要的片段再改/u)
+  assert.match(runtime, /明确要全文检查、整份重写或完整输出时再处理整份/u)
 })
