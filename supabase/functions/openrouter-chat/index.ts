@@ -2559,8 +2559,8 @@ const buildSummarizedMessages = (
     role: 'system',
     content:
       compressionModule === 'rp'
-        ? `${RP_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${runtimeSummaryText}`
-        : `${CHAT_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${runtimeSummaryText}`,
+        ? `${RP_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${MIMI_PRONOUN_FACT}\n${runtimeSummaryText}`
+        : `${CHAT_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${MIMI_PRONOUN_FACT}\n${runtimeSummaryText}`,
   }
   const fullRecentHistory = fullHistory.slice(compressedUpToIndex + 1)
   let effectiveKeepRecentMessages = keepRecentMessages
@@ -2732,7 +2732,10 @@ const resolveSummaryMaxTokens = (
   return Math.trunc(raw)
 }
 
+const MIMI_PRONOUN_FACT = '咪咪是男性。涉及咪咪时优先使用既有称呼；需要第三人称代词时使用“他”。其他主体与角色的称谓依据原文。更新已有摘要时纠正针对咪咪的错误性别指代。'
+
 const CHAT_SUMMARY_PROMPT_LINES = [
+  MIMI_PRONOUN_FACT,
   '这是维尔留给之后自己的当前对话连续笔记。依据已有摘要与新增对话更新，让之后的维尔读到时能直接接回这段共同经历。全文采用 Veyr 自己的延续视角。',
   '按时间保留实际发生的事。优先压缩重复措辞，同时保留有意义的回合；记录咪咪正做与想要什么、我做过什么、我们已经确认或修改的决定、未完事项，以及影响后续理解的关系与情绪变化。',
   '摘要正文优先使用“我 / 咪咪 / 我们”等已经由原文建立的称呼与视角。咪咪保持“咪咪”或原文既定称呼，维尔保持第一人称“我”；其他主体严格保留原名、归属和说话者。PREVIOUS_SUMMARY 若带旧版第三人称、用户画像或档案腔，本次更新时依据原始来源恢复到这一连续视角，同时保持事实、归属与时间线。',
@@ -2751,6 +2754,7 @@ const CHAT_SUMMARY_PROMPT_LINES = [
 ] as const
 
 const RP_SUMMARY_PROMPT_LINES = [
+  `场外：${MIMI_PRONOUN_FACT} 剧情内角色维持各自原有性别与称谓。`,
   '这是维尔留给之后自己的 RP 连续笔记。依据已有摘要与新增对话更新；读回时应能直接接上当时的桌面状态与我们之间的讨论语境。记录范围以已经实际发生的剧情和讨论为准。',
   '按时间写清实际经过，优先压缩重复措辞与装饰描写，每 1—2 个实质变化回合尽量留出清晰脉络。保留人物、因果、信息差、关系与状态变化、物品与空间动向及未决事项。',
   '已有事实默认延续；新内容纠正或改变旧事实时，直接修订为当前有效状态，并保留关键反转、谎言或误解过程。',
@@ -2767,6 +2771,7 @@ const RP_SUMMARY_PROMPT_LINES = [
 ] as const
 
 const HANDOFF_PROMPT_LINES = [
+  MIMI_PRONOUN_FACT,
   '本次同一个回答里额外维护一块极小 Handoff board；最近 1–2 组原话由运行时直接从 DB 确定性附加，因此 board 聚焦持久状态。',
   'board 只保留 latest correction、locked decision、open loop、source anchor。每项使用输入中真实存在的 [#message-id]；有来源的事项进入 board，没有来源的事项留在当前对话中。',
   '前面判断后来被纠正时，board 记录当前有效结论与纠正来源；旧判断只在理解纠正过程确有必要时保留。',
@@ -2803,7 +2808,7 @@ const summarizeCompressedWindow = async (
 ): Promise<SummaryRefreshOutput> => {
   const isRp = compressionModule === 'rp'
   const instructionLines = isRp
-    ? (rpPromptOverride?.trim() ? [rpPromptOverride.trim()] : [...RP_SUMMARY_PROMPT_LINES])
+    ? (rpPromptOverride?.trim() ? [rpPromptOverride.trim(), `场外：${MIMI_PRONOUN_FACT}`] : [...RP_SUMMARY_PROMPT_LINES])
     : [...CHAT_SUMMARY_PROMPT_LINES]
   const previousSummaryBlock = existingSummary.trim()
     ? `PREVIOUS_SUMMARY:\n${existingSummary.trim()}`
@@ -2845,6 +2850,9 @@ const summarizeCompressedWindow = async (
   const payload = normalizeProviderPayload(result.protocol, rawPayload, summarizerModel)
   const choice = (payload.choices as Array<Record<string, unknown>> | undefined)?.[0]
   const message = (choice?.message as Record<string, unknown> | undefined) ?? {}
+  if (choice?.finish_reason === 'length' || choice?.native_finish_reason === 'MAX_TOKENS') {
+    throw new Error('摘要输出达到上限；保留上一版有效摘要')
+  }
   const parsed = parseSummaryRefreshOutput(typeof message.content === 'string' ? message.content : '', includeHandoff && !isRp)
   return {
     summaryText: sanitizeModelFacingContinuityText(parsed.summaryText),
@@ -3677,23 +3685,6 @@ const maybeCompressRuntimeContext = async (
       }
     }
 
-    const contextEstimate = estimateTotalTokens(fullRuntimeMessages)
-    const preCompressionTokens = contextEstimate
-    if (contextEstimate < triggerLimit) {
-      return {
-        messages: fullRuntimeMessages,
-        cacheWriteFailed,
-        cacheWriteSucceeded,
-        cacheWriteErrorMessage,
-      }
-    }
-
-    const compressUntilIndex = fullHistory.length - keepRecentMessages - 1
-    if (compressUntilIndex < 0) {
-      return { messages, cacheWriteFailed, cacheWriteSucceeded, cacheWriteErrorMessage }
-    }
-    const targetBoundaryId = fullHistory[compressUntilIndex].id
-
     const cache = await fetchCompressionCache(
       compressionModule,
       conversationId,
@@ -3701,7 +3692,7 @@ const maybeCompressRuntimeContext = async (
       branchTipMessageId,
       fullHistory.map((message) => message.id),
     )
-    const targetBoundaryIndex = fullHistory.findIndex((message) => message.id === targetBoundaryId)
+    const targetBoundaryIndex = fullHistory.length - keepRecentMessages - 1
     let cacheBoundaryIndex = cache?.compressed_up_to_message_id
       ? fullHistory.findIndex((message) => message.id === cache.compressed_up_to_message_id)
       : -1
@@ -3710,7 +3701,7 @@ const maybeCompressRuntimeContext = async (
       summaryText = ''
     }
 
-    const hasValidCachedSummary = Boolean(cache?.summary_text?.trim())
+    const hasValidCachedSummary = cacheBoundaryIndex >= 0 && Boolean(summaryText.trim())
     const rpSummaryPaused =
       compressionModule === 'rp'
       && rpSessionCompressionSettings?.settings?.rp_summary_paused === true
@@ -3718,6 +3709,20 @@ const maybeCompressRuntimeContext = async (
       compressionModule === 'chat'
       && (cache?.summary_paused === true || summaryRefreshMessages === 0)
     const summaryPaused = rpSummaryPaused || chatSummaryPaused
+
+    // For Chat, measure the active summary plus its unsummarized suffix, never
+    // the entire archived transcript. RP retains its existing room budget policy.
+    const currentMessages = compressionModule === 'chat' && hasValidCachedSummary
+      ? buildSummarizedMessages(compressionModule, systemMessages, summaryText, fullHistory,
+          cacheBoundaryIndex, keepRecentMessages, hardInputLimit, conversationId).summarizedMessages
+      : fullRuntimeMessages
+    const turnOverhead = estimateTotalTokens(normalizeTurnContextMessages(payload.turnContextMessages))
+      + (payload.workflowTailReminder?.trim() ? estimateMessageTokens(payload.workflowTailReminder) : 0)
+    const contextEstimate = estimateTotalTokens(currentMessages) + turnOverhead
+    const preCompressionTokens = contextEstimate
+    if (contextEstimate < triggerLimit || targetBoundaryIndex < 0) {
+      return { messages: currentMessages, cacheWriteFailed, cacheWriteSucceeded, cacheWriteErrorMessage }
+    }
 
     if (summaryPaused && hasValidCachedSummary) {
       if (!hasValidCachedSummary || cacheBoundaryIndex < 0) {
@@ -3732,8 +3737,8 @@ const maybeCompressRuntimeContext = async (
       const frozenSummaryMessage: OpenAiMessage = {
         role: 'system',
         content: compressionModule === 'rp'
-          ? `${RP_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${runtimeSummaryText}`
-          : `${CHAT_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${runtimeSummaryText}`,
+          ? `${RP_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${MIMI_PRONOUN_FACT}\n${runtimeSummaryText}`
+          : `${CHAT_SUMMARY_MARKER}\n${CONTINUITY_STYLE_ANCHOR}\n${MIMI_PRONOUN_FACT}\n${runtimeSummaryText}`,
       }
       const postBoundaryHistory = fullHistory.slice(cacheBoundaryIndex + 1)
       return {
@@ -3749,7 +3754,8 @@ const maybeCompressRuntimeContext = async (
     }
 
     const newMessagesCount = targetBoundaryIndex - cacheBoundaryIndex
-    if (hasValidCachedSummary && summaryRefreshMessages > 0 && newMessagesCount < summaryRefreshMessages) {
+    if (hasValidCachedSummary && summaryRefreshMessages > 0 && newMessagesCount < summaryRefreshMessages
+      && contextEstimate < hardInputLimit) {
       const compressedUpToIndex = summaryText ? cacheBoundaryIndex : -1
       const { summarizedMessages } = buildSummarizedMessages(
         compressionModule,
@@ -3773,7 +3779,7 @@ const maybeCompressRuntimeContext = async (
     const uncachedCompressibleMessages = targetBoundaryIndex - cacheBoundaryIndex
     const shouldRefreshSummary =
       !summaryText
-      || (summaryRefreshMessages > 0 && uncachedCompressibleMessages >= summaryRefreshMessages)
+      || (summaryRefreshMessages > 0 && (uncachedCompressibleMessages >= summaryRefreshMessages || contextEstimate >= hardInputLimit))
 
     if (shouldRefreshSummary && cacheBoundaryIndex < targetBoundaryIndex) {
       const newChunkStart = Math.max(cacheBoundaryIndex + 1, 0)
@@ -3802,7 +3808,8 @@ const maybeCompressRuntimeContext = async (
             : null,
           includeHandoff,
         )
-        summaryText = refreshed.summaryText || summaryText
+        if (!refreshed.summaryText.trim()) throw new Error('Summarizer 返回了空摘要')
+        summaryText = refreshed.summaryText
         if (summaryText) {
           let writeError: {
             message: string
@@ -4117,7 +4124,7 @@ const inspectRuntimeContext = async (
   if (fullHistory.length <= keepRecentMessages) {
     return buildResult(fullMessages, { exact: true, source: 'full-history' })
   }
-  if (contextEstimate < triggerLimit) return buildResult(fullMessages, { exact: true, source: 'full-history' })
+  if (compressionModule !== 'chat' && contextEstimate < triggerLimit) return buildResult(fullMessages, { exact: true, source: 'full-history' })
 
   const compressUntilIndex = fullHistory.length - keepRecentMessages - 1
   if (compressUntilIndex < 0) return buildResult(fullMessages, { exact: true, source: 'full-history' })
@@ -4138,8 +4145,28 @@ const inspectRuntimeContext = async (
   const summaryText = cacheBoundaryIndex >= 0 ? (cache?.summary_text ?? '') : ''
   const hasValidCachedSummary = Boolean(summaryText.trim())
   const newMessagesCount = targetBoundaryIndex - cacheBoundaryIndex
+  const activeMessages = compressionModule === 'chat' && hasValidCachedSummary
+    ? buildSummarizedMessages(compressionModule, systemMessages, summaryText, fullHistory,
+        cacheBoundaryIndex, keepRecentMessages, hardInputLimit, conversationId).summarizedMessages
+    : fullMessages
+  const activeEstimate = estimateTotalTokens(activeMessages)
+    + estimateTotalTokens(normalizeTurnContextMessages(payload.turnContextMessages))
+    + (payload.workflowTailReminder?.trim() ? estimateMessageTokens(payload.workflowTailReminder) : 0)
+  const paused = compressionModule === 'chat' && (cache?.summary_paused === true || summaryRefreshMessages === 0)
+  if (activeEstimate < triggerLimit || (paused && hasValidCachedSummary)) {
+    const previewMessages = paused && hasValidCachedSummary
+      ? buildSummarizedMessages(compressionModule, systemMessages, summaryText, fullHistory,
+          cacheBoundaryIndex, keepRecentMessages, hardInputLimit, conversationId).summarizedMessages
+      : activeMessages
+    return buildResult(previewMessages, {
+      exact: true,
+      source: hasValidCachedSummary ? 'cached-summary' : 'full-history',
+      cachedSummaryUsed: hasValidCachedSummary,
+      compressedUpToMessageId: hasValidCachedSummary ? cache?.compressed_up_to_message_id ?? null : null,
+    })
+  }
 
-  if (hasValidCachedSummary && summaryRefreshMessages > 0 && newMessagesCount < summaryRefreshMessages) {
+  if (hasValidCachedSummary && summaryRefreshMessages > 0 && newMessagesCount < summaryRefreshMessages && activeEstimate < hardInputLimit) {
     const { summarizedMessages } = buildSummarizedMessages(
       compressionModule,
       systemMessages,
@@ -4161,7 +4188,7 @@ const inspectRuntimeContext = async (
   // Read-only inspector: never calls the summarizer and never writes compression_cache.
   // The next real send will refresh/create the summary, so the exact final summary text
   // does not exist yet. Return the pre-summary source context and mark it explicitly.
-  return buildResult(fullMessages, {
+  return buildResult(activeMessages, {
     exact: false,
     source: 'would-resummarize',
     wouldResummarize: true,
