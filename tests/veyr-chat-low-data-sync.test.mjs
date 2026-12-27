@@ -21,5 +21,6 @@ test('chat low-data optimization does not alter ChatPage rendering or scrolling 
   const chat = read('src/pages/ChatPage.tsx')
   assert.doesNotMatch(chat, /fetchRemoteSessionSyncHead/u)
   assert.doesNotMatch(chat, /low-data|dataSaver|DATA_SAVER/u)
-  assert.match(app, /mergeMessages\(loadedForSession, page\.messages\)/u)
+  assert.match(app, /mergeMessages\(loadedForSession, refreshedMessages\)/u)
+  assert.match(app, /applySnapshot\(repairedSessions, \[\.\.\.otherSessionMessages, \.\.\.nextSessionMessages\]\)/u)
 })
