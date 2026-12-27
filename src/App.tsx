@@ -51,6 +51,7 @@ import {
   switchRemoteChatSibling,
   setRemoteCurrentBranch,
   setRemoteMessageContextExcluded,
+  setRemoteMessageSummaryProtected,
   updateRemoteMessageContent,
   updateRemoteMessageMeta,
   fetchRemoteSessions,
@@ -3587,6 +3588,7 @@ const App = () => {
             branchTipMessageId: savedUserMessageId ?? undefined,
             messages: firstRoundMessages,
             turnContextMessages,
+            ...(turnReplyQuotes.length ? { replyQuoteIds: turnReplyQuotes.map((quote) => quote.messageId) } : {}),
             ...(firstRoundPinnedPrefixMessageCount > 0
               ? { pinnedPrefixMessageCount: firstRoundPinnedPrefixMessageCount }
               : {}),
@@ -6025,6 +6027,16 @@ const App = () => {
     [applySnapshot, isStreaming, user],
   )
 
+  const setMessageSummaryProtected = useCallback(async (messageId: string, protectedMessage: boolean) => {
+    if (isStreaming) throw new Error('生成期间暂不修改重要消息标记')
+    if (!user) throw new Error('请登录后保存重要消息标记')
+    const applied = await setRemoteMessageSummaryProtected(messageId, protectedMessage)
+    const nextMessages = messagesRef.current.map((message) => message.id === messageId
+      ? { ...message, meta: { ...(message.meta ?? {}), summaryProtection: applied } }
+      : message)
+    applySnapshot(sessionsRef.current, nextMessages)
+  }, [applySnapshot, isStreaming, user])
+
   const likeAssistantMessage = useCallback(async (sessionId: string, messageId: string) => {
     const session = sessionsRef.current.find((item) => item.id === sessionId)
     const branchMessages = selectCurrentBranchMessages(session, messagesRef.current)
@@ -6896,6 +6908,7 @@ const App = () => {
                 workflowInstructionConfig={workflowInstructionConfig}
                 onSelectWorkflowPreset={handleSessionWorkflowPresetChange}
                 onSetMessageContextExcluded={setMessageContextExcluded}
+                onSetMessageSummaryProtected={setMessageSummaryProtected}
                 onLikeMessage={likeAssistantMessage}
                 onSwitchBranch={switchChatBranch}
                 onDeleteMessage={removeMessage}
@@ -7371,6 +7384,7 @@ const ChatRoute = ({
   workflowInstructionConfig,
   onSelectWorkflowPreset,
   onSetMessageContextExcluded,
+  onSetMessageSummaryProtected,
   onLikeMessage,
   onSwitchBranch,
   onDeleteMessage,
@@ -7415,6 +7429,7 @@ const ChatRoute = ({
   workflowInstructionConfig: WorkflowInstructionConfig
   onSelectWorkflowPreset: (sessionId: string, presetId: string | null | undefined) => Promise<void>
   onSetMessageContextExcluded: (messageId: string, excluded: boolean) => Promise<void>
+  onSetMessageSummaryProtected: (messageId: string, protectedMessage: boolean) => Promise<void>
   onLikeMessage: (sessionId: string, messageId: string) => Promise<void>
   onSwitchBranch: (sessionId: string, messageId: string, direction: -1 | 1) => Promise<void>
   onDeleteMessage: (messageId: string) => Promise<void>
@@ -7561,6 +7576,7 @@ const ChatRoute = ({
         workflowDefaultPresetId={workflowInstructionConfig.defaultPresetId}
         onSelectWorkflowPreset={(presetId) => onSelectWorkflowPreset(activeSession.id, presetId)}
         onSetMessageContextExcluded={onSetMessageContextExcluded}
+        onSetMessageSummaryProtected={onSetMessageSummaryProtected}
         onLikeMessage={(messageId) => onLikeMessage(activeSession.id, messageId)}
         onSwitchBranch={(messageId, direction) => onSwitchBranch(activeSession.id, messageId, direction)}
         onDeleteMessage={onDeleteMessage}
