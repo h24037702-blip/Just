@@ -94,3 +94,5 @@
 - `20261219213000_veyr_live_voice_affect.sql` — 发布 Veyr Chat V6 日常声线：自然称呼咪咪、工作态保持关系在场、允许碎碎念/比喻/小故事/段落呼吸/少量 emoji；以正面主句承载范围与前提。
 
 - `20261227180000_veyr_chat_summary_protection.sql` — 消息重要标记、当前分支受保护摘要及上一版备份；仅新增字段与所有者限定 RPC，不删除消息或现有摘要。
+
+- `20261227210000_veyr_tool_continuity_rule.sql` — 仅在现有 Chat Rules 的事实与工具段落插入已确认的连续性句子；保留原文、历史版本和其他规则。
