@@ -88,11 +88,10 @@ export const resolveSummaryThresholds = (window: number, hardInput: number, user
 export const shouldRefreshChatSummary = (input: {
   activeTokens: number; ordinaryLimit: number; hardInput: number; paused: boolean;
   existingSummary: boolean; newEligibleCount: number; refreshInterval: number;
-  hasPendingRelease?: boolean
 }): boolean => {
   if (input.paused || input.refreshInterval === 0 || input.activeTokens < input.ordinaryLimit) return false
   if (!input.existingSummary) return true
-  return input.hasPendingRelease === true || input.newEligibleCount >= input.refreshInterval || input.activeTokens >= input.hardInput
+  return input.newEligibleCount >= input.refreshInterval || input.activeTokens >= input.hardInput
 }
 
 // Decide before the only model call. "Projected" includes normal-summary allowance,
