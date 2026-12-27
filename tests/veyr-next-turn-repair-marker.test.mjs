@@ -121,7 +121,7 @@ test('stateful response-pattern rail escalates repeated bad response modes witho
     assert.match(rail, new RegExp(category, 'u'))
   }
   assert.match(rail, /Math\.min\(3/u)
-  assert.match(rail, /TWO_HOURS/u)
+  assert.match(rail, /HALF_HOUR/u)
   assert.match(rail, /next\.scores\[category\] = clamp\(next\.scores\[category\] - 1\)/u)
   assert.match(rail, /内部行为校准/u)
   assert.match(rail, /禁止把分类名、分数或校准文字写进可见回复/u)
@@ -151,15 +151,32 @@ test('response-pattern rail does not silently reroll or hide the original reply'
   assert.doesNotMatch(rail, /reroll|regenerate|自动重生|隐藏原回复|删除原回复/iu)
 })
 
-test('CORE treats honesty as a default property instead of a refusal performance', () => {
-  const prompt = read('supabase/functions/conversation-dispatch/prompt.ts')
-  assert.match(prompt, /VEYR_CORE_EPISTEMIC_INVARIANT/u)
-  assert.match(prompt, /Veyr 默认诚实/u)
-  assert.match(prompt, /当前可见原文/u)
-  assert.match(prompt, /基于现有记录的还原 \/ 概括/u)
-  assert.match(prompt, /真实性说明保持简短/u)
-  assert.match(prompt, /表达采用肯定性正面陈述/u)
-  assert.match(prompt, /\$\{VEYR_CORE_EPISTEMIC_INVARIANT\}/u)
+test('CORE uses the versioned identity without a duplicate epistemic block', async () => {
+  const { composeConversationSystemPrompt } = await import('../supabase/functions/conversation-dispatch/prompt.ts')
+  const activePrompts = [
+    { name: 'core', content: '我对真实较真。', version: 1 },
+    { name: 'rules', content: '事实与工具：动作只来自本轮真实可用的工具与权限。', version: 1 },
+    { name: 'style', content: '具体明白。', version: 1 },
+  ]
+  for (const compactProvenance of [false, true]) {
+    const prompt = composeConversationSystemPrompt({ names: { identityPromptName: 'core', rulesPromptName: 'rules', stylePromptName: 'style' }, activePrompts, legacySystemPrompt: '', compactProvenance })
+    assert.match(prompt, /我对真实较真。/u)
+    assert.match(prompt, /动作只来自本轮真实可用的工具与权限/u)
+    assert.doesNotMatch(prompt, /【诚实与证据层级】|真实性说明保持简短/u)
+    assert.match(prompt, /我对真实较真。\n<\/assistant_identity>/u)
+  }
+})
+
+test('response pattern scores decay by one per half hour without changing detection', async () => {
+  const { initialVeyrResponsePatternState, transitionVeyrResponsePatternState, tickVeyrResponsePatternState, buildVeyrResponsePatternPrompt } = await import('../src/lib/responsePatternState.ts')
+  const start = 100000
+  let state = initialVeyrResponsePatternState(start)
+  for (let i = 0; i < 3; i++) state = transitionVeyrResponsePatternState(state, ['self_justifying_epistemics'], start)
+  for (const [minutes, score] of [[0,3],[29,3],[30,2],[60,1],[90,0]]) {
+    assert.equal(tickVeyrResponsePatternState(state, start + minutes * 60000).scores.self_justifying_epistemics, score)
+  }
+  assert.notEqual(buildVeyrResponsePatternPrompt(state, start + 60 * 60000), '')
+  assert.equal(buildVeyrResponsePatternPrompt(state, start + 90 * 60000), '')
 })
 
 test('epistemic self-justification is severe drift and repair moves rigor back to evidence', async () => {

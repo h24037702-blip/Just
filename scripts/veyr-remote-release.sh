@@ -228,6 +228,7 @@ approved_migrations=(
   20261222090000_veyr_voice_final_integrated.sql
   20261222102000_veyr_voice_perfect_restore.sql
   20261227180000_veyr_chat_summary_protection.sql
+  20261227210000_veyr_tool_continuity_rule.sql
 )
 
 release_dir=".veyr-release"

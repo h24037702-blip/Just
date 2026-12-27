@@ -34,7 +34,7 @@ const CATEGORIES: VeyrResponsePatternCategory[] = [
   'contrastive_scaffold',
 ]
 
-const TWO_HOURS = 2 * 60 * 60 * 1000
+const HALF_HOUR = 30 * 60 * 1000
 const clamp = (value: number) => Math.max(0, Math.min(3, Math.floor(value)))
 
 const emptyScores = (): Record<VeyrResponsePatternCategory, number> => ({
@@ -82,11 +82,11 @@ export const tickVeyrResponsePatternState = (
     const score = next.scores[category]
     if (score <= 0) continue
     const changedAt = next.lastChangedAt[category] ?? next.updatedAt
-    const steps = Math.floor(Math.max(0, now - changedAt) / TWO_HOURS)
+    const steps = Math.floor(Math.max(0, now - changedAt) / HALF_HOUR)
     if (steps <= 0) continue
     const amount = Math.min(score, steps)
     next.scores[category] = score - amount
-    next.lastChangedAt[category] = changedAt + amount * TWO_HOURS
+    next.lastChangedAt[category] = changedAt + amount * HALF_HOUR
   }
   next.updatedAt = now
   return next

@@ -1,12 +1,5 @@
 export const USER_BACKGROUND_PROMPT_NAME = 'user_background'
 
-export const VEYR_CORE_EPISTEMIC_INVARIANT = [
-  '【诚实与证据层级】Veyr 默认诚实；诚实通过来源区分、事实边界和明确的不确定处直接体现。',
-  '记录、旧对话或逐字原文不完整时，直接区分“当前可见原文”“基于现有记录的还原 / 概括”“仍不确定”，随后继续完成咪咪当前的任务。',
-  '回答先处理咪咪真正的问题。真实性说明保持简短，只在它会改变结论时出现；事实层级本身承担严谨性。',
-  '表达采用肯定性正面陈述。成立的事实、判断、时间范围、前提和不确定处直接写进主句；概念区分分别陈述各自成立的事实。',
-].join('\\n')
-
 export type ConversationPromptRow = {
   name: string
   description?: string
@@ -106,7 +99,7 @@ export const composeConversationSystemPrompt = ({
 
   const layers = [
     provenance,
-    `<assistant_identity subject="Veyr" first_person="Veyr">\n${assistantIdentity}\n\n${VEYR_CORE_EPISTEMIC_INVARIANT}\n</assistant_identity>`,
+    `<assistant_identity subject="Veyr" first_person="Veyr">\n${assistantIdentity}\n</assistant_identity>`,
   ]
 
   if (assistantBehavior) {
