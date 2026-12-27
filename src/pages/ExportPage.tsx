@@ -28,7 +28,7 @@ type SessionRow = {
 type MessageRow = {
   id: string
   session_id: string
-  role: 'user' | 'assistant'
+  role: string
   content: string
   created_at: string
   client_created_at: string | null
@@ -47,7 +47,7 @@ type SnackPostRow = {
 type SnackReplyRow = {
   id: string
   post_id: string
-  role: 'user' | 'assistant'
+  role: string
   content: string
   created_at: string
   is_deleted: boolean
@@ -64,7 +64,7 @@ type SyzygyPostRow = {
 type SyzygyReplyRow = {
   id: string
   post_id: string
-  author_role: 'user' | 'ai'
+  author_role: string
   content: string
   created_at: string
   is_deleted: boolean
@@ -74,7 +74,7 @@ type MemoryEntryRow = {
   id: string
   content: string
   source: string
-  status: 'confirmed' | 'pending'
+  status: string
   created_at: string
   updated_at: string
   is_deleted: boolean
