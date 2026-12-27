@@ -3322,7 +3322,13 @@ const ChatPage = ({
                     <div className="context-inspector-meta">
                       <span>视觉能力：{contextInspectorResult.model.capabilities.vision || contextInspectorResult.model.capabilities.image_input ? '可用' : '未启用'}</span>
                       <span>保留最近消息：{contextInspectorResult.compression.keepRecentMessages ?? '—'}</span>
-                      <span>压缩阈值：{contextInspectorResult.compression.triggerLimit?.toLocaleString() ?? '—'}</span>
+                      <span>普通压缩阈值：{contextInspectorResult.compression.triggerLimit?.toLocaleString() ?? '—'}</span>
+                       {contextInspectorResult.compression.importantTriggerLimit != null ? <>
+                         <span>实际输入上限：{contextInspectorResult.compression.hardInputLimit?.toLocaleString()}</span>
+                         <span>重要消息延迟压缩阈值：{contextInspectorResult.compression.importantTriggerLimit.toLocaleString()}</span>
+                         <span>重要消息：{contextInspectorResult.compression.protectedMessageCount ?? 0} 条；本轮预计压缩 {contextInspectorResult.compression.protectedCompressionCount ?? 0} 条</span>
+                         <span>当前估算：{contextInspectorResult.compression.activeTokens?.toLocaleString()}；预计压缩后：{contextInspectorResult.compression.projectedTokens?.toLocaleString()} tokens（最终注入前）</span>
+                       </> : null}
                       <span>思考：{contextInspectorResult.reasoning.enabled
                         ? `${contextInspectorResult.reasoning.requestedEffort ?? 'auto'} → ${contextInspectorResult.reasoning.resolvedEffort ?? 'Provider 默认'}`
                         : '关闭'}</span>
