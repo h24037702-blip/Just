@@ -1,3 +1,4 @@
+import { readAllPages } from '../lib/pagedRows'
 import type { StashItem } from '../types'
 import { supabase, supabasePublicConfig } from '../supabase/client'
 
@@ -139,32 +140,31 @@ export const listLibraryFileStatuses = async (): Promise<LibraryFileStatus[]> =>
   // until database.types.ts is regenerated from the deployed schema.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = client as any
-  const [{ data: filesData, error: filesError }, { data: jobsData, error: jobsError }, { data: profileData, error: profileError }] = await Promise.all([
-    db.from('veyr_library_files')
-      .select('id,stash_item_id,source_chat_asset_id,file_name,mime_type,size_bytes,parse_status,parser,parser_version,tags,source_type,created_at,updated_at')
-      .order('created_at', { ascending: true }),
-    db.from('veyr_parse_jobs')
-      .select('id,file_id,status,completed_units,total_units,last_error,created_at')
-      .order('created_at', { ascending: false }),
+  const [files, jobs, { data: profileData, error: profileError }] = await Promise.all([
+    readAllPages<LibraryFileRow>((from, to, includeCount) => db.from('veyr_library_files')
+      .select('id,stash_item_id,source_chat_asset_id,file_name,mime_type,size_bytes,parse_status,parser,parser_version,tags,source_type,created_at,updated_at', includeCount ? { count: 'exact' } : {})
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to), { key: row => row.id }),
+    readAllPages<ParseJobRow>((from, to, includeCount) => db.from('veyr_parse_jobs')
+      .select('id,file_id,status,completed_units,total_units,last_error,created_at', includeCount ? { count: 'exact' } : {})
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to), { key: row => row.id }),
     db.from('veyr_embedding_profiles')
       .select('id')
       .eq('active', true)
       .limit(1)
       .maybeSingle(),
   ])
-  if (filesError) throw filesError
-  if (jobsError) throw jobsError
   if (profileError) throw profileError
-
-  const files = (filesData ?? []) as LibraryFileRow[]
-  const jobs = (jobsData ?? []) as ParseJobRow[]
   const activeProfileId = (profileData as EmbeddingProfileRow | null)?.id ?? null
-  const fileVectorRows: FileVectorStatusRow[] = []
-  if (activeProfileId) {
-    const { data: vectorData, error: vectorError } = await db.rpc('veyr_library_file_index_status', { p_profile_id: activeProfileId })
-    if (vectorError) throw vectorError
-    fileVectorRows.push(...((vectorData ?? []) as FileVectorStatusRow[]))
-  }
+  const fileVectorRows = activeProfileId
+    ? await readAllPages<FileVectorStatusRow>((from, to, includeCount) => db
+        .rpc('veyr_library_file_index_status', { p_profile_id: activeProfileId }, includeCount ? { count: 'exact' } : {})
+        .order('file_id', { ascending: true })
+        .range(from, to), { key: row => row.file_id })
+    : []
   const vectorByFile = new Map(fileVectorRows.map((row) => [row.file_id, row]))
   const latestByFile = new Map<string, ParseJobRow>()
   jobs.forEach((job) => {

@@ -1,3 +1,4 @@
+import { readAllPages } from '../lib/pagedRows'
 import { supabase } from '../supabase/client'
 import type { Database, Json } from '../supabase/database.types'
 
@@ -175,13 +176,14 @@ const mapProvider = (row: Record<string, unknown>): LlmProvider => ({
 
 export const fetchLlmProviders = async (userId: string): Promise<LlmProvider[]> => {
   if (!supabase) return []
-  const { data, error } = await supabase
+  const client = supabase
+  const data = await readAllPages((from, to, includeCount) => client
     .from('llm_providers')
-    .select('id,user_id,name,display_name,base_url,secret_name,api_key,active,priority,relay_shield_mode')
+    .select('id,user_id,name,display_name,base_url,secret_name,api_key,active,priority,relay_shield_mode', includeCount ? { count: 'exact' } : {})
     .eq('user_id', userId)
     .order('priority', { ascending: true })
     .order('created_at', { ascending: true })
-  if (error) throw error
+    .order('id', { ascending: true }).range(from, to), { key: row => row.id })
   return (data ?? []).map((row) => mapProvider(row as Record<string, unknown>))
 }
 
@@ -384,19 +386,19 @@ export const purgeProviderTrash = async (trashId: string) => {
 
 export const fetchEnabledModelsWithProviders = async (userId: string): Promise<EnabledModelRecord[]> => {
   if (!supabase) return []
-  const { data: providersData, error: providersError } = await supabase
+  const client = supabase
+  const providersData = await readAllPages((from, to, includeCount) => client
     .from('llm_providers')
-    .select('id,display_name')
-    .eq('user_id', userId)
-  if (providersError) throw providersError
+    .select('id,display_name', includeCount ? { count: 'exact' } : {})
+    .eq('user_id', userId).order('id', { ascending: true }).range(from, to), { key: row => row.id })
   const providerMap = new Map((providersData ?? []).map((item) => [String(item.id), String(item.display_name ?? '')]))
 
-  const { data, error } = await supabase
+  const data = await readAllPages((from, to, includeCount) => client
     .from('enabled_models')
-    .select('id,user_id,provider_id,model_id,display_name,is_default,capabilities,context_length,metadata')
+    .select('id,user_id,provider_id,model_id,display_name,is_default,capabilities,context_length,metadata', includeCount ? { count: 'exact' } : {})
     .eq('user_id', userId)
     .order('enabled_at', { ascending: true })
-  if (error) throw error
+    .order('id', { ascending: true }).range(from, to), { key: row => row.id })
 
   return (data ?? []).map((row) => {
     const context = resolveContextFields(row.context_length, row.metadata)
