@@ -14,6 +14,7 @@ export type ChatSummaryStatus = {
   previousAvailable: boolean
   previousSavedAt: string | null
   refreshMessages: number
+  protectedMessages?: Array<{ id: string; role: string; preview: string; compressed: boolean }>
 }
 
 type ChatSummaryAction = 'status' | 'save' | 'summarize' | 'restore' | 'pause' | 'resume'
