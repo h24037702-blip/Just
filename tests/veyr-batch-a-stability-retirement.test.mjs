@@ -8,7 +8,9 @@ test('chat activation follows session id and refresh preserves expanded history'
   const app = read('src/App.tsx')
   assert.match(app, /\[activeSession\?\.id, onActiveSessionChange\]/u)
   assert.match(app, /const loadedForSession = messagesRef\.current\.filter/u)
-  assert.match(app, /mergeMessages\(loadedForSession, page\.messages\)/u)
+  assert.match(app, /mergeMessages\(loadedForSession, refreshedMessages\)/u)
+  assert.match(app, /refreshedMessages = mergeMessages\(fullSessionMessages, branchPage\.messages\)/u)
+  assert.match(app, /applySnapshot\(repairedSessions, \[\.\.\.otherSessionMessages, \.\.\.nextSessionMessages\]\)/u)
   assert.doesNotMatch(app, /mergeMessages\(pendingForSession, page\.messages\)/u)
 })
 
