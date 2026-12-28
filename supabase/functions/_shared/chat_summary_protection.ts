@@ -143,3 +143,17 @@ export const acceptProtectedSummaries = (raw: string, selected: ProtectedSelecti
   }
   return { ordinary, snapshots }
 }
+
+// Only remove an exact, same-role copy of a covered ordinary history message
+// from the request's fixed prefix. Never deduplicate the live chronological
+// suffix or a deliberate current-turn quote; never touch persisted messages.
+export const removeCoveredHistoryFromPrefix = <T extends { role: string; content: unknown }>(
+  prefix: T[], rows: SummaryHistoryRow[], boundary: number, snapshots: ProtectedSnapshots,
+): T[] => {
+  if (boundary < 0) return prefix
+  const covered = new Set(rows.slice(0, boundary + 1)
+    .filter(row => (row.role === 'user' || row.role === 'assistant') && !heldHistoryRow(row, snapshots))
+    .map(row => JSON.stringify([row.role, row.content.trim()])))
+  return prefix.filter(message => typeof message.content !== 'string'
+    || !covered.has(JSON.stringify([message.role, message.content.trim()])))
+}

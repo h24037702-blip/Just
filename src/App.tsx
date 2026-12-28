@@ -2549,6 +2549,8 @@ const App = () => {
         let actualModel = effectiveModel
         let actualProvider = 'unknown'
         let actualProtocol: string | null = null
+        let wireReasoning: string | null = null
+        let wireContextEstimate: string | null = null
         let lastFinishReason = ''
         let lastNativeFinishReason = ''
         let pendingDelta = ''
@@ -2841,6 +2843,8 @@ const App = () => {
             model: actualModel,
             provider: actualProvider,
             ...(actualProtocol ? { protocol: actualProtocol } : {}),
+            ...(wireReasoning ? { wireReasoning } : {}),
+            ...(wireContextEstimate ? { wireContextEstimate } : {}),
             streaming,
             params: paramsSnapshot,
             generationId: assistantClientId,
@@ -4230,6 +4234,11 @@ const App = () => {
               try { actualProvider = decodeURIComponent(providerHeader) } catch { actualProvider = providerHeader }
             }
             if (protocolHeader) actualProtocol = protocolHeader
+            const reasoningHeader = response.headers.get('x-veyr-reasoning-sent')
+            if (reasoningHeader) {
+              try { wireReasoning = decodeURIComponent(reasoningHeader) } catch { wireReasoning = reasoningHeader }
+            }
+            wireContextEstimate = response.headers.get('x-veyr-context-estimate')
             if (modelHeader) {
               try { actualModel = decodeURIComponent(modelHeader) } catch { actualModel = modelHeader }
             }

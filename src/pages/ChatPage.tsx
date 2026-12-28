@@ -451,6 +451,13 @@ const MessageContent = memo(({
   return (
     <>
       {reasoningText ? <ReasoningPanel reasoning={reasoningText} /> : null}
+      {message.role === 'assistant' && !message.pending && (message.meta?.wireReasoning || message.meta?.wireContextEstimate) ? (
+        <details className="tool-call-panel">
+          <summary>实际请求参数与上下文统计</summary>
+          <div className="tips">协议：{message.meta.protocol ?? '未知'} · 推理字段：{message.meta.wireReasoning ?? '未记录'}</div>
+          {message.meta.wireContextEstimate ? <div className="tips">后端上下文估算：{message.meta.wireContextEstimate}</div> : null}
+        </details>
+      ) : null}
       {toolCalls?.length ? (
         <details className="tool-call-panel">
           <summary>🔧 {summaryText}</summary>
@@ -2883,6 +2890,10 @@ const ChatPage = ({
                       {chatSummaryStatus.pausedByCadence ? ' · 全局自动刷新已暂停' : ''}
                       {chatSummaryStatus.branchPaused ? ' · 当前分支已暂停' : ''}
                     </p>
+                    {chatSummaryStatus.coveredMessageCount != null ? <p className="tips">
+                      摘要覆盖 {chatSummaryStatus.coveredMessageCount} 条 · 摘要边界之后 {chatSummaryStatus.uncoveredMessageCount} 条原文
+                      · 未摘要原文估算 {chatSummaryStatus.uncoveredTokens?.toLocaleString()} tokens
+                    </p> : null}
                     <details>
                       <summary>重要消息（{chatSummaryStatus.protectedMessages?.length ?? 0} 条）</summary>
                       {(chatSummaryStatus.protectedMessages ?? []).map((item) => (

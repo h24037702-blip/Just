@@ -474,6 +474,18 @@ export const updateUserSettings = async (settings: UserSettings): Promise<void> 
       })
       .eq('user_id', settings.userId)
     if (legacyError) throw legacyError
+    // The legacy write omits effort columns. Do not report a saved High setting
+    // unless the actual columns persist the selected values.
+    const { data: savedEffort, error: effortError } = await supabase
+      .from('user_settings')
+      .update({ chat_reasoning_effort: settings.chatReasoningEffort, rp_reasoning_effort: settings.rpReasoningEffort })
+      .eq('user_id', settings.userId)
+      .select('chat_reasoning_effort,rp_reasoning_effort')
+      .single()
+    if (effortError || !savedEffort || savedEffort.chat_reasoning_effort !== settings.chatReasoningEffort
+      || savedEffort.rp_reasoning_effort !== settings.rpReasoningEffort) {
+      throw new Error('思考强度未保存到数据库，请检查数据库字段。')
+    }
   } else if (error) {
     throw error
   }

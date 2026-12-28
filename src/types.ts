@@ -85,6 +85,8 @@ export type ChatMessage = {
     reasoning?: string
     reasoning_text?: string
     reasoning_type?: 'reasoning' | 'thinking'
+    wireReasoning?: string
+    wireContextEstimate?: string
     toolCalls?: ChatToolCallStatus[]
     memoryIds?: string[]
     inlineDirectives?: ChatInlineDirective[]

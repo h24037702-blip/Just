@@ -14,6 +14,9 @@ export type ChatSummaryStatus = {
   previousAvailable: boolean
   previousSavedAt: string | null
   refreshMessages: number
+  coveredMessageCount?: number
+  uncoveredMessageCount?: number
+  uncoveredTokens?: number
   protectedMessages?: Array<{ id: string; role: string; preview: string; compressed: boolean }>
 }
 

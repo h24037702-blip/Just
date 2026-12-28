@@ -78,6 +78,7 @@ import {
   planOrdinarySummary,
   readProtectionMark,
   readProtectedSnapshots,
+  removeCoveredHistoryFromPrefix,
   resolveSummaryThresholds,
   selectProtectedForCompression,
   shouldRefreshChatSummary,
@@ -238,7 +239,7 @@ const isAllowedOrigin = (origin: string | null) => {
 const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Allow-Origin': origin ?? '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-veyr-worker-generation-id, x-veyr-worker-claim-token',
-  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids,x-veyr-context-estimate',
+  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids,x-veyr-context-estimate,x-veyr-reasoning-sent',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Max-Age': '86400',
 })
@@ -602,6 +603,14 @@ const applyChatReasoningPayload = (
   const isAnthropicNative = /\/messages\/?$/i.test(endpointUrl)
   const isOpenAiFamily = isOpenAiModelRoute(provider, options.resolvedModelId)
 
+  // ZenMux documents the normalized object on Chat Completions. Explicitly
+  // enable reasoning instead of relying on the upstream default; keep the
+  // user's sampling parameters and avoid an additional reasoning budget.
+  if (isZenMuxOpenAiRoute(provider.baseUrl, options.resolvedModelId)) {
+    payload.reasoning = { enabled: true, ...(effort ? { effort } : {}) }
+    return
+  }
+
   // OpenRouter exposes one normalized reasoning request shape across vendors.
   if (isOpenRouter) {
     payload.reasoning = { exclude: false, ...reasoningPayload }
@@ -815,7 +824,7 @@ const buildProviderRequestPayload = (
   const { resolvedModelId, messages, temperature, top_p, frequency_penalty, max_tokens, tools, tool_choice, stream, endpointUrl } = options
   const normalizedMessages = normalizeDeveloperRoleMessages(provider, resolvedModelId, messages)
   const normalizedProviderName = normalizeProviderName(provider.provider)
-  const isOpenRouter = normalizedProviderName === 'openrouter'
+  const isOpenRouter = normalizedProviderName === 'openrouter' || isOpenRouterApiUrl(provider.baseUrl)
   const isAiHubMix = normalizedProviderName === 'aihubmix'
   const upstreamModelId = normalizeModelIdForProvider(resolvedModelId, provider.provider)
   const isClaudeModel = isClaudeModelId(upstreamModelId)
@@ -1000,6 +1009,7 @@ type ProviderRequestResult = {
   response: Response
   protocol: ProviderProtocol
   url: string
+  reasoningSent: string
 }
 
 const requestProvider = async (
@@ -1016,12 +1026,24 @@ const requestProvider = async (
   let lastResponse: Response | null = null
   let lastProtocol: ProviderProtocol = endpoints[0]?.protocol ?? 'chat-completions'
   let lastUrl = endpoints[0]?.url ?? provider.baseUrl
+  let reasoningSent = '{}'
 
   for (let index = 0; index < endpoints.length; index += 1) {
     const endpoint = endpoints[index]
     const payload = endpoint.protocol === 'responses'
       ? buildResponsesRequestPayload(provider, options)
       : buildProviderRequestPayload(provider, { ...options, endpointUrl: endpoint.url })
+    // Record only the actual wire control fields, never private prompt text or keys.
+    const sent = payload.reasoning && typeof payload.reasoning === 'object'
+      ? payload.reasoning as Record<string, unknown> : null
+    reasoningSent = JSON.stringify({
+      ...(typeof payload.reasoning_effort === 'string' ? { reasoning_effort: payload.reasoning_effort } : {}),
+      ...(sent ? { reasoning: Object.fromEntries(Object.entries(sent).filter(([key, value]) =>
+        ['effort','enabled','summary','exclude','max_tokens'].includes(key)
+        && ['string','boolean','number'].includes(typeof value))) } : {}),
+      ...(typeof payload.reasoning === 'boolean' ? { reasoning: payload.reasoning } : {}),
+      ...(payload.thinking ? { thinking: true } : {}),
+    })
     const response = await fetch(endpoint.url, {
       method: 'POST',
       headers: mergeProviderHeaders(buildUpstreamHeaders(provider, options.resolvedModelId), options.headers),
@@ -1032,7 +1054,7 @@ const requestProvider = async (
     lastProtocol = endpoint.protocol
     lastUrl = endpoint.url
 
-    if (response.ok) return { response, protocol: endpoint.protocol, url: endpoint.url }
+    if (response.ok) return { response, protocol: endpoint.protocol, url: endpoint.url, reasoningSent }
 
     const hasFallback = index < endpoints.length - 1
     if (!hasFallback) break
@@ -1041,7 +1063,7 @@ const requestProvider = async (
   }
 
   if (!lastResponse) throw new Error('Provider endpoint unavailable')
-  return { response: lastResponse, protocol: lastProtocol, url: lastUrl }
+  return { response: lastResponse, protocol: lastProtocol, url: lastUrl, reasoningSent }
 }
 
 const normalizeProviderPayload = (
@@ -2966,6 +2988,9 @@ type ChatSummaryControlResult = {
   previousAvailable: boolean
   previousSavedAt: string | null
   refreshMessages: number
+  coveredMessageCount: number
+  uncoveredMessageCount: number
+  uncoveredTokens: number
   protectedMessages: Array<{ id: string; role: string; preview: string; compressed: boolean }>
 }
 
@@ -3145,6 +3170,10 @@ const runChatSummaryControl = async (
     ),
     previousSavedAt: currentCache?.previous_saved_at ?? null,
     refreshMessages,
+    coveredMessageCount: boundaryId ? history.findIndex(row => row.id === boundaryId) + 1 : 0,
+    uncoveredMessageCount: history.length - (boundaryId ? history.findIndex(row => row.id === boundaryId) + 1 : 0),
+    uncoveredTokens: estimateTotalTokens(formatHistoryMessagesForCompression('chat',
+      history.slice(boundaryId ? history.findIndex(row => row.id === boundaryId) + 1 : 0))),
     protectedMessages: history.filter((row) => row.protection?.active).map((row) => {
       const snapshot = readProtectedSnapshots(currentCache?.protected_messages)[row.id]
       return { id: row.id, role: row.role, preview: row.content.slice(0, 120),
@@ -3660,13 +3689,14 @@ const resolveChatCompressionPlan = (args: {
   hardInputLimit: number; compressionTriggerRatio: number; summaryRefreshMessages: number;
   summaryBudget: number; conversationId: string
 }) => {
-  const { payload, systemMessages, fullHistory, cache, keepRecentMessages, contextLimit,
+  const { payload, fullHistory, cache, keepRecentMessages, contextLimit,
     hardInputLimit, compressionTriggerRatio, summaryRefreshMessages, summaryBudget, conversationId } = args
   const cacheBoundary = cache?.compressed_up_to_message_id
     ? fullHistory.findIndex((row) => row.id === cache.compressed_up_to_message_id) : -1
   const summaryText = cacheBoundary >= 0 ? cache?.summary_text?.trim() ?? '' : ''
   const boundary = summaryText ? cacheBoundary : -1
   const snapshots = boundary >= 0 ? readProtectedSnapshots(cache?.protected_messages) : {}
+  const systemMessages = removeCoveredHistoryFromPrefix(args.systemMessages, fullHistory, boundary, snapshots)
   const quotedIds = new Set<string>()
   const quoteText = normalizeTurnContextMessages(payload.turnContextMessages)
     .filter((message) => chatMessageContentText(message.content).includes('[CURRENT TURN EXPLICIT REPLY QUOTES]'))
@@ -3715,7 +3745,7 @@ const resolveChatCompressionPlan = (args: {
     && (ordinaryRefresh || (activeTokens >= thresholds.important && selected.selected.length > 0))
     && (planned.ordinary.length > 0 || selected.selected.length > 0)
   return {
-    summaryText, boundary, snapshots, currentMessages, activeTokens, turnOverhead,
+    summaryText, boundary, snapshots, currentMessages, activeTokens, turnOverhead, systemMessages,
     targetBoundary, paused, ordinary: planned.ordinary, next: planned.next,
     selected: refresh ? selected.selected : [], projectedTokens: refresh ? selected.projected : activeTokens,
     thresholds, refresh, render,
@@ -3730,7 +3760,7 @@ const runPlannedChatCompression = async (args: {
   summarizerProvider: RuntimeProviderConfig; summarizerModel: string
 }): Promise<RuntimeCompressionResult> => {
   const plan = resolveChatCompressionPlan(args)
-  const currentBreakdown = describeChatContext(plan.currentMessages, args.systemMessages, args.fullHistory)
+  const currentBreakdown = describeChatContext(plan.currentMessages, plan.systemMessages, args.fullHistory)
   const capacityError = (reason: string) => `当前上下文预计超过可用输入上限（${args.hardInputLimit} tokens）：${reason}。 ${formatChatContextBreakdown(currentBreakdown)} 本轮动态内容及工具续轮估算：${plan.turnOverhead}。已保留原始消息与上一版有效摘要；没有自动追加第二次摘要请求。`
   const unchanged = (error: string | null = null): RuntimeCompressionResult => ({
     messages: plan.currentMessages, cacheWriteFailed: Boolean(error), cacheWriteSucceeded: false,
@@ -3774,7 +3804,7 @@ const runPlannedChatCompression = async (args: {
       })
     } catch (error) { console.warn('Chat handoff update failed after summary commit', error) }
     return { messages: finalMessages, cacheWriteFailed: false, cacheWriteSucceeded: true, cacheWriteErrorMessage: null,
-      contextBreakdown: describeChatContext(finalMessages, args.systemMessages, args.fullHistory) }
+      contextBreakdown: describeChatContext(finalMessages, plan.systemMessages, args.fullHistory) }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     console.error('Chat summary refresh failed; retaining canonical active context', detail)
@@ -6229,9 +6259,11 @@ serve(async (req) => {
     return { ...chatContextBreakdown, toolTailTokens: toolTailEstimate,
       otherTurnTokens: finalTokens - canonicalTokens - toolTailEstimate, finalTokens }
   }
+  let actualReasoningSent = '{}'
   const buildProviderTraceHeaders = (protocol: ProviderProtocol): Record<string, string> => ({
     'x-veyr-provider': encodeURIComponent(runtimeProvider.provider),
     'x-veyr-provider-protocol': protocol,
+    'x-veyr-reasoning-sent': encodeURIComponent(actualReasoningSent),
     'x-veyr-model': encodeURIComponent(normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider)),
     ...(chatContextBreakdown ? { 'x-veyr-context-estimate': JSON.stringify(finalContextEstimate()) } : {}),
     ...(injectedMemoryIds.length > 0
@@ -6320,6 +6352,7 @@ serve(async (req) => {
       headers: providerHeaders,
     })
     const upstream = providerResult.response
+    actualReasoningSent = providerResult.reasoningSent
 
     if (!upstream.ok) {
       const errorText = await upstream.text()

@@ -56,7 +56,7 @@ test('complete Chat history bypasses database reconstruction only with compressi
 
 test('Context Inspector always pins the stable prompt even without a Workflow preset', () => {
   const app = read('src/App.tsx')
-  assert.match(app, /const inspectorPinnedPrefixMessageCount = Math\.max\([\s\S]*?messagesPayload\.length - inspectorHistoryMessageCount/u)
+  assert.match(app, /const inspectorPinnedPrefixMessageCount = Number\(Boolean\(inspectorSystemPrompt.trim\(\)\)\)/u)
   assert.match(app, /pinnedPrefixMessageCount: inspectorPinnedPrefixMessageCount/u)
   assert.doesNotMatch(app, /workflowPinnedPrefixMessageCount/u)
 })
