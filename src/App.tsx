@@ -1354,7 +1354,7 @@ const App = () => {
                 previousAssistant,
                 previousAffectAssistant,
                 affectTurnCompleted: entry.affectTurnCompleted === true,
-                now: Date.parse(entry.updatedAt) || Date.now(),
+                now: Date.parse(entry.affectCompletedAt ?? entry.updatedAt) || Date.now(),
               })
               const recoveredMeta: NonNullable<ChatMessage['meta']> = {
                 model: entry.model,
@@ -1391,7 +1391,7 @@ const App = () => {
                     ...recoveredMeta,
                     // The canonical completed message already owns its affect transition.
                     // Reloading an already finalized turn must not restart either clock.
-                    ...(contentUpdated.meta?.affectState ? {
+                    ...(contentUpdated.meta?.generationState === 'completed' && contentUpdated.meta.affectState ? {
                       affectState: contentUpdated.meta.affectState,
                       affectDiagnostic: contentUpdated.meta.affectDiagnostic,
                     } : {}),
@@ -2660,7 +2660,7 @@ const App = () => {
             )
           }
         }
-        const finalizeAffect = (completed = !activeController.signal.aborted && isCompletedVeyrAffectReply(lastFinishReason, lastNativeFinishReason)) => {
+        const finalizeAffect = (completed = !controller?.signal.aborted && isCompletedVeyrAffectReply(lastFinishReason, lastNativeFinishReason)) => {
           if (affectFinalized && completed) return
           const parsedAffect = parseVeyrAffectReply(
             assistantContent,
@@ -5285,7 +5285,8 @@ const App = () => {
           )
           applySnapshot(updatedSessions, updatedMessages)
           updateGenerationJournal({ assistantText: assistantContent, state: 'completed', error: null,
-            affectTurnCompleted: isCompletedVeyrAffectReply(lastFinishReason, lastNativeFinishReason) && !activeController.signal.aborted })
+            affectTurnCompleted: isCompletedVeyrAffectReply(lastFinishReason, lastNativeFinishReason) && !activeController.signal.aborted,
+            affectCompletedAt: new Date(assistantAffectState?.updatedAt ?? Date.now()).toISOString() })
           removeGenerationJournal(generationId)
           if (toolHistoryDraft.calls.length && eligibleToolHistoryReply(assistantContent, lastFinishReason || lastNativeFinishReason, Boolean(assistantMessage.meta?.outputTruncated || assistantMessage.meta?.outputBlocked))) {
             await saveToolHistory(toolHistoryAuth, sessionId, assistantMessage.id, toolHistoryDraft)
