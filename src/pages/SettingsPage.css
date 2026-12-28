@@ -1118,3 +1118,26 @@ body.settings-page-active .settings-page select {
   color: #ded9da !important;
   border-color: #514b63 !important;
 }
+
+/* Keep exact routed model IDs readable and individually manageable on mobile. */
+.enabled-model-manage-row {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 12px;
+}
+.enabled-model-manage-id {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.enabled-model-manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

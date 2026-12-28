@@ -321,7 +321,7 @@ const SettingsPage = ({
   const [catalog, setCatalog] = useState<OpenRouterModel[]>([])
   const [catalogStatus, setCatalogStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const [catalogError, setCatalogError] = useState<string | null>(null)
-  const [pendingDisable, setPendingDisable] = useState<string | null>(null)
+  const [pendingDisable, setPendingDisable] = useState<{ providerId: string; modelId: string } | null>(null)
   const [temperatureInput, setTemperatureInput] = useState('')
   const [topPInput, setTopPInput] = useState('')
   const [frequencyPenaltyInput, setFrequencyPenaltyInput] = useState('')
@@ -1211,18 +1211,25 @@ const SettingsPage = ({
   }, [hasUnsavedPrompt])
 
   const handleDisableModel = async () => {
-    if (!user || !activeProvider || !pendingDisable) {
+    if (!user || !activeProvider || !pendingDisable || modelStatus === 'saving') {
       return
     }
-    const modelId = pendingDisable
+    const { providerId, modelId } = pendingDisable
+    if (providerId !== activeProvider.id) {
+      setPendingDisable(null)
+      setModelStatus('error')
+      setModelError('聊天服务已切换，请重新选择要停用的模型。')
+      return
+    }
     setModelStatus('saving')
     setModelError(null)
     try {
-      await disableModelForProvider(user.id, activeProvider.id, modelId)
-      let rows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
+      await disableModelForProvider(user.id, providerId, modelId)
+      let rows = await fetchEnabledModelsForProvider(user.id, providerId)
+      if (rows.some(row => row.modelId === modelId)) throw new Error('停用未生效，模型仍在已启用列表中。')
       if (rows.length && !rows.some(row => row.isDefault)) {
-        await setDefaultModelForProvider(user.id, activeProvider.id, rows[0].modelId)
-        rows = await fetchEnabledModelsForProvider(user.id, activeProvider.id)
+        await setDefaultModelForProvider(user.id, providerId, rows[0].modelId)
+        rows = await fetchEnabledModelsForProvider(user.id, providerId)
       }
       setDraftEnabledModels(rows.map(row => row.modelId))
       setEnabledModelRecords(rows)
@@ -1266,7 +1273,7 @@ const SettingsPage = ({
   }
 
   const handleSetDefault = async (modelId: string) => {
-    if (!user || !activeProvider) {
+    if (!user || !activeProvider || modelStatus === 'saving') {
       return
     }
     setModelStatus('saving')
@@ -3418,17 +3425,19 @@ const SettingsPage = ({
                     id="enabled-models"
                     value={selectedModelId}
                     onChange={(event) => void handleSetDefault(event.target.value)}
+                    disabled={modelStatus === 'saving' || enabledModelLoadPending}
                   >
                     {draftEnabledModels.map((modelId) => (
                       <option key={modelId} value={modelId}>
-                        {catalogMap.get(modelId) ?? modelId}
+                        {modelId}
                       </option>
                     ))}
                   </select>
                   <button
                     type="button"
                     className="ghost danger small"
-                  onClick={() => setPendingDisable(selectedModelId)}
+                  onClick={() => activeProvider && setPendingDisable({ providerId: activeProvider.id, modelId: selectedModelId })}
+                  disabled={!activeProvider || !selectedModelRecord || modelStatus === 'saving' || enabledModelLoadPending}
                 >
                   停用
                 </button>
@@ -3541,11 +3550,20 @@ const SettingsPage = ({
               <div className="enabled-model-summary" aria-live="polite">
                 <strong>当前已启用模型</strong>
                 <div className="enabled-model-summary__chips">
-                  {enabledModelRecords.map((row) => (
-                    <span key={row.id || row.modelId} className="enabled-model-chip">
-                      {row.modelId}{row.isDefault ? ' · 默认' : ''}
-                    </span>
-                  ))}
+                  {[...enabledModelRecords]
+                    .filter((row) => row.providerId === activeProvider?.id && row.userId === user?.id)
+                    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+                    .map((row) => (
+                      <div key={row.id || row.modelId} className="enabled-model-chip enabled-model-manage-row">
+                        <span className="enabled-model-manage-id">{row.modelId}{row.isDefault ? ' · 默认' : ''}</span>
+                        <div className="enabled-model-manage-actions">
+                          {!row.isDefault && (
+                            <button type="button" className="ghost small" disabled={modelStatus === 'saving' || enabledModelLoadPending} onClick={() => void handleSetDefault(row.modelId)}>设为默认</button>
+                          )}
+                          <button type="button" className="ghost danger small" disabled={modelStatus === 'saving' || enabledModelLoadPending} onClick={() => setPendingDisable({ providerId: row.providerId, modelId: row.modelId })}>停用</button>
+                        </div>
+                      </div>
+                    ))}
                 </div>
               </div>
             ) : null}
@@ -4672,7 +4690,7 @@ const SettingsPage = ({
       <ConfirmDialog
         open={pendingDisable !== null}
         title="停用这个模型？"
-        description="停用后模型会从 Veyr 模型库移除，并不会删除云端数据。"
+        description={`将停用「${pendingDisable?.modelId ?? ''}」。停用后模型会从 Veyr 模型库移除，并不会删除云端数据。`}
         confirmLabel="停用"
         onCancel={() => setPendingDisable(null)}
         onConfirm={handleDisableModel}

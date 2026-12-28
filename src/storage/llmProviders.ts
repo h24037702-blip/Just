@@ -574,6 +574,10 @@ export const disableModelForProvider = async (userId: string, providerId: string
     .eq('provider_id', providerId)
     .eq('model_id', modelId)
   if (error) throw error
+  const remaining = await fetchEnabledModelsForProvider(userId, providerId)
+  if (remaining.some((row) => row.modelId === modelId)) {
+    throw new Error('停用模型未生效：数据库仍保留该模型。')
+  }
   notifyEnabledModelsChanged()
 }
 
