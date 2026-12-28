@@ -19,13 +19,13 @@ test('ordinary Chat first round does not resend persisted branch history to open
   assert.match(app, /turnContextMessages,/u)
 })
 
-test('tool follow-up rounds retain full local history and restore the full-prefix count', () => {
-  assert.match(app, /const loopMessages: Array<Record<string, unknown>> = \[\.\.\.messagesPayload\]/u)
-  assert.match(app, /const roundMessages = toolRounds === 0 \? firstRoundMessages : loopMessages/u)
-  assert.match(
-    app,
-    /if \(toolRounds > 0\)[\s\S]*?delete roundBody\.conversationId[\s\S]*?roundBody\.pinnedPrefixMessageCount = fullLoopPinnedPrefixMessageCount/u,
-  )
+test('tool follow-up rounds preserve the canonical summary and only append new tool context', () => {
+  const edge = readFileSync(new URL('../supabase/functions/openrouter-chat/index.ts', import.meta.url), 'utf8')
+  assert.match(app, /const loopMessages: Array<Record<string, unknown>> = canRebuildFirstRoundHistory \? \[\] : \[\.\.\.messagesPayload\]/u)
+  assert.match(app, /const roundMessages = canRebuildFirstRoundHistory\s*\? firstRoundMessages : loopMessages/u)
+  assert.match(app, /if \(canRebuildFirstRoundHistory && loopMessages.length > 0\) \{[\s\S]*?roundBody.generationTail = loopMessages[\s\S]*?else if \(!canRebuildFirstRoundHistory\)/u)
+  assert.match(edge, /Array.isArray\(resolvedPayload.generationTail\)[\s\S]*?compressionModule === 'chat'[\s\S]*?messages = \[\.\.\.messages, \.\.\.tail\]/u)
+  assert.match(edge, /tail.length > 64 \|\| tailBytes > 256 \* 1024/u)
 })
 
 test('toolless fallback stays turn-local and does not extend the stable pinned prefix', () => {

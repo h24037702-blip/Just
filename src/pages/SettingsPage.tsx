@@ -1747,6 +1747,7 @@ const SettingsPage = ({
 
   const handleChatReasoningEffortChange = (effort: ReasoningEffort) => {
     setDraftChatReasoningEffort(effort)
+    if (effort !== 'auto') setDraftChatReasoning(true)
     setGenerationStatus('idle')
     setReasoningStatus('idle')
   }

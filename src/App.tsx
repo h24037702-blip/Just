@@ -4084,7 +4084,7 @@ const App = () => {
               signal: activeController.signal,
             })
 
-          const loopMessages: Array<Record<string, unknown>> = [...messagesPayload]
+          const loopMessages: Array<Record<string, unknown>> = canRebuildFirstRoundHistory ? [] : [...messagesPayload]
           let toolsEnabled = Boolean(mcpTools && mcpTools.length > 0)
           let cumulativeToolResultTokens = 0
           let emptyPostToolFinalizationRetries = 0
@@ -4139,12 +4139,15 @@ const App = () => {
             const offeredToolNamesThisRound = new Set(
               includeTools ? roundTools.map((tool) => tool.function.name) : [],
             )
-            const roundMessages = toolRounds === 0 ? firstRoundMessages : loopMessages
+            const roundMessages = canRebuildFirstRoundHistory
+              ? firstRoundMessages : loopMessages
             const roundBody: Record<string, unknown> = { ...requestBody, messages: roundMessages }
             roundBody.generationRound = toolRounds * 10
-            if (toolRounds > 0) {
-              // 工具循环的后续请求自带完整 tool 上下文；去掉 conversationId，
-              // 避免服务端运行时压缩用数据库历史重建消息时丢掉工具结果。
+            if (canRebuildFirstRoundHistory && loopMessages.length > 0) {
+              // Keep canonical branch + saved summary on every tool round.
+              // Only the new assistant/tool tail is sent by the browser.
+              roundBody.generationTail = loopMessages
+            } else if (!canRebuildFirstRoundHistory) {
               delete roundBody.conversationId
               if (fullLoopPinnedPrefixMessageCount > 0) {
                 roundBody.pinnedPrefixMessageCount = fullLoopPinnedPrefixMessageCount

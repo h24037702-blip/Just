@@ -12,6 +12,7 @@ import { applyAnthropicPromptCaching } from './prompt-cache.ts'
 import {
   buildProviderEndpoints,
   isZenMuxOpenAiRoute,
+  isOpenRouterApiUrl,
   buildResponsesInput,
   chatMessageContentText,
   convertToolChoiceForResponses,
@@ -585,7 +586,7 @@ const applyChatReasoningPayload = (
   const requestedEffort = resolveReasoningEffort(options.reasoning)
   const effort = resolveProviderReasoningEffort(requestedEffort, providerName, upstreamModelId, capabilities)
   const reasoningPayload = resolveReasoningPayload(options.reasoning, effort)
-  const isOpenRouter = providerName === 'openrouter'
+  const isOpenRouter = providerName === 'openrouter' || isOpenRouterApiUrl(provider.baseUrl)
   const isAiHubMix = providerName === 'aihubmix'
   const isClaude = isClaudeModelId(upstreamModelId)
   const isAnthropicNative = /\/messages\/?$/i.test(endpointUrl)
@@ -594,6 +595,7 @@ const applyChatReasoningPayload = (
   // OpenRouter exposes one normalized reasoning request shape across vendors.
   if (isOpenRouter) {
     payload.reasoning = { exclude: false, ...reasoningPayload }
+    if (!effort) payload.reasoning = { ...reasoningPayload, enabled: true, exclude: false }
     return
   }
 
@@ -6078,15 +6080,15 @@ serve(async (req) => {
     messages = veyrBaseResult.messages
   }
 
-  if (internalWorker && Array.isArray(resolvedPayload.generationTail) && resolvedPayload.generationTail.length > 0) {
-    // Detached workers send only the in-flight assistant/tool tail. Canonical chat history
-    // is still reconstructed server-side from conversationId + branchTipMessageId.
-    // This preserves the 12/10 compact first-round contract and avoids uploading the branch.
+  if (Array.isArray(resolvedPayload.generationTail) && resolvedPayload.generationTail.length > 0
+    && (internalWorker || (userId && !internalLounge && compressionModule === 'chat'
+      && resolvedPayload.conversationId && resolvedPayload.branchTipMessageId))) {
+    // Both foreground and detached tool rounds retain the canonical summarized branch.
+    // The client supplies only the in-flight assistant/tool tail, not raw archived history.
     const tail = resolvedPayload.generationTail
       .filter((message) => message && ['assistant', 'tool', 'system', 'developer'].includes(message.role))
-      .slice(-64)
     const tailBytes = new TextEncoder().encode(JSON.stringify(tail)).byteLength
-    if (tailBytes > 256 * 1024) {
+    if (tail.length > 64 || tailBytes > 256 * 1024) {
       return new Response(JSON.stringify({ error: '后台工具上下文过大，请缩小工具结果后重试' }), {
         status: 413,
         headers: {

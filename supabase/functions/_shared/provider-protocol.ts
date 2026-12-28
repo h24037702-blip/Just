@@ -79,6 +79,11 @@ const providerPrefersResponses = (providerName: string) => {
   return name.includes('responses') || name.includes('codex')
 }
 
+export const isOpenRouterApiUrl = (baseUrl: string): boolean => {
+  try { return new URL(baseUrl).hostname.toLowerCase() === 'openrouter.ai' }
+  catch { return false }
+}
+
 export const isZenMuxOpenAiRoute = (baseUrl: string, modelId: string): boolean => {
   try {
     return new URL(baseUrl).hostname.toLowerCase() === 'zenmux.ai'
