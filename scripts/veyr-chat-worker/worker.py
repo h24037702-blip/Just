@@ -560,6 +560,12 @@ VALID_AFFECT_EVENTS = {
     "indignant", "resolved", "calm",
 }
 VALID_AFFECT_MOODS = {"calm", "guilty", "concerned", "excited", "indignant"}
+AFFECT_IDLE_RELEASE_MS = 14 * 24 * 60 * 60 * 1000
+AFFECT_TIME_DECAY = {
+    "warmth": 1.0, "playfulness": 4.0, "curiosity": 3.0,
+    "protectiveness": 2.0, "desire": 4.5, "pleasure": 2.0,
+    "initiative": 2.5, "conviction": 2.0, "moodIntensity": 5.0,
+}
 
 
 def clamp100(value: float) -> float:
@@ -598,28 +604,70 @@ def normalize_affect(value: Any, now_ms: int) -> dict[str, Any]:
     except (TypeError, ValueError):
         updated = now_ms
     state["updatedAt"] = updated
+    raw = source.get("protection")
+    legacy = not isinstance(raw, dict)
+    raw = raw if isinstance(raw, dict) else {}
+    held = raw.get("metrics")
+    held = held if isinstance(held, dict) else {}
+    remaining = max(0, 2 - int(state["turnsSinceEvent"]))
+    metrics = {}
+    for key, baseline in AFFECT_BASELINE.items():
+        deviation = abs(float(state[key]) - baseline)
+        entry = held.get(key)
+        entry = entry if isinstance(entry, dict) else {}
+        try:
+            two = float(entry.get("two", 0))
+            one = float(entry.get("one", 0))
+        except (TypeError, ValueError):
+            two, one = 0, 0
+        two = min(deviation, max(0, deviation if legacy and remaining == 2 else two))
+        one = min(deviation - two, max(0, deviation if legacy and remaining == 1 else one))
+        if one or two:
+            metrics[key] = {"one": one, "two": two}
+    try:
+        activity = min(updated, int(raw.get("lastActivityAt", updated)))
+    except (TypeError, ValueError):
+        activity = updated
+    state["protection"] = {"lastActivityAt": activity, "metrics": metrics}
     return state
 
 
-def tick_affect(value: Any, now_ms: int) -> dict[str, Any]:
-    state = normalize_affect(value, now_ms)
-    hours = max(0.0, (now_ms - int(state["updatedAt"])) / 3_600_000.0)
-    steps = {
-        "warmth": 1.0,
-        "playfulness": 4.0,
-        "curiosity": 3.0,
-        "protectiveness": 2.0,
-        "desire": 4.5,
-        "pleasure": 2.0,
-        "initiative": 2.5,
-        "conviction": 2.0,
-        "moodIntensity": 5.0,
-    }
-    for key, per_hour in steps.items():
-        state[key] = move_toward(
-            float(state[key]), AFFECT_BASELINE[key], hours * per_hour
-        )
-    state["updatedAt"] = now_ms
+def decay_affect_metric(state: dict[str, Any], key: str, amount: float) -> None:
+    held = state["protection"]["metrics"].get(key, {})
+    deviation = float(state[key]) - AFFECT_BASELINE[key]
+    floor = min(abs(deviation), held.get("one", 0) + held.get("two", 0))
+    target = AFFECT_BASELINE[key] + (floor if deviation > 0 else -floor if deviation < 0 else 0)
+    state[key] = move_toward(float(state[key]), target, amount)
+
+
+def advance_affect_protection(state: dict[str, Any], now_ms: int) -> None:
+    metrics = {}
+    for key, held in state["protection"]["metrics"].items():
+        if held.get("two", 0) > 0:
+            metrics[key] = {"one": held["two"], "two": 0}
+    state["protection"] = {"lastActivityAt": now_ms, "metrics": metrics}
+
+
+def protect_affect_changes(before: dict[str, Any], after: dict[str, Any], now_ms: int) -> None:
+    metrics = {}
+    for key, baseline in AFFECT_BASELINE.items():
+        previous = float(before[key]) - baseline
+        current = float(after[key]) - baseline
+        same_direction = (previous > 0 and current > 0) or (previous < 0 and current < 0) or (previous == 0 and current == 0)
+        mood_replaced = key == "moodIntensity" and before["mood"] != after["mood"]
+        keep = same_direction and not mood_replaced
+        magnitude = abs(current)
+        previous_magnitude = abs(previous) if keep else 0
+        old = before["protection"]["metrics"].get(key, {}) if keep else {}
+        fresh = max(0, magnitude - previous_magnitude)
+        two = min(magnitude, old.get("two", 0) + fresh)
+        one = min(magnitude - two, old.get("one", 0))
+        if one or two:
+            metrics[key] = {"one": one, "two": two}
+    after["protection"] = {"lastActivityAt": now_ms, "metrics": metrics}
+
+
+def settle_affect_mood(state: dict[str, Any]) -> None:
     if state["unresolved"] and int(state["turnsSinceEvent"]) >= 4:
         state["unresolved"] = False
     if (
@@ -629,6 +677,23 @@ def tick_affect(value: Any, now_ms: int) -> dict[str, Any]:
         and int(state["turnsSinceEvent"]) >= 6
     ):
         state["mood"] = "calm"
+
+
+def tick_affect(value: Any, now_ms: int) -> dict[str, Any]:
+    state = normalize_affect(value, now_ms)
+    start = int(state["updatedAt"])
+    end = max(start, now_ms)
+    protection = state["protection"]
+    deadline = protection["lastActivityAt"] + AFFECT_IDLE_RELEASE_MS
+    held_end = min(end, max(start, deadline))
+    for key, per_hour in AFFECT_TIME_DECAY.items():
+        decay_affect_metric(state, key, (held_end - start) / 3_600_000.0 * per_hour)
+    if end >= deadline:
+        state["protection"] = {"lastActivityAt": protection["lastActivityAt"], "metrics": {}}
+        for key, per_hour in AFFECT_TIME_DECAY.items():
+            decay_affect_metric(state, key, (end - held_end) / 3_600_000.0 * per_hour)
+    state["updatedAt"] = end
+    settle_affect_mood(state)
     return state
 
 
@@ -640,16 +705,14 @@ def transition_affect(previous: Any, event: str | None, now_ms: int) -> dict[str
             ("playfulness", 1), ("curiosity", 1), ("protectiveness", 1),
             ("desire", 2), ("pleasure", 1), ("initiative", 1), ("conviction", 1),
         ):
-            state[key] = move_toward(float(state[key]), AFFECT_BASELINE[key], step)
-        state["moodIntensity"] = move_toward(
-            float(state["moodIntensity"]),
-            AFFECT_BASELINE["moodIntensity"],
-            2 if float(state["moodIntensity"]) >= 70 else 1,
-        )
-        if state["unresolved"] and int(state["turnsSinceEvent"]) >= 4:
-            state["unresolved"] = False
+            decay_affect_metric(state, key, step)
+        decay_affect_metric(state, "moodIntensity", 2 if float(state["moodIntensity"]) >= 70 else 1)
+        advance_affect_protection(state, now_ms)
+        settle_affect_mood(state)
         return state
 
+    advance_affect_protection(state, now_ms)
+    before_event = dict(state)
     state["turnsSinceEvent"] = 0
     if event == "warm":
         state["warmth"] = clamp100(float(state["warmth"]) + 8)
@@ -726,15 +789,21 @@ def transition_affect(previous: Any, event: str | None, now_ms: int) -> dict[str
         state["moodIntensity"] = move_toward(
             float(state["moodIntensity"]), AFFECT_BASELINE["moodIntensity"], 8
         )
+    protect_affect_changes(before_event, state, now_ms)
     return state
 
 
-def detached_affect_meta(raw_text: str, snapshot: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def detached_affect_meta(raw_text: str, snapshot: dict[str, Any], completed: bool = True) -> tuple[dict[str, Any], dict[str, Any]]:
     now_ms = int(time.time() * 1000)
     previous = snapshot.get("previousAffect")
     match = AFFECT_EVENT_RE.search(raw_text)
     proposed = match.group(1) if match and match.group(1) in VALID_AFFECT_EVENTS else None
-    previous_state = tick_affect(previous, now_ms)
+    if not completed:
+        return normalize_affect(previous, now_ms), {
+            "event": None, "proposedEvent": None, "source": "none",
+            "reason": "incomplete reply does not advance affect or refresh its idle clock",
+            "markerPayload": f"e={proposed}" if proposed else None,
+        }
     blocked = bool(snapshot.get("calmResolutionBlocked")) and proposed == "resolved"
     event = None if blocked else proposed
     state = transition_affect(previous, event, now_ms)
@@ -1413,16 +1482,19 @@ class DetachedWorker:
                     final_model,
                     round_index,
                 )
-                affect_state, affect_diagnostic = detached_affect_meta(
-                    assistant_content,
-                    snapshot,
-                )
                 previous_pattern_state = snapshot.get("previousResponsePatternState")
                 finish_reason = str(choice.get("finish_reason") or "") if isinstance(choice,dict) else ""
                 native_finish = str(choice.get("native_finish_reason") or "") if isinstance(choice,dict) else ""
                 truncated = bool(re.search(r"length|max[_ -]?tokens|max[_ -]?output[_ -]?tokens|token[_ -]?limit", finish_reason+" "+native_finish,re.I))
                 blocked = bool(re.search(r"content[_ -]?filter|refusal|safety|blocked", finish_reason+" "+native_finish,re.I))
                 visible_final = strip_internal_markup(assistant_content)
+                affect_state, affect_diagnostic = detached_affect_meta(
+                    assistant_content,
+                    snapshot,
+                    completed=bool(visible_final.strip() or any(d.get("type") == "sticker" for d in inline_directives))
+                    and not truncated and not blocked
+                    and (finish_reason or native_finish).strip().lower() in ("stop", "end_turn", "eos", "eos_token", "stop_sequence", "completed"),
+                )
                 saved_message_id = self.finalize(
                     job,
                     visible_final,

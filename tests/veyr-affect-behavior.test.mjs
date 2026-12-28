@@ -6,6 +6,10 @@ import {
   isVeyrDesireContextActive,
   parseVeyrAffectReply,
   transitionVeyrAffect,
+  tickVeyrAffect,
+  applyVeyrLikeFeedback,
+  AFFECT_IDLE_RELEASE_MS,
+  isCompletedVeyrAffectReply,
 } from '../src/lib/affectEngine.ts'
 
 test('valid VA marker changes the numeric affect state and is stripped from visible text', () => {
@@ -66,14 +70,14 @@ test('affect events move several related metrics and keep visible after an ordin
   assert.equal(playful.warmth, 74)
 
   const lingering = transitionVeyrAffect(playful, null, 3_050)
-  assert.equal(lingering.playfulness, 58)
-  assert.equal(lingering.pleasure, 54)
+  assert.equal(lingering.playfulness, 59)
+  assert.equal(lingering.pleasure, 55)
   assert.equal(lingering.warmth, 74)
 
   const prompt = buildVeyrAffectPrompt(lingering, 3_050)
   assert.match(prompt, /当前有变化/u)
-  assert.match(prompt, /活泼 58/u)
-  assert.match(prompt, /愉快 54/u)
+  assert.match(prompt, /活泼 59/u)
+  assert.match(prompt, /愉快 55/u)
   assert.doesNotMatch(prompt, /好奇 50/u)
 })
 
@@ -235,4 +239,85 @@ test('generic technical wording such as 进入 does not activate adult desire co
     isVeyrDesireContextActive('这个 commit 进入 main 后继续部署'),
     false,
   )
+})
+
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+
+test('two later completed replies see the full new affect even after long ordinary gaps', () => {
+  const event = transitionVeyrAffect(undefined, 'curious', 1000)
+  assert.equal(tickVeyrAffect(event, 1000 + 12 * HOUR).curiosity, 64)
+  const one = transitionVeyrAffect(event, null, 1000 + 12 * HOUR)
+  assert.equal(one.curiosity, 64)
+  assert.deepEqual(one.protection.metrics.curiosity, { one: 14, two: 0 })
+  const two = transitionVeyrAffect(one, null, 1000 + DAY)
+  assert.equal(two.curiosity, 64)
+  assert.equal(two.protection.metrics.curiosity, undefined)
+  assert.equal(tickVeyrAffect(two, 1000 + DAY + HOUR).curiosity, 61)
+  assert.equal(transitionVeyrAffect(two, null, 1000 + DAY).curiosity, 63)
+})
+
+test('idle release starts on day fourteen; opening or reading does not extend idle clock', () => {
+  const event = transitionVeyrAffect(undefined, 'curious', 1000)
+  const one = transitionVeyrAffect(event, null, 1000 + 7 * DAY)
+  const deadline = 1000 + 7 * DAY + AFFECT_IDLE_RELEASE_MS
+  const observed = tickVeyrAffect(one, deadline - 1)
+  assert.equal(observed.curiosity, 64)
+  assert.equal(observed.protection.lastActivityAt, 1000 + 7 * DAY)
+  assert.equal(tickVeyrAffect(observed, deadline).curiosity, 64)
+  assert.equal(tickVeyrAffect(observed, deadline + 2 * HOUR).curiosity, 58)
+  assert.equal(tickVeyrAffect(one, deadline + 2 * HOUR).curiosity, 58)
+  assert.equal(tickVeyrAffect(event, 1000 + AFFECT_IDLE_RELEASE_MS + HOUR).curiosity, 61)
+})
+
+test('later different and overlapping events keep independent bounded cohorts', () => {
+  const first = transitionVeyrAffect(undefined, 'curious', 1000)
+  const second = transitionVeyrAffect(first, 'curious', 1000)
+  assert.deepEqual(second.protection.metrics.curiosity, { one: 14, two: 14 })
+  const third = transitionVeyrAffect(second, 'playful', 1000)
+  assert.deepEqual(third.protection.metrics.curiosity, { one: 14, two: 0 })
+  assert.deepEqual(third.protection.metrics.playfulness, { one: 0, two: 14 })
+  const later = tickVeyrAffect(third, 1000 + 2 * HOUR)
+  assert.equal(later.curiosity, 72)
+  assert.equal(later.playfulness, 59)
+  const fourth = transitionVeyrAffect(third, null, 1000)
+  assert.equal(fourth.curiosity, 77)
+  assert.equal(fourth.playfulness, 59)
+  const fifth = transitionVeyrAffect(fourth, null, 1000)
+  assert.equal(fifth.playfulness, 59)
+  assert.equal(transitionVeyrAffect(fifth, null, 1000).playfulness, 58)
+})
+
+test('stopped, truncated, unknown-terminal or failed replies cannot consume holds or report new events', () => {
+  const state = transitionVeyrAffect(undefined, 'curious', 1000)
+  for (const [finish, native] of [['length',''],['stop','max_tokens'],['',''],['tool_calls',''],['stop','content_filter']]) {
+    assert.equal(isCompletedVeyrAffectReply(finish, native), false)
+    const result = parseVeyrAffectReply('partial ⟦VA:e=warm⟧', state, { completed: false }, 1000 + DAY)
+    assert.equal(result.visibleText, 'partial')
+    assert.equal(result.event, null)
+    assert.deepEqual(result.snapshot, state)
+  }
+  assert.equal(isCompletedVeyrAffectReply('stop'), true)
+  assert.equal(isCompletedVeyrAffectReply('', 'end_turn'), true)
+})
+
+test('legacy snapshot upgrade uses existing age and completed-turn count without resetting history', () => {
+  const old = { ...transitionVeyrAffect(undefined, 'curious', 1000) }
+  delete old.protection
+  old.turnsSinceEvent = 1
+  assert.equal(tickVeyrAffect(old, 1000 + 7 * DAY).curiosity, 64)
+  const one = transitionVeyrAffect(old, null, 1000 + DAY)
+  assert.equal(one.curiosity, 64)
+  assert.equal(tickVeyrAffect(one, 1000 + DAY + HOUR).curiosity, 61)
+  assert.equal(tickVeyrAffect(old, 1000 + AFFECT_IDLE_RELEASE_MS + HOUR).curiosity, 61)
+})
+
+test('explicit changes can resolve a mood, and likes do not consume a completed reply', () => {
+  const state = transitionVeyrAffect(undefined, 'guilty', 1000)
+  const liked = applyVeyrLikeFeedback(state, 1, 1000 + HOUR)
+  assert.deepEqual(liked.protection.metrics.moodIntensity, {one:0,two:30})
+  const resolved = transitionVeyrAffect(liked, 'resolved', 1000 + HOUR)
+  assert.equal(resolved.unresolved, false)
+  assert.equal(resolved.mood, 'calm')
+  assert.equal(resolved.moodIntensity, 42)
 })

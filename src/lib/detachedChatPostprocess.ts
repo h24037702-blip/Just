@@ -15,6 +15,9 @@ export type DetachedAssistantPostprocessInput = {
   assistantText: string
   userText: string
   previousAssistant?: ChatMessage | null
+  previousAffectAssistant?: ChatMessage | null
+  affectTurnCompleted?: boolean
+  now?: number
 }
 
 export type DetachedAssistantPostprocessResult = {
@@ -26,14 +29,18 @@ export const postprocessDetachedAssistant = ({
   assistantText,
   userText,
   previousAssistant,
+  previousAffectAssistant = previousAssistant,
+  affectTurnCompleted = true,
+  now = Date.now(),
 }: DetachedAssistantPostprocessInput): DetachedAssistantPostprocessResult => {
   const inline = parseAssistantInlineDirectives(assistantText)
   let visibleText = inline.visibleText
 
   const previousDrift = previousAssistant?.meta?.continuityDrift
   const previousAffect = releaseLegacyContinuityForcedGuilt(
-    previousAssistant?.meta?.affectState,
-    previousAssistant?.meta?.affectDiagnostic,
+    previousAffectAssistant?.meta?.affectState,
+    previousAffectAssistant?.meta?.affectDiagnostic,
+    now,
   )
   const previousPatternState = previousAssistant?.meta?.responsePatternState
   const responsePatternActive = Object.values(previousPatternState?.scores ?? {})
@@ -54,7 +61,9 @@ export const postprocessDetachedAssistant = ({
     previousAffect,
     {
       blockCalmResolution: calmResolutionBlocked,
+      completed: affectTurnCompleted,
     },
+    now,
   )
   visibleText = affect.visibleText
 

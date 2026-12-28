@@ -75,8 +75,8 @@ class DetachedWorkerPureTests(unittest.TestCase):
             "updatedAt": now_ms,
         }
         lingering = worker.transition_affect(previous, None, now_ms)
-        self.assertEqual(lingering["playfulness"], 58)
-        self.assertEqual(lingering["pleasure"], 54)
+        self.assertEqual(lingering["playfulness"], 59)
+        self.assertEqual(lingering["pleasure"], 55)
 
         snapshot = {
             "previousAffect": lingering,
@@ -86,6 +86,30 @@ class DetachedWorkerPureTests(unittest.TestCase):
         self.assertEqual(diagnostic["event"], "calm")
         self.assertEqual(calm["mood"], "calm")
         self.assertTrue(calm["unresolved"])
+
+    def test_affect_holds_two_turns_and_releases_only_after_idle_deadline(self):
+        h = 3_600_000
+        state = worker.transition_affect(None, "curious", 1000)
+        one = worker.transition_affect(state, None, 1000 + 12 * h)
+        self.assertEqual(one["curiosity"], 64)
+        two = worker.transition_affect(one, None, 1000 + 24 * h)
+        self.assertEqual(two["curiosity"], 64)
+        self.assertEqual(worker.tick_affect(two, 1000 + 25 * h)["curiosity"], 61)
+        deadline = one["protection"]["lastActivityAt"] + worker.AFFECT_IDLE_RELEASE_MS
+        self.assertEqual(worker.tick_affect(one, deadline)["curiosity"], 64)
+        self.assertEqual(worker.tick_affect(one, deadline + 2 * h)["curiosity"], 58)
+        incomplete, diagnostic = worker.detached_affect_meta("partial ⟦VA:e=warm⟧", {"previousAffect": one}, completed=False)
+        self.assertEqual(incomplete, one)
+        self.assertIsNone(diagnostic["event"])
+
+    def test_new_affect_does_not_reprotect_previous_increment(self):
+        h = 3_600_000
+        state = worker.transition_affect(None, "curious", 1000)
+        state = worker.transition_affect(state, "curious", 1000)
+        state = worker.transition_affect(state, None, 1000)
+        self.assertEqual(state["curiosity"], 78)
+        self.assertEqual(worker.tick_affect(state, 1000 + 2 * h)["curiosity"], 72)
+        self.assertEqual(state["protection"]["metrics"]["curiosity"], {"one": 14, "two": 0})
 
     def test_blocked_calm_does_not_clear_unresolved_state(self):
         snapshot = {

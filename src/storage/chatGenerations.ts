@@ -1,13 +1,15 @@
+import { isCompletedVeyrAffectReply } from '../lib/affectEngine'
 import { supabase } from '../supabase/client'
 import type { Json } from '../supabase/database.types'
 import type { ChatGenerationJournalEntry } from '../lib/chatGenerationJournal'
 
 const terminalStates = new Set(['completed', 'stopped'])
 
-const recoverProviderBody = (body: string | null): { content: string; terminal: boolean } => {
-  if (!body?.trim()) return { content: '', terminal: false }
+const recoverProviderBody = (body: string | null): { content: string; terminal: boolean; affectTurnCompleted: boolean } => {
+  if (!body?.trim()) return { content: '', terminal: false, affectTurnCompleted: false }
   let content = ''
   let finishReason = ''
+  let nativeFinishReason = ''
   const parsePayload = (payload: Record<string, unknown>) => {
     const choices = Array.isArray(payload.choices) ? payload.choices : []
     const choice = choices[0] && typeof choices[0] === 'object' ? choices[0] as Record<string, unknown> : null
@@ -16,6 +18,7 @@ const recoverProviderBody = (body: string | null): { content: string; terminal: 
     if (typeof delta?.content === 'string') content += delta.content
     if (typeof message?.content === 'string') content += message.content
     if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason
+    if (typeof choice?.native_finish_reason === 'string') nativeFinishReason = choice.native_finish_reason
   }
   if (body.includes('data:')) {
     for (const line of body.split(/\r?\n/u)) {
@@ -25,11 +28,12 @@ const recoverProviderBody = (body: string | null): { content: string; terminal: 
       try { parsePayload(JSON.parse(value) as Record<string, unknown>) } catch { /* ignore split/diagnostic lines */ }
     }
   } else {
-    try { parsePayload(JSON.parse(body) as Record<string, unknown>) } catch { return { content: '', terminal: false } }
+    try { parsePayload(JSON.parse(body) as Record<string, unknown>) } catch { return { content: '', terminal: false, affectTurnCompleted: false } }
   }
   return {
     content,
     terminal: Boolean(content.trim()) && finishReason !== 'tool_calls' && finishReason !== 'function_call',
+    affectTurnCompleted: Boolean(content.trim()) && isCompletedVeyrAffectReply(finishReason, nativeFinishReason),
   }
 }
 const requestFingerprint = async (entry: ChatGenerationJournalEntry) => {
@@ -74,6 +78,8 @@ export const upsertRemoteGeneration = async (entry: ChatGenerationJournalEntry) 
       reasoningEffort: entry.reasoningEffort,
       skillPolicy: entry.skillPolicy,
       injectionOptions: entry.injectionOptions,
+      ...(entry.affectTurnCompleted === undefined ? {} : { affectTurnCompleted: entry.affectTurnCompleted }),
+      ...(entry.affectCompletedAt ? { affectCompletedAt: entry.affectCompletedAt } : {}),
     } as NonNullable<Json>,
     partial_content: entry.assistantText,
     model: entry.model,
@@ -129,16 +135,16 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
   const generationIds = (data ?? []).map((row) => row.id)
   const { data: rounds, error: roundsError } = generationIds.length > 0
     ? await supabase.from('veyr_chat_generation_rounds')
-      .select('generation_id,round_index,state,response_body')
+      .select('generation_id,round_index,state,response_body,updated_at')
       .in('generation_id', generationIds)
       .eq('state', 'completed')
       .order('round_index', { ascending: false })
     : { data: [], error: null }
   if (roundsError) throw roundsError
-  const recoveredByGeneration = new Map<string, { content: string; terminal: boolean }>()
+  const recoveredByGeneration = new Map<string, ReturnType<typeof recoverProviderBody> & { completedAt: string }>()
   for (const round of rounds ?? []) {
     if (recoveredByGeneration.has(round.generation_id)) continue
-    recoveredByGeneration.set(round.generation_id, recoverProviderBody(round.response_body))
+    recoveredByGeneration.set(round.generation_id, { ...recoverProviderBody(round.response_body), completedAt: round.updated_at })
   }
   return (data ?? []).map((row): ChatGenerationJournalEntry => {
     const snapshot = row.request_snapshot && typeof row.request_snapshot === 'object' && !Array.isArray(row.request_snapshot)
@@ -177,6 +183,8 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
         : recoveredCompleted
           ? recovered.content
           : row.partial_content,
+      affectTurnCompleted: row.state !== 'stopped' && (recovered ? recovered.affectTurnCompleted : snapshot.affectTurnCompleted === true),
+      affectCompletedAt: recovered?.completedAt ?? (typeof snapshot.affectCompletedAt === 'string' ? snapshot.affectCompletedAt : row.updated_at),
       model: row.model ?? (typeof snapshot.model === 'string' ? snapshot.model : ''),
       reasoningEnabled: snapshot.reasoningEnabled === true,
       reasoningEffort: typeof snapshot.reasoningEffort === 'string' ? snapshot.reasoningEffort : 'medium',

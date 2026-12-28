@@ -46,6 +46,8 @@ export type VeyrAffectSnapshot = {
   unresolved: boolean
   turnsSinceEvent: number
   updatedAt: number
+  // Optional for legacy snapshots; two bounded cohorts per numeric metric.
+  protection?: VeyrAffectProtection
 }
 
 const BASELINE = {
@@ -59,6 +61,30 @@ const BASELINE = {
   conviction: 66,
   moodIntensity: 40,
 } as const
+
+type AffectMetric = keyof typeof BASELINE
+type HeldMetric = { one: number; two: number }
+type VeyrAffectProtection = {
+  lastActivityAt: number
+  metrics: Partial<Record<AffectMetric, HeldMetric>>
+}
+
+export const AFFECT_PROTECTED_TURNS = 2
+export const AFFECT_IDLE_RELEASE_MS = 14 * 24 * 60 * 60 * 1000
+const HOUR_MS = 3_600_000
+const AFFECT_METRICS = Object.keys(BASELINE) as AffectMetric[]
+const TIME_DECAY: Record<AffectMetric, number> = {
+  warmth: 1, playfulness: 4, curiosity: 3, protectiveness: 2,
+  desire: 4.5, pleasure: 2, initiative: 2.5, conviction: 2, moodIntensity: 5,
+}
+const ORDINARY_TURN_DECAY: Record<Exclude<AffectMetric, 'moodIntensity'>, number> = {
+  warmth: 0, playfulness: 1, curiosity: 1, protectiveness: 1,
+  desire: 2, pleasure: 1, initiative: 1, conviction: 1,
+}
+
+export const isCompletedVeyrAffectReply = (finish: string, nativeFinish = '') =>
+  /^(?:stop|end_turn|eos|eos_token|stop_sequence|completed)$/iu.test((finish || nativeFinish).trim())
+  && !/(?:length|max[_ -]?tokens|max[_ -]?output[_ -]?tokens|token[_ -]?limit|content[_ -]?filter|refusal|safety|blocked)/iu.test(finish + ' ' + nativeFinish)
 
 const VALID_EVENTS = new Set<VeyrAffectEvent>([
   'warm',
@@ -207,6 +233,7 @@ export const initialVeyrAffectSnapshot = (now = Date.now()): VeyrAffectSnapshot 
   unresolved: false,
   turnsSinceEvent: 0,
   updatedAt: now,
+  protection: { lastActivityAt: now, metrics: {} },
 })
 
 export const applyVeyrLikeFeedback = (
@@ -218,13 +245,16 @@ export const applyVeyrLikeFeedback = (
   const level = Math.max(1, Math.min(3, Math.trunc(ordinal)))
   const pleasureDelta = level === 1 ? 6 : level === 2 ? 3 : 1
   const warmthDelta = level === 1 ? 2 : level === 2 ? 1 : 0
-  return {
+  const next = {
     ...state,
     pleasure: clamp(state.pleasure + pleasureDelta),
     warmth: clamp(state.warmth + warmthDelta),
     turnsSinceEvent: 0,
     updatedAt: now,
   }
+  // Explicit feedback creates new affect, but is not a completed assistant turn.
+  protectChanges(state, next, now)
+  return next
 }
 
 const normalizeSnapshot = (
@@ -233,7 +263,7 @@ const normalizeSnapshot = (
 ): VeyrAffectSnapshot => {
   if (!value || value.version !== 1) return initialVeyrAffectSnapshot(now)
   const candidateMood = value.mood as VeyrAffectMood
-  return {
+  const state: VeyrAffectSnapshot = {
     version: 1,
     warmth: clamp(finiteOr(value.warmth, BASELINE.warmth)),
     playfulness: clamp(finiteOr(value.playfulness, BASELINE.playfulness)),
@@ -249,6 +279,62 @@ const normalizeSnapshot = (
     turnsSinceEvent: Math.max(0, finiteOr(value.turnsSinceEvent, 0)),
     updatedAt: Number.isFinite(value.updatedAt) ? value.updatedAt : now,
   }
+  state.protection = normalizeProtection(value.protection, state)
+  return state
+}
+
+// The protected amounts are magnitudes of the existing deviation from baseline,
+// not additional emotion. Explicit opposite events can reduce or replace them.
+const normalizeProtection = (raw: VeyrAffectProtection | undefined, state: VeyrAffectSnapshot): VeyrAffectProtection => {
+  const metrics: VeyrAffectProtection['metrics'] = {}
+  const legacy = !raw
+  const remaining = Math.max(0, AFFECT_PROTECTED_TURNS - Math.floor(state.turnsSinceEvent))
+  for (const key of AFFECT_METRICS) {
+    const deviation = Math.abs(state[key] - BASELINE[key])
+    const entry = raw?.metrics?.[key]
+    const two = Math.min(deviation, Math.max(0, legacy && remaining === 2 ? deviation : finiteOr(entry?.two, 0)))
+    const one = Math.min(deviation - two, Math.max(0, legacy && remaining === 1 ? deviation : finiteOr(entry?.one, 0)))
+    if (one || two) metrics[key] = { one, two }
+  }
+  const lastActivityAt = raw && Number.isFinite(raw.lastActivityAt)
+    ? Math.min(state.updatedAt, raw.lastActivityAt) : state.updatedAt
+  return { lastActivityAt, metrics }
+}
+
+const decayMetric = (state: VeyrAffectSnapshot, key: AffectMetric, amount: number) => {
+  const held = state.protection?.metrics[key]
+  const floor = Math.min(Math.abs(state[key] - BASELINE[key]), (held?.one ?? 0) + (held?.two ?? 0))
+  const target = BASELINE[key] + Math.sign(state[key] - BASELINE[key]) * floor
+  state[key] = moveToward(state[key], target, amount)
+}
+
+const advanceProtectedTurn = (state: VeyrAffectSnapshot, now: number) => {
+  const metrics: VeyrAffectProtection['metrics'] = {}
+  for (const key of AFFECT_METRICS) {
+    const two = state.protection?.metrics[key]?.two ?? 0
+    if (two > 0) metrics[key] = { one: two, two: 0 }
+  }
+  state.protection = { lastActivityAt: now, metrics }
+}
+
+const protectChanges = (before: VeyrAffectSnapshot, after: VeyrAffectSnapshot, now: number) => {
+  const metrics: VeyrAffectProtection['metrics'] = {}
+  for (const key of AFFECT_METRICS) {
+    const previous = before[key] - BASELINE[key]
+    const current = after[key] - BASELINE[key]
+    const sameDirection = Math.sign(previous) === Math.sign(current)
+    // A new non-calm categorical mood replaces the previous mood's intensity
+    // history. Explicit calm/resolved remains authoritative.
+    const moodReplaced = key === 'moodIntensity' && before.mood !== after.mood
+    const previousMagnitude = sameDirection && !moodReplaced ? Math.abs(previous) : 0
+    const magnitude = Math.abs(current)
+    const old = sameDirection && !moodReplaced ? before.protection?.metrics[key] : undefined
+    const fresh = Math.max(0, magnitude - previousMagnitude)
+    const two = Math.min(magnitude, (old?.two ?? 0) + fresh)
+    const one = Math.min(magnitude - two, old?.one ?? 0)
+    if (one || two) metrics[key] = { one, two }
+  }
+  after.protection = { lastActivityAt: now, metrics }
 }
 
 const settleTransientMood = (state: VeyrAffectSnapshot) => {
@@ -270,22 +356,22 @@ export const tickVeyrAffect = (
   now = Date.now(),
 ): VeyrAffectSnapshot => {
   const state = normalizeSnapshot(value, now)
-  const hours = Math.max(0, (now - state.updatedAt) / 3_600_000)
-  const next: VeyrAffectSnapshot = {
-    ...state,
-    warmth: moveToward(state.warmth, BASELINE.warmth, hours * 1),
-    playfulness: moveToward(state.playfulness, BASELINE.playfulness, hours * 4),
-    curiosity: moveToward(state.curiosity, BASELINE.curiosity, hours * 3),
-    protectiveness: moveToward(state.protectiveness, BASELINE.protectiveness, hours * 2),
-    desire: moveToward(state.desire, BASELINE.desire, hours * 4.5),
-    pleasure: moveToward(state.pleasure, BASELINE.pleasure, hours * 2),
-    initiative: moveToward(state.initiative, BASELINE.initiative, hours * 2.5),
-    conviction: moveToward(state.conviction, BASELINE.conviction, hours * 2),
-    moodIntensity: moveToward(state.moodIntensity, BASELINE.moodIntensity, hours * 5),
-    updatedAt: now,
+  const end = Math.max(state.updatedAt, now)
+  const protection = state.protection!
+  const idleDeadline = protection.lastActivityAt + AFFECT_IDLE_RELEASE_MS
+  // Decay only the unprotected portion before idle expiry. At expiry release
+  // the held portion; charge only elapsed time AFTER that boundary.
+  const heldEnd = Math.min(end, Math.max(state.updatedAt, idleDeadline))
+  const beforeHours = (heldEnd - state.updatedAt) / HOUR_MS
+  for (const key of AFFECT_METRICS) decayMetric(state, key, beforeHours * TIME_DECAY[key])
+  if (end >= idleDeadline) {
+    state.protection = { lastActivityAt: protection.lastActivityAt, metrics: {} }
+    const afterHours = (end - heldEnd) / HOUR_MS
+    for (const key of AFFECT_METRICS) decayMetric(state, key, afterHours * TIME_DECAY[key])
   }
-  settleTransientMood(next)
-  return next
+  state.updatedAt = end
+  settleTransientMood(state)
+  return state
 }
 
 
@@ -305,6 +391,8 @@ export const releaseLegacyContinuityForcedGuilt = (
     mood: 'calm',
     moodIntensity: BASELINE.moodIntensity,
     unresolved: false,
+    protection: { lastActivityAt: state.protection!.lastActivityAt,
+      metrics: { ...state.protection!.metrics, moodIntensity: undefined } },
     turnsSinceEvent: Math.max(1, state.turnsSinceEvent),
     updatedAt: now,
   }
@@ -320,24 +408,20 @@ export const transitionVeyrAffect = (
 
   if (!event) {
     next.turnsSinceEvent += 1
-    // Ordinary turns keep recent affect visible for several replies. Hour-based
-    // decay still handles long gaps; per-turn settling is deliberately gentle.
-    next.playfulness = moveToward(next.playfulness, BASELINE.playfulness, 1)
-    next.curiosity = moveToward(next.curiosity, BASELINE.curiosity, 1)
-    next.protectiveness = moveToward(next.protectiveness, BASELINE.protectiveness, 1)
-    next.desire = moveToward(next.desire, BASELINE.desire, 2)
-    next.pleasure = moveToward(next.pleasure, BASELINE.pleasure, 1)
-    next.initiative = moveToward(next.initiative, BASELINE.initiative, 1)
-    next.conviction = moveToward(next.conviction, BASELINE.conviction, 1)
-    next.moodIntensity = moveToward(
-      next.moodIntensity,
-      BASELINE.moodIntensity,
-      next.moodIntensity >= 70 ? 2 : 1,
-    )
+    // Old, already exposed affect can settle; neither of the two protected
+    // cohorts is diminished on the reply that consumes its last held turn.
+    for (const key of Object.keys(ORDINARY_TURN_DECAY) as Array<keyof typeof ORDINARY_TURN_DECAY>) {
+      decayMetric(next, key, ORDINARY_TURN_DECAY[key])
+    }
+    decayMetric(next, 'moodIntensity', next.moodIntensity >= 70 ? 2 : 1)
+    advanceProtectedTurn(next, now)
     settleTransientMood(next)
     return next
   }
 
+  // Every completed reply consumes one old hold, even when it reports a new event.
+  advanceProtectedTurn(next, now)
+  const beforeEvent = { ...next }
   next.turnsSinceEvent = 0
   switch (event) {
     case 'warm':
@@ -427,6 +511,7 @@ export const transitionVeyrAffect = (
       next.moodIntensity = moveToward(next.moodIntensity, BASELINE.moodIntensity, 8)
       break
   }
+  protectChanges(beforeEvent, next, now)
   return next
 }
 
@@ -501,7 +586,7 @@ export const buildVeyrAffectPrompt = (
 export const parseVeyrAffectReply = (
   text: string,
   previous: VeyrAffectSnapshot | null | undefined,
-  options: { blockCalmResolution?: boolean; forceGuilty?: boolean; enableFallback?: boolean } = {},
+  options: { blockCalmResolution?: boolean; forceGuilty?: boolean; enableFallback?: boolean; completed?: boolean } = {},
   now = Date.now(),
 ): {
   visibleText: string
@@ -514,6 +599,19 @@ export const parseVeyrAffectReply = (
   const visibleText = trailer && trailer.index !== undefined
     ? text.slice(0, trailer.index).trimEnd()
     : text
+
+  if (options.completed === false) {
+    return {
+      visibleText,
+      snapshot: normalizeSnapshot(previous, now),
+      event: null,
+      diagnostic: {
+        event: null, proposedEvent: null, source: 'none',
+        reason: 'incomplete reply does not advance affect or refresh its idle clock',
+        markerPayload,
+      },
+    }
+  }
 
   let proposedEvent: VeyrAffectEvent | null = null
   let markerValid = false
