@@ -996,7 +996,13 @@ const requestProvider = async (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
 ): Promise<ProviderRequestResult> => {
-  const endpoints = buildProviderEndpoints(provider.baseUrl, provider.provider, options.resolvedModelId)
+  const preserveSampling = options.temperature !== undefined
+    || options.top_p !== undefined || options.frequency_penalty !== undefined
+    || ['temperature', 'top_p', 'frequency_penalty'].some((key) =>
+      options.extraBody?.[key] !== undefined)
+  const endpoints = buildProviderEndpoints(
+    provider.baseUrl, provider.provider, options.resolvedModelId, preserveSampling,
+  )
   let lastResponse: Response | null = null
   let lastProtocol: ProviderProtocol = endpoints[0]?.protocol ?? 'chat-completions'
   let lastUrl = endpoints[0]?.url ?? provider.baseUrl

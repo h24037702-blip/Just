@@ -72,7 +72,8 @@ test('Chat executes read_skill locally and keeps Skill bodies inside the current
   assert.match(app, /content: template\.content/u)
   assert.match(app, /buildRequiredSkillFallbackMessage/u)
   assert.match(app, /fallbackBody\.turnContextMessages = \[[\s\S]*requiredSkillFallbackMessage/u)
-  assert.match(app, /const loopMessages[^]*= \[\.\.\.messagesPayload\]/u)
+  assert.match(app, /const loopMessages: Array<Record<string, unknown>> = canRebuildFirstRoundHistory \? \[\] : \[\.\.\.messagesPayload\]/u)
+  assert.match(app, /roundBody.generationTail = loopMessages/u)
   assert.doesNotMatch(app, /setSessionSkillPromptNames/u)
 })
 

@@ -93,7 +93,12 @@ export const isZenMuxOpenAiRoute = (baseUrl: string, modelId: string): boolean =
   }
 }
 
-export const buildProviderEndpoints = (baseUrl: string, providerName = '', modelId = ''): ProviderEndpoint[] => {
+export const buildProviderEndpoints = (
+  baseUrl: string,
+  providerName = '',
+  modelId = '',
+  preserveSampling = false,
+): ProviderEndpoint[] => {
   const normalized = normalizeBaseUrl(baseUrl)
   if (/\/responses$/i.test(normalized)) {
     return [{ protocol: 'responses', url: normalized }]
@@ -104,7 +109,11 @@ export const buildProviderEndpoints = (baseUrl: string, providerName = '', model
 
   const chat = { protocol: 'chat-completions' as const, url: `${normalized}/chat/completions` }
   const responses = { protocol: 'responses' as const, url: `${normalized}/responses` }
-  return (providerPrefersResponses(providerName) || isZenMuxOpenAiRoute(baseUrl, modelId))
+  // The ZenMux Chat transport previously accepted user sampling parameters.
+  // Do not move a configured sampling request onto Responses merely to get
+  // visible reasoning summaries. Exact endpoints and explicit preferences win.
+  const zenMuxResponses = isZenMuxOpenAiRoute(baseUrl, modelId) && !preserveSampling
+  return (providerPrefersResponses(providerName) || zenMuxResponses)
     ? [responses, chat] : [chat, responses]
 }
 
