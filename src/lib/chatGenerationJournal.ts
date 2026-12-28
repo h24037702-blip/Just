@@ -14,6 +14,7 @@ export type ChatGenerationJournalEntry = {
   parentMessageId: string | null
   userText: string
   assistantText: string
+  affectTurnCompleted?: boolean
   model: string
   reasoningEnabled: boolean
   reasoningEffort: string

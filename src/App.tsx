@@ -176,7 +176,7 @@ import {
   isDetachedChatWorkerAvailable,
   requestStopChatGeneration,
 } from './storage/detachedChat'
-import { applyVeyrLikeFeedback, buildVeyrAffectPrompt, isVeyrDesireContextActive, parseVeyrAffectReply, releaseLegacyContinuityForcedGuilt, shouldBlockVeyrCalmResolution, type VeyrAffectDiagnostic } from './lib/affectEngine'
+import { applyVeyrLikeFeedback, buildVeyrAffectPrompt, isCompletedVeyrAffectReply, isVeyrDesireContextActive, parseVeyrAffectReply, releaseLegacyContinuityForcedGuilt, shouldBlockVeyrCalmResolution, type VeyrAffectDiagnostic } from './lib/affectEngine'
 import { buildVeyrResponsePatternPrompt, detectVeyrResponsePatterns, transitionVeyrResponsePatternState } from './lib/responsePatternState'
 import { postprocessDetachedAssistant } from './lib/detachedChatPostprocess'
 import { buildVossAdviceExposurePrompt, detectVossAdviceExposure } from './lib/vossAdviceExposure'
@@ -1343,10 +1343,18 @@ const App = () => {
                 .reverse()
                 .find((message) => message.role === 'assistant' && message.meta?.generationId !== entry.generationId)
 
+              const previousAffectAssistant = (
+                userIndex >= 0
+                  ? sessionMessages.slice(0, userIndex)
+                  : sessionMessages.filter(message => message.createdAt < entry.createdAt)
+              ).reverse().find(message => message.role === 'assistant' && message.meta?.generationId !== entry.generationId && message.meta?.affectState)
               const processed = postprocessDetachedAssistant({
                 assistantText: entry.assistantText,
                 userText: entry.userText,
                 previousAssistant,
+                previousAffectAssistant,
+                affectTurnCompleted: entry.affectTurnCompleted === true,
+                now: Date.parse(entry.updatedAt) || Date.now(),
               })
               const recoveredMeta: NonNullable<ChatMessage['meta']> = {
                 model: entry.model,
@@ -1381,6 +1389,12 @@ const App = () => {
                   {
                     ...(contentUpdated.meta ?? {}),
                     ...recoveredMeta,
+                    // The canonical completed message already owns its affect transition.
+                    // Reloading an already finalized turn must not restart either clock.
+                    ...(contentUpdated.meta?.affectState ? {
+                      affectState: contentUpdated.meta.affectState,
+                      affectDiagnostic: contentUpdated.meta.affectDiagnostic,
+                    } : {}),
                   },
                 )
               } else {
@@ -2222,9 +2236,11 @@ const App = () => {
       )
       const currentTurnMemoryIds = new Set<string>()
       const previousAssistantDrift = previousAssistantMessageForState?.meta?.continuityDrift
+      const previousAffectMessage = [...currentSessionMessages].reverse()
+        .find(message => message.role === 'assistant' && message.meta?.affectState)
       const previousAssistantAffect = releaseLegacyContinuityForcedGuilt(
-        previousAssistantMessageForState?.meta?.affectState,
-        previousAssistantMessageForState?.meta?.affectDiagnostic,
+        previousAffectMessage?.meta?.affectState,
+        previousAffectMessage?.meta?.affectDiagnostic,
       )
       const previousResponsePatternState = previousAssistantMessageForState?.meta?.responsePatternState
       const continuityRepairPrompt = buildVeyrRepairPrompt(previousAssistantDrift)
@@ -2243,7 +2259,7 @@ const App = () => {
       const affectPrompt = buildVeyrAffectPrompt(
         previousAssistantAffect,
         Date.now(),
-        previousAssistantMessageForState?.meta?.affectDiagnostic,
+        previousAffectMessage?.meta?.affectDiagnostic,
         desireContextActive,
       )
       const responsePatternPrompt = buildVeyrResponsePatternPrompt(previousResponsePatternState)
@@ -2644,13 +2660,14 @@ const App = () => {
             )
           }
         }
-        const finalizeAffect = () => {
-          if (affectFinalized) return
+        const finalizeAffect = (completed = !activeController.signal.aborted && isCompletedVeyrAffectReply(lastFinishReason, lastNativeFinishReason)) => {
+          if (affectFinalized && completed) return
           const parsedAffect = parseVeyrAffectReply(
             assistantContent,
             previousAssistantAffect,
             {
               blockCalmResolution: calmResolutionBlocked,
+              completed: completed && Boolean(assistantContent.replace(/\s*⟦VA:[^⟧]{1,120}⟧\s*$/u, '').trim() || inlineDirectives.some(d => d.type === 'sticker')),
             },
           )
           assistantContent = parsedAffect.visibleText
@@ -5267,7 +5284,8 @@ const App = () => {
             session.id === sessionId ? { ...session, updatedAt, currentMessageId: assistantMessage.id } : session,
           )
           applySnapshot(updatedSessions, updatedMessages)
-          updateGenerationJournal({ assistantText: assistantContent, state: 'completed', error: null })
+          updateGenerationJournal({ assistantText: assistantContent, state: 'completed', error: null,
+            affectTurnCompleted: isCompletedVeyrAffectReply(lastFinishReason, lastNativeFinishReason) && !activeController.signal.aborted })
           removeGenerationJournal(generationId)
           if (toolHistoryDraft.calls.length && eligibleToolHistoryReply(assistantContent, lastFinishReason || lastNativeFinishReason, Boolean(assistantMessage.meta?.outputTruncated || assistantMessage.meta?.outputBlocked))) {
             await saveToolHistory(toolHistoryAuth, sessionId, assistantMessage.id, toolHistoryDraft)
@@ -5286,7 +5304,7 @@ const App = () => {
               userText: content,
               assistantText: assistantContent,
             })
-            finalizeAffect()
+            finalizeAffect(false)
             finalizeResponsePatternState()
             if (assistantContent.trim().length > 0 || inlineDirectives.some((directive) => directive.type === 'sticker')) {
               const { message: assistantMessage, updatedAt } = await addRemoteMessage(
@@ -5325,7 +5343,7 @@ const App = () => {
             return
           }
           finalizeInlineDirectives()
-          finalizeAffect()
+          finalizeAffect(false)
           console.warn('流式回复失败', error)
           const rawReplyError = error instanceof Error ? error.message : String(error)
           const networkFailure =
