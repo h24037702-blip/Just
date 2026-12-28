@@ -79,7 +79,16 @@ const providerPrefersResponses = (providerName: string) => {
   return name.includes('responses') || name.includes('codex')
 }
 
-export const buildProviderEndpoints = (baseUrl: string, providerName = ''): ProviderEndpoint[] => {
+export const isZenMuxOpenAiRoute = (baseUrl: string, modelId: string): boolean => {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase() === 'zenmux.ai'
+      && /^(?:openai\/)?(?:gpt-|o\d(?:[.-]|$))/i.test(modelId.trim())
+  } catch {
+    return false
+  }
+}
+
+export const buildProviderEndpoints = (baseUrl: string, providerName = '', modelId = ''): ProviderEndpoint[] => {
   const normalized = normalizeBaseUrl(baseUrl)
   if (/\/responses$/i.test(normalized)) {
     return [{ protocol: 'responses', url: normalized }]
@@ -90,7 +99,8 @@ export const buildProviderEndpoints = (baseUrl: string, providerName = ''): Prov
 
   const chat = { protocol: 'chat-completions' as const, url: `${normalized}/chat/completions` }
   const responses = { protocol: 'responses' as const, url: `${normalized}/responses` }
-  return providerPrefersResponses(providerName) ? [responses, chat] : [chat, responses]
+  return (providerPrefersResponses(providerName) || isZenMuxOpenAiRoute(baseUrl, modelId))
+    ? [responses, chat] : [chat, responses]
 }
 
 export const shouldFallbackProtocol = (status: number, body: string) => {
@@ -289,6 +299,14 @@ export const responsesToChatCompletion = (
     })
   }
   const content = extractResponsesText(payload)
+  const reasoning = output.flatMap((raw) => {
+    if (!raw || typeof raw !== 'object') return []
+    const item = raw as Record<string, unknown>
+    if (item.type !== 'reasoning' || !Array.isArray(item.summary)) return []
+    return item.summary.flatMap((part: unknown) =>
+      part && typeof part === 'object' && typeof (part as Record<string, unknown>).text === 'string'
+        ? [(part as Record<string, unknown>).text as string] : [])
+  }).join('')
   const usage = payload.usage && typeof payload.usage === 'object'
     ? payload.usage as Record<string, unknown>
     : undefined
@@ -302,6 +320,7 @@ export const responsesToChatCompletion = (
       message: {
         role: 'assistant',
         content,
+        ...(reasoning ? { reasoning } : {}),
         ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
       },
       finish_reason: toolCalls.length > 0 && !content ? 'tool_calls' : 'stop',

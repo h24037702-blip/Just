@@ -11,6 +11,7 @@ import {
 import { applyAnthropicPromptCaching } from './prompt-cache.ts'
 import {
   buildProviderEndpoints,
+  isZenMuxOpenAiRoute,
   buildResponsesInput,
   chatMessageContentText,
   convertToolChoiceForResponses,
@@ -588,7 +589,7 @@ const applyChatReasoningPayload = (
   const isAiHubMix = providerName === 'aihubmix'
   const isClaude = isClaudeModelId(upstreamModelId)
   const isAnthropicNative = /\/messages\/?$/i.test(endpointUrl)
-  const isOpenAiFamily = providerName === 'openai' || isGpt5FamilyModelId(upstreamModelId)
+  const isOpenAiFamily = isOpenAiModelRoute(provider, options.resolvedModelId)
 
   // OpenRouter exposes one normalized reasoning request shape across vendors.
   if (isOpenRouter) {
@@ -652,7 +653,7 @@ const applyResponsesReasoningPayload = (
     providerName === 'openai'
     || providerName === 'openrouter'
     || providerName === 'aihubmix'
-    || isGpt5FamilyModelId(upstreamModelId)
+    || isOpenAiModelRoute(provider, options.resolvedModelId)
     || capabilities.has('reasoning')
     || capabilities.has('reasoning_effort')
     || capabilities.has('reasoning_request')
@@ -663,6 +664,10 @@ const applyResponsesReasoningPayload = (
     upstreamModelId,
     capabilities,
   )
+  if (isZenMuxOpenAiRoute(provider.baseUrl, options.resolvedModelId)) {
+    payload.reasoning = { ...(effort ? { effort } : {}), summary: 'auto' }
+    return
+  }
   if (!effort) return
   payload.reasoning = { effort }
 }
@@ -989,7 +994,7 @@ const requestProvider = async (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
 ): Promise<ProviderRequestResult> => {
-  const endpoints = buildProviderEndpoints(provider.baseUrl, provider.provider)
+  const endpoints = buildProviderEndpoints(provider.baseUrl, provider.provider, options.resolvedModelId)
   let lastResponse: Response | null = null
   let lastProtocol: ProviderProtocol = endpoints[0]?.protocol ?? 'chat-completions'
   let lastUrl = endpoints[0]?.url ?? provider.baseUrl
@@ -2400,15 +2405,28 @@ const fetchCompressionCache = async (
   let rows: CompressionCacheRow[] = []
 
   if (module === 'chat') {
-    const { data, error } = await supabase
-      .from('veyr_branch_compression_cache')
-      .select('conversation_id,branch_tip_message_id,compressed_up_to_message_id,summary_text,summary_paused,summary_refresh_count,previous_summary_text,previous_compressed_up_to_message_id,previous_saved_at,updated_at,protected_messages,previous_protected_messages')
-      .eq('user_id', userId)
-      .eq('conversation_id', conversationId)
-      .order('updated_at', { ascending: false })
-      .limit(200)
-    if (error) throw new Error(`chat branch compression cache read failed: ${error.message}`)
-    rows = (data ?? []).map((row) => ({ ...row, module: 'chat' }))
+    // Read the available columns so a rolling schema deployment cannot hide a
+    // valid older summary. Page past unrelated branch snapshots until a match.
+    const pageSize = 100
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase
+        .from('veyr_branch_compression_cache')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('conversation_id', conversationId)
+        .order('updated_at', { ascending: false })
+        .order('branch_tip_message_id', { ascending: false })
+        .range(offset, offset + pageSize - 1)
+      if (error) throw new Error(`chat branch compression cache read failed: ${error.message}`)
+      const page: CompressionCacheRow[] = (data ?? []).map((row) => ({ ...row, module: 'chat' }))
+      const reusable = page.find((row) =>
+        branchPathIds.has(row.branch_tip_message_id ?? '')
+        && branchPathIds.has(row.compressed_up_to_message_id ?? '')
+        && Boolean(row.summary_text?.trim())
+      )
+      if (reusable) return reusable
+      if (page.length < pageSize) return null
+    }
   } else {
     const { data, error } = await supabase
       .from('veyr_rp_branch_compression_cache')
@@ -4132,6 +4150,14 @@ const maybeCompressRuntimeContext = async (
     return { messages: summarizedMessages, cacheWriteFailed, cacheWriteSucceeded, cacheWriteErrorMessage }
   } catch (error) {
     console.error('runtime compression failed', error)
+    if (compressionModule === 'chat') {
+      const detail = error instanceof Error ? error.message : String(error)
+      return {
+        messages: canonicalFallback, cacheWriteFailed: true, cacheWriteSucceeded: false,
+        cacheWriteErrorMessage: detail,
+        blockedReason: `读取 Chat 摘要或当前分支失败：${detail}。已保留原文和现有摘要，未发送整段历史至模型；可重试。`,
+      }
+    }
     return { messages: canonicalFallback, cacheWriteFailed, cacheWriteSucceeded, cacheWriteErrorMessage }
   }
 }
