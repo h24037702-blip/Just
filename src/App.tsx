@@ -3360,21 +3360,13 @@ const App = () => {
             'daily-chat/openrouter-chat',
             undefined,
             workflowLayers,
-            true,
+            false,
           )
-          const workflowHistoryMessageCount = requestBranchMessages.filter(
-            (message) =>
-              message.sessionId === sessionId
-              && message.content.trim().length > 0
-              && !message.meta?.streaming,
-          ).length
-          // Everything before persisted chat history is a request-only runtime layer
-          // (stable/dynamic system prompts plus workflow examples). Keep object identity
-          // so first-round compaction can preserve those layers after later insertions.
-          const runtimePinnedPrefixMessageCount = Math.max(
-            0,
-            messagesPayload.length - workflowHistoryMessageCount,
-          )
+          // Count actual fixed layers rather than subtracting a second, different
+          // history filter. Sticker/letter/error rows must never become pinned history.
+          const runtimePinnedPrefixMessageCount = Number(Boolean(modelSystemPrompt.trim()))
+            + (workflowLayers?.prefixMessages.length ?? 0)
+            + (workflowLayers?.exampleMessages.length ?? 0)
           const runtimePinnedMessageRefs = new Set(
             messagesPayload.slice(0, runtimePinnedPrefixMessageCount),
           )
@@ -4465,6 +4457,7 @@ const App = () => {
                   generationId,
                   generationAttempt,
                   round: toolRounds + 1,
+                  serverContextEstimate: response.headers.get('x-veyr-context-estimate'),
                 },
               },
               roundUsage,
@@ -5663,18 +5656,9 @@ const App = () => {
       const inspectorTurnContextMessages: Array<{ role: 'system'; content: string }> = inspectorDynamicSystemPrompt.trim()
         ? [{ role: 'system', content: inspectorDynamicSystemPrompt }]
         : []
-      const inspectorHistoryMessageCount = selectedBranchMessages.filter(
-        (message) =>
-          message.sessionId === sessionId
-          && message.content.trim().length > 0
-          && !message.meta?.streaming
-          && message.meta?.generationState !== 'failed'
-          && message.meta?.generationState !== 'interrupted',
-      ).length
-      const inspectorPinnedPrefixMessageCount = Math.max(
-        0,
-        messagesPayload.length - inspectorHistoryMessageCount,
-      )
+      const inspectorPinnedPrefixMessageCount = Number(Boolean(inspectorSystemPrompt.trim()))
+        + (workflowLayers?.prefixMessages.length ?? 0)
+        + (workflowLayers?.exampleMessages.length ?? 0)
       const persistedMessages = messagesRef.current
         .filter((message) => message.sessionId === sessionId && !message.pending)
         .sort(

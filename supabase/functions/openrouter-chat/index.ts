@@ -191,6 +191,16 @@ type RuntimeCompressionResult = {
   cacheWriteSucceeded: boolean
   cacheWriteErrorMessage: string | null
   blockedReason?: string
+  contextBreakdown?: ChatContextBreakdown
+}
+
+type ChatContextBreakdown = {
+  summaryUsed: boolean
+  summaryTokens: number
+  protectedTokens: number
+  rawHistoryTokens: number
+  pinnedTokens: number
+  rawBranchTokens: number
 }
 
 type RuntimeContextInspection = {
@@ -228,7 +238,7 @@ const isAllowedOrigin = (origin: string | null) => {
 const buildCorsHeaders = (origin: string | null) => ({
   'Access-Control-Allow-Origin': origin ?? '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-veyr-worker-generation-id, x-veyr-worker-claim-token',
-  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids',
+  'Access-Control-Expose-Headers': 'x-rp-compression-cache-write,x-rp-compression-cache-error,x-veyr-provider,x-veyr-provider-protocol,x-veyr-model,x-veyr-memory-ids,x-veyr-context-estimate',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Max-Age': '86400',
 })
@@ -1282,6 +1292,27 @@ const MODEL_MAX_CONTEXT_TOKENS: Record<string, number> = {
 
 const estimateTotalTokens = (messages: OpenAiMessage[]) =>
   messages.reduce((sum, message) => sum + estimateMessageTokens(chatMessageContentText(message.content)), 0)
+
+// Count the actual rendered branch separately from later turn-local material.
+const describeChatContext = (
+  messages: OpenAiMessage[], systemMessages: OpenAiMessage[], fullHistory: StoredMessageRow[],
+): ChatContextBreakdown => {
+  const pinnedCount = systemMessages.length
+  const summaryIndex = messages.findIndex((message, index) =>
+    index >= pinnedCount && message.role === 'system'
+    && chatMessageContentText(message.content).startsWith(CHAT_SUMMARY_MARKER + '\n'))
+  return {
+    summaryUsed: summaryIndex >= pinnedCount,
+    summaryTokens: summaryIndex >= pinnedCount ? estimateTotalTokens([messages[summaryIndex]]) : 0,
+    protectedTokens: summaryIndex >= pinnedCount ? estimateTotalTokens(messages.slice(pinnedCount, summaryIndex)) : 0,
+    rawHistoryTokens: estimateTotalTokens(messages.slice(summaryIndex >= pinnedCount ? summaryIndex + 1 : pinnedCount)),
+    pinnedTokens: estimateTotalTokens(systemMessages),
+    rawBranchTokens: estimateTotalTokens(formatHistoryMessagesForCompression('chat', fullHistory)),
+  }
+}
+
+const formatChatContextBreakdown = (value: ChatContextBreakdown) =>
+  `摘要${value.summaryUsed ? '已使用' : '未使用'}：${value.summaryTokens}；保留重要原文/高保真摘要：${value.protectedTokens}；未摘要历史：${value.rawHistoryTokens}；固定提示词：${value.pinnedTokens}；完整历史原始估算：${value.rawBranchTokens}。`
 
 const CONTEXT_SAFETY_TOKENS = 1_024
 
@@ -3651,8 +3682,11 @@ const resolveChatCompressionPlan = (args: {
         keepRecentMessages, hardInputLimit, conversationId, protectedState, quotedIds).summarizedMessages
     : [...systemMessages, ...formatHistoryMessagesForCompression('chat', fullHistory)]
   const currentMessages = render(summaryText, boundary, snapshots)
+  const generationTailTokens = estimateTotalTokens((payload.generationTail ?? [])
+    .filter((message) => message && ['assistant', 'tool', 'system', 'developer'].includes(message.role)))
   const turnOverhead = estimateTotalTokens(normalizeTurnContextMessages(payload.turnContextMessages))
     + (payload.workflowTailReminder?.trim() ? estimateMessageTokens(payload.workflowTailReminder) : 0)
+    + generationTailTokens
   const activeTokens = estimateTotalTokens(currentMessages) + turnOverhead
   const thresholds = resolveSummaryThresholds(contextLimit, hardInputLimit, compressionTriggerRatio)
   const targetBoundary = Math.max(boundary, fullHistory.length - keepRecentMessages - 1)
@@ -3696,10 +3730,11 @@ const runPlannedChatCompression = async (args: {
   summarizerProvider: RuntimeProviderConfig; summarizerModel: string
 }): Promise<RuntimeCompressionResult> => {
   const plan = resolveChatCompressionPlan(args)
-  const capacityError = (reason: string) => `当前上下文预计超过可用输入上限（${args.hardInputLimit} tokens）：${reason}。已保留原始消息与上一版有效摘要；没有自动追加第二次摘要请求。`
+  const currentBreakdown = describeChatContext(plan.currentMessages, args.systemMessages, args.fullHistory)
+  const capacityError = (reason: string) => `当前上下文预计超过可用输入上限（${args.hardInputLimit} tokens）：${reason}。 ${formatChatContextBreakdown(currentBreakdown)} 本轮动态内容及工具续轮估算：${plan.turnOverhead}。已保留原始消息与上一版有效摘要；没有自动追加第二次摘要请求。`
   const unchanged = (error: string | null = null): RuntimeCompressionResult => ({
     messages: plan.currentMessages, cacheWriteFailed: Boolean(error), cacheWriteSucceeded: false,
-    cacheWriteErrorMessage: error,
+    cacheWriteErrorMessage: error, contextBreakdown: currentBreakdown,
     ...(plan.activeTokens > args.hardInputLimit ? { blockedReason: capacityError(error ?? (plan.paused ? '自动摘要已暂停' : '目前可压缩内容不足')) } : {}),
   })
   if (!plan.refresh || (args.payload.generationRound ?? 0) > 0) return unchanged()
@@ -3738,7 +3773,8 @@ const runPlannedChatCompression = async (args: {
         summaryRefreshCount, body: refreshed.handoffText, rawMessages: args.fullHistory,
       })
     } catch (error) { console.warn('Chat handoff update failed after summary commit', error) }
-    return { messages: finalMessages, cacheWriteFailed: false, cacheWriteSucceeded: true, cacheWriteErrorMessage: null }
+    return { messages: finalMessages, cacheWriteFailed: false, cacheWriteSucceeded: true, cacheWriteErrorMessage: null,
+      contextBreakdown: describeChatContext(finalMessages, args.systemMessages, args.fullHistory) }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     console.error('Chat summary refresh failed; retaining canonical active context', detail)
@@ -3883,6 +3919,7 @@ const maybeCompressRuntimeContext = async (
         cacheWriteFailed,
         cacheWriteSucceeded,
         cacheWriteErrorMessage,
+        ...(compressionModule === 'chat' ? { contextBreakdown: describeChatContext(fullRuntimeMessages, systemMessages, fullHistory) } : {}),
       }
     }
     if (String(compressionModule) === 'chat') {
@@ -5801,6 +5838,8 @@ serve(async (req) => {
   let compressionCacheWriteFailed = false
   let compressionCacheWriteSucceeded = false
   let compressionCacheWriteErrorMessage: string | null = null
+  let chatContextBreakdown: ChatContextBreakdown | undefined
+  let toolTailEstimate = 0
   const debugEnabled = payload.debug === true
   const compressionModule = resolveCompressionModule(payload)
   const resolvedPayload: OpenRouterPayload = {
@@ -6012,6 +6051,7 @@ serve(async (req) => {
       compressionCacheWriteFailed = compressionResult.cacheWriteFailed
       compressionCacheWriteSucceeded = compressionResult.cacheWriteSucceeded
       compressionCacheWriteErrorMessage = compressionResult.cacheWriteErrorMessage
+      chatContextBreakdown = compressionResult.contextBreakdown
     } else {
       messages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId)
       messages = await maybeInjectMemory(resolvedPayload, messages, userId, injectedMemoryIds)
@@ -6036,6 +6076,7 @@ serve(async (req) => {
       compressionCacheWriteFailed = compressionResult.cacheWriteFailed
       compressionCacheWriteSucceeded = compressionResult.cacheWriteSucceeded
       compressionCacheWriteErrorMessage = compressionResult.cacheWriteErrorMessage
+      chatContextBreakdown = compressionResult.contextBreakdown
     }
   }
 
@@ -6103,6 +6144,7 @@ serve(async (req) => {
         },
       })
     }
+    toolTailEstimate = estimateTotalTokens(tail)
     messages = [...messages, ...tail]
   }
 
@@ -6179,10 +6221,19 @@ serve(async (req) => {
     console.warn('[openrouter-chat] workflow assistant prefill ignored: empty or over 512 chars')
   }
 
+  const finalContextEstimate = () => {
+    if (!chatContextBreakdown) return null
+    const finalTokens = estimateTotalTokens(messages)
+    const canonicalTokens = chatContextBreakdown.pinnedTokens + chatContextBreakdown.summaryTokens
+      + chatContextBreakdown.protectedTokens + chatContextBreakdown.rawHistoryTokens
+    return { ...chatContextBreakdown, toolTailTokens: toolTailEstimate,
+      otherTurnTokens: finalTokens - canonicalTokens - toolTailEstimate, finalTokens }
+  }
   const buildProviderTraceHeaders = (protocol: ProviderProtocol): Record<string, string> => ({
     'x-veyr-provider': encodeURIComponent(runtimeProvider.provider),
     'x-veyr-provider-protocol': protocol,
     'x-veyr-model': encodeURIComponent(normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider)),
+    ...(chatContextBreakdown ? { 'x-veyr-context-estimate': JSON.stringify(finalContextEstimate()) } : {}),
     ...(injectedMemoryIds.length > 0
       ? { 'x-veyr-memory-ids': [...new Set(injectedMemoryIds)].join(',') }
       : {}),
@@ -6239,7 +6290,10 @@ serve(async (req) => {
       const hardLimit = resolveHardInputLimit(runtimeProvider.contextLengthByModel[resolvedModelId], resolvedPayload)
       const finalEstimate = estimateTotalTokens(messages)
       if (finalEstimate > hardLimit) {
-        const detail = `最终上下文估算为 ${finalEstimate} tokens，超过当前可用输入上限 ${hardLimit}；已保留原始消息及摘要，未追加第二次摘要。`
+        const parts = finalContextEstimate()
+        const breakdown = parts
+          ? ` ${formatChatContextBreakdown(parts)} 工具续轮：${parts.toolTailTokens}；其他动态注入净增：${parts.otherTurnTokens}。` : ''
+        const detail = `最终上下文估算为 ${finalEstimate} tokens，超过当前可用输入上限 ${hardLimit}。${breakdown} 已保留原始消息及摘要，未追加第二次摘要。`
         await persistGenerationRoundFailure(resolvedPayload, userId, detail)
         return new Response(JSON.stringify({ error: detail, code: 'CHAT_CONTEXT_CAPACITY' }), {
           status: 422, headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
