@@ -88,7 +88,8 @@ test('Veyr lexical preference stays request-only and outside the stable prompt p
   assert.match(edge, /lexicalStyleInstruction:/u)
 
   // Responses keeps the style control in top-level current-turn instructions.
-  assert.match(edge, /payload\.instructions = appendCurrentTurnInstruction/u)
+  assert.match(edge, /payload\.input = \[\.\.\.buildResponsesInput\(wireMessages\), \{ role: 'developer', content: turnInstructions \}\]/u)
+  assert.doesNotMatch(edge, /payload\.instructions = appendCurrentTurnInstruction/u)
 
   // Chat Completions appends one developer turn after the already-built message list.
   assert.match(edge, /turnInstructions\.join\('\\n\\n'\)/u)
