@@ -6,7 +6,7 @@ export const AUTOMATIC_SEARCH_COOLDOWN_MS = 5 * 60 * 1000
 export const isLibrarySourcePhrase = (text: string) =>
   /(?:库读(?=$|\s|[《“"'‘])|库读自建章(?=$|\s|[《“"'‘]))/u.test(text)
 
-export type SearchSource = 'web' | 'wiki' | 'library' | 'chat_archive'
+export type SearchSource = 'web' | 'wiki' | 'library' | 'chat_archive' | 'academic' | 'ao3' | 'free_gate'
 export type SearchActivationMode = 'manual' | 'automatic' | 'off'
 
 export type AutomaticSearchIntent = {
@@ -83,7 +83,10 @@ export const webSearchResultHasEvidence = (text: string) => {
 export const SEARCH_SOURCE_TOOL_NAMES: Record<SearchSource, ReadonlySet<string>> = {
   web: new Set(['web_search']),
   wiki: new Set(['search_wiki', 'read_wiki']),
-  library: new Set(['library_list', 'library_tags', 'library_search', 'library_read', 'library_neighbors', 'library_find_in_file']),
+  library: new Set(['library_list', 'library_tags', 'library_search', 'library_read', 'library_neighbors', 'library_find_in_file', 'library_toc']),
+  academic: new Set(['academic_search']),
+  ao3: new Set(['ao3_search', 'ao3_tag', 'ao3_read']),
+  free_gate: new Set(['ext_veyr_gateway__gateway_search', 'ext_veyr_gateway__gateway_source']),
   chat_archive: new Set(['search_chat_archive', 'read_chat_context', 'list_chat_sessions']),
 }
 
@@ -152,11 +155,13 @@ export const detectRepeatedUnresolvedSearchIntent = ({
   }
 }
 
-export const createSearchRouterTool = (): McpToolDefinition => ({
+export const createSearchRouterTool = (sources: SearchSource[] = ['web', 'wiki', 'library', 'chat_archive']): McpToolDefinition => ({
   type: 'function',
   function: {
     name: SEARCH_ROUTER_TOOL_NAME,
-    description: '为当前问题按需开启 1～2 个互补检索来源。一个来源足够时只选一个；只有第二来源能补充明显不同的证据时才同时选择两个。可选 Web、Wiki、资料库、聊天档案；同一用户回合的下一次内部调用会提供所选来源的真实搜索/读取工具。',
+    description: sources.some(source => source === 'web' || source === 'wiki')
+      ? '按需开启1～2个互补检索来源；一个来源足够时只选一个，第二来源须补充不同证据。同一用户回合的下一次内部调用开放真实工具。'
+      : '深度搜索：按需开启1～2个额外来源，已开放的 Web、Wiki、资料库核心工具直接用。第二来源须补充不同证据；同一用户回合的下一次内部调用开放真实工具。',
     parameters: {
       type: 'object',
       properties: {
@@ -167,9 +172,9 @@ export const createSearchRouterTool = (): McpToolDefinition => ({
           uniqueItems: true,
           items: {
             type: 'string',
-            enum: ['web', 'wiki', 'library', 'chat_archive'],
+            enum: sources,
           },
-          description: '按优先级排列。web=外部实时资料；wiki=固定人物/术语/关系卡；library=长文档/小说/文件；chat_archive=以前聊天原话与上下文',
+          description: '按优先级：library=目录/章节/文件辅助；chat_archive=旧聊天原话；academic=学术论文；ao3=同人作品/标签/正文；free_gate=固定结构化来源；web=实时网页；wiki=人物/术语/关系卡',
         },
         reason: {
           type: 'string',
@@ -199,7 +204,7 @@ export const parseSearchRouterArguments = (argumentsText: string): {
         : []
     const sources = [...new Set(rawSources)]
       .filter((value): value is SearchSource =>
-        typeof value === 'string' && value in SEARCH_SOURCE_TOOL_NAMES
+        typeof value === 'string' && Object.hasOwn(SEARCH_SOURCE_TOOL_NAMES, value)
       )
       .slice(0, 2)
     return {

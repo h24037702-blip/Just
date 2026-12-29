@@ -563,9 +563,8 @@ Deno.serve(async (request) => {
     // tools/list; the client exposes its fixed schemas locally and calls by slug.
     serverQuery = serverQuery
       .eq('enabled', true)
-      .neq('slug', 'veyr_gateway')
       .order('created_at', { ascending: true })
-      .limit(MAX_ENABLED_SERVERS)
+      .limit(MAX_ENABLED_SERVERS + 1)
   } else if (action === 'call_slug') {
     const serverSlug = typeof body?.server_slug === 'string' ? body.server_slug.trim().toLowerCase() : ''
     if (serverSlug !== 'veyr_gateway') return jsonResponse({ error: 'call_slug 仅用于 Veyr Source Gateway' }, 400, corsHeaders)
@@ -581,7 +580,11 @@ Deno.serve(async (request) => {
     console.error('[external-mcp] server query failed', serverError.code)
     return jsonResponse({ error: '读取 External MCP Registry 失败' }, 500, corsHeaders)
   }
-  const servers = (serverData ?? []) as ExternalServerRow[]
+  const registered = (serverData ?? []) as ExternalServerRow[]
+  const gateway = action === 'list' ? registered.find(server => server.slug === 'veyr_gateway') : undefined
+  const servers = action === 'list'
+    ? registered.filter(server => server.slug !== 'veyr_gateway').slice(0, MAX_ENABLED_SERVERS)
+    : registered
   if (action !== 'list' && servers.length === 0) {
     return jsonResponse({ error: 'External MCP server 不存在' }, 404, corsHeaders)
   }
@@ -681,7 +684,7 @@ Deno.serve(async (request) => {
       }
     }
   }))
-  return jsonResponse({ servers: results }, 200, corsHeaders)
+  return jsonResponse({ servers: results, gateway: gateway ? { id: gateway.id, name: gateway.name } : null }, 200, corsHeaders)
   } catch (error) {
     console.error('[external-mcp] unhandled request failure', error)
     return jsonResponse({

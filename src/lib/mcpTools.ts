@@ -1,6 +1,6 @@
 import { getRuntimeToolDiagnostics, recordMcpDiscovery, type McpServerDiagnostic } from './runtimeToolDiagnostics'
 import { checkXhsRiskGate, isXhsAutoReadArmed, recordXhsCallStarted, recordXhsOutcome } from './xhsRiskGuard'
-import { FREE_GATEWAY_SLUG, freeGatewayOriginalToolName } from './freeGateway'
+import { FREE_GATEWAY_SLUG, freeGatewayOriginalToolName, listConfiguredFreeGatewayTools } from './freeGateway'
 import {
   applyBilibiliPreferencesToArguments,
   purifyBilibiliToolResult,
@@ -398,6 +398,16 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
   const tools: McpToolDefinition[] = []
   const routes = new Map<string, McpToolRoute>()
   const diagnostics: McpServerDiagnostic[] = []
+  const gateway = payload.gateway as { id?: unknown; name?: unknown } | null | undefined
+  if (gateway && typeof gateway.id === 'string') {
+    const fixed = listConfiguredFreeGatewayTools()
+    for (const tool of fixed) {
+      const name = tool.function.name
+      routes.set(name, { kind: 'external', serverId: gateway.id, slug: FREE_GATEWAY_SLUG, originalName: freeGatewayOriginalToolName(name)! })
+      tools.push(tool)
+    }
+    diagnostics.push({ key: 'external:veyr_gateway', functionName: typeof gateway.name === 'string' ? gateway.name : 'Veyr Source Gateway', status: 'ok', toolNames: fixed.map(tool => tool.function.name), error: null })
+  }
   const localXhsReady = servers.some((server) =>
     server.slug === 'xiaohongshu_local' && server.status === 'ok',
   )

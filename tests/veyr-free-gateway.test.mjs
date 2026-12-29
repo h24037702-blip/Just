@@ -70,7 +70,7 @@ test('Chat exposes fixed Free Gate tools with ordinary Web fallback and no new r
   assert.match(app, /detectFreeGatewayIntent\(content\)/u)
   assert.match(app, /selectFreeGatewayTools\(freeGatewayIntent\)/u)
   assert.match(app, /freeGatewayFallbackWebTools/u)
-  assert.match(app, /selectSearchSourceTools\(availableSearchTools, 'web'\)/u)
+  assert.match(app, /selectSearchSourceTools\(eligibleTools, 'web'\)/u)
   assert.match(app, /同一个失败的 Free Gate 工具不要连续重试/u)
   assert.doesNotMatch(app, /FREE_GATEWAY_ROUTER/u)
 })

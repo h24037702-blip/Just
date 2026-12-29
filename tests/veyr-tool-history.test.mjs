@@ -97,7 +97,7 @@ test('foreground, worker and API commit only after canonical completion, dynamic
 
 test('non-search internal operations stay out of cross-turn cache, dynamic retrieval stays available',()=>{
   let draft=emptyToolHistory()
-  for (const name of ['read_veyr_self','read_veyr_self_profile','consult_voss','add_todo','record_wiki_relationship_vote']) draft=recordToolHistoryCall(draft,name,{},true,'{}')
+  for (const name of ['read_veyr_self','read_veyr_self_profile','consult_voss','add_todo','record_wiki_relationship_vote','roll_dice','home_mcp','ext_home__visit_neighbor']) draft=recordToolHistoryCall(draft,name,{},true,'{}')
   assert.equal(draft.calls.length,0)
   for (const name of ['web_search','ext_bilibili__search','ext_scrapling__read','search_archives']) draft=recordToolHistoryCall(draft,name,{query:'x'},true,'{}')
   assert.equal(draft.calls.length,4)

@@ -90,8 +90,8 @@ export const buildVossAdviceExposurePrompt = (state: VossAdviceExposure) => {
   return [
     '[VOSS ADVICE EXPOSURE]',
     '最近几轮出现了重复纠正，或回答方式的修复状态仍在累积。',
-    'Voss Advice 现在作为一个额外参考入口暴露出来。若当前争议与既有 Advice 相关，可调用 consult_voss 检索最多 3 条最相关建议；不要把 Voss 当裁判，也不要用 Advice 覆盖咪咪本轮已经明确说出的事实、边界和纠正。',
-    '如果既有 Advice 不足且确实存在值得留给 Voss 的问题，可以使用 leave_voss_question，只写问题与必要背景，不复制整段聊天。',
+    'Voss Advice 现在作为一个额外参考入口暴露出来。若当前争议与既有 Advice 相关，可调用 consult_voss 检索最多 3 条最相关建议；不要把 Voss 当裁判，咪咪本轮已经明确说出的事实优先。',
+    '若阅读后仍存在值得留给 Voss 的问题，可使用 leave_voss_question。',
     '不要在正文解释检测分数或内部触发机制。',
     '[/VOSS ADVICE EXPOSURE]',
   ].join('\n')
