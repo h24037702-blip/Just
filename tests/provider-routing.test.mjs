@@ -61,7 +61,7 @@ test('reasoning intent is adapted by provider protocol', () => {
   const main = read('supabase/functions/openrouter-chat/index.ts')
   assert.match(main, /applyChatReasoningPayload/)
   assert.match(main, /applyResponsesReasoningPayload/)
-  assert.match(main, /payload\.reasoning = \{ exclude: false, \.\.\.reasoningPayload \}/)
+  assert.match(main, /\.\.\.reasoningPayload, enabled: true, exclude: false,/)
   assert.match(main, /payload\.thinking = \{/)
   assert.match(main, /if \(effort\) payload\.reasoning_effort = effort/)
   assert.match(main, /if \(requested === 'auto'\) return undefined/)
