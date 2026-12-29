@@ -38,10 +38,25 @@ test('server reconstructs or compresses canonical history before adding per-turn
   const turnContext = edge.indexOf('insertTurnContextMessages(messages, resolvedPayload.turnContextMessages)', contractStart)
   assert.ok(contractStart >= 0)
   assert.ok(compression > contractStart)
-  assert.ok(handoff > compression)
-  assert.ok(memory > handoff)
+  assert.ok(memory > compression)
   assert.ok(turnContext > memory)
+  assert.ok(handoff > turnContext)
+  assert.ok(handoff < edge.indexOf('if (Array.isArray(resolvedPayload.generationTail)', handoff))
 })
+
+test('first-turn handoff appends after user and runtime notes without rewriting the cache prefix', () => {
+  const edge = read('supabase/functions/openrouter-chat/index.ts')
+  const start = edge.indexOf('const maybeInjectPreviousChatHandoff =')
+  const end = edge.indexOf('const maybeInjectMemory =', start)
+  const handoff = edge.slice(start, end)
+  assert.match(handoff, /if \(hasPriorAssistant\) return messages/u)
+  assert.match(handoff, /if \(placement === 'turn'\) return \[\.\.\.messages, handoffMessage\]/u)
+
+  const inspectionStart = edge.indexOf('if (contextInspectorMode && userId && !internalLounge)')
+  const inspection = edge.slice(inspectionStart, edge.indexOf('if (userId && !internalLounge) {', inspectionStart))
+  assert.match(inspection, /const veyrBaseInspection = await applyVeyrBaseInjection\([\s\S]*?maybeInjectPreviousChatHandoff\(\s*resolvedPayload, veyrBaseInspection\.messages, userId, 'turn',[\s\S]*?normalizeMidChatInstructionRolesForProvider\(\s*inspectionWithHandoff,/u)
+})
+
 
 test('plugin and Claude compatibility keep dynamic instructions in the turn-local region', () => {
   const edge = read('supabase/functions/openrouter-chat/index.ts')

@@ -5424,6 +5424,10 @@ const maybeInjectPreviousChatHandoff = async (
     role: 'system',
     content: content.join('\n'),
   }
+  // Chat's first-turn primer is disposable. Append it after the current user
+  // and other turn notes so dropping it on the next user turn cannot change
+  // any earlier message (including the first user message) by itself.
+  if (placement === 'turn') return [...messages, handoffMessage]
   return placeRuntimeContextMessage(payload, messages, handoffMessage, placement)
 }
 
@@ -5935,9 +5939,6 @@ serve(async (req) => {
       userId,
     )
     let inspectionMessages = inspection.messages
-    inspectionMessages = await maybeInjectPreviousChatHandoff(
-      resolvedPayload, inspectionMessages, userId, 'turn',
-    )
     inspectionMessages = await maybeInjectMemory(
       resolvedPayload, inspectionMessages, userId, undefined, 'turn',
     )
@@ -5959,9 +5960,12 @@ serve(async (req) => {
     const veyrBaseInspection = await applyVeyrBaseInjection(
       inspectionMessages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
     )
+    const inspectionWithHandoff = await maybeInjectPreviousChatHandoff(
+      resolvedPayload, veyrBaseInspection.messages, userId, 'turn',
+    )
     const providerSafeInspectionMessages = normalizeMidChatInstructionRolesForProvider(
-      veyrBaseInspection.messages,
-      stableHistoryPrefixCount(inspection.messages, veyrBaseInspection.messages),
+      inspectionWithHandoff,
+      stableHistoryPrefixCount(inspection.messages, inspectionWithHandoff),
       runtimeProvider,
       resolvedModelId,
     )
@@ -6103,7 +6107,6 @@ serve(async (req) => {
       }
       messages = compressionResult.messages
       canonicalCacheMessages = structuredClone(messages)
-      messages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId, 'turn')
       messages = await maybeInjectMemory(resolvedPayload, messages, userId, injectedMemoryIds, 'turn')
       messages = insertTurnContextMessages(messages, resolvedPayload.turnContextMessages)
       if (pendingUserPromptHookEffects.length > 0) {
@@ -6199,6 +6202,12 @@ serve(async (req) => {
       messages, resolvedPayload.veyrBase, userId, runtimeProvider, resolvedModelId,
     )
     messages = veyrBaseResult.messages
+  }
+
+  // Append the new-thread primer after request-only notes and before in-flight
+  // assistant/tool messages, so every internal round uses the same position.
+  if (userId && !internalLounge && usesTurnContextContract) {
+    messages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId, 'turn')
   }
 
   if (Array.isArray(resolvedPayload.generationTail) && resolvedPayload.generationTail.length > 0
