@@ -118,17 +118,17 @@ const createToolGroupRouter = (
   },
 })
 
-export const createDailyToolRouter = () => createToolGroupRouter(
+export const createDailyToolRouter = (groups: DailyToolGroup[] = DAILY_TOOL_GROUP_KEYS) => createToolGroupRouter(
   DAILY_TOOL_ROUTER_NAME,
-  '开启本轮需要的日用工具组。可同时选择多个组；下一内部轮只展开所选组的真实工具。dice=骰子；timeline=时间轴；todo=待办；memo=备忘录；event=事件线程。',
-  DAILY_TOOL_GROUP_KEYS,
+  '开启本轮需要的日用工具组。可同时选择多个组；下一内部轮追加所选组的真实工具。dice=骰子；timeline=时间轴；todo=待办；memo=备忘录；event=事件线程。',
+  groups,
   '需要展开的日用工具组，可一次选择多个。',
 )
 
-export const createArchiveToolRouter = () => createToolGroupRouter(
+export const createArchiveToolRouter = (groups: ArchiveToolGroup[] = ARCHIVE_TOOL_GROUP_KEYS) => createToolGroupRouter(
   ARCHIVE_TOOL_ROUTER_NAME,
-  '开启本轮需要的记档工具组。可同时选择多个组；下一内部轮只展开所选组的真实工具。wiki=Wiki；archive=长期档案；stash=囤囤库。',
-  ARCHIVE_TOOL_GROUP_KEYS,
+  '开启本轮需要的记档工具组。可同时选择多个组；下一内部轮追加所选组的真实工具。wiki=Wiki；archive=长期档案；stash=囤囤库。',
+  groups,
   '需要展开的记档工具组，可一次选择多个。',
 )
 

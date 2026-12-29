@@ -286,7 +286,7 @@ const contextInspectorPlainText = (result: ContextInspectorResult) => {
       lines.push(`Daily: ${selection.dailyEnabled ? 'ON' : 'OFF'} · ${selection.dailyToolNames.join(', ') || 'none'}`)
       lines.push(`Archive: ${selection.archiveEnabled ? 'ON' : 'OFF'} · ${selection.archiveToolNames.join(', ') || 'none'}`)
       lines.push(`Search: ${selection.searchMode.toUpperCase()} · ${selection.searchToolNames.join(', ') || 'deferred via search_router'}`)
-      lines.push(`Selected sources: ${selection.specialSourceEnabled ? 'ON' : 'OFF'} · ${selection.specialSourceToolNames.join(', ') || (selection.specialSourceEnabled ? 'deferred via special_source_router' : 'none')}`)
+      lines.push(`Deep sources: ${selection.specialSourceEnabled ? 'ON' : 'OFF'} · ${selection.specialSourceToolNames.join(', ') || (selection.finalToolNames.includes('search_router') ? 'deferred via search_router' : 'none')}`)
       lines.push(`External MCP: ${selection.externalMcpEnabled ? 'MANUAL ON' : 'AUTO/OFF'}`)
       if (selection.searchReason) lines.push(`Search reason: ${selection.searchReason}`)
       lines.push(`Search router sources: ${selection.searchRouterSources.join(', ') || 'none yet'}`)
@@ -640,7 +640,6 @@ const ChatPage = ({
   const [memoToggle, setMemoToggle] = useState(false)
   const [timelineToggle, setTimelineToggle] = useState(false)
   const [searchToggle, setSearchToggle] = useState(false)
-  const [specialSourceToggle, setSpecialSourceToggle] = useState(false)
   const [externalMcpToggle, setExternalMcpToggle] = useState(false)
   const [externalMcpDegraded, setExternalMcpDegraded] = useState(false)
   const [boundaryLayerToggle, setBoundaryLayerToggle] = useState(true)
@@ -848,7 +847,7 @@ const ChatPage = ({
       memoEnabled: memoToggle,
       timelineEnabled: timelineToggle,
       searchEnabled: searchToggle,
-      specialSourceEnabled: specialSourceToggle,
+      specialSourceEnabled: searchToggle,
       externalMcpEnabled: externalMcpToggle,
       boundaryLayerEnabled: boundaryLayerToggle,
       dailyToolsEnabled: dailyToolsToggle,
@@ -867,7 +866,6 @@ const ChatPage = ({
     setMemoToggle(false)
     setTimelineToggle(false)
     setSearchToggle(false)
-    setSpecialSourceToggle(false)
     setExternalMcpToggle(false)
     setBoundaryLayerToggle(true)
     setDailyToolsToggle(false)
@@ -1128,8 +1126,7 @@ const ChatPage = ({
       key: 'retrieval',
       label: '检索',
       options: [
-        { key: 'search', label: '搜索', active: searchToggle, toggle: () => setSearchToggle((current) => !current) },
-        { key: 'special-source', label: '来源精选', active: specialSourceToggle, toggle: () => setSpecialSourceToggle((current) => !current) },
+        { key: 'search', label: '深度搜索', active: searchToggle, toggle: () => setSearchToggle((current) => !current) },
         {
           key: 'external-mcp',
           label: '外接',
@@ -1854,7 +1851,7 @@ const ChatPage = ({
       const [result, costs] = await Promise.all([
         onInspectContext({
         searchEnabled: searchToggle,
-        specialSourceEnabled: specialSourceToggle,
+        specialSourceEnabled: searchToggle,
         externalMcpEnabled: externalMcpToggle,
         boundaryLayerEnabled: boundaryLayerToggle,
         dailyToolsEnabled: dailyToolsToggle,
@@ -3440,7 +3437,7 @@ const ChatPage = ({
                             <>
                               <span>日用：{contextInspectorResult.runtime.toolSelection.dailyEnabled ? 'ON' : 'OFF'} · {contextInspectorResult.runtime.toolSelection.dailyToolNames.join('、') || '无'}</span>
                               <span>记档：{contextInspectorResult.runtime.toolSelection.archiveEnabled ? 'ON' : 'OFF'} · {contextInspectorResult.runtime.toolSelection.archiveToolNames.join('、') || '无'}</span>
-                              <span>搜索：{contextInspectorResult.runtime.toolSelection.searchMode.toUpperCase()} · {contextInspectorResult.runtime.toolSelection.searchToolNames.join('、') || '由 search_router 按需展开'}</span>
+                              <span>搜索：{contextInspectorResult.runtime.toolSelection.searchMode.toUpperCase()} · {contextInspectorResult.runtime.toolSelection.searchToolNames.join('、') || (contextInspectorResult.runtime.toolSelection.finalToolNames.includes('search_router') ? '由 search_router 按需展开' : '无额外搜索工具')}</span>
                               {contextInspectorResult.runtime.toolSelection.searchReason ? <span>搜索原因：{contextInspectorResult.runtime.toolSelection.searchReason}</span> : null}
                               <span>已展开来源：{contextInspectorResult.runtime.toolSelection.searchRouterSources.join('、') || '尚无'}</span>
                               <span>意图门控：{contextInspectorResult.runtime.toolSelection.intentGatedToolNames.join('、') || '无'}</span>

@@ -47,19 +47,26 @@ serveMcp('hamster-knowledge-mcp', (server) => {
     try {
       const safeLimit = clampLimit(limit, 10, 50)
       const needle = query.trim().toLowerCase()
-      const { data, error } = await supabase.from('wiki_entries')
-        .select('id,title,content,category,tags,status,entry_type,aliases,machine_keys,primary_asset_id,secondary_asset_id,visual_profile,image_prompt_notes,created_at,updated_at')
-        .eq('user_id', USER_ID)
-        .order('updated_at', { ascending: false })
-        .limit(300)
-      if (error) return errorResult(error)
-      const rows = ((data ?? []) as Record<string, unknown>[]).filter((row) => {
-        if (!needle) return true
-        const values = [row.title, row.content, row.category, row.visual_profile, row.image_prompt_notes]
-        const arrays = [row.tags, row.aliases, row.machine_keys]
-        return values.some((value) => typeof value === 'string' && value.toLowerCase().includes(needle)) ||
-          arrays.some((value) => Array.isArray(value) && value.some((item) => typeof item === 'string' && item.toLowerCase().includes(needle)))
-      }).slice(0, safeLimit)
+      const rows: Record<string, unknown>[] = []
+      const pageSize = 300
+      for (let offset = 0; rows.length < safeLimit; offset += pageSize) {
+        const { data, error } = await supabase.from('wiki_entries')
+          .select('id,title,content,category,tags,status,entry_type,aliases,machine_keys,primary_asset_id,secondary_asset_id,visual_profile,image_prompt_notes,created_at,updated_at')
+          .eq('user_id', USER_ID)
+          .order('updated_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1)
+        if (error) return errorResult(error)
+        const page = (data ?? []) as Record<string, unknown>[]
+        for (const row of page) {
+          const values = [row.title, row.content, row.category, row.visual_profile, row.image_prompt_notes]
+          const arrays = [row.tags, row.aliases, row.machine_keys]
+          if (!needle || values.some(value => typeof value === 'string' && value.toLowerCase().includes(needle))
+            || arrays.some(value => Array.isArray(value) && value.some(item => typeof item === 'string' && item.toLowerCase().includes(needle)))) rows.push(row)
+          if (rows.length >= safeLimit) break
+        }
+        if (page.length < pageSize) break
+      }
       return jsonResult(rows)
     } catch (err) {
       return errorResult(err)
@@ -68,17 +75,25 @@ serveMcp('hamster-knowledge-mcp', (server) => {
 
   server.registerTool('read_wiki', {
     title: 'Read Wiki',
-    description: '读取 Wiki 条目及人物卡字段。',
+    description: '按 entry_ids 精确读取 Wiki 条目及人物卡字段；省略 ID 则读取最近更新条目。',
     annotations: { readOnlyHint: true },
-    inputSchema: { limit: z.number().optional().describe('返回数量，默认20，最大100') },
-  }, async ({ limit }) => {
-    const safeLimit = clampLimit(limit, 20, 100)
-    const { data, error } = await supabase.from('wiki_entries')
+    inputSchema: {
+      entry_ids: z.array(z.string().uuid()).min(1).max(100).optional().describe('search_wiki 返回的条目 ID；可批量读取'),
+      limit: z.number().optional().describe('没有 entry_ids 时默认20，最大100'),
+    },
+  }, async ({ entry_ids, limit }) => {
+    const query = supabase.from('wiki_entries')
       .select('id,title,content,category,tags,status,entry_type,aliases,machine_keys,primary_asset_id,secondary_asset_id,visual_profile,image_prompt_notes,created_at,updated_at')
       .eq('user_id', USER_ID)
-      .order('updated_at', { ascending: false })
-      .limit(safeLimit)
+    const ids = entry_ids ? [...new Set(entry_ids)] : null
+    const { data, error } = ids
+      ? await query.in('id', ids)
+      : await query.order('updated_at', { ascending: false }).order('id', { ascending: true }).limit(clampLimit(limit, 20, 100))
     if (error) return errorResult(error)
+    if (ids) {
+      const byId = new Map((data ?? []).map(row => [row.id, row]))
+      return jsonResult(ids.flatMap(id => byId.has(id) ? [byId.get(id)] : []))
+    }
     return jsonResult(data)
   })
 

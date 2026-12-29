@@ -49,18 +49,20 @@ test('selected sources use a deferred router only when local intent is ambiguous
   )
 })
 
-test('Chat exposes selected sources separately and never folds academic search into normal Search routing', () => {
+test('Chat combines selected sources under deep search without duplicating resident search', () => {
   const app = read('src/App.tsx')
   const chat = read('src/pages/ChatPage.tsx')
   const search = read('src/lib/searchRouting.ts')
-  assert.match(chat, /label: '来源精选'/u)
-  assert.match(app, /SPECIAL_SOURCE_ROUTER_TOOL_NAME/u)
+  const policy = read('src/lib/chatToolPolicy.ts')
+  assert.match(chat, /label: '深度搜索'/u)
+  assert.doesNotMatch(chat, /label: '来源精选'/u)
+  assert.match(app, /SPECIAL_SOURCE_ROUTER_TOOL_NAME/u) // legacy handler remains compatible
   assert.match(app, /availableSpecialSourceTools/u)
-  assert.match(app, /inferSpecialSourceFromText/u)
-  assert.match(app, /sort\(\(left, right\) => left\.function\.name\.localeCompare\(right\.function\.name\)\)/u)
-  assert.match(app, /tool\.function\.name === 'academic_search' \|\| tool\.function\.name\.startsWith\('ao3_'\)/u)
-  assert.match(app, /【来源精选】/u)
-  assert.doesNotMatch(search, /academic_search|ao3_search|ao3_tag|ao3_read/u)
+  assert.match(policy, /inferSpecialSourceFromText/u)
+  assert.match(policy, /!RESIDENT_SEARCH_NAMES\.has/u)
+  assert.match(app, /【深度搜索】/u)
+  assert.match(search, /academic: new Set\(\['academic_search'\]\)/u)
+  assert.match(search, /ao3: new Set\(\['ao3_search', 'ao3_tag', 'ao3_read'\]\)/u)
 })
 
 

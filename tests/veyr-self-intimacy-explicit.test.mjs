@@ -123,7 +123,8 @@ test('grouped self reader keeps prompt-cache locality stable', () => {
   // Full Veyr gets one fixed tool definition; selected groups are call arguments,
   // not a dynamically rebuilt schema.
   assert.match(app, /alwaysOnNames\.add\(VEYR_SELF_READ_TOOL_NAME\)/u)
-  assert.match(app, /mcpTools = Array\.from\(selectedTools\.values\(\)\)[\s\S]*?localeCompare/u)
+  assert.match(app, /mcpTools = orderChatTools\(Array\.from\(selectedTools\.values\(\)\)\)/u)
+  assert.match(read('src/lib/chatToolPolicy.ts'), /RESIDENT_CHAT_TOOL_NAMES\.has[\s\S]*?localeCompare/u)
   const start = mcp.indexOf("server.registerTool('read_veyr_self'")
   const end = mcp.indexOf("server.registerTool('read_veyr_self_profile'", start)
   const block = mcp.slice(start, end)

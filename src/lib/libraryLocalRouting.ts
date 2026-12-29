@@ -572,60 +572,15 @@ export const scopeLibraryToolsToFiles = (
   files: LocalLibrarySelectedFile[],
   scopeRequested = files.length > 0,
 ): McpToolDefinition[] => {
-  const ids = [...new Set(files.map((file) => file.id))]
   if (!scopeRequested) return tools
-  if (ids.length === 0) {
-    return tools.filter((tool) => !tool.function.name.startsWith('library_'))
+  // Keep resident core schemas byte-stable; actual file authorization is enforced
+  // by validateScopedLibraryToolArguments before any call reaches the server.
+  if (files.length === 0) {
+    return tools.filter(tool => !tool.function.name.startsWith('library_')
+      || ['library_search', 'library_read'].includes(tool.function.name))
   }
-
-  const fileLabels = files.map((file) => `${file.fileName}=${file.id}`).join('；')
   const hiddenWhenScoped = new Set(['library_list', 'library_tags', 'library_neighbors'])
-  const fileScopedTools = new Set([
-    'library_search',
-    'library_read',
-    'library_find_in_file',
-    'library_patch_file',
-    'library_toc',
-  ])
-
-  return tools
-    .filter((tool) => !hiddenWhenScoped.has(tool.function.name))
-    .map((tool) => {
-      if (!fileScopedTools.has(tool.function.name)) return tool
-      const parameters = tool.function.parameters ?? {}
-      const properties = parameters.properties && typeof parameters.properties === 'object'
-        ? parameters.properties as Record<string, unknown>
-        : {}
-      const previousFileId = properties.file_id && typeof properties.file_id === 'object'
-        ? properties.file_id as Record<string, unknown>
-        : {}
-      const required = Array.isArray(parameters.required)
-        ? parameters.required.filter((value): value is string => typeof value === 'string')
-        : []
-      return {
-        ...tool,
-        function: {
-          ...tool.function,
-          description: [
-            tool.function.description ?? tool.function.name,
-            `本轮资料库范围已锁定：${fileLabels}。不得访问范围外文件。`,
-          ].join(' '),
-          parameters: {
-            ...parameters,
-            properties: {
-              ...properties,
-              file_id: {
-                ...previousFileId,
-                type: 'string',
-                enum: ids,
-                description: `本轮必须从以下已指定 Library file UUID 中选择：${fileLabels}`,
-              },
-            },
-            required: [...new Set([...required, 'file_id'])],
-          },
-        },
-      }
-    })
+  return tools.filter(tool => !hiddenWhenScoped.has(tool.function.name))
 }
 
 export const validateScopedLibraryToolArguments = (

@@ -11,15 +11,15 @@ test('explicit cross-thread recall phrases auto-enable only archive tools', () =
   assert.match(app, /selectToolsByNames\(eligibleTools, CHAT_ARCHIVE_TOOL_NAMES\)/)
 })
 
-test('manual daily and archive toggles expose stable routers while real schemas stay deferred', () => {
+test('manual daily and archive toggles fall back to routers while explicit requests expose matched tools', () => {
   assert.match(app, /const eligibleTools = scopeLibraryToolsToFiles\([\s\S]*?listedTools\.filter/)
   assert.match(app, /turnInjectionOptions\.dailyToolsEnabled[\s\S]*?DAILY_TOOL_ROUTER_NAME/u)
   assert.match(app, /turnInjectionOptions\.archiveToolsEnabled[\s\S]*?ARCHIVE_TOOL_ROUTER_NAME/u)
-  assert.match(app, /selectedTools\.set\(DAILY_TOOL_ROUTER_NAME, dailyToolRouter\)/u)
-  assert.match(app, /selectedTools\.set\(ARCHIVE_TOOL_ROUTER_NAME, archiveToolRouter\)/u)
+  assert.match(app, /direct\.dailyRouter/u)
+  assert.match(app, /direct\.archiveRouter/u)
   assert.doesNotMatch(app, /selectToolsByNames\(eligibleTools, selectDailyToolNamesForText\(content\)\)/u)
   assert.doesNotMatch(app, /selectToolsByNames\(eligibleTools, selectArchiveToolNamesForText\(content\)\)/u)
-  assert.match(app, /mcpTools = Array\.from\(selectedTools\.values\(\)\)/)
+  assert.match(app, /mcpTools = orderChatTools\(Array\.from\(selectedTools\.values\(\)\)\)/)
   assert.doesNotMatch(app, /mcpTools = eligibleTools/)
 })
 

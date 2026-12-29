@@ -60,15 +60,15 @@ test('Library shelf keeps batch tags and view pagination', () => {
 })
 
 
-test('explicit Library book selection narrows tool schemas and blocks whole-shelf discovery', () => {
+test('explicit Library book selection keeps core schemas stable and blocks whole-shelf discovery', () => {
   const routing = read('src/lib/libraryLocalRouting.ts')
   const app = read('src/App.tsx')
   assert.match(routing, /extractExplicitLibraryBookNames/u)
   assert.match(routing, /《\(\[\^》\]\{1,200\}\)》/u)
   assert.match(routing, /scopeLibraryToolsToFiles/u)
   assert.match(routing, /library_list', 'library_tags', 'library_neighbors'/u)
-  assert.match(routing, /enum: ids/u)
-  assert.match(routing, /required: \[\.\.\.new Set\(\[\.\.\.required, 'file_id'\]\)\]/u)
+  assert.doesNotMatch(routing, /enum: ids/u)
+  assert.match(routing, /validateScopedLibraryToolArguments/u)
   assert.match(routing, /validateScopedLibraryToolArguments/u)
   assert.match(app, /const scopedLibraryFiles: LocalLibrarySelectedFile\[\]/u)
   assert.match(app, /scopeLibraryToolsToFiles\(/u)
@@ -80,7 +80,7 @@ test('bare 库读 keeps full-library discovery while quoted titles fail closed w
   const routing = read('src/lib/libraryLocalRouting.ts')
   const app = read('src/App.tsx')
   assert.match(routing, /if \(!scopeRequested\) return tools/u)
-  assert.match(routing, /if \(ids.length === 0\) \{\s*return tools\.filter\(\(tool\) => !tool\.function\.name\.startsWith\('library_'\)\)/u)
+  assert.match(routing, /if \(files.length === 0\) \{[\s\S]*?library_search', 'library_read'/u)
   assert.match(app, /explicitLibraryTitleScopeRequested/u)
   assert.match(app, /libraryFileScopeLocked/u)
   assert.match(app, /本轮资料库文件范围已锁定/u)
@@ -96,8 +96,8 @@ test('Library book scope distinguishes bare discovery, named books, and custom-s
   assert.match(routing, /resolveLocalLibraryFileSelection/u)
   assert.match(routing, /scopeLibraryToolsToFiles/u)
   assert.match(routing, /hiddenWhenScoped = new Set\(\['library_list', 'library_tags', 'library_neighbors'\]\)/u)
-  assert.match(routing, /enum: ids/u)
-  assert.match(routing, /required: \[\.\.\.new Set\(\[\.\.\.required, 'file_id'\]\)\]/u)
+  assert.doesNotMatch(routing, /enum: ids/u)
+  assert.match(routing, /validateScopedLibraryToolArguments/u)
   assert.match(routing, /validateScopedLibraryToolArguments/u)
 
   assert.match(app, /const localLibraryFileSelection = librarySourceRequested/u)

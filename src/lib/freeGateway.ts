@@ -95,7 +95,7 @@ const TOOL_DEFINITIONS: Record<FreeGatewayToolName, McpToolDefinition> = {
     type: 'function',
     function: {
       name: FREE_GATEWAY_TOOL_NAMES.fetch,
-      description: 'Free Gate lightweight public-page reader. Strips page chrome/tracking and returns cleaned original text or query-matched original passages. No LLM summary.',
+      description: 'Free Gate lightweight public-page reader. Strips page chrome/tracking and returns cleaned original text or query-matched original passages. No LLM summary. Use dedicated Bilibili/Xiaohongshu readers for those sites.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -114,7 +114,7 @@ const TOOL_DEFINITIONS: Record<FreeGatewayToolName, McpToolDefinition> = {
     type: 'function',
     function: {
       name: FREE_GATEWAY_TOOL_NAMES.resolve,
-      description: 'Free Gate URL resolver. Expands a public URL, removes common tracking parameters, follows redirects, and returns the canonical URL when present.',
+      description: 'Free Gate URL resolver. Expands a public URL, removes common tracking parameters, follows redirects, and returns the canonical URL when present. Use dedicated Bilibili/Xiaohongshu readers for those sites.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -152,3 +152,6 @@ export const freeGatewayOriginalToolName = (name: string): string | null =>
 
 export const isFreeGatewayToolName = (name: string): name is FreeGatewayToolName =>
   Boolean((ORIGINAL_TOOL_BY_NAME as Record<string, string>)[name])
+
+// Stable contract, exposed only when the enabled registry entry is present.
+export const listConfiguredFreeGatewayTools = (): McpToolDefinition[] => Object.values(TOOL_DEFINITIONS)
