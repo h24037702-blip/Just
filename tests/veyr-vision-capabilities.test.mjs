@@ -32,7 +32,7 @@ test('daily Chat sends only opaque image asset ids and never persists signed URL
 
 test('openrouter-chat gates vision on canonical enabled_models capabilities and inlines owned image bytes server-side', () => {
   const source = read('supabase/functions/openrouter-chat/index.ts')
-  assert.match(source, /select\('model_id,is_default,enabled_at,context_length,capabilities'\)/)
+  assert.match(source, /select\('model_id,is_default,enabled_at,context_length,capabilities,metadata'\)/)
   assert.match(source, /modelSupportsVision/)
   assert.match(source, /visionAssetIds\?: string\[\]/)
   assert.match(source, /\.from\('veyr_chat_assets'\)/)
