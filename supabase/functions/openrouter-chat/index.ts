@@ -15,6 +15,9 @@ import {
   isZenMuxOpenAiRoute,
   isOpenRouterApiUrl,
   buildResponsesInput,
+  stableHistoryPrefixCount,
+  leadingStableInstructionCount,
+  keepClaudeTurnInstructionsInPlace,
   chatMessageContentText,
   convertToolChoiceForResponses,
   convertToolsForResponses,
@@ -434,6 +437,7 @@ type BuildProviderRequestOptions = {
   assistantPrefill?: string | null
   assistantPrefillMode?: 'assistant-continuation' | 'turn-instruction'
   lexicalStyleInstruction?: string | null
+  cacheableHistoryPrefixCount?: number
   extraBody?: Record<string, unknown>
   headers?: Record<string, string>
 }
@@ -454,24 +458,11 @@ const normalizeMidChatInstructionRolesForProvider = (
   provider: RuntimeProviderConfig,
   modelId: string,
 ): OpenAiMessage[] => {
-  const providerName = normalizeProviderName(provider.provider)
   const upstreamModelId = normalizeModelIdForProvider(modelId, provider.provider)
-  if (!isClaudeModelId(upstreamModelId) || providerName === 'openrouter') return messages
-
-  const stablePrefixCount = Math.min(
-    messages.length,
-    Math.max(0, Math.trunc(pinnedPrefixMessageCount)),
-  )
-  return messages.map((message, index) => {
-    if (index < stablePrefixCount || (message.role !== 'system' && message.role !== 'developer')) {
-      return message
-    }
-    const label = message.role === 'developer' ? 'DEVELOPER' : 'SYSTEM'
-    return {
-      role: 'user',
-      content: `[APPLICATION CONTEXT / ${label}]\n${chatMessageContentText(message.content)}`,
-    }
-  })
+  if (!isClaudeModelId(upstreamModelId)) return messages
+  // [APPLICATION CONTEXT / ${label}] is kept at its in-chat position on Claude
+  // transports, including compatible gateways that hoist system messages.
+  return keepClaudeTurnInstructionsInPlace(messages, pinnedPrefixMessageCount)
 }
 
 const isGpt5FamilyModelId = (modelId: string) => /^gpt-5(?:[.-]|$)/i.test(modelId)
@@ -499,7 +490,7 @@ const providerSupportsDeveloperRole = (
   const providerName = normalizeProviderName(provider.provider)
   const upstreamModelId = normalizeModelIdForProvider(modelId, provider.provider)
   if (providerName === 'openai') return true
-  if (providerName === 'openrouter' && /^openai\//i.test(modelId)) return true
+  if (/^openai\//i.test(modelId)) return true
   return isGpt5FamilyModelId(upstreamModelId) || isOpenAiGptLikeModelId(upstreamModelId)
 }
 
@@ -851,15 +842,16 @@ const buildProviderRequestPayload = (
 
   let outgoingMessages: OpenAiMessage[] = normalizedMessages
   let topLevelSystem: string | Array<{ type: 'text'; text: string }> | null = null
+  let hoistedCount = 0
 
   if (shouldHoistSystemToTopLevel) {
-    const systemContents = normalizedMessages
-      .filter((message) => message.role === 'system')
+    // Only stable, leading instructions may be hoisted. Mid-chat application
+    // context must stay in place, even if a gateway demands user-role messages.
+    hoistedCount = leadingStableInstructionCount(normalizedMessages, options.cacheableHistoryPrefixCount)
+    const systemContents = normalizedMessages.slice(0, hoistedCount)
       .map((message) => chatMessageContentText(message.content))
       .filter((content) => content.length > 0)
-    outgoingMessages = normalizedMessages.filter(
-      (message) => message.role === 'user' || message.role === 'assistant' || message.role === 'tool',
-    )
+    outgoingMessages = keepClaudeTurnInstructionsInPlace(normalizedMessages, hoistedCount).slice(hoistedCount)
     if (systemContents.length > 0) {
       // Native Anthropic accepts system content blocks. Keep the first stable
       // system layer separate from later turn-dynamic layers so prompt-cache.ts
@@ -945,7 +937,8 @@ const buildProviderRequestPayload = (
   // Anthropic prompt caching (tools, system prompt, conversation history); see
   // prompt-cache.ts. Only Claude models honor this.
   if (isClaudeModel) {
-    applyAnthropicPromptCaching(basePayload)
+    applyAnthropicPromptCaching(basePayload, options.cacheableHistoryPrefixCount === undefined
+      ? undefined : Math.max(0, options.cacheableHistoryPrefixCount - hoistedCount))
   }
 
   const turnInstructions = [
@@ -960,7 +953,9 @@ const buildProviderRequestPayload = (
       : []
     basePayload.messages = [
       ...currentMessages,
-      { role: 'developer', content: turnInstructions.join('\n\n') },
+      providerSupportsDeveloperRole(provider, resolvedModelId)
+        ? { role: 'developer', content: turnInstructions.join('\n\n') }
+        : { role: 'user', content: '[APPLICATION CONTEXT / DEVELOPER]\n' + turnInstructions.join('\n\n') },
     ]
   } else if (shouldAppendAssistantPrefill(outgoingMessages, options.assistantPrefill)) {
     const currentMessages = Array.isArray(basePayload.messages)
@@ -1011,7 +1006,11 @@ const buildResponsesRequestPayload = (
       : '',
   ].filter(Boolean).join('\n\n')
   if (turnInstructions) {
-    payload.input = [...buildResponsesInput(wireMessages), { role: 'developer', content: turnInstructions }]
+    if (providerSupportsDeveloperRole(provider, options.resolvedModelId)) {
+      payload.input = [...buildResponsesInput(wireMessages), { role: 'developer', content: turnInstructions }]
+    } else {
+      payload.input = [...buildResponsesInput(wireMessages), { role: 'user', content: '[APPLICATION CONTEXT / DEVELOPER]\n' + turnInstructions }]
+    }
   }
   return payload
 }
@@ -1064,6 +1063,7 @@ const requestProvider = async (
       payloadBytes: new TextEncoder().encode(serializedPayload).byteLength,
       inputBytes: bytes(payload.messages ?? payload.input),
       toolSchemaBytes: payload.tools ? bytes(payload.tools) : 0,
+      cacheableHistoryPrefixCount: options.cacheableHistoryPrefixCount ?? null,
       maxOutputTokens: payload.max_output_tokens ?? payload.max_completion_tokens ?? payload.max_tokens ?? null,
       messageCount: Array.isArray(payload.input) ? payload.input.length : Array.isArray(payload.messages) ? payload.messages.length : options.messages.length,
       contentChars: options.messages.reduce((sum, message) => sum + chatMessageContentText(message.content).length, 0),
@@ -5898,6 +5898,7 @@ serve(async (req) => {
   let compressionCacheWriteSucceeded = false
   let compressionCacheWriteErrorMessage: string | null = null
   let chatContextBreakdown: ChatContextBreakdown | undefined
+  let canonicalCacheMessages: OpenAiMessage[] | undefined
   let toolTailEstimate = 0
   const debugEnabled = payload.debug === true
   const compressionModule = resolveCompressionModule(payload)
@@ -5947,7 +5948,7 @@ serve(async (req) => {
     )
     const providerSafeInspectionMessages = normalizeMidChatInstructionRolesForProvider(
       veyrBaseInspection.messages,
-      resolvePinnedPrefixMessageCount(resolvedPayload, veyrBaseInspection.messages),
+      stableHistoryPrefixCount(inspection.messages, veyrBaseInspection.messages),
       runtimeProvider,
       resolvedModelId,
     )
@@ -6088,6 +6089,7 @@ serve(async (req) => {
         })
       }
       messages = compressionResult.messages
+      canonicalCacheMessages = structuredClone(messages)
       messages = await maybeInjectPreviousChatHandoff(resolvedPayload, messages, userId, 'turn')
       messages = await maybeInjectMemory(resolvedPayload, messages, userId, injectedMemoryIds, 'turn')
       messages = insertTurnContextMessages(messages, resolvedPayload.turnContextMessages)
@@ -6242,10 +6244,12 @@ serve(async (req) => {
     }
   }
 
+  let cacheableHistoryPrefixCount = canonicalCacheMessages
+    ? stableHistoryPrefixCount(canonicalCacheMessages, messages) : undefined
   if (usesTurnContextContract) {
     messages = normalizeMidChatInstructionRolesForProvider(
       messages,
-      resolvePinnedPrefixMessageCount(resolvedPayload, messages),
+      cacheableHistoryPrefixCount ?? resolvePinnedPrefixMessageCount(resolvedPayload, messages),
       runtimeProvider,
       resolvedModelId,
     )
@@ -6256,6 +6260,9 @@ serve(async (req) => {
     runtimeProvider.relayShieldMode,
     resolvedPayload.module,
   )
+  if (cacheableHistoryPrefixCount !== undefined) {
+    cacheableHistoryPrefixCount += relayShieldResult.messages.length - messages.length
+  }
   messages = relayShieldResult.messages
 
   const workflowPrefill = normalizeAssistantPrefill(resolvedPayload.workflowAssistantPrefill)
@@ -6375,6 +6382,7 @@ serve(async (req) => {
       stream,
       assistantPrefill: effectiveAssistantPrefill?.content ?? null,
       assistantPrefillMode,
+      cacheableHistoryPrefixCount,
       lexicalStyleInstruction: shouldApplyVeyrLexicalPreference(resolvedPayload.module)
         ? VEYR_LEXICAL_STYLE_INSTRUCTION
         : null,

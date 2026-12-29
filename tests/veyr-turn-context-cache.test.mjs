@@ -49,7 +49,8 @@ test('plugin and Claude compatibility keep dynamic instructions in the turn-loca
   assert.match(edge, /applyPluginMessageMiddleware\(messages, pluginRuntimeContext, 'turn'\)/u)
   assert.match(edge, /usesTurnContextContract \? 'turn' : 'prefix'/u)
   assert.match(edge, /normalizeMidChatInstructionRolesForProvider/u)
-  assert.match(edge, /\[APPLICATION CONTEXT \/ \$\{label\}\]/u)
+  const protocol = read('supabase/functions/_shared/provider-protocol.ts')
+  assert.match(protocol, /\[APPLICATION CONTEXT \/ \$\{label\}\]/u)
   assert.match(plugin, /placement: 'prefix' \| 'turn' = 'prefix'/u)
   assert.match(plugin, /const insertTurnMessage/u)
 })
@@ -87,7 +88,7 @@ test('Veyr lexical preference stays request-only and outside the stable prompt p
   assert.match(edge, /moduleName === 'bubble-chat'/u)
   assert.match(edge, /lexicalStyleInstruction:/u)
 
-  // Responses keeps the style control in top-level current-turn instructions.
+  // Responses appends the style control in input, after the reusable prefix.
   assert.match(edge, /payload\.input = \[\.\.\.buildResponsesInput\(wireMessages\), \{ role: 'developer', content: turnInstructions \}\]/u)
   assert.doesNotMatch(edge, /payload\.instructions = appendCurrentTurnInstruction/u)
 

@@ -187,6 +187,41 @@ type ChatTool = {
   [key: string]: unknown
 }
 
+// Ordinary turns rebuild the canonical branch before injecting dynamic notes.
+// Identify only the unchanged history BEFORE the current user. This value is
+// used to place cache breakpoints, never to remove any messages.
+export const stableHistoryPrefixCount = (canonical: ChatLikeMessage[], current: ChatLikeMessage[]): number => {
+  const currentUser = canonical.map(message => message.role).lastIndexOf('user')
+  const limit = currentUser >= 0 ? currentUser : canonical.length
+  let count = 0
+  while (count < limit && count < current.length) {
+    const left = canonical[count], right = current[count]
+    if (left.role !== right.role || JSON.stringify(left.content) !== JSON.stringify(right.content)
+      || left.tool_call_id !== right.tool_call_id || JSON.stringify(left.tool_calls) !== JSON.stringify(right.tool_calls)) break
+    count++
+  }
+  return count
+}
+
+export const leadingStableInstructionCount = (messages: ChatLikeMessage[], prefixCount = messages.length): number => {
+  let count = 0
+  const limit = Math.max(0, Math.min(messages.length, prefixCount))
+  while (count < limit && (messages[count].role === 'system' || messages[count].role === 'developer')) count++
+  return count
+}
+
+export const keepClaudeTurnInstructionsInPlace = (
+  messages: ChatLikeMessage[],
+  prefixCount: number,
+): ChatLikeMessage[] => {
+  const leading = leadingStableInstructionCount(messages, prefixCount)
+  return messages.map((message, index) => {
+    if (index < leading || (message.role !== 'system' && message.role !== 'developer')) return message
+    const label = message.role === 'developer' ? 'DEVELOPER' : 'SYSTEM'
+    return { role: 'user', content: `[APPLICATION CONTEXT / ${label}]\n${chatMessageContentText(message.content)}` }
+  })
+}
+
 export const buildResponsesInput = (messages: ChatLikeMessage[]): unknown[] => {
   const input: unknown[] = []
   for (const message of messages) {
