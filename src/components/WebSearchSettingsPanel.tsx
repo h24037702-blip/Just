@@ -3,6 +3,8 @@ import {
   fetchWebSearchSettings,
   saveWebSearchSettings,
   type WebSearchProvider,
+  type WebSearchKeyMap,
+  type WebSearchSettings,
 } from '../storage/webSearchSettings'
 import { invalidateMcpToolsCache } from '../lib/mcpTools'
 import { describeError } from '../utils/errorDetails'
@@ -13,9 +15,10 @@ type Props = {
 
 const WebSearchSettingsPanel = ({ userId }: Props) => {
   const [enabled, setEnabled] = useState(false)
-  const [provider, setProvider] = useState<WebSearchProvider>('brave')
+  const [provider, setProvider] = useState<WebSearchProvider>('keenable')
   const [maxResults, setMaxResults] = useState(5)
   const [apiKey, setApiKey] = useState('')
+  const [apiKeys, setApiKeys] = useState<WebSearchKeyMap>({})
   const [showApiKey, setShowApiKey] = useState(false)
   const [status, setStatus] = useState<'idle' | 'loading' | 'saving' | 'saved' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -35,6 +38,7 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
         setProvider(settings.provider)
         setMaxResults(settings.maxResults)
         setApiKey(settings.apiKey)
+        setApiKeys(settings.apiKeys)
         setStatus('idle')
       })
       .catch(async (cause) => {
@@ -49,12 +53,7 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
   }, [userId])
 
 
-  const persistSettings = async (next: {
-    enabled: boolean
-    provider: WebSearchProvider
-    maxResults: number
-    apiKey: string
-  }) => {
+  const persistSettings = async (next: WebSearchSettings) => {
     if (!userId) return null
     setStatus('saving')
     setError(null)
@@ -64,6 +63,7 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
       setProvider(saved.provider)
       setMaxResults(saved.maxResults)
       setApiKey(saved.apiKey)
+      setApiKeys(saved.apiKeys)
       invalidateMcpToolsCache()
       setStatus('saved')
       return saved
@@ -77,12 +77,21 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
   const handleEnabledChange = async (nextEnabled: boolean) => {
     const previousEnabled = enabled
     setEnabled(nextEnabled)
-    const saved = await persistSettings({ enabled: nextEnabled, provider, maxResults, apiKey })
+    const saved = await persistSettings({ enabled: nextEnabled, provider, maxResults, apiKey, apiKeys })
     if (!saved) setEnabled(previousEnabled)
   }
 
   const handleSave = async () => {
-    await persistSettings({ enabled, provider, maxResults, apiKey })
+    await persistSettings({ enabled, provider, maxResults, apiKey, apiKeys })
+  }
+
+  const handleProviderChange = (next: WebSearchProvider) => {
+    const nextKeys = { ...apiKeys, [provider]: apiKey }
+    setApiKeys(nextKeys)
+    setProvider(next)
+    setApiKey(nextKeys[next] ?? '')
+    setShowApiKey(false)
+    setStatus('idle')
   }
 
   return (
@@ -106,13 +115,15 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
 
       <div className="field-group">
         <label htmlFor="web-search-provider">Search Provider</label>
-        <select id="web-search-provider" value={provider} onChange={(event) => { setProvider(event.target.value as WebSearchProvider); setStatus('idle') }}>
+        <select id="web-search-provider" value={provider} disabled={status === 'loading' || status === 'saving'} onChange={(event) => handleProviderChange(event.target.value as WebSearchProvider)}>
+          <option value="keenable">Keenable Pro（Key 可选）</option>
+          <option value="exa">Exa</option>
           <option value="brave">Brave Search</option>
           <option value="tavily">Tavily</option>
-          <option value="exa">Exa</option>
+          <option value="serpapi">SerpApi（Google）</option>
           <option value="duckduckgo">DuckDuckGo（免 Key）</option>
         </select>
-        <p className="field-hint">Brave / Tavily / Exa 使用各自 API；DuckDuckGo 使用免 Key 的非 JavaScript HTML 搜索页，属于 best-effort 通道。</p>
+        <p className="field-hint">各家 Key 独立保存，切换后恢复对应 Key。聊天中的「来源筛选」仅调整 Web 渠道，不增加模型工具；DuckDuckGo 是尽力而为的备用通道。</p>
       </div>
 
       <div className="field-group">
@@ -126,7 +137,7 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
               type={showApiKey ? 'text' : 'password'}
               value={apiKey}
               onChange={(event) => { setApiKey(event.target.value); setStatus('idle') }}
-              placeholder={provider === 'exa' ? '粘贴 Exa API Key' : '粘贴搜索服务 API Key'}
+              placeholder={provider === 'keenable' ? '可留空，使用公共额度' : provider === 'exa' ? '粘贴 Exa API Key' : '粘贴搜索服务 API Key'}
               autoComplete="off"
             />
             <button type="button" className="ghost small" onClick={() => setShowApiKey((value) => !value)}>
@@ -135,6 +146,9 @@ const WebSearchSettingsPanel = ({ userId }: Props) => {
           </div>
         )}
       </div>
+
+      {provider === 'keenable' ? <p className="field-hint">留空时使用官方共享公共额度；填写 Key 时使用自己的账户额度。</p> : null}
+      {provider === 'serpapi' ? <p className="field-hint">免费计划每月 250 次，无需新增 VPS。</p> : null}
 
       <div className="field-group">
         <label htmlFor="web-search-max-results">默认结果数</label>

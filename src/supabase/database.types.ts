@@ -7005,29 +7005,35 @@ export type Database = {
       veyr_web_search_settings: {
         Row: {
           api_key: string
+          api_keys: Json
           created_at: string
           enabled: boolean
           max_results: number
           provider: string
+          research_sources_only: boolean
           updated_at: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
           api_key?: string
+          api_keys?: Json
           created_at?: string
           enabled?: boolean
           max_results?: number
           provider?: string
+          research_sources_only?: boolean
           updated_at?: string
           user_id?: string
         }
         Update: {
           api_key?: string
+          api_keys?: Json
           created_at?: string
           enabled?: boolean
           max_results?: number
           provider?: string
+          research_sources_only?: boolean
           updated_at?: string
           user_id?: string
         }
