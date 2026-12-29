@@ -286,7 +286,19 @@ export const extractResponsesText = (payload: Record<string, unknown>): string =
     }
   }
   if (parts.length > 0) return parts.join('').trim()
-  return flattenContentText(payload.output).trim()
+  return flattenContentText(output.filter((item) => !item || typeof item !== 'object' || (item as Record<string, unknown>).type !== 'reasoning')).trim()
+}
+
+export const normalizeResponsesUsage = (value: unknown): Record<string, unknown> | undefined => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const usage = value as Record<string, unknown>
+  return {
+    ...usage,
+    ...(typeof usage.input_tokens === 'number' ? { prompt_tokens: usage.input_tokens } : {}),
+    ...(typeof usage.output_tokens === 'number' ? { completion_tokens: usage.output_tokens } : {}),
+    ...(usage.input_tokens_details ? { prompt_tokens_details: usage.input_tokens_details } : {}),
+    ...(usage.output_tokens_details ? { completion_tokens_details: usage.output_tokens_details } : {}),
+  }
 }
 
 export const responsesToChatCompletion = (
@@ -321,9 +333,7 @@ export const responsesToChatCompletion = (
       part && typeof part === 'object' && typeof (part as Record<string, unknown>).text === 'string'
         ? [(part as Record<string, unknown>).text as string] : [])
   }).join('')
-  const usage = payload.usage && typeof payload.usage === 'object'
-    ? payload.usage as Record<string, unknown>
-    : undefined
+  const usage = normalizeResponsesUsage(payload.usage)
   return {
     id: typeof payload.id === 'string' ? payload.id : `resp_${Date.now()}`,
     object: 'chat.completion',
@@ -357,6 +367,8 @@ export const transformResponsesSseToChat = (
   let toolCounter = 0
   const toolIndexByOutput = new Map<number, number>()
   let doneSent = false
+  let sawTextDelta = false
+  let sawReasoningDelta = false
 
   const transformEvent = (block: string): string => {
     const lines = block.split(/\r?\n/)
@@ -389,10 +401,12 @@ export const transformResponsesSseToChat = (
     }
 
     if (type === 'response.output_text.delta' && typeof data.delta === 'string') {
+      sawTextDelta = true
       return encodeSseData({ ...base, choices: [{ index: 0, delta: { content: data.delta }, finish_reason: null }] })
     }
     if ((type === 'response.reasoning_text.delta' || type === 'response.reasoning_summary_text.delta')
       && typeof data.delta === 'string') {
+      sawReasoningDelta = true
       return encodeSseData({ ...base, choices: [{ index: 0, delta: { reasoning: data.delta }, finish_reason: null }] })
     }
     if (type === 'response.output_item.added' && data.item && typeof data.item === 'object') {
@@ -426,9 +440,18 @@ export const transformResponsesSseToChat = (
         choices: [{ index: 0, delta: { tool_calls: [{ index, function: { arguments: data.delta } }] }, finish_reason: null }],
       })
     }
-    if (type === 'response.completed' || type === 'response.done') {
+    if (type === 'response.completed' || type === 'response.done' || type === 'response.incomplete') {
       doneSent = true
-      return `${encodeSseData({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}data: [DONE]\n\n`
+      const final = data.response && typeof data.response === 'object' ? data.response as Record<string, unknown> : data
+      const normalized = responsesToChatCompletion(final, fallbackModel)
+      const choice = (normalized.choices as Array<Record<string, unknown>>)[0]
+      const message = choice.message as Record<string, unknown>
+      const delta: Record<string, unknown> = {}
+      if (!sawTextDelta && typeof message.content === 'string' && message.content) delta.content = message.content
+      if (!sawReasoningDelta && typeof message.reasoning === 'string' && message.reasoning) delta.reasoning = message.reasoning
+      const finish = type === 'response.incomplete' || final.status === 'incomplete' ? 'length'
+        : toolCounter > 0 || choice.finish_reason === 'tool_calls' ? 'tool_calls' : 'stop'
+      return `${encodeSseData({ ...base, model: normalized.model, choices: [{ index: 0, delta, finish_reason: finish }], ...(normalized.usage ? { usage: normalized.usage } : {}) })}data: [DONE]\n\n`
     }
     if (type === 'response.failed' || type === 'error') {
       const error = data.error && typeof data.error === 'object'

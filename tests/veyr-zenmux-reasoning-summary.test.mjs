@@ -10,7 +10,7 @@ test('ZenMux OpenAI route prefers Responses, preserving explicitly selected endp
   assert.deepEqual(buildProviderEndpoints('https://zenmux.ai/api/v1', 'custom', model).map(x => x.protocol), ['responses', 'chat-completions'])
   assert.deepEqual(buildProviderEndpoints('https://zenmux.ai/api/v1', 'custom', model, true).map(x => x.protocol), ['chat-completions', 'responses'])
   assert.deepEqual(buildProviderEndpoints('https://zenmux.ai/api/v1/responses', 'custom', model, true).map(x => x.protocol), ['responses'])
-  assert.match(edge, /const preserveSampling = options.temperature !== undefined/)
+  assert.match(edge, /const preserveSampling = !\(isZenMuxOpenAiRoute\(provider.baseUrl, options.resolvedModelId\) && reasoningRequested\(options.reasoning\)\)/)
   assert.match(edge, /options.resolvedModelId, preserveSampling,/)
   assert.match(edge, /if \(effort\) payload.reasoning_effort = effort/)
   assert.match(edge, /basePayload.temperature = temperature/)

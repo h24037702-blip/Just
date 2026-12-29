@@ -20,10 +20,11 @@ test('thresholds respect the user setting and hard input reserve, never hardcode
   assert.deepEqual(resolveSummaryThresholds(32000, 18976, 0.8), { ordinary: 18976, important: 18976 })
 })
 
-test('archived raw total cannot by itself trigger summary refresh; cadence cannot bypass threshold', () => {
+test('existing summary follows its configured cadence independently of initial capacity threshold', () => {
   const base = { ordinaryLimit: 80000, hardInput: 95000, paused: false, existingSummary: true,
     newEligibleCount: 32, refreshInterval: 16 }
-  assert.equal(shouldRefreshChatSummary({ ...base, activeTokens: 25000 }), false)
+  assert.equal(shouldRefreshChatSummary({ ...base, activeTokens: 25000 }), true)
+  assert.equal(shouldRefreshChatSummary({ ...base, activeTokens: 25000, existingSummary: false }), false)
   assert.equal(shouldRefreshChatSummary({ ...base, activeTokens: 81000 }), true)
   assert.equal(shouldRefreshChatSummary({ ...base, activeTokens: 81000, newEligibleCount: 1 }), false)
   assert.equal(shouldRefreshChatSummary({ ...base, activeTokens: 96000, newEligibleCount: 1 }), true)

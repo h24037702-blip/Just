@@ -270,3 +270,29 @@ export const tripModelToolFuse = (model: string, status: number, error: string) 
 export const clearModelToolFuses = () => {
   toolFuses.clear()
 }
+
+export const isExplicitToolCapabilityError = (raw: string): boolean => {
+  let message = raw
+  let param = ''
+  let code = ''
+  try {
+    let value: unknown = JSON.parse(raw)
+    for (let depth = 0; depth < 4; depth++) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) break
+      const row = value as Record<string, unknown>
+      if (typeof row.param === 'string') param = row.param
+      if (typeof row.code === 'string') code = row.code
+      if (typeof row.message === 'string') message = row.message
+      if (typeof row.error === 'string') {
+        message = row.error
+        try { value = JSON.parse(row.error) } catch { break }
+      } else if (row.error && typeof row.error === 'object') value = row.error
+      else break
+    }
+  } catch { /* plain text */ }
+  const target = /^(?:tools?(?:[.\[]|$)|tool_choice$|functions?(?:[.\[]|$)|function_call$)/iu
+  if (param && !target.test(param)) return false
+  const unsupported = /unsupported|not supported|does not support|do not support|not available|unknown parameter|unrecognized (?:field|parameter)|不支持/iu
+  if (param && target.test(param) && unsupported.test(code + ' ' + message)) return true
+  return /(?:does not support|do not support|unsupported|unknown parameter|unrecognized (?:field|parameter))\s*[:'"]?\s*(?:tools?|tool[_ ]choice|tool calling|function calling|functions?|function[_ ]call|function schema|tool schema)\b|(?:tools?|tool[_ ]choice|tool calling|function calling|functions?|function[_ ]call|function schema|tool schema)['"]?\s*(?:is |are |is currently |are currently )?(?:not supported|unsupported|not available)/iu.test(message)
+}

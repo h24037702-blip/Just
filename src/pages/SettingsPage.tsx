@@ -4263,7 +4263,7 @@ const SettingsPage = ({
               onChange={(event) => handleCompressionRefreshMessagesChange(event.target.value)}
             />
             {errors.compressionRefreshMessages ? <span className="field-error">{errors.compressionRefreshMessages}</span> : null}
-            <p className="field-hint">默认 12。达到上下文阈值后，已有摘要每累计这么多条可压缩消息再刷新；0 只暂停自动刷新，手动“立即摘要”仍可用。</p>
+            <p className="field-hint">默认 12。首次摘要遵循上下文阈值；已有摘要每累计这么多条可压缩消息即可刷新，并保留设定数量的近期原文。0 只暂停自动刷新，手动“立即摘要”仍可用。</p>
 
             <label htmlFor="chatSummaryMaxTokens">Chat 摘要最大输出 Token</label>
             <input

@@ -9,6 +9,7 @@ import {
   shouldInjectChitchatMemory,
 } from './context-contract.ts'
 import { applyAnthropicPromptCaching } from './prompt-cache.ts'
+import { stripEmbeddedThinkTags } from '../_shared/assistant-content.ts'
 import {
   buildProviderEndpoints,
   isZenMuxOpenAiRoute,
@@ -78,7 +79,6 @@ import {
   planOrdinarySummary,
   readProtectionMark,
   readProtectedSnapshots,
-  removeCoveredHistoryFromPrefix,
   resolveSummaryThresholds,
   selectProtectedForCompression,
   shouldRefreshChatSummary,
@@ -817,6 +817,15 @@ const resolveAssistantPrefillMode = (
     ? 'turn-instruction'
     : 'assistant-continuation'
 
+const isOpenAiReasoningRequest = (provider: RuntimeProviderConfig, options: BuildProviderRequestOptions) =>
+  reasoningRequested(options.reasoning) && isOpenAiModelRoute(provider, options.resolvedModelId)
+  && /^(?:openai\/)?(?:gpt-[56](?:[.:-]|$)|o\d(?:[.:-]|$))/i.test(options.resolvedModelId)
+
+const stripIncompatibleReasoningSampling = (payload: Record<string, unknown>, provider: RuntimeProviderConfig, options: BuildProviderRequestOptions) => {
+  if (!isOpenAiReasoningRequest(provider, options)) return
+  for (const key of ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty']) delete payload[key]
+}
+
 const buildProviderRequestPayload = (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
@@ -931,6 +940,7 @@ const buildProviderRequestPayload = (
   }
 
   mergeProviderExtraBody(basePayload, options.extraBody)
+  stripIncompatibleReasoningSampling(basePayload, provider, options)
 
   // Anthropic prompt caching (tools, system prompt, conversation history); see
   // prompt-cache.ts. Only Claude models honor this.
@@ -993,6 +1003,7 @@ const buildResponsesRequestPayload = (
   const toolChoice = convertToolChoiceForResponses(options.tool_choice)
   if (toolChoice !== undefined) payload.tool_choice = toolChoice
   mergeProviderExtraBody(payload, options.extraBody)
+  stripIncompatibleReasoningSampling(payload, provider, options)
   const turnInstructions = [
     options.lexicalStyleInstruction?.trim() || '',
     options.assistantPrefillMode === 'turn-instruction'
@@ -1010,16 +1021,17 @@ type ProviderRequestResult = {
   protocol: ProviderProtocol
   url: string
   reasoningSent: string
+  wireStats: Record<string, unknown>
 }
 
 const requestProvider = async (
   provider: RuntimeProviderConfig,
   options: BuildProviderRequestOptions,
 ): Promise<ProviderRequestResult> => {
-  const preserveSampling = options.temperature !== undefined
-    || options.top_p !== undefined || options.frequency_penalty !== undefined
-    || ['temperature', 'top_p', 'frequency_penalty'].some((key) =>
-      options.extraBody?.[key] !== undefined)
+  const preserveSampling = !(isZenMuxOpenAiRoute(provider.baseUrl, options.resolvedModelId) && reasoningRequested(options.reasoning))
+    && (options.temperature !== undefined
+      || options.top_p !== undefined || options.frequency_penalty !== undefined
+      || ['temperature', 'top_p', 'frequency_penalty'].some((key) => options.extraBody?.[key] !== undefined))
   const endpoints = buildProviderEndpoints(
     provider.baseUrl, provider.provider, options.resolvedModelId, preserveSampling,
   )
@@ -1027,6 +1039,7 @@ const requestProvider = async (
   let lastProtocol: ProviderProtocol = endpoints[0]?.protocol ?? 'chat-completions'
   let lastUrl = endpoints[0]?.url ?? provider.baseUrl
   let reasoningSent = '{}'
+  let wireStats: Record<string, unknown> = {}
 
   for (let index = 0; index < endpoints.length; index += 1) {
     const endpoint = endpoints[index]
@@ -1044,17 +1057,29 @@ const requestProvider = async (
       ...(typeof payload.reasoning === 'boolean' ? { reasoning: payload.reasoning } : {}),
       ...(payload.thinking ? { thinking: true } : {}),
     })
+    const serializedPayload = JSON.stringify(payload)
+    const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value ?? null)).byteLength
+    wireStats = {
+      protocol: endpoint.protocol,
+      payloadBytes: new TextEncoder().encode(serializedPayload).byteLength,
+      inputBytes: bytes(payload.messages ?? payload.input),
+      toolSchemaBytes: payload.tools ? bytes(payload.tools) : 0,
+      messageCount: options.messages.length,
+      contentChars: options.messages.reduce((sum, message) => sum + chatMessageContentText(message.content).length, 0),
+      toolCallBytes: options.messages.reduce((sum, message) => sum + (message.tool_calls ? bytes(message.tool_calls) : 0), 0),
+      samplingFields: ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty'].filter((key) => key in payload),
+    }
     const response = await fetch(endpoint.url, {
       method: 'POST',
       headers: mergeProviderHeaders(buildUpstreamHeaders(provider, options.resolvedModelId), options.headers),
-      body: JSON.stringify(payload),
+      body: serializedPayload,
       redirect: 'error',
     })
     lastResponse = response
     lastProtocol = endpoint.protocol
     lastUrl = endpoint.url
 
-    if (response.ok) return { response, protocol: endpoint.protocol, url: endpoint.url, reasoningSent }
+    if (response.ok) return { response, protocol: endpoint.protocol, url: endpoint.url, reasoningSent, wireStats }
 
     const hasFallback = index < endpoints.length - 1
     if (!hasFallback) break
@@ -1063,7 +1088,7 @@ const requestProvider = async (
   }
 
   if (!lastResponse) throw new Error('Provider endpoint unavailable')
-  return { response: lastResponse, protocol: lastProtocol, url: lastUrl, reasoningSent }
+  return { response: lastResponse, protocol: lastProtocol, url: lastUrl, reasoningSent, wireStats }
 }
 
 const normalizeProviderPayload = (
@@ -1313,7 +1338,9 @@ const MODEL_MAX_CONTEXT_TOKENS: Record<string, number> = {
 }
 
 const estimateTotalTokens = (messages: OpenAiMessage[]) =>
-  messages.reduce((sum, message) => sum + estimateMessageTokens(chatMessageContentText(message.content)), 0)
+  messages.reduce((sum, message) => sum + estimateMessageTokens(chatMessageContentText(message.content))
+    + (message.tool_calls ? estimateMessageTokens(stableSerialize(message.tool_calls)) : 0)
+    + (message.tool_call_id ? estimateMessageTokens(message.tool_call_id) : 0), 0)
 
 // Count the actual rendered branch separately from later turn-local material.
 const describeChatContext = (
@@ -1430,13 +1457,14 @@ const normalizeConversationRows = (rows: Array<Record<string, unknown>>): Stored
         : null
       return meta?.contextExcluded !== true && meta?.context_excluded !== true
     })
+    .filter((row) => typeof row.content === 'string' && row.content.length > 0)
     .map((row) => ({
       id: typeof row.id === 'string' ? row.id : '',
       role: row.role === 'assistant' || row.role === 'system' ? row.role : 'user',
-      content: typeof row.content === 'string' ? row.content : '',
+      content: typeof row.content === 'string' ? (row.role === 'assistant' ? stripEmbeddedThinkTags(row.content) : row.content) : '',
       protection: readProtectionMark(row.meta),
     }))
-    .filter((row) => row.id && row.content)
+    .filter((row) => row.id)
 
 const fetchConversationMessagesFallback = async (
   userId: string,
@@ -2647,7 +2675,7 @@ const formatHistoryMessagesForCompression = (
   fullHistory: StoredMessageRow[],
 ): OpenAiMessage[] => (compressionModule === 'rp'
   ? fullHistory.map((message) => ({ role: 'assistant', content: `【${message.role}】${message.content}` }))
-  : fullHistory.map((message) => ({ role: message.role === 'assistant' || message.role === 'system' ? message.role : 'user', content: message.content })))
+  : fullHistory.filter((message) => message.content.trim()).map((message) => ({ role: message.role === 'assistant' || message.role === 'system' ? message.role : 'user', content: message.content })))
 
 const buildSummarizedMessages = (
   compressionModule: 'chat' | 'rp',
@@ -3696,7 +3724,7 @@ const resolveChatCompressionPlan = (args: {
   const summaryText = cacheBoundary >= 0 ? cache?.summary_text?.trim() ?? '' : ''
   const boundary = summaryText ? cacheBoundary : -1
   const snapshots = boundary >= 0 ? readProtectedSnapshots(cache?.protected_messages) : {}
-  const systemMessages = removeCoveredHistoryFromPrefix(args.systemMessages, fullHistory, boundary, snapshots)
+  const systemMessages = args.systemMessages
   const quotedIds = new Set<string>()
   const quoteText = normalizeTurnContextMessages(payload.turnContextMessages)
     .filter((message) => chatMessageContentText(message.content).includes('[CURRENT TURN EXPLICIT REPLY QUOTES]'))
@@ -3741,7 +3769,7 @@ const resolveChatCompressionPlan = (args: {
     existingSummary: Boolean(summaryText), newEligibleCount: targetBoundary - boundary + planned.ordinary.filter((row) => coveredIds.has(row.id)).length,
     refreshInterval: summaryRefreshMessages,
   })
-  const refresh = !paused && targetBoundary >= 0 && activeTokens >= thresholds.ordinary
+  const refresh = !paused && targetBoundary >= 0
     && (ordinaryRefresh || (activeTokens >= thresholds.important && selected.selected.length > 0))
     && (planned.ordinary.length > 0 || selected.selected.length > 0)
   return {
@@ -6260,12 +6288,13 @@ serve(async (req) => {
       otherTurnTokens: finalTokens - canonicalTokens - toolTailEstimate, finalTokens }
   }
   let actualReasoningSent = '{}'
+  let actualWireStats: Record<string, unknown> = {}
   const buildProviderTraceHeaders = (protocol: ProviderProtocol): Record<string, string> => ({
     'x-veyr-provider': encodeURIComponent(runtimeProvider.provider),
     'x-veyr-provider-protocol': protocol,
     'x-veyr-reasoning-sent': encodeURIComponent(actualReasoningSent),
     'x-veyr-model': encodeURIComponent(normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider)),
-    ...(chatContextBreakdown ? { 'x-veyr-context-estimate': JSON.stringify(finalContextEstimate()) } : {}),
+    'x-veyr-context-estimate': JSON.stringify({ ...finalContextEstimate(), wire: actualWireStats }),
     ...(injectedMemoryIds.length > 0
       ? { 'x-veyr-memory-ids': [...new Set(injectedMemoryIds)].join(',') }
       : {}),
@@ -6353,6 +6382,7 @@ serve(async (req) => {
     })
     const upstream = providerResult.response
     actualReasoningSent = providerResult.reasoningSent
+    actualWireStats = providerResult.wireStats
 
     if (!upstream.ok) {
       const errorText = await upstream.text()

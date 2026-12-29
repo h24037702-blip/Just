@@ -89,8 +89,8 @@ export const shouldRefreshChatSummary = (input: {
   activeTokens: number; ordinaryLimit: number; hardInput: number; paused: boolean;
   existingSummary: boolean; newEligibleCount: number; refreshInterval: number;
 }): boolean => {
-  if (input.paused || input.refreshInterval === 0 || input.activeTokens < input.ordinaryLimit) return false
-  if (!input.existingSummary) return true
+  if (input.paused || input.refreshInterval === 0) return false
+  if (!input.existingSummary) return input.activeTokens >= input.ordinaryLimit
   return input.newEligibleCount >= input.refreshInterval || input.activeTokens >= input.hardInput
 }
 
@@ -142,18 +142,4 @@ export const acceptProtectedSummaries = (raw: string, selected: ProtectedSelecti
     throw new Error('重要消息摘要缺少有效来源块；保留上一版')
   }
   return { ordinary, snapshots }
-}
-
-// Only remove an exact, same-role copy of a covered ordinary history message
-// from the request's fixed prefix. Never deduplicate the live chronological
-// suffix or a deliberate current-turn quote; never touch persisted messages.
-export const removeCoveredHistoryFromPrefix = <T extends { role: string; content: unknown }>(
-  prefix: T[], rows: SummaryHistoryRow[], boundary: number, snapshots: ProtectedSnapshots,
-): T[] => {
-  if (boundary < 0) return prefix
-  const covered = new Set(rows.slice(0, boundary + 1)
-    .filter(row => (row.role === 'user' || row.role === 'assistant') && !heldHistoryRow(row, snapshots))
-    .map(row => JSON.stringify([row.role, row.content.trim()])))
-  return prefix.filter(message => typeof message.content !== 'string'
-    || !covered.has(JSON.stringify([message.role, message.content.trim()])))
 }

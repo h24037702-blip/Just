@@ -1,5 +1,6 @@
 import { emptyToolHistory, recordToolHistoryCall, formatToolHistory, TOOL_HISTORY_DEFINITION, TOOL_HISTORY_NAME, readOlderToolHistory, eligibleToolHistoryReply } from '../supabase/functions/_shared/tool-history-core'
 import { requestToolHistory, saveToolHistory, deleteToolHistory, selectBranchToolHistory } from './storage/toolHistory'
+import { stripEmbeddedThinkTags } from '../supabase/functions/_shared/assistant-content'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -129,6 +130,7 @@ import {
   recordMemoDiagnostic,
   recordTimelineDiagnostic,
   tripModelToolFuse,
+  isExplicitToolCapabilityError,
 } from './lib/runtimeToolDiagnostics'
 import { attachAssetsToMessage, fetchChatAssets } from './storage/chatAssets'
 import { fetchImageGenerationSettings } from './storage/imageGenerationSettings'
@@ -786,7 +788,7 @@ const loadInitialDisplayMode = (): AppDisplayMode => {
 }
 
 const buildModelHistoryContent = (message: ChatMessage) => {
-  const chunks: string[] = [message.content]
+  const chunks: string[] = [message.role === 'assistant' ? stripEmbeddedThinkTags(message.content) : message.content]
   if (
     message.role === 'assistant'
     && (message.meta?.generationState === 'failed' || message.meta?.generationState === 'interrupted')
@@ -1316,6 +1318,7 @@ const App = () => {
                   generationAttempt: entry.attempt,
                   generationState: entry.state,
                   ...(entry.error ? { generationError: entry.error } : {}),
+                  ...(entry.reasoningText ? { reasoning: entry.reasoningText, reasoning_text: entry.reasoningText, reasoning_type: 'reasoning' as const } : {}),
                 },
                 { parentMessageId: entry.userMessageId, useCurrentParent: false },
               )
@@ -1364,6 +1367,7 @@ const App = () => {
                 generationAttempt: entry.attempt,
                 generationState: 'completed',
                 ...processed.metaPatch,
+                ...(entry.reasoningText ? { reasoning: entry.reasoningText, reasoning_text: entry.reasoningText, reasoning_type: 'reasoning' as const } : {}),
               }
 
               let recoveredMessage: ChatMessage
@@ -4168,7 +4172,7 @@ const App = () => {
             if (!response.ok && includeTools && [400, 404, 405, 415, 422].includes(response.status)) {
               // 模型或上游不支持 function calling：降级为不带 tools 重发本轮。
               const originalError = await response.text()
-              if (originalError.includes('"CHAT_CONTEXT_CAPACITY"')) throw new Error(originalError)
+              if (originalError.includes('"CHAT_CONTEXT_CAPACITY"') || !isExplicitToolCapabilityError(originalError)) throw new Error(originalError)
               console.warn('带 tools 的请求被上游拒绝，尝试降级重试', {
                 model: effectiveModel,
                 status: response.status,

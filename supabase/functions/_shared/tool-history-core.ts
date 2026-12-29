@@ -26,7 +26,9 @@ const safeUrl = (value: string) => {
 }
 const SAFE_ARGS = new Set(['query','queries','q','search','search_query','search_queries','keyword','keywords','source','sources','provider','id','ids','file_id','document_id','message_id','session_id','name','title','url','path','start','end','limit','offset','page','chapter','position','position_start','position_end','start_line','end_line','domain','domains','language','repository','repository_full_name','ref'])
 const SAFE_RESULT_FIELDS = new Set(['id','file_id','document_id','memory_id','message_id','result_id','title','name','url','link','source','provider','snippet','excerpt','status','count','total','total_results'])
-const isMetaTool = (name: string) => name === TOOL_HISTORY_NAME || /(?:^|_)router$|^read_skill$|^generate_image$|^present_asset$|^recover_recent_image_jobs$/u.test(name)
+const isMetaTool = (name: string) => name === TOOL_HISTORY_NAME
+  || /(?:^|_)router$|^read_skill$|^generate_image$|^present_asset$|^recover_recent_image_jobs$/u.test(name)
+  || (!name.startsWith('ext_') && /^(?:read_veyr_self(?:_profile)?|update_veyr_self_profile|list_intimacy_preferences|upsert_intimacy_preference|consult_voss|leave_voss_question|roll_dice|open_wiki_relationship_review|record_wiki_relationship_vote|cli_set_self_alarm|(?:add|update|delete|complete|write|upsert|record)_[a-z0-9_]+)$/u.test(name))
 export type ToolHistoryCall = { name: string; status: 'success' | 'failure' | 'empty' | 'unknown'; args?: Record<string, string | number | boolean | string[]>; refs?: Record<string, string | number>[] }
 export type ToolHistoryDraft = { calls: ToolHistoryCall[]; omitted: number; replyNotes?: string[] }
 export type ToolHistoryRound = ToolHistoryDraft & { messageId: string; generationId: string; createdAt: number }

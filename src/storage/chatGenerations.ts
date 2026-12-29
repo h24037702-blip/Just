@@ -1,13 +1,15 @@
 import { isCompletedVeyrAffectReply } from '../lib/affectEngine'
+import { splitEmbeddedThinkTags } from '../../supabase/functions/_shared/assistant-content'
 import { supabase } from '../supabase/client'
 import type { Json } from '../supabase/database.types'
 import type { ChatGenerationJournalEntry } from '../lib/chatGenerationJournal'
 
 const terminalStates = new Set(['completed', 'stopped'])
 
-const recoverProviderBody = (body: string | null): { content: string; terminal: boolean; affectTurnCompleted: boolean } => {
+const recoverProviderBody = (body: string | null): { content: string; reasoningText?: string; terminal: boolean; affectTurnCompleted: boolean } => {
   if (!body?.trim()) return { content: '', terminal: false, affectTurnCompleted: false }
   let content = ''
+  let reasoningText = ''
   let finishReason = ''
   let nativeFinishReason = ''
   const parsePayload = (payload: Record<string, unknown>) => {
@@ -17,6 +19,10 @@ const recoverProviderBody = (body: string | null): { content: string; terminal: 
     const message = choice?.message && typeof choice.message === 'object' ? choice.message as Record<string, unknown> : null
     if (typeof delta?.content === 'string') content += delta.content
     if (typeof message?.content === 'string') content += message.content
+    for (const part of [delta, message]) {
+      const direct = [part?.reasoning, part?.reasoning_content, part?.thinking, part?.thinking_content].find((value) => typeof value === 'string' && value.length > 0)
+      if (typeof direct === 'string') reasoningText += direct
+    }
     if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason
     if (typeof choice?.native_finish_reason === 'string') nativeFinishReason = choice.native_finish_reason
   }
@@ -30,8 +36,12 @@ const recoverProviderBody = (body: string | null): { content: string; terminal: 
   } else {
     try { parsePayload(JSON.parse(body) as Record<string, unknown>) } catch { return { content: '', terminal: false, affectTurnCompleted: false } }
   }
+  const separated = splitEmbeddedThinkTags(content)
+  content = separated.content
+  if (separated.reasoning && !reasoningText) reasoningText = separated.reasoning
   return {
     content,
+    ...(reasoningText ? { reasoningText } : {}),
     terminal: Boolean(content.trim()) && finishReason !== 'tool_calls' && finishReason !== 'function_call',
     affectTurnCompleted: Boolean(content.trim()) && isCompletedVeyrAffectReply(finishReason, nativeFinishReason),
   }
@@ -182,7 +192,8 @@ export const loadRemoteRecoverableGenerations = async (userId: string): Promise<
         ? canonicalAssistantText
         : recoveredCompleted
           ? recovered.content
-          : row.partial_content,
+          : splitEmbeddedThinkTags(row.partial_content ?? '').content,
+      ...((!(row.state === 'completed' && canonicalAssistantText.trim()) && recovered?.reasoningText) ? { reasoningText: recovered.reasoningText } : {}),
       affectTurnCompleted: row.state !== 'stopped' && (recovered ? recovered.affectTurnCompleted : snapshot.affectTurnCompleted === true),
       affectCompletedAt: recovered?.completedAt ?? (typeof snapshot.affectCompletedAt === 'string' ? snapshot.affectCompletedAt : row.updated_at),
       model: row.model ?? (typeof snapshot.model === 'string' ? snapshot.model : ''),

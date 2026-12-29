@@ -94,3 +94,12 @@ test('foreground, worker and API commit only after canonical completion, dynamic
   assert.match(read('supabase/functions/_shared/tool-history-server.ts'),/\.eq\('user_id',owner\)\.eq\('session_id',sessionId\)\.eq\('id',messageId\)/)
   assert.match(read('cloudflare/library-worker/worker.js'),/requireMachineAuth\(request, env\)[\s\S]*?idFromName\(owner\)/)
 })
+
+test('non-search internal operations stay out of cross-turn cache, dynamic retrieval stays available',()=>{
+  let draft=emptyToolHistory()
+  for (const name of ['read_veyr_self','read_veyr_self_profile','consult_voss','add_todo','record_wiki_relationship_vote']) draft=recordToolHistoryCall(draft,name,{},true,'{}')
+  assert.equal(draft.calls.length,0)
+  for (const name of ['web_search','ext_bilibili__search','ext_scrapling__read','search_archives']) draft=recordToolHistoryCall(draft,name,{query:'x'},true,'{}')
+  assert.equal(draft.calls.length,4)
+  assert.equal(normalizeToolHistory({calls:[{name:'read_veyr_self_profile',status:'success'},{name:'web_search',status:'success'}],omitted:0}).calls.length,1)
+})

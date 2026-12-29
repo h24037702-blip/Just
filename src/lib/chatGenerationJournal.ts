@@ -14,6 +14,7 @@ export type ChatGenerationJournalEntry = {
   parentMessageId: string | null
   userText: string
   assistantText: string
+  reasoningText?: string
   affectTurnCompleted?: boolean
   affectCompletedAt?: string
   model: string
@@ -111,5 +112,6 @@ export const journalToRecoveredAssistant = (entry: ChatGenerationJournalEntry): 
     generationAttempt: entry.attempt,
     generationState: entry.state,
     ...(entry.error ? { generationError: entry.error } : {}),
+    ...(entry.reasoningText ? { reasoning: entry.reasoningText, reasoning_text: entry.reasoningText, reasoning_type: 'reasoning' as const } : {}),
   },
 })
