@@ -290,7 +290,7 @@ export const isExplicitToolCapabilityError = (raw: string): boolean => {
       else break
     }
   } catch { /* plain text */ }
-  const target = /^(?:tools?(?:[.\[]|$)|tool_choice$|functions?(?:[.\[]|$)|function_call$)/iu
+  const target = /^(?:tools?(?:[.[]|$)|tool_choice$|functions?(?:[.[]|$)|function_call$)/iu
   if (param && !target.test(param)) return false
   const unsupported = /unsupported|not supported|does not support|do not support|not available|unknown parameter|unrecognized (?:field|parameter)|不支持/iu
   if (param && target.test(param) && unsupported.test(code + ' ' + message)) return true
