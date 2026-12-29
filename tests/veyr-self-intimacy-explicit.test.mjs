@@ -132,7 +132,7 @@ test('grouped self reader keeps prompt-cache locality stable', () => {
 
   // Anthropic/OpenRouter caches the whole tools block at the last fixed tool.
   assert.match(cache, /last tool caches the entire/u)
-  assert.match(cache, /cache_control = EPHEMERAL_CACHE_CONTROL/u)
+  assert.match(cache, /payload\.tools = \[\.\.\.tools\.slice\(0, -1\), \{ \.\.\.lastTool, cache_control: EPHEMERAL_CACHE_CONTROL \}\]/u)
 })
 
 test('Veyr Self groups are durable, backfilled, editable, and separate from category', () => {

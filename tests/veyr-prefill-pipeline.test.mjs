@@ -60,7 +60,7 @@ test('prefill stays outside persistent middleware history and is resolved once',
 
 test('prefill is appended after Anthropic cache breakpoints and restored visibly once', () => {
   const edge = read('supabase/functions/openrouter-chat/index.ts')
-  const cache = edge.indexOf('applyAnthropicPromptCaching(basePayload)')
+  const cache = edge.indexOf('applyAnthropicPromptCaching(basePayload,')
   const append = edge.indexOf('basePayload.messages = [', cache)
   assert.ok(cache >= 0)
   assert.ok(append > cache)
