@@ -1,4 +1,4 @@
-export type WebSearchProvider = 'brave' | 'tavily' | 'exa' | 'duckduckgo'
+export type WebSearchProvider = 'brave' | 'tavily' | 'exa' | 'duckduckgo' | 'keenable' | 'serpapi'
 
 export type WebSearchNormalizedResult = {
   title: string
@@ -19,6 +19,8 @@ const PROVIDER_SECRETS: Partial<Record<WebSearchProvider, string>> = {
   brave: 'BRAVE_SEARCH_API_KEY',
   tavily: 'TAVILY_API_KEY',
   exa: 'EXA_API_KEY',
+  keenable: 'KEENABLE_API_KEY',
+  serpapi: 'SERPAPI_API_KEY',
 }
 
 const PROVIDER_ENDPOINTS: Record<WebSearchProvider, string> = {
@@ -26,6 +28,8 @@ const PROVIDER_ENDPOINTS: Record<WebSearchProvider, string> = {
   tavily: 'https://api.tavily.com/search',
   exa: 'https://api.exa.ai/search',
   duckduckgo: 'https://html.duckduckgo.com/html/',
+  keenable: 'https://api.keenable.ai/v1/search',
+  serpapi: 'https://serpapi.com/search.json',
 }
 
 const timeoutSignal = (timeoutMs = 15_000) => AbortSignal.timeout(timeoutMs)
@@ -110,14 +114,43 @@ const exaStartPublishedDate = (freshness?: WebSearchOptions['freshness']) => {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1_000).toISOString()
 }
 
-const requireSecret = (provider: WebSearchProvider, visibleApiKey?: string) => {
+export type WebSearchKeyMap = Partial<Record<WebSearchProvider, string>>
+
+export const normalizeWebSearchKeys = (value: unknown): WebSearchKeyMap => {
+  const result: WebSearchKeyMap = {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return result
+  const row = value as Record<string, unknown>
+  for (const name of ['brave', 'tavily', 'exa', 'keenable', 'serpapi'] as const) {
+    const key = row[name]
+    if (typeof key === 'string' && key.trim()) result[name] = key.trim()
+  }
+  return result
+}
+
+export const resolveWebSearchProviderKey = (provider: WebSearchProvider, visibleApiKey?: string): string => {
+  if (provider === 'duckduckgo') return ''
   const direct = visibleApiKey?.trim() ?? ''
   if (direct) return direct
   const name = PROVIDER_SECRETS[provider]
-  if (!name) throw new Error(`${provider} 不需要 API Key`)
-  const value = Deno.env.get(name)?.trim() ?? ''
-  if (!value) throw new Error(`${name} 未配置`)
+  return name ? Deno.env.get(name)?.trim() ?? '' : ''
+}
+
+const requireSecret = (provider: WebSearchProvider, visibleApiKey?: string) => {
+  const value = resolveWebSearchProviderKey(provider, visibleApiKey)
+  if (!value) throw new Error(`${PROVIDER_SECRETS[provider] ?? provider} 未配置`)
   return value
+}
+
+// Choose one eligible provider before the request, never retry a rejected query.
+export const selectWebSearchProvider = (
+  preferred: WebSearchProvider,
+  researchSourcesOnly: boolean,
+  hasKey: (provider: WebSearchProvider) => boolean,
+): WebSearchProvider => {
+  const ordinary: WebSearchProvider[] = [preferred, 'keenable', 'exa', 'brave', 'tavily', 'serpapi', 'duckduckgo']
+  const research: WebSearchProvider[] = ['serpapi', 'brave', 'duckduckgo']
+  const candidates = researchSourcesOnly ? research : ordinary
+  return candidates.find(name => name === 'duckduckgo' || name === 'keenable' || hasKey(name)) ?? 'duckduckgo'
 }
 
 const searchBrave = async (
@@ -250,6 +283,58 @@ const searchExa = async (
   })
 }
 
+const searchKeenable = async (query: string, options: WebSearchOptions): Promise<WebSearchNormalizedResult[]> => {
+  const apiKey = resolveWebSearchProviderKey('keenable', options.apiKey)
+  const publishedAfter = exaStartPublishedDate(options.freshness)
+  const response = await fetch(apiKey ? PROVIDER_ENDPOINTS.keenable : `${PROVIDER_ENDPOINTS.keenable}/public`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json', Accept: 'application/json',
+      ...(apiKey ? { 'X-API-Key': apiKey } : { 'X-Keenable-Title': 'Personal Web Search' }),
+    },
+    body: JSON.stringify({
+      query, mode: 'pro', max_results: clampCount(options.count), snippet_max_length: 1200,
+      ...(publishedAfter ? { published_after: publishedAfter.slice(0, 10) } : {}),
+    }),
+    redirect: 'error',
+    signal: timeoutSignal(),
+  })
+  if (!response.ok) throw new Error(`Keenable HTTP ${response.status}${response.status === 402 ? '：免费额度或余额已耗尽' : response.status === 429 ? '：请求受限' : ''}`)
+  const payload = await response.json() as { results?: Array<Record<string, unknown>> }
+  if (!Array.isArray(payload.results)) throw new Error('Keenable 返回了无效搜索结果')
+  return payload.results.slice(0, clampCount(options.count)).flatMap(row => {
+    const url = safeHttpUrl(row.url)
+    if (!url) return []
+    return [{ title: cleanText(row.title, 500) || url, url, snippet: cleanText(row.snippet || row.description, 3000), publishedAt: cleanText(row.published_at, 200) || null, score: null }]
+  })
+}
+
+const searchSerpApi = async (query: string, options: WebSearchOptions): Promise<WebSearchNormalizedResult[]> => {
+  const endpoint = new URL(PROVIDER_ENDPOINTS.serpapi)
+  endpoint.searchParams.set('engine', 'google')
+  endpoint.searchParams.set('q', query)
+  endpoint.searchParams.set('api_key', requireSecret('serpapi', options.apiKey))
+  const language = options.searchLang?.trim()
+  if (language) endpoint.searchParams.set('hl', language)
+  const freshness = options.freshness
+  if (freshness) endpoint.searchParams.set('tbs', `qdr:${freshness === 'day' ? 'd' : freshness === 'week' ? 'w' : freshness === 'month' ? 'm' : 'y'}`)
+  // Ordinary web search; leave upstream filtering at its own default.
+  let response: Response
+  try {
+    response = await fetch(endpoint, { headers: { Accept: 'application/json' }, redirect: 'error', signal: timeoutSignal() })
+  } catch {
+    throw new Error('SerpApi 网络请求失败或超时')
+  }
+  if (!response.ok) throw new Error(`SerpApi HTTP ${response.status}${response.status === 429 ? '：额度或请求频率受限' : ''}`)
+  const payload = await response.json() as { error?: unknown; organic_results?: Array<Record<string, unknown>>; search_metadata?: { status?: string } }
+  if (payload.error || payload.search_metadata?.status === 'Error') throw new Error('SerpApi 搜索失败，请检查账户额度和设置')
+  return (payload.organic_results ?? []).slice(0, clampCount(options.count)).flatMap(row => {
+    const url = safeHttpUrl(row.link)
+    if (!url) return []
+    return [{ title: cleanText(row.title, 500) || url, url, snippet: cleanText(row.snippet, 3000), publishedAt: cleanText(row.date, 200) || null, score: null }]
+  })
+}
+
 const decodeHtmlEntities = (value: string) =>
   value
     .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
@@ -339,7 +424,13 @@ export const searchWeb = async (
   const cleanQuery = query.trim()
   if (!cleanQuery) return []
 
-  const cacheKey = normalizedSearchCacheKey(provider, cleanQuery, options)
+  const apiKey = resolveWebSearchProviderKey(provider, options.apiKey)
+  if (provider !== 'keenable' && provider !== 'duckduckgo' && !apiKey) requireSecret(provider)
+  const scope = apiKey
+    ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(apiKey))), byte => byte.toString(16).padStart(2, '0')).join('')
+    : 'public'
+  options = { ...options, apiKey }
+  const cacheKey = `${normalizedSearchCacheKey(provider, cleanQuery, options)}|${scope}`
   const cached = readSearchCache(cacheKey)
   if (cached) return cached
 
@@ -348,6 +439,8 @@ export const searchWeb = async (
   else if (provider === 'tavily') results = await searchTavily(cleanQuery, options)
   else if (provider === 'exa') results = await searchExa(cleanQuery, options)
   else if (provider === 'duckduckgo') results = await searchDuckDuckGo(cleanQuery, options)
+  else if (provider === 'keenable') results = await searchKeenable(cleanQuery, options)
+  else if (provider === 'serpapi') results = await searchSerpApi(cleanQuery, options)
   else throw new Error('不支持的 Web Search Provider')
 
   writeSearchCache(cacheKey, results)

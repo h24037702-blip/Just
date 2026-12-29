@@ -2,7 +2,7 @@ import { z } from 'npm:zod@^4.1.13'
 import { errorResult, jsonResult, serveMcp, supabase, USER_ID } from '../_shared/mcp_common.ts'
 import { searchOpenAlex } from '../_shared/academic-source.ts'
 import { readAo3Work, searchAo3Tags, searchAo3Works } from '../_shared/ao3-source.ts'
-import { searchWeb, type WebSearchProvider } from '../_shared/web-search-provider.ts'
+import { searchWeb, normalizeWebSearchKeys, resolveWebSearchProviderKey, selectWebSearchProvider, type WebSearchProvider, type WebSearchKeyMap } from '../_shared/web-search-provider.ts'
 import { prepareWebSearchResults } from '../_shared/web-search-quality.ts'
 import { readPublicFeed, readPublicTranscript } from '../_shared/rss-source.ts'
 
@@ -10,24 +10,29 @@ type WebSearchSettingsRow = {
   enabled: boolean
   provider: WebSearchProvider
   max_results: number
-  api_key: string
+  api_keys: WebSearchKeyMap
+  research_sources_only: boolean
 }
 
 const normalizeProvider = (value: unknown): WebSearchProvider =>
-  value === 'tavily' || value === 'exa' || value === 'duckduckgo' ? value : 'brave'
+  value === 'tavily' || value === 'exa' || value === 'duckduckgo' || value === 'keenable' || value === 'serpapi' || value === 'brave' ? value : 'keenable'
 
 const loadSettings = async (): Promise<WebSearchSettingsRow> => {
   const { data, error } = await supabase
     .from('veyr_web_search_settings')
-    .select('enabled,provider,max_results,api_key')
+    .select('enabled,provider,max_results,api_key,api_keys,research_sources_only')
     .eq('user_id', USER_ID)
     .maybeSingle()
   if (error) throw error
+  const provider = normalizeProvider(data?.provider)
+  const apiKeys = normalizeWebSearchKeys(data?.api_keys)
+  if (provider !== 'duckduckgo' && !(provider in apiKeys) && typeof data?.api_key === 'string' && data.api_key.trim()) apiKeys[provider] = data.api_key.trim()
   return {
     enabled: data?.enabled === true,
-    provider: normalizeProvider(data?.provider),
+    provider,
     max_results: Math.min(Math.max(Number(data?.max_results ?? 5), 1), 10),
-    api_key: typeof data?.api_key === 'string' ? data.api_key : '',
+    api_keys: apiKeys,
+    research_sources_only: data?.research_sources_only === true,
   }
 }
 
@@ -207,15 +212,18 @@ serveMcp('veyr-web-search-mcp', async (server) => {
       },
     }, async ({ query, count, freshness, search_lang }) => {
       try {
-        const rawResults = await searchWeb(settings.provider, query, {
+        const provider = selectWebSearchProvider(settings.provider, settings.research_sources_only,
+          candidate => Boolean(resolveWebSearchProviderKey(candidate, settings.api_keys[candidate])))
+        const rawResults = await searchWeb(provider, query, {
           count: count ?? settings.max_results,
           freshness,
           searchLang: search_lang,
-          apiKey: settings.api_key,
+          apiKey: settings.api_keys[provider],
         })
         const prepared = prepareWebSearchResults(rawResults)
         return jsonResult({
-          provider: settings.provider,
+          provider,
+          sourcePreference: settings.research_sources_only ? 'research' : 'normal',
           untrusted_external_content: true,
           query: query.trim(),
           domains: prepared.domains,

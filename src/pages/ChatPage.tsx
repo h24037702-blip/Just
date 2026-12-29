@@ -36,6 +36,7 @@ import {
   diffChatBranches,
   listChatBranchTips,
 } from '../lib/chatBranchDiff'
+import { fetchWebResearchSourcePreference, saveWebResearchSourcePreference } from '../storage/webSearchSettings'
 import './ChatPage.css'
 
 export type ChatInjectionOptions = {
@@ -640,6 +641,11 @@ const ChatPage = ({
   const [memoToggle, setMemoToggle] = useState(false)
   const [timelineToggle, setTimelineToggle] = useState(false)
   const [searchToggle, setSearchToggle] = useState(false)
+  const [researchSourcesOnly, setResearchSourcesOnly] = useState(false)
+  const [researchSourcesBusy, setResearchSourcesBusy] = useState(false)
+  const [researchSourcesReady, setResearchSourcesReady] = useState(false)
+  const [researchSourcesError, setResearchSourcesError] = useState('')
+  const webSearchOwnerId = user?.id ?? null
   const [externalMcpToggle, setExternalMcpToggle] = useState(false)
   const [externalMcpDegraded, setExternalMcpDegraded] = useState(false)
   const [boundaryLayerToggle, setBoundaryLayerToggle] = useState(true)
@@ -670,6 +676,35 @@ const ChatPage = ({
   const [openHeaderMenu, setOpenHeaderMenu] = useState(false)
   const [headerMenuPosition, setHeaderMenuPosition] = useState({ top: 0, right: 0 })
   const [openInjectionMenu, setOpenInjectionMenu] = useState(false)
+  useEffect(() => {
+    if (!openInjectionMenu || !webSearchOwnerId) return
+    let active = true
+    // Read only when the menu opens: no polling and no model call.
+    void fetchWebResearchSourcePreference(webSearchOwnerId).then(enabled => {
+      if (!active) return
+      setResearchSourcesOnly(enabled)
+      setResearchSourcesReady(true)
+      setResearchSourcesError('')
+    }).catch(() => {
+      if (!active) return
+      setResearchSourcesReady(false)
+      setResearchSourcesError('读取来源筛选失败')
+    })
+    return () => { active = false }
+  }, [openInjectionMenu, webSearchOwnerId])
+
+  const toggleResearchSources = async () => {
+    if (!webSearchOwnerId || !researchSourcesReady || researchSourcesBusy) return
+    setResearchSourcesBusy(true)
+    setResearchSourcesError('')
+    try {
+      setResearchSourcesOnly(await saveWebResearchSourcePreference(webSearchOwnerId, !researchSourcesOnly))
+    } catch {
+      setResearchSourcesError('来源筛选保存失败，仍使用原设置')
+    } finally {
+      setResearchSourcesBusy(false)
+    }
+  }
   const [injectionMenuPosition, setInjectionMenuPosition] = useState({ bottom: 0, left: 0 })
   const [pendingDelete, setPendingDelete] = useState<ChatMessage | null>(null)
   const [pendingBranchDelete, setPendingBranchDelete] = useState<{
@@ -1105,6 +1140,8 @@ const ChatPage = ({
     label: string
     active: boolean
     degraded?: boolean
+    disabled?: boolean
+    title?: string
     toggle: () => void
   }
   type InjectionGroup = {
@@ -1127,6 +1164,10 @@ const ChatPage = ({
       label: '检索',
       options: [
         { key: 'search', label: '深度搜索', active: searchToggle, toggle: () => setSearchToggle((current) => !current) },
+        { key: 'research-sources', label: '来源筛选', active: researchSourcesOnly,
+          disabled: !webSearchOwnerId || !researchSourcesReady || researchSourcesBusy,
+          title: researchSourcesError || '全账户 Web 渠道筛选，仅改变供应商选择，不会开启搜索',
+          toggle: () => { void toggleResearchSources() } },
         {
           key: 'external-mcp',
           label: '外接',
@@ -1154,7 +1195,7 @@ const ChatPage = ({
   ]
   const injectionOptions = injectionGroups.flatMap((group) => group.options)
 
-  const activeInjectionCount = injectionOptions.filter((option) => option.active && option.key !== 'boundaries').length
+  const activeInjectionCount = injectionOptions.filter((option) => option.active && option.key !== 'boundaries' && option.key !== 'research-sources').length
 
   const handleInjectionSelect = (toggle: () => void) => {
     toggle()
@@ -2789,10 +2830,12 @@ const ChatPage = ({
                       type="button"
                       role="menuitemcheckbox"
                       aria-checked={option.active}
+                      disabled={option.disabled}
+                      title={option.title}
                       className={`injection-menu__item${option.active ? ' injection-menu__item--active' : ''}${
                         option.degraded ? ' injection-menu__item--degraded' : ''
                       }`}
-                      onClick={() => handleInjectionSelect(option.toggle)}
+                      onClick={() => option.key === 'research-sources' ? option.toggle() : handleInjectionSelect(option.toggle)}
                     >
                       <span className="injection-menu__label">{option.label}</span>
                       <span className="injection-menu__status">
@@ -2811,6 +2854,7 @@ const ChatPage = ({
                       </span>
                     </button>
                   ))}
+                  {group.key === 'retrieval' && researchSourcesError ? <small role="alert">{researchSourcesError}</small> : null}
                 </div>
               ))}
             </div>,
