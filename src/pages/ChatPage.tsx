@@ -10,6 +10,7 @@ import ChatAssetGallery from '../components/ChatAssetGallery'
 import { createChatAssetSignedUrl, fetchChatAssets, uploadChatAsset, type ChatAsset } from '../storage/chatAssets'
 import { fetchImageJobs, type ImageJob } from '../storage/imageJobs'
 import ReasoningPanel from '../components/ReasoningPanel'
+import { chatContextNotice } from '../../supabase/functions/_shared/chat-capacity'
 import FileArtifactDialog from '../components/FileArtifactDialog'
 import ReplyQuoteStack from '../components/ReplyQuoteStack'
 import { chatTranscriptMarkdown } from '../lib/fileArtifacts'
@@ -437,6 +438,10 @@ const MessageContent = memo(({
 }) => {
   const reasoningText =
     message.meta?.reasoning_text?.trim() ?? message.meta?.reasoning?.trim()
+  const contextNotice = message.meta?.generationState === 'completed' && !message.pending
+    ? chatContextNotice(message.meta.contextUsage) : null
+  const summaryRefreshError = message.meta?.generationState === 'completed' && !message.pending
+    ? message.meta.summaryRefreshError : null
   const toolCalls = message.meta?.toolCalls
   const runningCount = toolCalls?.filter((call) => call.status === 'running').length ?? 0
   const errorCount = toolCalls?.filter((call) => call.status === 'error').length ?? 0
@@ -488,6 +493,8 @@ const MessageContent = memo(({
             ttsStates={ttsStates}
             ttsErrors={ttsErrors}
           />
+          {contextNotice ? <div className="tips" role="status">上下文提醒：{contextNotice}</div> : null}
+          {summaryRefreshError ? <div className="tips" role="status">自动摘要更新失败：{summaryRefreshError}。已沿用上一版有效摘要及原始消息。</div> : null}
           {message.meta?.inlineActionReceipts?.length ? (
             <div className="message-inline-action-receipts" aria-label="轻量写入回执">
               {message.meta.inlineActionReceipts.map((receipt, index) => (

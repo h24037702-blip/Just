@@ -10,6 +10,7 @@ import {
 } from './context-contract.ts'
 import { applyAnthropicPromptCaching } from './prompt-cache.ts'
 import { stripEmbeddedThinkTags } from '../_shared/assistant-content.ts'
+import { summaryWriteRange, knownContextMaximum } from '../_shared/chat-capacity.ts'
 import {
   buildProviderEndpoints,
   isZenMuxOpenAiRoute,
@@ -391,6 +392,7 @@ type RuntimeProviderConfig = {
   defaultModelId: string | null
   enabledModelIds: string[]
   contextLengthByModel: Record<string, number>
+  knownMaxContextLengthByModel?: Record<string, number>
   capabilitiesByModel: Record<string, Record<string, boolean>>
   relayShieldMode: RelayShieldMode
   source: 'database' | 'openrouter-fallback'
@@ -410,6 +412,7 @@ type ActiveEnabledModelRow = {
   is_default: boolean | null
   enabled_at: string | null
   context_length: number | null
+  metadata?: unknown
   capabilities: Record<string, boolean> | null
 }
 
@@ -1361,9 +1364,6 @@ const describeChatContext = (
   }
 }
 
-const formatChatContextBreakdown = (value: ChatContextBreakdown) =>
-  `摘要${value.summaryUsed ? '已使用' : '未使用'}：${value.summaryTokens}；保留重要原文/高保真摘要：${value.protectedTokens}；未摘要历史：${value.rawHistoryTokens}；固定提示词：${value.pinnedTokens}；完整历史原始估算：${value.rawBranchTokens}。`
-
 const CONTEXT_SAFETY_TOKENS = 1_024
 
 const resolveHardInputLimit = (contextLimit: number, payload: OpenRouterPayload) => {
@@ -1376,6 +1376,9 @@ const resolveHardInputLimit = (contextLimit: number, payload: OpenRouterPayload)
     Math.floor(contextLimit) - outputReserve - estimateToolSchemaTokens(payload.tools) - CONTEXT_SAFETY_TOKENS,
   )
 }
+
+const resolveChatPlanningLimit = (contextLimit: number, payload: OpenRouterPayload) =>
+  Math.max(0, Math.floor(contextLimit) - estimateToolSchemaTokens(payload.tools))
 
 const estimateModelContextLimit = (model: string) => {
   const normalized = model.toLowerCase().trim()
@@ -1949,7 +1952,7 @@ const buildRuntimeProviderFromRow = async (
 
   const { data: enabledData, error: enabledError } = await supabase
     .from('enabled_models')
-    .select('model_id,is_default,enabled_at,context_length,capabilities')
+    .select('model_id,is_default,enabled_at,context_length,capabilities,metadata')
     .eq('user_id', userId)
     .eq('provider_id', data.id)
     .order('is_default', { ascending: false })
@@ -1968,6 +1971,11 @@ const buildRuntimeProviderFromRow = async (
       .map((row) => [row.model_id?.trim() ?? '', row.context_length] as const)
       .filter(([modelId, contextLength]) => modelId && typeof contextLength === 'number' && contextLength > 0),
   ) as Record<string, number>
+  const knownMaxContextLengthByModel = Object.fromEntries(enabledRows.flatMap((row) => {
+    const modelId = row.model_id?.trim()
+    const maximum = knownContextMaximum(row.metadata)
+    return modelId && maximum !== null ? [[modelId, maximum] as const] : []
+  }))
   const capabilitiesByModel = Object.fromEntries(
     enabledRows
       .map((row) => [
@@ -1984,6 +1992,7 @@ const buildRuntimeProviderFromRow = async (
     defaultModelId,
     enabledModelIds,
     contextLengthByModel,
+    knownMaxContextLengthByModel,
     capabilitiesByModel,
     relayShieldMode: normalizeRelayShieldMode(data.relay_shield_mode),
     source: 'database',
@@ -2955,9 +2964,12 @@ const summarizeCompressedWindow = async (
   const recentRawBlock = recentRawMessages.length > 0
     ? `RECENT_RAW_MESSAGES_KEPT:\n${formatCompressionInputMessages(compressionModule, recentRawMessages)}`
     : 'RECENT_RAW_MESSAGES_KEPT:\n(none)'
+  const writeRange = summaryWriteRange(summaryMaxTokens)
   const wrapper = [
     ...instructionLines,
-    ...(includeHandoff && !isRp ? HANDOFF_PROMPT_LINES : []),
+    '需要压缩摘要时，依次合并重复信息、精简过时事项、压缩次要细节。优先保留重要事实、关系经历、关键原话、决策缘由与未竟事项。',
+    `本次完整普通摘要建议写作区间为 ${writeRange.lower}–${writeRange.upper} tokens；合并已有摘要与新增待压缩消息，信息较少时可短于下限，在区间上限内完整结束。`,
+    ...(includeHandoff && !isRp ? [...HANDOFF_PROMPT_LINES, 'Handoff 单独使用约 240–280 tokens；普通摘要区间不含 Handoff 和重要原文摘要块。'] : []),
     '以下三段输入职责不同：已有摘要是可修订的当前连续状态；待压缩消息按时间更新它；最近仍保留的原始消息用于解释上下文。只有改变持久状态或包含必须保留原话锚点的内容才进入更新后的摘要。',
     previousSummaryBlock,
     compactedBlock,
@@ -2993,8 +3005,11 @@ const summarizeCompressedWindow = async (
   const payload = normalizeProviderPayload(result.protocol, rawPayload, summarizerModel)
   const choice = (payload.choices as Array<Record<string, unknown>> | undefined)?.[0]
   const message = (choice?.message as Record<string, unknown> | undefined) ?? {}
-  if (choice?.finish_reason === 'length' || choice?.native_finish_reason === 'MAX_TOKENS') {
+  if (rawPayload.status === 'incomplete' || choice?.finish_reason === 'length' || choice?.native_finish_reason === 'MAX_TOKENS') {
     throw new Error('摘要输出达到上限；保留上一版有效摘要')
+  }
+  if (rawPayload.status === 'failed' || rawPayload.status === 'cancelled' || choice?.finish_reason === 'content_filter') {
+    throw new Error('摘要生成未完整完成；保留上一版有效摘要')
   }
   const protectedOutput = acceptProtectedSummaries(typeof message.content === 'string' ? message.content : '', protectedSelection, estimateMessageTokens)
   const parsed = parseSummaryRefreshOutput(protectedOutput.ordinary, includeHandoff && !isRp)
@@ -3790,15 +3805,12 @@ const runPlannedChatCompression = async (args: {
 }): Promise<RuntimeCompressionResult> => {
   const plan = resolveChatCompressionPlan(args)
   const currentBreakdown = describeChatContext(plan.currentMessages, plan.systemMessages, args.fullHistory)
-  const capacityError = (reason: string) => `当前上下文预计超过可用输入上限（${args.hardInputLimit} tokens）：${reason}。 ${formatChatContextBreakdown(currentBreakdown)} 本轮动态内容及工具续轮估算：${plan.turnOverhead}。已保留原始消息与上一版有效摘要；没有自动追加第二次摘要请求。`
   const unchanged = (error: string | null = null): RuntimeCompressionResult => ({
     messages: plan.currentMessages, cacheWriteFailed: Boolean(error), cacheWriteSucceeded: false,
     cacheWriteErrorMessage: error, contextBreakdown: currentBreakdown,
-    ...(plan.activeTokens > args.hardInputLimit ? { blockedReason: capacityError(error ?? (plan.paused ? '自动摘要已暂停' : '目前可压缩内容不足')) } : {}),
   })
   if (!plan.refresh || (args.payload.generationRound ?? 0) > 0) return unchanged()
   if (!args.branchTipMessageId) return unchanged('无法确定当前分支')
-  if (plan.projectedTokens > args.hardInputLimit) return unchanged('普通及可选择的重要消息预估压缩后仍无法容纳本轮输入')
   try {
     const refreshBoundaryId = args.fullHistory[plan.targetBoundary]?.id
     if (!refreshBoundaryId) return unchanged('无法确定摘要边界')
@@ -3814,9 +3826,6 @@ const runPlannedChatCompression = async (args: {
     if (!summaryText) throw new Error('Summarizer 返回了空摘要')
     const next = { ...plan.next, ...refreshed.protectedSnapshots }
     const finalMessages = plan.render(summaryText, plan.targetBoundary, next)
-    if (estimateTotalTokens(finalMessages) + plan.turnOverhead > args.hardInputLimit) {
-      return unchanged('摘要结果仍超过可用输入上限')
-    }
     await writeChatSummaryCache({
       userId: args.userId, conversationId: args.conversationId,
       branchTipMessageId: args.branchTipMessageId, compressedUpToMessageId: refreshBoundaryId,
@@ -3914,7 +3923,9 @@ const maybeCompressRuntimeContext = async (
       compressionModule === 'rp'
         ? Math.min(rpContextTokenLimit, modelContextLimit)
         : modelContextLimit
-    const hardInputLimit = resolveHardInputLimit(baseContextLimit, payload)
+    const hardInputLimit = compressionModule === 'chat'
+      ? resolveChatPlanningLimit(baseContextLimit, payload)
+      : resolveHardInputLimit(baseContextLimit, payload)
     const triggerLimit = Math.min(
       Math.floor(baseContextLimit * compressionTriggerRatio),
       hardInputLimit,
@@ -4346,7 +4357,9 @@ const inspectRuntimeContext = async (
   const contextLimit = compressionModule === 'rp'
     ? Math.min(rpContextTokenLimit, modelContextLimit)
     : modelContextLimit
-  const hardInputLimit = resolveHardInputLimit(contextLimit, payload)
+  const hardInputLimit = compressionModule === 'chat'
+    ? resolveChatPlanningLimit(contextLimit, payload)
+    : resolveHardInputLimit(contextLimit, payload)
   const triggerLimit = Math.min(
     Math.floor(contextLimit * compressionTriggerRatio),
     hardInputLimit,
@@ -6302,7 +6315,17 @@ serve(async (req) => {
     'x-veyr-provider-protocol': protocol,
     'x-veyr-reasoning-sent': encodeURIComponent(actualReasoningSent),
     'x-veyr-model': encodeURIComponent(normalizeModelIdForProvider(resolvedModelId, runtimeProvider.provider)),
-    'x-veyr-context-estimate': JSON.stringify({ ...finalContextEstimate(), wire: actualWireStats }),
+    'x-veyr-context-estimate': JSON.stringify({
+      ...finalContextEstimate(), wire: actualWireStats,
+      ...(compressionModule === 'chat' && resolvedPayload.conversationId ? {
+        contextBudgetTokens: runtimeProvider.contextLengthByModel[resolvedModelId] ?? null,
+        knownMaxContextTokens: runtimeProvider.knownMaxContextLengthByModel?.[resolvedModelId] ?? null,
+        inputTokensEstimate: estimateTotalTokens(messages) + estimateToolSchemaTokens(tools),
+        ...(compressionCacheWriteFailed && compressionCacheWriteErrorMessage ? {
+          summaryRefreshError: encodeURIComponent(Array.from(compressionCacheWriteErrorMessage).slice(0, 300).join('')),
+        } : {}),
+      } : {}),
+    }),
     ...(injectedMemoryIds.length > 0
       ? { 'x-veyr-memory-ids': [...new Set(injectedMemoryIds)].join(',') }
       : {}),
@@ -6355,20 +6378,7 @@ serve(async (req) => {
         headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
       })
     }
-    if (compressionModule === 'chat' && resolvedPayload.conversationId && runtimeProvider.contextLengthByModel[resolvedModelId]) {
-      const hardLimit = resolveHardInputLimit(runtimeProvider.contextLengthByModel[resolvedModelId], resolvedPayload)
-      const finalEstimate = estimateTotalTokens(messages)
-      if (finalEstimate > hardLimit) {
-        const parts = finalContextEstimate()
-        const breakdown = parts
-          ? ` ${formatChatContextBreakdown(parts)} 工具续轮：${parts.toolTailTokens}；其他动态注入净增：${parts.otherTurnTokens}。` : ''
-        const detail = `最终上下文估算为 ${finalEstimate} tokens，超过当前可用输入上限 ${hardLimit}。${breakdown} 已保留原始消息及摘要，未追加第二次摘要。`
-        await persistGenerationRoundFailure(resolvedPayload, userId, detail)
-        return new Response(JSON.stringify({ error: detail, code: 'CHAT_CONTEXT_CAPACITY' }), {
-          status: 422, headers: { ...buildCorsHeaders(origin), 'Content-Type': 'application/json' },
-        })
-      }
-    }
+    // The configured Chat context budget is advisory. The provider enforces its actual capacity.
     const providerResult = await requestProvider(runtimeProvider, {
       resolvedModelId,
       messages,

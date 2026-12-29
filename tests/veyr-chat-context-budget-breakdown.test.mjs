@@ -20,6 +20,7 @@ test('actual branch summary and final runtime token estimates are available with
   assert.match(edge, /rawHistoryTokens: estimateTotalTokens/)
   assert.match(edge, /toolTailTokens: toolTailEstimate/)
   assert.match(edge, /otherTurnTokens: finalTokens - canonicalTokens - toolTailEstimate/)
-  assert.match(edge, /formatChatContextBreakdown\(parts\)/)
+  assert.match(edge, /inputTokensEstimate: estimateTotalTokens\(messages\) \+ estimateToolSchemaTokens\(tools\)/)
+  assert.match(edge, /contextBudgetTokens: runtimeProvider.contextLengthByModel\[resolvedModelId\]/)
   assert.match(app, /serverContextEstimate: response.headers.get\('x-veyr-context-estimate'\)/)
 })

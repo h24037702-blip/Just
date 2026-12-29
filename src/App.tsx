@@ -100,6 +100,7 @@ import {
 } from './constants/aiOverlays'
 import { resolveModelId } from './utils/modelResolver'
 import { extractLlmUsage, logLlmUsage } from './utils/llmUsage'
+import { readChatContextUsage, mergeChatContextUsage, readSummaryRefreshError, type ChatContextUsage } from '../supabase/functions/_shared/chat-capacity'
 import { buildMemoInjectionBlock, buildMemoInjectionFromToggle } from './utils/memoRetrieval'
 import { resolveTimelineFromToggle } from './utils/timelineManualRetrieval'
 import { maybeLimitExternalMcpToolResult } from './lib/scraplingPrefilter'
@@ -2555,6 +2556,10 @@ const App = () => {
         let actualProtocol: string | null = null
         let wireReasoning: string | null = null
         let wireContextEstimate: string | null = null
+        let contextUsage: ChatContextUsage | null = null
+        let summaryRefreshError: string | null = null
+        const previousContextUsage = previousAssistantMessageForState?.meta?.contextUsage
+        const previousInputTokens = previousContextUsage && !previousContextUsage.estimated ? previousContextUsage.inputTokens : null
         let lastFinishReason = ''
         let lastNativeFinishReason = ''
         let pendingDelta = ''
@@ -2854,6 +2859,8 @@ const App = () => {
             ...(actualProtocol ? { protocol: actualProtocol } : {}),
             ...(wireReasoning ? { wireReasoning } : {}),
             ...(wireContextEstimate ? { wireContextEstimate } : {}),
+            ...(!streaming && contextUsage ? { contextUsage } : {}),
+            ...(!streaming && summaryRefreshError ? { summaryRefreshError } : {}),
             streaming,
             params: paramsSnapshot,
             generationId: assistantClientId,
@@ -4043,6 +4050,7 @@ const App = () => {
               toolCallCount: 0,
               previousAffect: previousAssistantAffect ?? null,
               previousResponsePatternState: previousResponsePatternState ?? null,
+              previousInputTokens,
               calmResolutionBlocked,
               toolHistoryOlder: toolHistory.older,
             })
@@ -4248,6 +4256,7 @@ const App = () => {
               try { wireReasoning = decodeURIComponent(reasoningHeader) } catch { wireReasoning = reasoningHeader }
             }
             wireContextEstimate = response.headers.get('x-veyr-context-estimate')
+            summaryRefreshError = readSummaryRefreshError(wireContextEstimate) ?? summaryRefreshError
             if (modelHeader) {
               try { actualModel = decodeURIComponent(modelHeader) } catch { actualModel = modelHeader }
             }
@@ -4443,6 +4452,8 @@ const App = () => {
             flushPending()
           }
 
+            contextUsage = mergeChatContextUsage(contextUsage,
+              readChatContextUsage(wireContextEstimate, roundUsage, previousInputTokens))
             const roundCompletedAt = performance.now()
             const observedFirstByteAt = firstProviderByteAt ?? roundResponseAt
             const roundMessageRecords = roundMessages.filter(

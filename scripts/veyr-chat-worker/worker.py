@@ -1450,6 +1450,31 @@ class DetachedWorker:
 
         while round_index < DEFAULT_MAX_ROUNDS:
             payload, headers = self.provider_round(job, snapshot, round_index)
+            # Use the same advisory budget metadata as foreground chat. Store notices
+            # as assistant metadata only, never as model-facing messages.
+            try:
+                trace = json.loads(headers.get("x-veyr-context-estimate") or "{}")
+                budget = trace.get("contextBudgetTokens")
+                usage = payload.get("usage") or {}
+                actual = usage.get("prompt_tokens") or usage.get("input_tokens")
+                estimated = not isinstance(actual, (int, float)) or actual <= 0
+                used = trace.get("inputTokensEstimate") if estimated else actual
+                if isinstance(budget, (int, float)) and budget > 0 and isinstance(used, (int, float)) and used >= 0:
+                    candidate = {
+                        "inputTokens": int(used),
+                        "budgetTokens": int(budget),
+                        "knownMaxTokens": trace.get("knownMaxContextTokens"),
+                        "estimated": estimated,
+                        "outputTokens": usage.get("completion_tokens", usage.get("output_tokens")),
+                        "previousInputTokens": snapshot.get("previousInputTokens"),
+                    }
+                    previous = snapshot.get("contextUsage")
+                    if not isinstance(previous, dict) or previous.get("budgetTokens") != budget or used >= previous.get("inputTokens", 0):
+                        snapshot["contextUsage"] = candidate
+                if trace.get("summaryRefreshError"):
+                    snapshot["summaryRefreshError"] = urllib.parse.unquote(trace["summaryRefreshError"])
+            except (TypeError, ValueError, AttributeError):
+                pass
             injected_header = (
                 headers.get("x-veyr-memory-ids")
                 or headers.get("X-Veyr-Memory-Ids")
@@ -1509,6 +1534,8 @@ class DetachedWorker:
                         "nativeFinishReason": native_finish,
                         "outputTruncated": truncated,
                         "outputBlocked": blocked,
+                        **({"contextUsage": snapshot["contextUsage"]} if isinstance(snapshot.get("contextUsage"), dict) else {}),
+                        **({"summaryRefreshError": snapshot["summaryRefreshError"]} if snapshot.get("summaryRefreshError") else {}),
                         **({"memoryIds": sorted(used_memory_ids)} if used_memory_ids else {}),
                         **(
                             {"responsePatternState": previous_pattern_state}

@@ -395,7 +395,9 @@ export const responsesToChatCompletion = (
         ...(reasoning ? { reasoning } : {}),
         ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
       },
-      finish_reason: toolCalls.length > 0 && !content ? 'tool_calls' : 'stop',
+      finish_reason: payload.status === 'incomplete'
+        ? ((payload.incomplete_details as Record<string, unknown> | undefined)?.reason === 'content_filter' ? 'content_filter' : 'length')
+        : toolCalls.length > 0 && !content ? 'tool_calls' : 'stop',
     }],
     ...(usage ? { usage } : {}),
   }
