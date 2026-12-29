@@ -301,6 +301,26 @@ export const normalizeResponsesUsage = (value: unknown): Record<string, unknown>
   }
 }
 
+// Only read provider-returned display text. Encrypted items are never decoded.
+export const readVisibleReasoningText = (value: unknown): string => {
+  if (typeof value === 'string') return value
+  if (!Array.isArray(value)) return ''
+  return value.map((part) => {
+    if (typeof part === 'string') return part
+    if (!part || typeof part !== 'object') return ''
+    const row = part as Record<string, unknown>
+    if (row.type === 'reasoning.encrypted' || row.type === 'encrypted_content') return ''
+    return typeof row.text === 'string' ? row.text : typeof row.summary === 'string' ? row.summary : ''
+  }).join('')
+}
+
+const readResponseReasoningItem = (value: unknown): string => {
+  if (!value || typeof value !== 'object') return ''
+  const row = value as Record<string, unknown>
+  if (row.type !== 'reasoning') return ''
+  return readVisibleReasoningText(row.summary) || readVisibleReasoningText(row.content)
+}
+
 export const responsesToChatCompletion = (
   payload: Record<string, unknown>,
   fallbackModel: string,
@@ -325,14 +345,7 @@ export const responsesToChatCompletion = (
     })
   }
   const content = extractResponsesText(payload)
-  const reasoning = output.flatMap((raw) => {
-    if (!raw || typeof raw !== 'object') return []
-    const item = raw as Record<string, unknown>
-    if (item.type !== 'reasoning' || !Array.isArray(item.summary)) return []
-    return item.summary.flatMap((part: unknown) =>
-      part && typeof part === 'object' && typeof (part as Record<string, unknown>).text === 'string'
-        ? [(part as Record<string, unknown>).text as string] : [])
-  }).join('')
+  const reasoning = output.map(readResponseReasoningItem).join('')
   const usage = normalizeResponsesUsage(payload.usage)
   return {
     id: typeof payload.id === 'string' ? payload.id : `resp_${Date.now()}`,
@@ -368,7 +381,23 @@ export const transformResponsesSseToChat = (
   const toolIndexByOutput = new Map<number, number>()
   let doneSent = false
   let sawTextDelta = false
-  let sawReasoningDelta = false
+  const reasoningParts = new Map<string, string>()
+  const reasoningItemText = new Map<string, string>()
+  const reasoningItemKey = (data: Record<string, unknown>, item?: Record<string, unknown>) =>
+    typeof data.output_index === 'number' ? String(data.output_index)
+      : typeof data.item_id === 'string' ? data.item_id
+      : typeof item?.id === 'string' ? item.id : '0'
+  const recordReasoningPart = (data: Record<string, unknown>, type: string, text: string, complete: boolean) => {
+    const itemKey = reasoningItemKey(data)
+    const partKey = itemKey + ':' + (type.includes('summary') ? 'summary:' + (data.summary_index ?? 0) : 'body:' + (data.content_index ?? 0))
+    const prior = reasoningParts.get(partKey) ?? ''
+    const next = complete ? (text.startsWith(prior) ? text.slice(prior.length) : prior ? '' : text) : text
+    if (next) {
+      reasoningParts.set(partKey, prior + next)
+      reasoningItemText.set(itemKey, (reasoningItemText.get(itemKey) ?? '') + next)
+    }
+    return next
+  }
 
   const transformEvent = (block: string): string => {
     const lines = block.split(/\r?\n/)
@@ -404,10 +433,26 @@ export const transformResponsesSseToChat = (
       sawTextDelta = true
       return encodeSseData({ ...base, choices: [{ index: 0, delta: { content: data.delta }, finish_reason: null }] })
     }
-    if ((type === 'response.reasoning_text.delta' || type === 'response.reasoning_summary_text.delta')
-      && typeof data.delta === 'string') {
-      sawReasoningDelta = true
-      return encodeSseData({ ...base, choices: [{ index: 0, delta: { reasoning: data.delta }, finish_reason: null }] })
+    if (type === 'response.reasoning_text.delta' || type === 'response.reasoning_summary_text.delta' || type === 'response.reasoning.delta') {
+      const delta = typeof data.delta === 'string' ? data.delta : data.delta && typeof data.delta === 'object' ? readVisibleReasoningText([data.delta]) : ''
+      const reasoning = recordReasoningPart(data, type, delta, false)
+      return reasoning ? encodeSseData({ ...base, choices: [{ index: 0, delta: { reasoning }, finish_reason: null }] }) : ''
+    }
+    if (type === 'response.reasoning_text.done' || type === 'response.reasoning_summary_text.done' || type === 'response.reasoning_summary_part.done' || type === 'response.reasoning.done') {
+      const finalText = typeof data.text === 'string' ? data.text : readVisibleReasoningText([data.part])
+      const reasoning = recordReasoningPart(data, type, finalText, true)
+      return reasoning ? encodeSseData({ ...base, choices: [{ index: 0, delta: { reasoning }, finish_reason: null }] }) : ''
+    }
+    if (type === 'response.output_item.done' && data.item && typeof data.item === 'object') {
+      const item = data.item as Record<string, unknown>
+      if (item.type === 'reasoning') {
+        const key = reasoningItemKey(data, item)
+        const finalText = readResponseReasoningItem(item)
+        const prior = reasoningItemText.get(key) ?? ''
+        const reasoning = finalText.startsWith(prior) ? finalText.slice(prior.length) : prior ? '' : finalText
+        if (reasoning) reasoningItemText.set(key, prior + reasoning)
+        return reasoning ? encodeSseData({ ...base, choices: [{ index: 0, delta: { reasoning }, finish_reason: null }] }) : ''
+      }
     }
     if (type === 'response.output_item.added' && data.item && typeof data.item === 'object') {
       const item = data.item as Record<string, unknown>
@@ -448,7 +493,15 @@ export const transformResponsesSseToChat = (
       const message = choice.message as Record<string, unknown>
       const delta: Record<string, unknown> = {}
       if (!sawTextDelta && typeof message.content === 'string' && message.content) delta.content = message.content
-      if (!sawReasoningDelta && typeof message.reasoning === 'string' && message.reasoning) delta.reasoning = message.reasoning
+      const finalOutput = Array.isArray(final.output) ? final.output : []
+      const remainingReasoning = finalOutput.map((item, index) => {
+        const finalText = readResponseReasoningItem(item)
+        if (!finalText) return ''
+        const row = item as Record<string, unknown>
+        const prior = reasoningItemText.get(String(index)) ?? (typeof row.id === 'string' ? reasoningItemText.get(row.id) : undefined) ?? ''
+        return finalText.startsWith(prior) ? finalText.slice(prior.length) : prior ? '' : finalText
+      }).join('')
+      if (remainingReasoning) delta.reasoning = remainingReasoning
       const finish = type === 'response.incomplete' || final.status === 'incomplete' ? 'length'
         : toolCounter > 0 || choice.finish_reason === 'tool_calls' ? 'tool_calls' : 'stop'
       return `${encodeSseData({ ...base, model: normalized.model, choices: [{ index: 0, delta, finish_reason: finish }], ...(normalized.usage ? { usage: normalized.usage } : {}) })}data: [DONE]\n\n`

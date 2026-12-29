@@ -32,3 +32,22 @@ test('ZenMux retains reasoning enable and records actual wire shape', () => {
   assert.match(edge,/stripIncompatibleReasoningSampling\(payload, provider, options\)/)
   assert.match(edge,/coveredMessageCount: boundaryId/)
 })
+
+test('Responses supports string summary arrays and provider-visible reasoning body parts', async () => {
+  const { responsesToChatCompletion } = await import('../supabase/functions/_shared/provider-protocol.ts')
+  assert.equal(responsesToChatCompletion({output:[{type:'reasoning',summary:['one',' two']}]},'test').choices[0].message.reasoning,'one two')
+  assert.equal(responsesToChatCompletion({output:[{type:'reasoning',summary:[],content:[{type:'reasoning_text',text:'provided'}]}]},'test').choices[0].message.reasoning,'provided')
+})
+test('Responses done-only and delta-plus-done reasoning are emitted once', async () => {
+  const events = [
+    {type:'response.reasoning_summary_text.delta',output_index:0,summary_index:0,delta:'one'},
+    {type:'response.reasoning_summary_text.done',output_index:0,summary_index:0,text:'one'},
+    {type:'response.reasoning_summary_text.done',output_index:0,summary_index:1,text:' two'},
+    {type:'response.output_item.done',output_index:0,item:{type:'reasoning',summary:['one',' two']}},
+    {type:'response.completed',response:{output:[{type:'reasoning',summary:['one',' two']}]}}
+  ]
+  const source = new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(events.map(event=>'data: '+JSON.stringify(event)+'\n\n').join('')));c.close()}})
+  const stream = await new Response(transformResponsesSseToChat(source,'test')).text()
+  const text = stream.split('\n').filter(line=>line.startsWith('data: {')).map(line=>JSON.parse(line.slice(6)).choices[0].delta.reasoning??'').join('')
+  assert.equal(text,'one two')
+})

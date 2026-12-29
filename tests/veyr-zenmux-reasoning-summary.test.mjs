@@ -17,7 +17,7 @@ test('ZenMux OpenAI route prefers Responses, preserving explicitly selected endp
   assert.deepEqual(buildProviderEndpoints('https://zenmux.ai/api/v1/chat/completions', 'custom', model).map(x => x.protocol), ['chat-completions'])
   assert.deepEqual(buildProviderEndpoints('https://zenmux.ai/api/v1', 'custom', 'anthropic/claude-sonnet-4').map(x => x.protocol), ['chat-completions', 'responses'])
   assert.match(edge, /const isOpenAiFamily = isOpenAiModelRoute\(provider, options.resolvedModelId\)/)
-  assert.match(edge, /payload.reasoning = \{ \.\.\.\(effort \? \{ effort \} : \{\}\), summary: 'auto' \}/)
+  assert.match(edge, /payload.reasoning = \{ \.\.\.\(effort \? \{ effort \} : \{\}\), summary: 'detailed' \}/)
 })
 test('non-stream Responses exposes returned summary separately from answer', () => {
   const result = responsesToChatCompletion({ output: [{type:'reasoning', summary:[{type:'summary_text', text:'visible summary'}]}, {type:'message',content:[{type:'output_text',text:'answer'}]}] }, model)

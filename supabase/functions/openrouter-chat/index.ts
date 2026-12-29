@@ -612,9 +612,12 @@ const applyChatReasoningPayload = (
   }
 
   // OpenRouter exposes one normalized reasoning request shape across vendors.
+  // OpenAI reasoning summaries are an independent output option.
   if (isOpenRouter) {
-    payload.reasoning = { exclude: false, ...reasoningPayload }
-    if (!effort) payload.reasoning = { ...reasoningPayload, enabled: true, exclude: false }
+    payload.reasoning = {
+      ...reasoningPayload, enabled: true, exclude: false,
+      ...(isOpenAiFamily ? { summary: 'detailed' } : {}),
+    }
     return
   }
 
@@ -686,7 +689,14 @@ const applyResponsesReasoningPayload = (
     capabilities,
   )
   if (isZenMuxOpenAiRoute(provider.baseUrl, options.resolvedModelId)) {
-    payload.reasoning = { ...(effort ? { effort } : {}), summary: 'auto' }
+    payload.reasoning = { ...(effort ? { effort } : {}), summary: 'detailed' }
+    return
+  }
+  if (providerName === 'openrouter' || isOpenRouterApiUrl(provider.baseUrl)) {
+    payload.reasoning = {
+      enabled: true, ...(effort ? { effort } : {}),
+      ...(isOpenAiModelRoute(provider, options.resolvedModelId) ? { summary: 'detailed' } : {}),
+    }
     return
   }
   if (!effort) return
@@ -798,16 +808,6 @@ const VEYR_LEXICAL_STYLE_INSTRUCTION = [
 
 const shouldApplyVeyrLexicalPreference = (moduleName: string | null | undefined) =>
   moduleName === 'chitchat' || moduleName === 'bubble-chat' || moduleName === 'lounge'
-
-const appendCurrentTurnInstruction = (
-  prior: unknown,
-  instruction: string | null | undefined,
-) => {
-  const next = typeof instruction === 'string' ? instruction.trim() : ''
-  if (!next) return typeof prior === 'string' ? prior : undefined
-  const current = typeof prior === 'string' ? prior.trim() : ''
-  return current ? `${current}\n\n${next}` : next
-}
 
 const resolveAssistantPrefillMode = (
   provider: RuntimeProviderConfig,
@@ -1011,7 +1011,7 @@ const buildResponsesRequestPayload = (
       : '',
   ].filter(Boolean).join('\n\n')
   if (turnInstructions) {
-    payload.instructions = appendCurrentTurnInstruction(payload.instructions, turnInstructions)
+    payload.input = [...buildResponsesInput(wireMessages), { role: 'developer', content: turnInstructions }]
   }
   return payload
 }
@@ -1064,7 +1064,8 @@ const requestProvider = async (
       payloadBytes: new TextEncoder().encode(serializedPayload).byteLength,
       inputBytes: bytes(payload.messages ?? payload.input),
       toolSchemaBytes: payload.tools ? bytes(payload.tools) : 0,
-      messageCount: options.messages.length,
+      maxOutputTokens: payload.max_output_tokens ?? payload.max_completion_tokens ?? payload.max_tokens ?? null,
+      messageCount: Array.isArray(payload.input) ? payload.input.length : Array.isArray(payload.messages) ? payload.messages.length : options.messages.length,
       contentChars: options.messages.reduce((sum, message) => sum + chatMessageContentText(message.content).length, 0),
       toolCallBytes: options.messages.reduce((sum, message) => sum + (message.tool_calls ? bytes(message.tool_calls) : 0), 0),
       samplingFields: ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty'].filter((key) => key in payload),

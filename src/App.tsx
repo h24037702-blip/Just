@@ -2736,16 +2736,21 @@ const App = () => {
           }
 
           const details = source.reasoning_details
+          if (typeof details === 'string') {
+            return { text: details, type: details ? ('reasoning' as const) : null }
+          }
           if (!Array.isArray(details)) {
             return direct
           }
 
           const text = details
             .map((detail) => {
+              if (typeof detail === 'string') return detail
               if (!detail || typeof detail !== 'object') {
                 return ''
               }
               const record = detail as Record<string, unknown>
+              if (record.type === 'reasoning.encrypted' || record.type === 'encrypted_content') return ''
               if (typeof record.summary === 'string' && record.summary.length > 0) {
                 return record.summary
               }
