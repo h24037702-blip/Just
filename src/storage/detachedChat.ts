@@ -18,6 +18,7 @@ export type DetachedChatRunnerSnapshot = {
   toolCallCount?: number
   previousAffect?: Record<string, unknown> | null
   previousResponsePatternState?: Record<string, unknown> | null
+  previousInputTokens?: number | null
   calmResolutionBlocked?: boolean
   toolHistoryOlder?: ToolHistoryRound[]
 }
