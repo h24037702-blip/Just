@@ -462,6 +462,7 @@ const MessageContent = memo(({
         <details className="tool-call-panel">
           <summary>实际请求参数与上下文统计</summary>
           <div className="tips">协议：{message.meta.protocol ?? '未知'} · 推理字段：{message.meta.wireReasoning ?? '未记录'}</div>
+          {message.meta.servedServiceTier || message.meta.reasoningTokens !== undefined ? <div className="tips">实际服务等级：{message.meta.servedServiceTier ?? '上游未报告'} · 思考 tokens：{message.meta.reasoningTokens ?? '上游未报告'}</div> : null}
           {message.meta.wireContextEstimate ? <div className="tips">后端上下文估算：{message.meta.wireContextEstimate}</div> : null}
         </details>
       ) : null}
@@ -560,6 +561,11 @@ const ChatPage = ({
   const orSolOwner = user?.id ?? 'local'
   const [orSolControls, setOrSolControls] = useState(() => readOrSolControls(orSolOwner))
   useEffect(() => { setOrSolControls(readOrSolControls(orSolOwner)) }, [orSolOwner, session.id])
+  useEffect(() => {
+    if (orSolControls.workUntil <= Date.now()) return
+    const timer = window.setTimeout(() => setOrSolControls(readOrSolControls(orSolOwner)), orSolControls.workUntil - Date.now() + 25)
+    return () => window.clearTimeout(timer)
+  }, [orSolOwner, orSolControls.workUntil])
   const [draft, setDraft] = useState('')
   const [handoffUpdating, setHandoffUpdating] = useState(false)
   const [networkOnline, setNetworkOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine)

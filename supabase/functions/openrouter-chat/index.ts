@@ -75,6 +75,7 @@ type OpenAiMessage = {
   role: 'user' | 'assistant' | 'system' | 'developer' | 'tool'
   content: ChatMessageContent
   tool_calls?: unknown
+  reasoning_details?: unknown
   tool_call_id?: string
 }
 
@@ -868,6 +869,8 @@ const buildProviderRequestPayload = (
     }
   }
 
+  // Continuation data is specific to the actual OpenRouter wire protocol.
+  if (!isOpenRouter) outgoingMessages = outgoingMessages.map(({ reasoning_details: _details, ...message }) => message)
   const providerMessages = isAnthropicNativeEndpoint
     ? outgoingMessages.map((message) => ({
         ...message,
@@ -6417,7 +6420,8 @@ serve(async (req) => {
       assistantPrefill: effectiveAssistantPrefill?.content ?? null,
       assistantPrefillMode,
       cacheableHistoryPrefixCount,
-      orSolPolicy: resolvedPayload.module === 'chitchat' ? resolvedPayload.orSolPolicy : undefined,
+      orSolPolicy: resolvedPayload.module === 'chitchat' && isOrSolRoute(runtimeProvider.baseUrl, resolvedModelId)
+        ? resolvedPayload.orSolPolicy ?? { flex: true, longCache: false } : undefined,
       lexicalStyleInstruction: shouldApplyVeyrLexicalPreference(resolvedPayload.module)
         ? VEYR_LEXICAL_STYLE_INSTRUCTION
         : null,

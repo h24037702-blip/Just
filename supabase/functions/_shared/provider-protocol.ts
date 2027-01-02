@@ -387,6 +387,7 @@ export const responsesToChatCompletion = (
     object: 'chat.completion',
     created: Math.floor(Date.now() / 1000),
     model: typeof payload.model === 'string' ? payload.model : fallbackModel,
+    ...(typeof payload.service_tier === 'string' ? { service_tier: payload.service_tier } : {}),
     choices: [{
       index: 0,
       message: {
@@ -541,7 +542,7 @@ export const transformResponsesSseToChat = (
       if (remainingReasoning) delta.reasoning = remainingReasoning
       const finish = type === 'response.incomplete' || final.status === 'incomplete' ? 'length'
         : toolCounter > 0 || choice.finish_reason === 'tool_calls' ? 'tool_calls' : 'stop'
-      return `${encodeSseData({ ...base, model: normalized.model, choices: [{ index: 0, delta, finish_reason: finish }], ...(normalized.usage ? { usage: normalized.usage } : {}) })}data: [DONE]\n\n`
+      return `${encodeSseData({ ...base, model: normalized.model, ...(normalized.service_tier ? { service_tier: normalized.service_tier } : {}), choices: [{ index: 0, delta, finish_reason: finish }], ...(normalized.usage ? { usage: normalized.usage } : {}) })}data: [DONE]\n\n`
     }
     if (type === 'response.failed' || type === 'error') {
       const error = data.error && typeof data.error === 'object'

@@ -115,6 +115,7 @@ import { createMemorySearchTool, MEMORY_SEARCH_TOOL_NAME } from './lib/memorySea
 import { RESIDENT_SEARCH_NAMES, HOME_MCP_TOOL_NAME, isGenericExternalTool, requestsHomeMcp, requestsImageRecovery, directDailyGroups, directArchiveGroups, orderChatTools, selectDirectChatTools } from './lib/chatToolPolicy'
 import { compactChatTools } from './lib/compactChatTools'
 import { isOrSolRoute, readOrSolControls, reserveOrSolLongCache } from './lib/orSolChatControls'
+import { mergeOrReasoningDetails, readOrUsageDetails } from './lib/orReasoningReplay'
 import { FREE_GATEWAY_TOOL_NAMES } from './lib/freeGateway'
 import { callMemorySearchTool } from './storage/memorySearch'
 import {
@@ -2544,6 +2545,8 @@ const App = () => {
         let actualProvider = 'unknown'
         let actualProtocol: string | null = null
         let wireReasoning: string | null = null
+        let servedServiceTier: string | null = null
+        let orReasoningTokens: number | null = null
         let wireContextEstimate: string | null = null
         let contextUsage: ChatContextUsage | null = null
         let summaryRefreshError: string | null = null
@@ -2847,6 +2850,8 @@ const App = () => {
             provider: actualProvider,
             ...(actualProtocol ? { protocol: actualProtocol } : {}),
             ...(wireReasoning ? { wireReasoning } : {}),
+            ...(servedServiceTier ? { servedServiceTier } : {}),
+            ...(orReasoningTokens !== null ? { reasoningTokens: orReasoningTokens } : {}),
             ...(wireContextEstimate ? { wireContextEstimate } : {}),
             ...(!streaming && contextUsage ? { contextUsage } : {}),
             ...(!streaming && summaryRefreshError ? { summaryRefreshError } : {}),
@@ -3464,19 +3469,6 @@ const App = () => {
               })
             }
           }
-          if (freeGatewayIntent) {
-            turnContextMessages.push({
-              role: 'system',
-              content: [
-                '【Free Gate】',
-                freeGatewayIntent.reason,
-                `优先来源：${freeGatewayIntent.preferredSources.join(', ') || 'public URL'}。`,
-                '本轮已开放固定 Free Gate 工具；它只返回结构化来源文本、元数据或清洗后的网页原文，不生成 LLM 摘要。',
-                '先用与当前问题直接匹配的 Free Gate 工具。若服务不可用、额度耗尽、结果为空或明显不覆盖问题，立即改用已开放的 web_search；同一个失败的 Free Gate 工具不要连续重试。',
-                'Bilibili / 小红书等有专用读取链路的站点继续使用专用工具，不交给 Free Gate。',
-              ].join('\n'),
-            })
-          }
           if (searchMode === 'manual') {
             turnContextMessages.push({
               role: 'system',
@@ -3768,11 +3760,24 @@ const App = () => {
                 scopedLibraryFiles,
                 libraryFileScopeLocked,
               )
+              const availableFreeGatewayTools = freeGatewayTools.filter(tool =>
+                eligibleTools.some(candidate => candidate.function.name === tool.function.name))
+              const freeGatewayReady = Boolean(freeGatewayIntent && freeGatewayTools.length > 0
+                && availableFreeGatewayTools.length === freeGatewayTools.length)
+              if (freeGatewayReady && freeGatewayIntent) {
+                turnContextMessages.push({ role: 'system', content: [
+                  '【Free Gate】', freeGatewayIntent.reason,
+                  `优先来源：${freeGatewayIntent.preferredSources.join(', ') || 'public URL'}。`,
+                  '按需调用已开放的真实工具。服务不可用或结果不充分时改用 web_search；失败的 Free Gate 不要连续重试。',
+                ].join('\n') })
+              } else if (freeGatewayIntent) {
+                turnContextMessages.push({ role: 'system', content: '【Free Gate 暂不可用】优先使用已开放的普通网络搜索及其他匹配的结构化来源。' })
+              }
               const direct = selectDirectChatTools(eligibleTools, content, {
                 full: !minimalConversationProfile, deep: searchMode === 'manual',
                 daily: Boolean(turnInjectionOptions.dailyToolsEnabled), archive: Boolean(turnInjectionOptions.archiveToolsEnabled),
                 library: directLibraryScope, searchSource: inferredSearchSource,
-                searchActive: searchMode !== 'off', freeGateIntent: Boolean(freeGatewayIntent),
+                searchActive: searchMode !== 'off' || Boolean(freeGatewayIntent), freeGateIntent: freeGatewayReady,
               })
               availableSearchTools = direct.coldTools.filter(tool =>
                 Object.values(SEARCH_SOURCE_TOOL_NAMES).some(names => names.has(tool.function.name)))
@@ -3800,7 +3805,7 @@ const App = () => {
               const additions = [
                 direct.searchRouter, direct.dailyRouter, direct.archiveRouter, direct.homeRouter,
                 externalMcpRouterTool, ...dailyTools, ...archiveTools, ...direct.directHome,
-                ...freeGatewayTools, ...freeGatewayFallbackWebTools,
+                ...(freeGatewayReady ? availableFreeGatewayTools : []), ...freeGatewayFallbackWebTools,
               ]
               for (const tool of additions) if (tool) selectedTools.set(tool.function.name, tool)
               const intentTools = selectToolsByNames(eligibleTools, intentGatedToolNames)
@@ -3844,7 +3849,7 @@ const App = () => {
                   ...(externalMcpRouterTool ? [EXTERNAL_MCP_ROUTER_TOOL_NAME] : []),
                   ...(direct.dailyRouter ? [DAILY_TOOL_ROUTER_NAME] : []),
                   ...(direct.archiveRouter ? [ARCHIVE_TOOL_ROUTER_NAME] : []),
-                  ...freeGatewayTools.map((tool) => tool.function.name),
+                  ...(freeGatewayReady ? availableFreeGatewayTools.map((tool) => tool.function.name) : []),
                   ...freeGatewayFallbackWebTools.map((tool) => tool.function.name),
                   ...(readSkillTool ? [READ_SKILL_TOOL_NAME] : []),
                   ...archiveRecallTools.map((tool) => tool.function.name),
@@ -4216,6 +4221,8 @@ const App = () => {
             }
 
             const roundToolCalls: Array<{ id?: string; name: string; argumentsText: string }> = []
+            const roundOrReasoningDetails: Record<string, unknown>[] = []
+            let roundServiceTier: string | null = null
             let roundUsage: Record<string, unknown> | null = null
             let firstProviderByteAt: number | null = null
             flushPending()
@@ -4233,11 +4240,13 @@ const App = () => {
                 actualModel = payload.model
               }
               roundUsage = extractLlmUsage(payload)
+              if (typeof payload.service_tier === 'string') roundServiceTier = payload.service_tier
               const choice = (payload as { choices?: unknown[] })?.choices?.[0] as
                 | Record<string, unknown>
                 | undefined
               captureFinishReason(choice)
               const message = (choice?.message as Record<string, unknown>) ?? choice ?? {}
+              if (orSolActive && actualProtocol === 'chat-completions') mergeOrReasoningDetails(roundOrReasoningDetails, message.reasoning_details)
               const content =
                 typeof message?.content === 'string'
                   ? (message.content as string)
@@ -4340,6 +4349,8 @@ const App = () => {
                   }
                   // OpenRouter 在流末尾的 chunk 携带 usage。
                   roundUsage = extractLlmUsage(payload) ?? roundUsage
+                  if (typeof payload.service_tier === 'string') roundServiceTier = payload.service_tier
+                  if (orSolActive && actualProtocol === 'chat-completions') mergeOrReasoningDetails(roundOrReasoningDetails, deltaPayload.reasoning_details)
                   const deltaToolCalls = (deltaPayload as { tool_calls?: unknown })?.tool_calls
                   if (Array.isArray(deltaToolCalls)) {
                     for (const item of deltaToolCalls) {
@@ -4406,6 +4417,9 @@ const App = () => {
             flushPending()
           }
 
+            const orUsage = readOrUsageDetails(roundUsage)
+            if (orSolActive && orUsage.reasoningTokens !== null) orReasoningTokens = (orReasoningTokens ?? 0) + orUsage.reasoningTokens
+            if (roundServiceTier) servedServiceTier = roundServiceTier
             contextUsage = mergeChatContextUsage(contextUsage,
               readChatContextUsage(wireContextEstimate, roundUsage, previousInputTokens))
             const roundCompletedAt = performance.now()
@@ -4441,6 +4455,7 @@ const App = () => {
                   generationAttempt,
                   round: toolRounds + 1,
                   serverContextEstimate: response.headers.get('x-veyr-context-estimate'),
+                  ...(orSolActive ? { orSolUsage: { ...orUsage, servedServiceTier: roundServiceTier, wireReasoning } } : {}),
                 },
               },
               roundUsage,
@@ -4573,6 +4588,7 @@ const App = () => {
             loopMessages.push({
               role: 'assistant',
               content: roundContent,
+              ...(roundOrReasoningDetails.length ? { reasoning_details: roundOrReasoningDetails.filter(Boolean) } : {}),
               tool_calls: normalizedCalls.map((call) => ({
                 id: call.id,
                 type: 'function',

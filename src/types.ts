@@ -85,6 +85,8 @@ export type ChatMessage = {
     reasoning?: string
     reasoning_text?: string
     reasoning_type?: 'reasoning' | 'thinking'
+    servedServiceTier?: string
+    reasoningTokens?: number
     wireReasoning?: string
     wireContextEstimate?: string
     contextUsage?: { inputTokens: number; budgetTokens: number; knownMaxTokens: number | null; estimated: boolean; outputTokens: number | null; previousInputTokens: number | null }
