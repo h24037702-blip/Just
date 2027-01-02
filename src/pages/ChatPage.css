@@ -1048,15 +1048,38 @@
     max-width: 104px;
   }
 
+  /* Keep the editor independent of attachment buttons and send width.
+     On narrow phones the four controls occupy a separate, compact action row. */
   .composer-row {
+    display: grid;
+    grid-template-columns: auto auto auto minmax(0, 1fr);
     width: 100%;
+    min-width: 0;
+    gap: 6px;
+    align-items: center;
   }
 
-  .chat-composer textarea {
-    min-height: 40px;
+  .composer-row > textarea {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    min-height: 60px;
+    max-height: 30dvh;
+    overflow-y: auto;
+    field-sizing: content;
   }
 
-  .chat-composer .btn-primary {
+  .composer-row > .attachment-trigger,
+  .composer-row > .injection-trigger {
+    grid-row: 2;
+  }
+
+  .chat-composer .composer-row > .btn-primary {
+    grid-row: 2;
+    grid-column: 4;
+    justify-self: end;
     min-width: 64px;
     padding: 10px 12px;
   }
