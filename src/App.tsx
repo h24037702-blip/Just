@@ -3768,7 +3768,7 @@ const App = () => {
                 turnContextMessages.push({ role: 'system', content: [
                   '【Free Gate】', freeGatewayIntent.reason,
                   `优先来源：${freeGatewayIntent.preferredSources.join(', ') || 'public URL'}。`,
-                  '按需调用已开放的真实工具。服务不可用或结果不充分时改用 web_search；失败的 Free Gate 不要连续重试。',
+                  '按需调用已开放的真实工具。服务不可用或结果不充分时改用 web_search；同一个失败的 Free Gate 工具不要连续重试。',
                 ].join('\n') })
               } else if (freeGatewayIntent) {
                 turnContextMessages.push({ role: 'system', content: '【Free Gate 暂不可用】优先使用已开放的普通网络搜索及其他匹配的结构化来源。' })
