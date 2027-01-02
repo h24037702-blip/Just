@@ -870,7 +870,12 @@ const buildProviderRequestPayload = (
   }
 
   // Continuation data is specific to the actual OpenRouter wire protocol.
-  if (!isOpenRouter) outgoingMessages = outgoingMessages.map(({ reasoning_details: _details, ...message }) => message)
+  if (!isOpenRouter) outgoingMessages = outgoingMessages.map((message) => {
+    if (message.reasoning_details === undefined) return message
+    const copy = { ...message }
+    delete copy.reasoning_details
+    return copy
+  })
   const providerMessages = isAnthropicNativeEndpoint
     ? outgoingMessages.map((message) => ({
         ...message,
