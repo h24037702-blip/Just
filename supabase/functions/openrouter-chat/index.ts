@@ -9,6 +9,7 @@ import {
   shouldInjectChitchatMemory,
 } from './context-contract.ts'
 import { applyAnthropicPromptCaching } from './prompt-cache.ts'
+import { applyOrSolPolicy, isOrSolRoute, type OrSolPolicy } from '../_shared/or-sol-policy.ts'
 import { stripEmbeddedThinkTags } from '../_shared/assistant-content.ts'
 import { summaryWriteRange, knownContextMaximum } from '../_shared/chat-capacity.ts'
 import {
@@ -74,6 +75,7 @@ type OpenAiMessage = {
   role: 'user' | 'assistant' | 'system' | 'developer' | 'tool'
   content: ChatMessageContent
   tool_calls?: unknown
+  reasoning_details?: unknown
   tool_call_id?: string
 }
 
@@ -98,6 +100,7 @@ type OpenRouterPayload = {
   modelId?: string
   providerId?: string
   providerExtraBody?: Record<string, unknown>
+  orSolPolicy?: OrSolPolicy
   providerHeaders?: Record<string, string>
   conversationId?: string
   branchTipMessageId?: string
@@ -441,6 +444,7 @@ type BuildProviderRequestOptions = {
   assistantPrefillMode?: 'assistant-continuation' | 'turn-instruction'
   lexicalStyleInstruction?: string | null
   cacheableHistoryPrefixCount?: number
+  orSolPolicy?: OrSolPolicy
   extraBody?: Record<string, unknown>
   headers?: Record<string, string>
 }
@@ -865,6 +869,13 @@ const buildProviderRequestPayload = (
     }
   }
 
+  // Continuation data is specific to the actual OpenRouter wire protocol.
+  if (!isOpenRouter) outgoingMessages = outgoingMessages.map((message) => {
+    if (message.reasoning_details === undefined) return message
+    const copy = { ...message }
+    delete copy.reasoning_details
+    return copy
+  })
   const providerMessages = isAnthropicNativeEndpoint
     ? outgoingMessages.map((message) => ({
         ...message,
@@ -1048,6 +1059,16 @@ const requestProvider = async (
     const payload = endpoint.protocol === 'responses'
       ? buildResponsesRequestPayload(provider, options)
       : buildProviderRequestPayload(provider, { ...options, endpointUrl: endpoint.url })
+    let orCachePlan: ReturnType<typeof applyOrSolPolicy> | null = null
+    if (options.orSolPolicy && isOrSolRoute(provider.baseUrl, options.resolvedModelId)) {
+      const count = options.cacheableHistoryPrefixCount ?? 0
+      const stableWireCount = endpoint.protocol === 'responses'
+        ? buildResponsesInput(options.messages.slice(0, count)).length : count
+      orCachePlan = applyOrSolPolicy(payload, {
+        flex: options.orSolPolicy.flex === true,
+        longCache: options.orSolPolicy.longCache === true && index === 0,
+      }, stableWireCount, endpoint.protocol === 'responses')
+    }
     // Record only the actual wire control fields, never private prompt text or keys.
     const sent = payload.reasoning && typeof payload.reasoning === 'object'
       ? payload.reasoning as Record<string, unknown> : null
@@ -1063,6 +1084,8 @@ const requestProvider = async (
     const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value ?? null)).byteLength
     wireStats = {
       protocol: endpoint.protocol,
+      serviceTierRequested: payload.service_tier ?? null,
+      orCachePlan,
       payloadBytes: new TextEncoder().encode(serializedPayload).byteLength,
       inputBytes: bytes(payload.messages ?? payload.input),
       toolSchemaBytes: payload.tools ? bytes(payload.tools) : 0,
@@ -6402,6 +6425,8 @@ serve(async (req) => {
       assistantPrefill: effectiveAssistantPrefill?.content ?? null,
       assistantPrefillMode,
       cacheableHistoryPrefixCount,
+      orSolPolicy: resolvedPayload.module === 'chitchat' && isOrSolRoute(runtimeProvider.baseUrl, resolvedModelId)
+        ? resolvedPayload.orSolPolicy ?? { flex: true, longCache: false } : undefined,
       lexicalStyleInstruction: shouldApplyVeyrLexicalPreference(resolvedPayload.module)
         ? VEYR_LEXICAL_STYLE_INSTRUCTION
         : null,

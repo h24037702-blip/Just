@@ -13,6 +13,7 @@ export const useEnabledModels = (user: User | null) => {
   const [enabledModelOptions, setEnabledModelOptions] = useState<EnabledModelOption[]>([])
   const [enabledModelRecords, setEnabledModelRecords] = useState<Awaited<ReturnType<typeof fetchEnabledModelsWithProviders>>>([])
   const [allEnabledModelRecords, setAllEnabledModelRecords] = useState<Awaited<ReturnType<typeof fetchEnabledModelsWithProviders>>>([])
+  const [activeProviderBaseUrl, setActiveProviderBaseUrl] = useState('')
   const [defaultModelId, setDefaultModelId] = useState<string | null>(null)
   const [loadedOwnerId, setLoadedOwnerId] = useState<string | null>(null)
   const userId = user?.id ?? null
@@ -36,6 +37,7 @@ export const useEnabledModels = (user: User | null) => {
         const activeProvider = providers.find((item) => item.active) ?? null
         if (!active || !isLatest()) return
         setLoadedOwnerId(userId)
+        setActiveProviderBaseUrl(activeProvider?.baseUrl ?? '')
         setAllEnabledModelRecords(rows)
         if (!activeProvider) {
           setEnabledModelIds([])
@@ -85,6 +87,7 @@ export const useEnabledModels = (user: User | null) => {
   const safeDefaultModelId = userId && loadedOwnerId === userId ? defaultModelId : null
 
   return {
+    activeProviderBaseUrl: userId && loadedOwnerId === userId ? activeProviderBaseUrl : '',
     enabledModelIds: safeEnabledIds,
     enabledModelOptions: safeEnabledOptions,
     enabledModelRecords: safeEnabledRecords,

@@ -399,7 +399,7 @@ const listExternalMcpTools = async (auth: McpAuth, signal?: AbortSignal) => {
   const routes = new Map<string, McpToolRoute>()
   const diagnostics: McpServerDiagnostic[] = []
   const gateway = payload.gateway as { id?: unknown; name?: unknown } | null | undefined
-  if (gateway && typeof gateway.id === 'string') {
+  if (gateway && typeof gateway.id === 'string' && !externalMcpCooldownHints.has(gateway.id)) {
     const fixed = listConfiguredFreeGatewayTools()
     for (const tool of fixed) {
       const name = tool.function.name
@@ -635,6 +635,9 @@ export const callMcpTool = async (
   }
   const route = toolRouteByName.get(name)
   const freeGatewayOriginalName = freeGatewayOriginalToolName(name)
+  if (freeGatewayOriginalName && (!route || route.kind !== 'external' || (externalMcpCooldownHints.get(route.serverId)?.retryAt ?? 0) > Date.now())) {
+    return { ok: false, text: 'Free Gate 暂不可用；请改用当前可用的网络搜索工具。' }
+  }
   const isXhsExternal = route?.kind === 'external' && isXhsSlug(route.slug)
   const isBilibiliExternal = route?.kind === 'external' && route.slug === 'bilibili'
   const effectiveArguments = isBilibiliExternal
@@ -700,6 +703,10 @@ export const callMcpTool = async (
       throw error
     }
     const errorText = error instanceof Error ? error.message : String(error)
+    if (freeGatewayOriginalName && route?.kind === 'external') {
+      externalMcpCooldownHints.set(route.serverId, { retryAt: Date.now() + 5 * 60_000, error: errorText })
+      invalidateMcpToolsCache()
+    }
     if (
       route?.kind === 'external'
       && error instanceof ExternalMcpRequestError
