@@ -10,6 +10,7 @@ import ChatAssetGallery from '../components/ChatAssetGallery'
 import { createChatAssetSignedUrl, fetchChatAssets, uploadChatAsset, type ChatAsset } from '../storage/chatAssets'
 import { fetchImageJobs, type ImageJob } from '../storage/imageJobs'
 import ReasoningPanel from '../components/ReasoningPanel'
+import { isOrSolRoute, readOrSolControls, setOrSolFlex, toggleOrSolWork } from '../lib/orSolChatControls'
 import { chatContextNotice } from '../../supabase/functions/_shared/chat-capacity'
 import FileArtifactDialog from '../components/FileArtifactDialog'
 import ReplyQuoteStack from '../components/ReplyQuoteStack'
@@ -93,6 +94,7 @@ export type ChatPageProps = {
   isDetached?: boolean
   onStopStreaming: () => void
   enabledModels: string[]
+  activeProviderBaseUrl?: string
   defaultModel: string
   onSelectModel: (model: string | null) => void
   onSelectConversationProfile: (profileKey: 'app_chat' | 'app_chat_minimal') => void
@@ -542,6 +544,7 @@ const ChatPage = ({
   isDetached = false,
   onStopStreaming,
   enabledModels,
+  activeProviderBaseUrl = '',
   defaultModel,
   onSelectModel,
   onSelectConversationProfile,
@@ -554,6 +557,9 @@ const ChatPage = ({
   user,
   onReturnToGame,
 }: ChatPageProps) => {
+  const orSolOwner = user?.id ?? 'local'
+  const [orSolControls, setOrSolControls] = useState(() => readOrSolControls(orSolOwner))
+  useEffect(() => { setOrSolControls(readOrSolControls(orSolOwner)) }, [orSolOwner, session.id])
   const [draft, setDraft] = useState('')
   const [handoffUpdating, setHandoffUpdating] = useState(false)
   const [networkOnline, setNetworkOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine)
@@ -2652,6 +2658,18 @@ const ChatPage = ({
             </select>
           </label>
         </div>
+        {isOrSolRoute(activeProviderBaseUrl, selectedModel) ? (
+          <div className="composer-toolbar" aria-label="OpenRouter 费用控制">
+            <button type="button" className="ghost" aria-pressed={orSolControls.flex}
+              disabled={isStreaming} onClick={() => { try { setOrSolControls(setOrSolFlex(orSolOwner, !orSolControls.flex)) } catch { window.alert('无法保存 Flex 设置') } }}>
+              {orSolControls.flex ? 'Flex 锁定' : '普通路由'}
+            </button>
+            <button type="button" className="ghost" aria-pressed={orSolControls.workUntil > Date.now()}
+              disabled={isStreaming || !orSolControls.flex} onClick={() => { try { setOrSolControls(toggleOrSolWork(orSolOwner)) } catch { window.alert('无法保存上班模式') } }}>
+              {orSolControls.workUntil > Date.now() ? '上班 · 12h' : '日常 · 30m'}
+            </button>
+          </div>
+        ) : null}
         <span className="model-hint">
           当前模式：{selectedConversationProfileLabel} · 工作流：{workflowPresetLabel} · 当前模型：{selectedModel}
           {hasOverride ? '（会话覆盖）' : '（默认）'}

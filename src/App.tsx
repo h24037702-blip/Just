@@ -114,6 +114,7 @@ import {
 import { createMemorySearchTool, MEMORY_SEARCH_TOOL_NAME } from './lib/memorySearchTool'
 import { RESIDENT_SEARCH_NAMES, HOME_MCP_TOOL_NAME, isGenericExternalTool, requestsHomeMcp, requestsImageRecovery, directDailyGroups, directArchiveGroups, orderChatTools, selectDirectChatTools } from './lib/chatToolPolicy'
 import { compactChatTools } from './lib/compactChatTools'
+import { isOrSolRoute, readOrSolControls, reserveOrSolLongCache } from './lib/orSolChatControls'
 import { FREE_GATEWAY_TOOL_NAMES } from './lib/freeGateway'
 import { callMemorySearchTool } from './storage/memorySearch'
 import {
@@ -972,7 +973,7 @@ const App = () => {
     [user?.id],
   )
   const activeSettings = userSettings ?? fallbackSettings
-  const { enabledModelIds, enabledModelRecords, defaultModelId: enabledDefaultModelId } = useEnabledModels(user)
+  const { enabledModelIds, enabledModelRecords, activeProviderBaseUrl, defaultModelId: enabledDefaultModelId } = useEnabledModels(user)
   const fallbackDefaultModelId =
     activeSettings.defaultModel?.trim().length > 0
       ? activeSettings.defaultModel
@@ -2151,6 +2152,9 @@ const App = () => {
       const effectiveModel = resolveSessionModel(sessionId)
       const reasoningEnabled = resolveSessionReasoning(sessionId)
       const reasoningEffort = activeSettings.chatReasoningEffort
+      const orSolOwner = user?.id ?? 'local'
+      const orSolActive = isOrSolRoute(activeProviderBaseUrl, effectiveModel)
+      const orSolControls = orSolActive ? readOrSolControls(orSolOwner) : null
       const modelCapabilities =
         enabledModelRecords.find((row) => row.modelId === effectiveModel)?.capabilities ?? {}
       const paramsSnapshot: {
@@ -3621,6 +3625,7 @@ const App = () => {
             stream: true,
             generationId,
             generationAttempt,
+            ...(orSolControls ? { orSolPolicy: { flex: orSolControls.flex, longCache: false } } : {}),
             pluginSafeMode: isPluginSafeModeLocallyEnabled(),
           }
           if (currentTurnImageAssetIds.length > 0) {
@@ -4117,6 +4122,9 @@ const App = () => {
               roundBody.tools = roundTools
             }
 
+            if (orSolControls && toolRounds === 0 && orSolControls.flex) {
+              roundBody.orSolPolicy = { flex: true, longCache: reserveOrSolLongCache(orSolOwner, roundBody.tools) }
+            }
             recordChatToolRequest({
               model: effectiveModel,
               sentToolNames: includeTools ? roundTools.map((tool) => tool.function.name) : [],
@@ -4140,6 +4148,7 @@ const App = () => {
               const fallbackBody = { ...roundBody }
               fallbackBody.generationRound = toolRounds * 10 + 1
               delete fallbackBody.tools
+              if (orSolControls) fallbackBody.orSolPolicy = { flex: orSolControls.flex, longCache: false }
               if (toolRounds === 0) {
                 const requiredSkillFallbackMessage = await buildRequiredSkillFallbackMessage()
                 if (requiredSkillFallbackMessage) {
@@ -5447,7 +5456,7 @@ const App = () => {
       void persist()
       return accepted
     },
-    [applySnapshot, applyStreamingMessage, enabledModelRecords, resolveSessionReasoning, resolveSessionModel, setSessionDetached, setSessionStreaming, user, workflowInstructionConfig],
+    [applySnapshot, applyStreamingMessage, enabledModelRecords, activeProviderBaseUrl, resolveSessionReasoning, resolveSessionModel, setSessionDetached, setSessionStreaming, user, workflowInstructionConfig],
   )
 
   const editChatMessage = useCallback(
@@ -6913,6 +6922,7 @@ const App = () => {
                 onDeleteBranch={removeMessageBranch}
                 onDeleteSession={removeSession}
                 enabledModels={enabledModels}
+                activeProviderBaseUrl={activeProviderBaseUrl}
                 defaultModel={defaultModelId}
                 onSelectModel={handleSessionOverrideChange}
                 onSelectConversationProfile={handleSessionConversationProfileChange}
@@ -7389,6 +7399,7 @@ const ChatRoute = ({
   onDeleteBranch,
   onDeleteSession,
   enabledModels,
+  activeProviderBaseUrl,
   defaultModel,
   onSelectModel,
   onSelectConversationProfile,
@@ -7434,6 +7445,7 @@ const ChatRoute = ({
   onDeleteBranch: (messageId: string) => Promise<void>
   onDeleteSession: (sessionId: string) => Promise<void>
   enabledModels: string[]
+  activeProviderBaseUrl: string
   defaultModel: string
   onSelectModel: (sessionId: string, model: string | null) => Promise<void>
   onSelectConversationProfile: (sessionId: string, profileKey: string) => Promise<void>
@@ -7583,6 +7595,7 @@ const ChatRoute = ({
         isDetached={detachedSessionIds.has(activeSession.id)}
         onStopStreaming={() => onStopStreaming(activeSession.id)}
         enabledModels={enabledModels}
+        activeProviderBaseUrl={activeProviderBaseUrl}
         defaultModel={defaultModel}
         onSelectModel={(model) => onSelectModel(activeSession.id, model)}
         onSelectConversationProfile={(profileKey) =>
